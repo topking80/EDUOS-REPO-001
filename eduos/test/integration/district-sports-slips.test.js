@@ -1,13 +1,14 @@
 // ATH-14 part C step B (db/348): the district sports slip, against real
 // PostgreSQL as the runtime role. Only the district office's superintendent
 // writes a season's slip; a guardian signs it for their own child only; each
-// signature keeps the statement, its version and hash; the runtime role can't
-// read or write the tables directly.
+// signature keeps the statement, its version and hash; a yes needs a fresh
+// sign-in made for that slip and child (SIGN-01, db/372), a no never waits on
+// one; the runtime role can't read or write the tables directly.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startServer, login, client, verifySigning } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const day = n => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -29,6 +30,9 @@ describe("ATH-14C district sports slip", { skip, concurrency: false }, () => {
   };
   const body = (changes = {}) => ({ seasonName: "Winter 2026-27", startsOn: day(-10), endsOn: day(80), statement: STATEMENT, ...changes });
   const sign = (studentId, changes = {}) => ({ studentId, decision: "granted", signedName: "Parent A", consent: true, statementSha256: slip.statementSha256, ...changes });
+  // SIGN-01: a fresh sign-in made for this slip and child, as `who`.
+  const proof = (who, slipId, studentId) => verifySigning(server.base, idp, s[who], who, { kind: "district_sports_slip", subject: { slipId, studentId } });
+  const yes = async (who, slipId, studentId, changes = {}) => ({ ...sign(studentId, changes), verificationId: (await proof(who, slipId, studentId)).id });
 
   before(async () => {
     db = await createDatabase(); idp = await startIdp();
@@ -68,13 +72,13 @@ describe("ATH-14C district sports slip", { skip, concurrency: false }, () => {
     const mine = await ok(as("pa")("GET", "/api/family/sports-slips"));
     assert.deepEqual(mine.map(x => [x.studentName, x.decision, x.version]), [["Alice A", "pending", 1]]);
     assert.equal(mine[0].statement, STATEMENT);
-    await err(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.bob)), 404, "sports_slip_not_found");
-    for (const n of ["t1", "coach1", "pu", "p1"]) await err(as(n)("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.alice)), 403);
+    await err(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.bob, { verificationId: randomUUID() })), 404, "sports_slip_not_found");
+    for (const n of ["t1", "coach1", "pu", "p1"]) await err(as(n)("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.alice, { verificationId: randomUUID() })), 403);
     for (const n of ["t1", "coach1"]) await assert.rejects(asRole([n === "t1" ? "teacher" : "coach", n === "t1" ? USERS.t1[0] : extra.coach1[0], ID.s1],
-      "SELECT eduos_sports_slip_sign($1,$2,'granted','Someone',$3)", [slip.id, ID.alice, slip.statementSha256]), e => e.code === "P0002", n);
-    await err(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.alice, { statementSha256: "0".repeat(64) })), 409, "sports_slip_text_changed");
+      "SELECT eduos_sports_slip_sign($1,$2,'granted','Someone',$3,NULL)", [slip.id, ID.alice, slip.statementSha256]), e => e.code === "P0002", n);
+    await err(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.alice, { statementSha256: "0".repeat(64), verificationId: randomUUID() })), 409, "sports_slip_text_changed");
     await err(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.alice, { consent: false })), 400, "invalid_signature");
-    await ok(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.alice)), 201);
+    await ok(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, await yes("pa", slip.id, ID.alice)), 201);
     const row = (await admin.query("SELECT * FROM district_sports_slip_signatures WHERE student_id=$1", [ID.alice])).rows;
     assert.equal(row.length, 1);
     assert.deepEqual([row[0].statement, row[0].statement_version, row[0].statement_sha256, row[0].guardian_user_id, row[0].signed_name, row[0].decision],
@@ -88,7 +92,7 @@ describe("ATH-14C district sports slip", { skip, concurrency: false }, () => {
     await admin.query(`INSERT INTO student_custody_restrictions(district_id,school_id,student_id,restricted_user_id,kind,basis,set_by)
       VALUES ($1,$2,$3,$4,'court_order','Court order on file',$5)`, [ID.d1, ID.s1, ID.bob, USERS.pb[0], USERS.p1[0]]);
     assert.deepEqual(await ok(as("pb")("GET", "/api/family/sports-slips")), [], "a restricted guardian sees nothing");
-    await err(as("pb")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.bob, { signedName: "Parent Bob" })), 404, "sports_slip_not_found");
+    await err(as("pb")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.bob, { signedName: "Parent Bob", verificationId: randomUUID() })), 404, "sports_slip_not_found");
   });
 
   it("the tables are closed to the runtime role; signatures can't change", async () => {
@@ -107,14 +111,43 @@ describe("ATH-14C district sports slip", { skip, concurrency: false }, () => {
     assert.deepEqual(list.map(x => [x.version, x.status]), [[2, "open"], [1, "closed"]]);
     const mine = await ok(as("pa")("GET", "/api/family/sports-slips"));
     assert.deepEqual(mine.map(x => [x.version, x.decision]), [[2, "pending"]]);
-    await err(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.alice)), 409, "sports_slip_closed");
+    await err(as("pa")("POST", `/api/family/sports-slips/${slip.id}/sign`, sign(ID.alice, { verificationId: randomUUID() })), 409, "sports_slip_closed");
     assert.equal((await admin.query("SELECT eduos_sports_slip_granted($1,$2,current_date) AS ok", [ID.d1, ID.alice])).rows[0].ok, false, "the old answer doesn't count");
-    await ok(as("pa")("POST", `/api/family/sports-slips/${v2.id}/sign`, sign(ID.alice, { statementSha256: v2.statementSha256 })), 201);
+    await ok(as("pa")("POST", `/api/family/sports-slips/${v2.id}/sign`, await yes("pa", v2.id, ID.alice, { statementSha256: v2.statementSha256 })), 201);
     assert.equal((await admin.query("SELECT eduos_sports_slip_granted($1,$2,current_date) AS ok", [ID.d1, ID.alice])).rows[0].ok, true);
     await ok(as("pa")("POST", `/api/family/sports-slips/${v2.id}/sign`, sign(ID.alice, { statementSha256: v2.statementSha256, decision: "declined" })), 201);
     assert.equal((await admin.query("SELECT eduos_sports_slip_granted($1,$2,current_date) AS ok", [ID.d1, ID.alice])).rows[0].ok, false, "the latest answer counts");
     await ok(as("supt1")("POST", `/api/district/sports-slips/${v2.id}/close`, {}));
     assert.deepEqual(await ok(as("pa")("GET", "/api/family/sports-slips")), []);
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM audit_events WHERE resource_type='district_sports_slip'")).rows[0].n, 6);
+  });
+  it("a yes needs a fresh sign-in made for this slip and child; a no never waits on one (SIGN-01)", async () => {
+    slip = await ok(as("supt1")("POST", "/api/district/sports-slips", body({ statement: `${STATEMENT} Version three.` })), 201);
+    const url = `/api/family/sports-slips/${slip.id}/sign`;
+    // No proof: refused before the database.
+    await err(as("pa")("POST", url, sign(ID.alice)), 400, "invalid_signature");
+    // A proof that doesn't exist, or was made for something else.
+    await err(as("pa")("POST", url, sign(ID.alice, { verificationId: randomUUID() })), 403, "signing_verification_required");
+    // Only the child's own guardian can ask for one, and only a guardian.
+    assert.deepEqual([(await proof("pb", slip.id, ID.alice)).status, (await proof("t1", slip.id, ID.alice)).status], [404, 403]);
+    // The proof is single-use and tied to the person and their session.
+    const p = await proof("pa", slip.id, ID.alice);
+    assert.deepEqual([p.status, p.callback], [201, 303]);
+    s.pa2 = await login(server.base, idp, "pa", { email_verified: true, email: USERS.pa[2] });
+    await err(as("pa2")("POST", url, sign(ID.alice, { verificationId: p.id })), 403, "signing_verification_required");
+    // A sign-in as someone else is refused at the callback.
+    assert.equal((await verifySigning(server.base, idp, s.pa, "pa", { kind: "district_sports_slip", subject: { slipId: slip.id, studentId: ID.alice } }, { as: "pb" })).callback, 403);
+    // The runtime role calling the definer directly gets the same refusal; the unsigned version is gone.
+    await assert.rejects(asRole(["parent", USERS.pa[0], ID.s1], "SELECT eduos_sports_slip_sign($1,$2,'granted','Parent A',$3,NULL)", [slip.id, ID.alice, slip.statementSha256]),
+      e => e.code === "23514" && /fresh sign-in/.test(e.message));
+    await assert.rejects(asRole(["parent", USERS.pa[0], ID.s1], "SELECT eduos_sports_slip_sign($1,$2,'granted','Parent A',$3)", [slip.id, ID.alice, slip.statementSha256]), e => e.code === "42883");
+    // A no carries no proof, and sends none.
+    await err(as("pa")("POST", url, sign(ID.alice, { decision: "declined", verificationId: p.id })), 400, "invalid_signature");
+    await ok(as("pa")("POST", url, sign(ID.alice, { decision: "declined" })), 201);
+    // The yes with its proof, which is kept with the signature and can't be used again.
+    await ok(as("pa")("POST", url, sign(ID.alice, { verificationId: p.id })), 201);
+    await err(as("pa")("POST", url, sign(ID.alice, { verificationId: p.id })), 403, "signing_verification_required");
+    const rows = (await admin.query("SELECT decision, signing_verification_id FROM district_sports_slip_signatures WHERE slip_id=$1 ORDER BY signed_at, id", [slip.id])).rows;
+    assert.deepEqual(rows.map(r => [r.decision, r.signing_verification_id]), [["declined", null], ["granted", p.id]]);
   });
 });

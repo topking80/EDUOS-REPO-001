@@ -25,6 +25,12 @@ it("a family's yes to the athletic association and to MaxPreps or Hudl carries t
   assert.match(app, /api\.put\(url, \{ \[sv\]: false \}\)/);
 });
 
+it("a yes on the district sports slip carries the proof; a no doesn't wait on one", () => {
+  const card = app.slice(app.indexOf("async function familySportsSlipCard"), app.indexOf("async function familySportsSlipCard") + 3000);
+  assert.match(card, /if \(decision === "granted"\) await withSigning\("district_sports_slip", \{ slipId: s\.id, studentId: s\.studentId \}, "activities", verificationId => send\(\{ verificationId \}\)\);/);
+  assert.match(card, /else await send\(\{\}\);/);
+});
+
 it("the signing helper asks for a verification that returns to the app", () => {
   assert.match(app, /api\.post\("\/api\/signing\/verifications", \{ kind, subject, next: "\/app\/" \}\)/);
 });

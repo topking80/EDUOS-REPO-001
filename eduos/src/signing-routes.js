@@ -7,6 +7,7 @@
 //
 //   POST /api/signing/verifications   {kind, subject, next?}  -> {authorizeUrl, expiresAt}
 //     kind permission_slip: subject {slipId, studentId, decision: granted | declined}
+//     kind district_sports_slip: subject {slipId, studentId} (a yes; declining needs none)
 //   The person's browser then goes to authorizeUrl, signs in again, and comes
 //   back to `next` ("/" or "/app/") with ?verification=<id>.
 import rateLimit from "express-rate-limit";
@@ -25,6 +26,12 @@ const KINDS = {
     if (!(await one(c, "SELECT eduos_is_linked_student($1) AS ok", [s.studentId]))?.ok) throw new HttpError(404, "signing_subject_not_found");
     const r = await one(c, "SELECT eduos_slip_signing_sha256($1,$2,$3) AS sha", [s.slipId, s.studentId, s.decision]);
     return r?.sha ?? null;
+  },
+  district_sports_slip: async (c, a, s) => {
+    if (a.role !== "parent") throw new HttpError(403, "guardian_only");
+    if (!s || typeof s !== "object" || !validId(s.slipId) || !validId(s.studentId)) throw new HttpError(400, "invalid_signing_subject");
+    // The definer returns nothing unless this is their own child (custody applied) and the slip is open.
+    return (await one(c, "SELECT eduos_sports_slip_signing_sha256($1,$2) AS sha", [s.slipId, s.studentId]))?.sha ?? null;
   },
   trip_permission: async (c, a, s) => {
     if (a.role !== "parent") throw new HttpError(403, "guardian_only");
@@ -79,6 +86,7 @@ const KINDS = {
 
 // Never dispatch on the client's string: each known kind is named here.
 const handlerFor = kind => kind === "permission_slip" ? KINDS.permission_slip
+  : kind === "district_sports_slip" ? KINDS.district_sports_slip
   : kind === "trip_permission" ? KINDS.trip_permission
   : kind === "media_consent" ? KINDS.media_consent
   : kind === "classroom_media_consent" ? KINDS.classroom_media_consent

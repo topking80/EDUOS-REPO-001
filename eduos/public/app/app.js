@@ -3357,9 +3357,15 @@ async function familySportsSlipCard() {
       const sign = async decision => {
         if (name.value.trim().length < 2 || !ok.checked) return toast("Type your full name and tick the box to sign.");
         try {
-          await api.post(`/api/family/sports-slips/${s.id}/sign`, { studentId: s.studentId, decision, signedName: name.value.trim(), consent: true, statementSha256: s.statementSha256 });
+          const send = extra => api.post(`/api/family/sports-slips/${s.id}/sign`, { studentId: s.studentId, decision, signedName: name.value.trim(), consent: true, statementSha256: s.statementSha256, ...extra });
+          // A yes is a signing (SIGN-01, db/372) and carries the fresh sign-in made for it; declining never waits on one.
+          if (decision === "granted") await withSigning("district_sports_slip", { slipId: s.id, studentId: s.studentId }, "activities", verificationId => send({ verificationId }));
+          else await send({});
           toast(decision === "granted" ? "Signed." : "Declined."); go("activities", { push: false });
-        } catch (e) { toast(e?.body?.error === "sports_slip_text_changed" || e?.body?.error === "sports_slip_closed" ? "The district changed this slip. Read it again." : "Couldn't save your answer."); go("activities", { push: false }); }
+        } catch (e) {
+          const err = e?.body?.error;
+          toast(err === "sports_slip_text_changed" || err === "sports_slip_closed" ? "The district changed this slip. Read it again." : ACT_ERRORS[err] || "Couldn't save your answer."); go("activities", { push: false });
+        }
       };
       return h("li", { class: "stack" },
         h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, `${s.seasonName}: ${s.studentName}`),
