@@ -20,8 +20,8 @@ The runner's historical fixed list ends at
 migration with `shippedMigrations()` and applies the discovered files in
 filename order. The checkout through ATH-14 part C (with its home-school
 cards follow-up), WATCH-01 phone sign-in and playback, TRN-01 route change comments and ATH-14 state
-association accounts (slices 1 to 3), Classroom Exchange, the WATCH-01 crew blur flag, recorded shows, star ratings, ATH-07 slices 1 to 3, COX-03C1, COX-03C2, WATCH-01 refund helpers, ATH-13 sanctions (slice 1), COX-04, HD-02 support requests, the SIGN-01 fresh sign-in for the district sports slip, LRN-06 slice 1 and its follow-ups, and COX-06B contains **368 numbered migration files**, with the highest
-prefix at 378 (`378_cox_saved.sql`). Prefix 377 is reserved for #886. Prefixes 335–376 are contiguous. 369 (ATH-13 sanctions) was reserved while #853 merged at 370; the two touch no common object and migrations apply by name, so an upgraded database applies 369 after 370 with the same result.
+association accounts (slices 1 to 3), Classroom Exchange, the WATCH-01 crew blur flag, recorded shows, star ratings, ATH-07 slices 1 to 3, COX-03C1, COX-03C2, WATCH-01 refund helpers, ATH-13 sanctions (slice 1), COX-04, HD-02 support requests, the SIGN-01 fresh sign-in for the district sports slip, LRN-06 slice 1 and its follow-ups, and COX-06B contains **369 numbered migration files**, with the highest
+prefix at 380 (`380_hd04_support_queue.sql`). Prefix 377 is reserved for #886 and 379 for #889. Prefixes 335–376 are contiguous. 369 (ATH-13 sanctions) was reserved while #853 merged at 370; the two touch no common object and migrations apply by name, so an upgraded database applies 369 after 370 with the same result.
 Prefixes 084 and 141–149 are
 intentionally unused. Prefixes 083 and 086 each have two historical files;
 do not rename, renumber, fill gaps, or edit an already-applied migration.
@@ -201,6 +201,7 @@ The post-37.7.4 migration additions on this checkout are:
 | `375_hd02_support_requests.sql` | HD-02, support requests (server only). Two tables under forced row security with the chief-of-staff, volunteer and athletic-trainer closure: `support_requests` and `support_request_replies`. A requester reads and writes only their own, in the school context it was made in; pupils have none, and no support staff read them until the HD-04 queue. No backfill. Apply the runtime grants template with the migration. |
 | `376_lrn06_followups.sql` | LRN-06 follow-up. One security-definer function, `eduos_course_version_dues(uuid, uuid[])`, granted in the runtime grants: each listed learner's own version due dates for a course's published or closed work in one query, with the same access checks as `eduos_learner_version_of`; the gradebook uses it in place of one call per learner per assignment. No table changes. Apply runtime grants. |
 | `378_cox_saved.sql` | COX-06B adds private Classroom Exchange favorites and one saved search per account and district. Both tables start empty. |
+| `380_hd04_support_queue.sql` | HD-04, support staff queue (server only). Adds `priority`, `assignee_user_id`, `escalated_at` and `resolved_at` to `support_requests`, `eduos_support_staff`, and a stricter status guard. Replaces 375's `own_requests` policy with read, insert and update policies: the school's principal and vice principal now read and update their school's requests and replies; the superintendent and IT admin read district staff's own and those a school escalated. No backfill. Apply the runtime grants template with the migration. |
 
 These migration names describe schema changes, not proof that every associated
 client workflow or production integration is enabled. In particular, migrations
