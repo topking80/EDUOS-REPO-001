@@ -58,7 +58,8 @@ export function architecture(files, contents) {
         const head = text.slice(m.index + m[0].length, m.index + m[0].length + 600).split(/=>|\brun\(|\bschool\(|\)\s*;|\b(?:app|router)\s*\./)[0];
         const gates = [...new Set(gatesIn(head, text))];
         const line = lineAt(text, m.index);
-        add("route", f.path, line, "observed", `${method} ${route}`, "A literal route registration.", { method, route, gates }, lineAt(text, m.index + m[0].length + head.length));
+        const built = route.includes("${");
+        add("route", f.path, line, built ? "unknown" : "observed", `${method} ${route}`, built ? "Part of the path is filled in at run time." : "A literal route registration.", { method, route, gates }, lineAt(text, m.index + m[0].length + head.length));
         if (!gates.includes("requireSession")) add("gate-unknown", f.path, line, "unknown", `${method} ${route}: no requireSession on the registration`,
           "It may be checked by a mount, a wrapper or the handler, or be public. This is not a security verdict.", { route });
         routes.push({ method, route, file: f.path });

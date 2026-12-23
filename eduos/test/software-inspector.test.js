@@ -124,7 +124,7 @@ describe("software inspector inventory", () => {
 
   it("maps routes and their gates, row security and grants, and keeps references as inferences", () => {
     const tree = {
-      "src/r.js": 'const write = [requireSession, saveLimit];\nconst more = [...write, requireCsrf];\napp.put("/api/kept", ...more, h);\napp.get("/api/things/:id", requireSession, limiter, run(async () => {\n  only(x);\n}));\napp.post(\n  "/api/open", requireCsrf, async (req) => {});\n// app.get("/api/gone", requireSession);\n',
+      "src/r.js": 'const write = [requireSession, saveLimit];\nconst more = [...write, requireCsrf];\napp.put("/api/kept", ...more, h);\napp.get("/api/things/:id", requireSession, limiter, run(async () => {\n  only(x);\n}));\napp.post(\n  "/api/open", requireCsrf, async (req) => {});\n// app.get("/api/gone", requireSession);\napp.delete(`/api/kept/${verb}`, requireSession, h);\n',
       "db/1.sql": "CREATE TABLE things (id int);\nALTER TABLE things ENABLE ROW LEVEL SECURITY; ALTER TABLE things FORCE ROW LEVEL SECURITY;\nCREATE POLICY own ON things\n  USING (true);\n-- GRANT ALL ON things TO nobody;\nGRANT SELECT,\n  INSERT ON things TO app;\nEXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);\n",
       "public/app.js": "api(`/api/things/${id}`);\n", "test/r.test.js": 'get("/api/things/7"); app.get("/api/fake", h);\n',
     };
@@ -134,7 +134,8 @@ describe("software inspector inventory", () => {
     const found = architecture(files, contents);
     const of = type => found.filter(f => f.type === type);
     assert.deepEqual(of("route").map(f => [f.statement, f.gates, f.evidence.lines[0]]),
-      [["PUT /api/kept", ["requireCsrf", "requireSession", "saveLimit"], 3], ["GET /api/things/:id", ["requireSession", "limiter"], 4], ["POST /api/open", ["requireCsrf"], 7]]);
+      [["PUT /api/kept", ["requireCsrf", "requireSession", "saveLimit"], 3], ["GET /api/things/:id", ["requireSession", "limiter"], 4], ["POST /api/open", ["requireCsrf"], 7], ["DELETE /api/kept/${verb}", ["requireSession"], 10]]);
+    assert.deepEqual(of("route").filter(f => f.status === "unknown").map(f => f.route), ["/api/kept/${verb}"]);
     assert.deepEqual(of("gate-unknown").map(f => [f.route, f.status]), [["/api/open", "unknown"]]);
     assert.deepEqual(["table", "rls", "policy"].map(t => of(t)[0].object), ["things", "things", "things"]);
     assert.deepEqual(of("rls").map(f => f.statement.split(" ")[3]), ["ENABLE", "FORCE"], "both statements on one line");
