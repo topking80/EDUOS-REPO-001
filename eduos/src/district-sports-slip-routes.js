@@ -6,7 +6,8 @@
 //   POST /api/district/sports-slips              superintendent {seasonName, startsOn, endsOn, statement}: a new version
 //   POST /api/district/sports-slips/:id/close    superintendent
 //   GET  /api/family/sports-slips                a parent or guardian: open slips for each of their children
-//   POST /api/family/sports-slips/:id/sign       a parent or guardian {studentId, decision, signedName, consent, statementSha256}
+//   POST /api/family/sports-slips/:id/sign       a parent or guardian {studentId, decision, signedName, consent, statementSha256, verificationId?}
+//     (SIGN-01, db/372: a yes carries verificationId, the fresh sign-in made for this slip and child; a no never waits on one)
 //
 // Every check happens in the definers too; the routes check the input first.
 import rateLimit from "express-rate-limit";
@@ -30,10 +31,11 @@ export function parseSlip(b) {
 }
 
 export function parseSignature(b) {
-  if (!keysOnly(b, ["studentId", "decision", "signedName", "consent", "statementSha256"]) || !validId(b.studentId)
+  if (!keysOnly(b, ["studentId", "decision", "signedName", "consent", "statementSha256", "verificationId"]) || !validId(b.studentId)
+      || (b.decision === "granted" ? !validId(b.verificationId) : b.verificationId !== undefined)
       || !["granted", "declined"].includes(b.decision) || typeof b.signedName !== "string" || clean(b.signedName).length < 2
       || clean(b.signedName).length > 120 || b.consent !== true || !/^[a-f0-9]{64}$/.test(b.statementSha256 || "")) throw new HttpError(400, "invalid_signature");
-  return { studentId: b.studentId, decision: b.decision, signedName: clean(b.signedName), statementSha256: b.statementSha256 };
+  return { studentId: b.studentId, decision: b.decision, signedName: clean(b.signedName), statementSha256: b.statementSha256, verificationId: b.verificationId ?? null };
 }
 
 const slipOut = s => ({ id: s.id, version: s.version, seasonName: s.season_name, startsOn: ymd(s.season_starts_on), endsOn: ymd(s.season_ends_on),
@@ -55,6 +57,7 @@ export function registerDistrictSportsSlipRoutes(app) {
       if (e.code === "42501") return sendError(res, next, new HttpError(403, "not_allowed"));
       if (e.code === "P0002") return sendError(res, next, new HttpError(404, e.message));
       if (e.code === "P0001") return sendError(res, next, new HttpError(409, e.message));
+      if (e.code === "23514" && /fresh sign-in/.test(e.message)) return sendError(res, next, new HttpError(403, "signing_verification_required"));
       sendError(res, next, e);
     }
   };
@@ -86,7 +89,8 @@ export function registerDistrictSportsSlipRoutes(app) {
   }));
   app.post("/api/family/sports-slips/:id/sign", requireSession, limiter, requireCsrf, run(parseSignature, async (c, req, v) => {
     if (req.actor.role !== "parent") throw new HttpError(403, "families_only");
-    const [r] = await rows(c, "SELECT eduos_sports_slip_sign($1,$2,$3,$4,$5) AS id", [req.params.id, v.studentId, v.decision, v.signedName, v.statementSha256]);
+    // SIGN-01: for a yes the definer consumes the fresh sign-in after the slip's own checks.
+    const [r] = await rows(c, "SELECT eduos_sports_slip_sign($1,$2,$3,$4,$5,$6) AS id", [req.params.id, v.studentId, v.decision, v.signedName, v.statementSha256, v.verificationId]);
     await audit(c, req, "sign", "district_sports_slip", req.params.id, `student=${v.studentId};decision=${v.decision};sha256=${v.statementSha256}`);
     return { id: r.id, decision: v.decision };
   }, 201));
