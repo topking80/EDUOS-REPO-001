@@ -107,16 +107,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     OR (coalesce(eduos_ctx_role(), '') = 'teacher' AND EXISTS (SELECT 1 FROM assignments a WHERE a.course_id = p_course AND a.district_id = eduos_ctx_district()
           AND a.school_id = eduos_ctx_school() AND eduos_can_manage_assignment(a.id)))
 $$;
--- A member row: the group is an active group of the course, and the learner is actively enrolled in it.
+-- A member row the course's teacher may add: the group is an active group of
+-- the course, and the learner is actively enrolled in it.
 CREATE FUNCTION eduos_course_group_member_ok(p_course uuid, p_group uuid, p_student uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM course_groups g WHERE g.id = p_group AND g.course_id = p_course AND g.district_id = eduos_ctx_district() AND g.archived_at IS NULL)
+  SELECT eduos_course_group_teacher(p_course)
+     AND EXISTS (SELECT 1 FROM course_groups g WHERE g.id = p_group AND g.course_id = p_course AND g.district_id = eduos_ctx_district() AND g.archived_at IS NULL)
      AND EXISTS (SELECT 1 FROM course_enrollments e WHERE e.course_id = p_course AND e.student_id = p_student AND e.district_id = eduos_ctx_district() AND e.status = 'active')
 $$;
--- A version's group is an active group of the assignment's course.
+-- For the assignment's managers: the version's group is an active group of the assignment's course.
 CREATE FUNCTION eduos_assignment_version_group_ok(p_assignment uuid, p_group uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM assignments a JOIN course_groups g ON g.course_id = a.course_id
+  SELECT eduos_can_manage_assignment(p_assignment) AND EXISTS (SELECT 1 FROM assignments a JOIN course_groups g ON g.course_id = a.course_id
     WHERE a.id = p_assignment AND g.id = p_group AND a.district_id = eduos_ctx_district() AND g.archived_at IS NULL)
 $$;
 
