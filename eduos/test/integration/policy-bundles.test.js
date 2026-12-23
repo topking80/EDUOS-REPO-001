@@ -32,9 +32,12 @@ describe("FED-05 policy bundles received by a district", { skip }, () => {
 
   it("the superintendent keeps a bundle signed for this district; the same file again is the same record", async () => {
     const list = await as("supt1")("GET", "/api/district/policy-bundles");
-    assert.equal(list.body.data.configured, true); assert.equal(list.body.data.fingerprint, keys.fingerprint); assert.equal(list.body.data.latest, null);
+    assert.equal(list.body.data.configured, true); assert.equal(list.body.data.fingerprint, keys.fullFingerprint); assert.equal(list.body.data.latest, null);
     const r = await as("supt1")("POST", "/api/district/policy-bundles", bundle(1));
     assert.equal(r.status, 201, JSON.stringify(r.body)); assert.equal(r.body.data.version, 1); assert.equal(r.body.data.existing, false);
+    const stripped = bundle(2); delete stripped.signature.pq;
+    const refused = await as("supt1")("POST", "/api/district/policy-bundles", stripped);
+    assert.equal(refused.status, 400); assert.equal(refused.body.error, "missing_quantum_safe_signature", "SEC-09: this server knows both keys, so one signature isn't enough");
     const again = await as("supt1")("POST", "/api/district/policy-bundles", bundle(1));
     assert.equal(again.status, 200); assert.equal(again.body.data.existing, true);
     const latest = (await as("supt1")("GET", "/api/district/policy-bundles")).body.data.latest;

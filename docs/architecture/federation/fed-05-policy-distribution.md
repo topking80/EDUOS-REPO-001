@@ -25,7 +25,7 @@ When a release is made:
 
 ## Bundles
 
-Each district gets its own **bundle**: `eduos-policy-bundle-1`, canonical JSON signed with Ed25519. It carries:
+Each district gets its own **bundle**: `eduos-policy-bundle-1`, canonical JSON signed with Ed25519 and, since SEC-09, ML-DSA-65, a quantum-safe method. It carries:
 - the release and its kind (release or rollback);
 - the district's node, name and **tenant reference** (its EduOS district ID);
 - the issuer;
@@ -39,8 +39,8 @@ Each district gets its own **bundle**: `eduos-policy-bundle-1`, canonical JSON s
 - Bundles and acknowledgements are append-only.
 
 **The signing key:**
-- It's derived from `MC_POLICY_SIGNING_SECRET` (or `MC_POLICY_SIGNING_SECRET_FILE`; at least 32 characters). Releases are refused until it's set.
-- Master Control shows the public key and its fingerprint (`GET /mc/api/policy-signing-key`, and on the console's release card). Give the public key to districts through a trusted channel.
+- Both keys are derived from `MC_POLICY_SIGNING_SECRET` (or `MC_POLICY_SIGNING_SECRET_FILE`; at least 32 characters). Releases are refused until it's set.
+- Master Control shows the public key and its fingerprint (`GET /mc/api/policy-signing-key`, and on the console's release card). Give the public key to districts through a trusted channel. The key and its fingerprint each have two parts joined by a dot, Ed25519 then ML-DSA-65. The first part of the fingerprint names the key in the registry and in signatures.
 
 ## Acknowledgements
 
@@ -55,9 +55,9 @@ Rolling back a release creates a **new release** (kind `rollback`) for every dis
 
 ## In the district's EduOS
 
-- **Configuration:** set `MC_POLICY_PUBLIC_KEY` to Master Control's public key (base64 SPKI or PEM).
+- **Configuration:** set `MC_POLICY_PUBLIC_KEY` to Master Control's whole public key, both parts. An Ed25519 key alone (base64 SPKI or PEM) still works, but then EduOS checks only that signature.
 - **Upload and checks:** on **Data links**, the superintendent uploads a bundle file. EduOS checks, in order:
-  1. the signature, against that key (refusing altered files and other keys);
+  1. the signatures, against that key (refusing altered files and other keys, and a file with only one signature when both parts of the key are set);
   2. that it's addressed to **this** district (tenant reference = the district's ID);
   3. that its version is newer than any already received.
 - **The same file again** opens the same record.

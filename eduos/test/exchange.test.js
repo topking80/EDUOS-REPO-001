@@ -57,6 +57,14 @@ test("anything not agreed, not minimized, altered or from another key is refused
   assert.equal(reason({ hello: 1 }), "not_an_exchange_envelope");
 });
 
+test("SEC-09: once an agreement holds the producer's two-part key, a report needs both signatures", () => {
+  const pkg = envelope(minimize("enrollment_by_grade", raw, agreement.fields, 10)), old = { ...agreement, producer_public_key: keys.public.split(".")[0] };
+  const oneSignature = structuredClone(pkg); delete oneSignature.signature.pq;
+  assert.equal(checkEnvelope(oneSignature, old).ok, true, "a producer that hasn't upgraded");
+  assert.equal(checkEnvelope(pkg, old).ok, true, "a producer that upgraded before its key was replaced here");
+  assert.equal(checkEnvelope(oneSignature, agreement).reason, "missing_quantum_safe_signature");
+});
+
 test("agreement terms are signed by Master Control and only usable by the producing district, inside the agreement's window", () => {
   const mc = bundleKeys(crypto.randomBytes(24).toString("hex")), trusted = parsePublicKey(mc.public);
   const body = { format: TERMS_FORMAT, agreement_id: "xa-0123456789abcdef", producer: { node_id: "dist-1", tenant_ref: "district-1", name: "D1" }, recipient: { node_id: "sea", name: "State" },

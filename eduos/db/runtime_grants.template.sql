@@ -2194,3 +2194,14 @@ GRANT EXECUTE ON FUNCTION eduos_rtp_rules(), eduos_rtp_save_rules(text[],text[])
   eduos_rtp_family(uuid), eduos_rtp_held(uuid), eduos_rtp_step(uuid,date), eduos_rtp_lift(uuid,text,text,integer,text),
   eduos_rtp_note_link(uuid,text), eduos_open_rtp_note(text), eduos_rtp_notice_targets(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_rtp_guard(), eduos_rtp_coach_of(uuid), eduos_retention_feature_rtp_holds(jsonb) FROM eduos_app;
+
+-- 385 (TRN-06 slice 1): bus eligibility rules and decisions. The tables have no grants; these definers are the only way in.
+GRANT EXECUTE ON FUNCTION eduos_trn_elig_learner(uuid), eduos_trn_elig_rules(), eduos_trn_elig_save_rules(jsonb,text[],text[],boolean,text),
+  eduos_trn_elig_decide(uuid,text,text,text,text,numeric), eduos_trn_elig_history(uuid), eduos_trn_elig_rider_check(uuid,uuid),
+  eduos_trn_elig_unmatched(uuid), eduos_trn_elig_unmatched_counts() TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_trn_valid_limits(jsonb), eduos_trn_elig_guard(), eduos_trn_elig_manager(uuid), eduos_trn_elig_current(uuid,uuid),
+  eduos_retention_feature_trn_eligibility(jsonb) FROM eduos_app;
+
+-- 388 (TRN-06 slice 2): the learner's home address, a closed record. The table has no grants; these definers are the only way in.
+GRANT EXECUTE ON FUNCTION eduos_trn_addr_get(uuid), eduos_trn_addr_set(uuid,text,text,text,text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_trn_addr_school(uuid), eduos_trn_addr_on_leave() FROM eduos_app;

@@ -76,13 +76,19 @@ The roadmap keeps HD-06A's provider/privacy review and the existing dedicated He
 
 Defaults chosen here, open to the owner: escalation as the only route from a school to the district, and the 14-day reopen window.
 
-## HD-03 web as built
+## HD-03 as built
 
-Account → **Help requests** in the web app (`VIEWS.support` in `public/app/app.js`): a person lists their own
-requests, sends one, reads replies, answers, reopens a resolved one and closes it. The screen says it is not for
-emergencies and asks for no student, health, discipline or money details. Roles without a help desk (pupil,
-volunteer, chief of staff, athletic trainer) don't see it. Still to do: the Flutter screens, the staff queue
-screens (HD-04), and offline handling (nothing is queued; a failed send keeps the text on screen).
+Account → **Help requests** in the web app (`VIEWS.support` in `public/app/app.js`) and in the Flutter app
+(`lib/ui/screens/support_screen.dart`): a person lists their own requests, sends one, reads replies, answers,
+reopens a resolved one and closes it. The screen says it is not for emergencies and asks for no student, health,
+discipline or money details. Roles without a help desk (pupil, volunteer, chief of staff, athletic trainer) don't
+see it. A TV (view-only) session can read but not write. Nothing is queued offline: a failed send keeps the text
+on screen.
+
+Account → **Support queue** in the web app (`VIEWS.supportqueue`): the school's principal and vice principal, the
+superintendent and IT admin filter their queue, read a request, reply, set priority and assignee, move the status
+along the steps `db/380` allows, reopen with a reason, and (principals) send it to the district. Still to do: the
+Flutter queue screen.
 
 ## HD-05 slice 1 as built
 

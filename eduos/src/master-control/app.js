@@ -662,7 +662,7 @@ export function createApp({ cfg, db, providers }) {
     const k = policyKeys();
     if (!k) return { configured: false };
     const { rows: [r] } = await db.query("SELECT status FROM signing_keys WHERE fingerprint=$1", [k.fingerprint]);
-    return { configured: true, publicKey: k.public, fingerprint: k.fingerprint, status: r?.status || "unused" };
+    return { configured: true, publicKey: k.public, fingerprint: k.fullFingerprint, status: r?.status || "unused" };
   }));
 
   app.post("/mc/api/policy-releases", ...change("release_policies", "policy_release", async (req, m) => {
@@ -863,7 +863,7 @@ export function createApp({ cfg, db, providers }) {
     let key = null, consent = null;
     if (as === "producer") {
       key = parsePublicKey(typeof req.body?.publicKey === "string" ? req.body.publicKey : "");
-      if (!key) extraErrors.push("exchange_agreements: the district's EduOS exchange public key (Ed25519) is required");
+      if (!key) extraErrors.push("exchange_agreements: the district's EduOS exchange public key is required");
       consent = text(req.body?.consentReference, 200, 3) || null;
       if (ruleAt(m, "exchange.consent_reference.required", a.producer_node_id) && !consent)
         extraErrors.push("exchange_agreements: the district's rules need the consent or authorization this relies on (consentReference)");
@@ -1008,10 +1008,11 @@ export function createApp({ cfg, db, providers }) {
     if (a.status === "revoked") throw new HttpError(409, "agreement_revoked");
     if (!a.producer_approved_at) throw new HttpError(409, "producer_not_approved");
     const decision = decideAt(m, req.principal, "exchange.share", a.producer_node_id);
-    const extraErrors = key.fingerprint === a.producer_fingerprint ? ["exchange_agreements: that is the key already in use"] : [];
+    // SEC-09: the same key with its quantum-safe half added is a change; taking that half away isn't allowed.
+    const extraErrors = key.fingerprint === a.producer_fingerprint && (!key.pq || key.spki === a.producer_public_key) ? ["exchange_agreements: that is the key already in use"] : [];
     return { capability: "exchange.share", nodeId: a.producer_node_id, targetId: a.id, decision, extraErrors, next: mm => mm,
       apply: cc => cc.query("UPDATE exchange_agreements SET producer_public_key=$2, producer_fingerprint=$3, producer_key_rotated_at=now() WHERE id=$1", [a.id, key.spki, key.fingerprint]),
-      detail: { from: a.producer_fingerprint, to: key.fingerprint, reason }, result: { id: a.id, producerFingerprint: key.fingerprint } };
+      detail: { from: a.producer_fingerprint, to: key.fingerprint, quantumSafe: Boolean(key.pq), reason }, result: { id: a.id, producerFingerprint: key.fingerprint } };
   }));
 
   // Signing keys: the one in use, retired ones, revoked ones. Platform only.
@@ -1085,7 +1086,7 @@ export function createApp({ cfg, db, providers }) {
   }));
 
   registerServiceCatalog(app, { db, requireOperator, platformDecision, HttpError, id, text });
-  registerDirectory(app, { db, requireOperator, platformDecision, policyKeys });
+  registerDirectory(app, { db, requireOperator, platformDecision, signingKeysFor });
   registerGeographicDirectory(app, { db, requireOperator, platformDecision, provider: authorizedBoundaryProvider });
 
   // ---- console -------------------------------------------------------------

@@ -1,6 +1,6 @@
 # SEC-09: quantum-safe cryptography requirements and plan
 
-ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1 and 2 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
+ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1, 2, 4 and 5 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
 
 ## 1. The problem
 
@@ -137,7 +137,7 @@ Node 22 support ends on 30 April 2027 whatever happens here. Node 24 runs to 30 
 - **Older EduOS versions keep working.** They read `alg`, `keyFingerprint`, `sha256` and `value` and ignore `pq`: today's `verifyBundle` accepted a bundle with the extra field, and today's key ring read the Ed25519 half of a key pair. The database checks on these messages look only at `sha256`.
 - **A signer's public key becomes a pair,** both keys joined by a dot, in the same settings and columns as today (`MC_POLICY_PUBLIC_KEY`, an agreement's producer key). The key ring already accepts several keys, so districts can add the pair before Master Control starts using it.
 - **Removing the new signature must not help an attacker.** Once EduOS knows a signer's pair, a file from that signer without a valid `pq` part is refused (`missing_quantum_safe_signature`), never treated as an old file. Every slice has a test for this.
-- **People still compare one fingerprint** of 32 characters. For a pair it covers both keys.
+- **Fingerprints people compare cover both keys.** Master Control and exchange keys are pasted, so their fingerprint shows both parts, joined by a dot like the keys. The first part, unchanged from before, still names the key in the registry, in signatures and in `MC_POLICY_REVOKED_KEYS`: nothing already recorded or revoked changes meaning. A history file's fingerprint is read over the phone, so slice 6 gives it one 32-character number computed from both.
 
 **School nodes (slice 3).** Certificates, requests, bundles and sealed packages go to a version 2 that carries both signing keys and both sealing keys. Sealing uses a fresh X25519 key and an ML-KEM-768 encapsulation. Both shared secrets, both public keys and both exchange values go into HKDF, because NIST warns that mixing only the secrets loses protection [15]. The root key is made again offline and each node enrols again.
 
@@ -162,8 +162,8 @@ One PR each, from `main`, in this order. Migration numbers are taken when each P
 | 1. Node 24 (**built**) | Server, Master Control, nodes and CI run Node 24. `Dockerfile` digests, `package.json` engines, seven workflow entries, `AGENTS.md` and the docs that name Node 22. No crypto change | Nothing | None | Previous image |
 | 2. Flutter upgrade (**built**) | Phone, tablet and Windows apps use quantum-safe key exchange. A CI step connects the app's own HTTP client to a server that accepts nothing else | Independent | None | Previous version pin |
 | 3. School nodes | Items 1 and 12 | 1 | Wider key columns on `eden_nodes` | Nodes enrol again on the old version |
-| 4. Master Control signing | Items 2, 3 and 4, and the shared functions | 1 | Wider `signing_keys.public_key` in Master Control | Older versions ignore the new field |
-| 5. District signing | Items 5, 6 and 7 | 4 | None found | Same as 4 |
+| 4. Master Control signing (**built**) | Items 2, 3 and 4, and the shared functions | 1 | Wider `signing_keys.public_key` in Master Control | Older versions ignore the new field |
+| 5. District signing (**built**) | Items 5, 6 and 7 | 4 | None found | Same as 4 |
 | 6. History and teacher files | Items 8, 9 and 13. May split in two if the diff is large | 4 | Wider columns on `portfolio_packages` and `storage_devices` | Same as 4; new drive files need the new version |
 | 7. Passkeys and import approvals | ML-DSA passkeys accepted; item 10 | 1 | `db/337` algorithm and key-type checks | Viewers fall back to an older passkey or provider sign-in |
 | 8. Wallet record check | Item 11 | Independent | One function returns three more fields | Previous function |

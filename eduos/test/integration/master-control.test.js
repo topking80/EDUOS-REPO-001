@@ -15,6 +15,7 @@ import pg from "pg";
 import { PG_URL, ROOT, startIdp, baseEnv, run, createDatabase, freePort } from "./harness.js";
 import { verifyBundle, parsePublicKey, bundleKeys } from "../../src/federation/policy-bundle.js";
 import { verifyDirectory } from "../../src/federation/district-directory.js";
+import { verifyIntegrity } from "../../src/master-control/integrity.js";
 import { registerSigningKey } from "../../src/master-control/security.js";
 import { ENVELOPE_FORMAT, DATASETS, minimize, exchangeKeys, signEnvelope, verifyTerms } from "../../src/federation/exchange.js";
 
@@ -77,7 +78,8 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     env = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "development", MC_DATABASE_URL: mcUrl, MC_PUBLIC_ORIGIN: "http://localhost",
       MC_OIDC_ISSUER: idp.issuer, MC_OIDC_CLIENT_ID: "eduos-it", MC_OIDC_CLIENT_SECRET: "it-secret", MC_OIDC_REDIRECT_URI: "http://localhost/mc/auth/callback",
       MC_IDP_SECRET_TX: "it-secret", MC_IDP_SECRET_D1: "it-secret", MC_POLICY_SIGNING_SECRET: crypto.randomBytes(24).toString("hex"),
-      MC_METRICS_TOKEN: crypto.randomBytes(24).toString("hex") };
+      MC_METRICS_TOKEN: crypto.randomBytes(24).toString("hex"),
+      MC_RATE_LIMIT_PER_MINUTE: "600" }; // on a fast machine this suite passes the default 300 a minute
     const m = await run(["src/master-control/migrate.js"], { ...env, MC_MIGRATE_DATABASE_URL: db.ownerUrl, MC_APP_ROLE: mcRole });
     assert.equal(m.code, 0, m.out);
     const b = await run(["src/master-control/bootstrap.js", "--subject", "op", "--name", "Platform Operator", "--approval", "board-2026-01"], env);
@@ -129,14 +131,14 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const lookup=ok(await as("op")("GET","/directory/districts/6600002?releaseId="+release));
     assert.equal(lookup.record.jurisdiction,"GU");
     assert.equal((await as("op")("GET","/directory/districts?limit=101")).status,400);
-    // DIST-LINKS 03: the release as the signed file a district's superintendent uploads. One request only:
-    // this suite runs close to Master Control's per-address limit (MC_RATE_LIMIT_PER_MINUTE).
+    // DIST-LINKS 03: the release as the signed file a district's superintendent uploads.
     const fileRes=await as("op")("GET","/directory/releases/"+release+"/file");
     assert.equal(fileRes.status,200,JSON.stringify(fileRes.body));
     const checked=verifyDirectory(fileRes.body,parsePublicKey(bundleKeys(env.MC_POLICY_SIGNING_SECRET).public));
     assert.equal(checked.ok,true,checked.reason);
     assert.deepEqual(checked.body.records.map(r=>[r.nces_lea_id,r.jurisdiction]),[["0100001","AL"],["0100002","AL"],["6600002","GU"]]);
     assert.equal(checked.body.release.id,release);
+    ids.directoryRelease=release;
     const c=new pg.Client(mcUrl);await c.connect();
     try {
       assert.equal((await c.query("SELECT * FROM master_control.district_directory_agencies")).rowCount,0);
@@ -585,7 +587,13 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const next = exchangeKeys(crypto.randomBytes(24).toString("hex"));
     assert.equal((await as("tea")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: next.public, reason: "planned rotation" })).status, 403, "only the producer's sharer");
     assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: ids.xkeys.public, reason: "same key" })).status, 422);
-    ok(await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: next.public, reason: "planned yearly rotation" }));
+    const rotate = (publicKey, reason) => as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey, reason });
+    const old = next.public.split(".")[0];
+    ok(await rotate(old, "planned yearly rotation"));
+    ok(await rotate(next.public, "SEC-09: add the quantum-safe half"));
+    assert.equal((await rotate(old, "take it away again")).status, 422);
+    const oneSignature = resign(ids.xenv(), { agreement_id: ids.xconsent }, next); delete oneSignature.signature.pq;
+    assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, oneSignature)).body.error, "missing_quantum_safe_signature");
     assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, resign(ids.xenv(), { agreement_id: ids.xconsent }, ids.xkeys))).body.error, "wrong_key");
     ids.xdnew = ok(await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, resign(ids.xenv(), { agreement_id: ids.xconsent }, next)), 201).id;
     ids.xnext = next;
@@ -791,6 +799,26 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     await assert.rejects(admin.query("DELETE FROM master_control.restore_events"), /append-only/);
   });
 
+  it("SEC-09: a key registered before its quantum-safe half gains it, older bundles still check out, and a stripped one doesn't", async () => {
+    const keys = bundleKeys(env.MC_POLICY_SIGNING_SECRET);
+    const c = new pg.Client(db.adminUrl); await c.connect();
+    try {
+      await c.query("SET search_path = master_control"); await c.query("BEGIN");
+      const problems = async () => (await verifyIntegrity(c)).bundles.problems.map(p => [p.version, p.problem]);
+      const { rows: chain } = await c.query(`SELECT id, version FROM policy_bundles WHERE district_node_id=$1 ORDER BY version`, [ids.d1]);
+      assert.ok(chain.length > 2); assert.deepEqual(await problems(), []);
+      await c.query("SET LOCAL session_replication_role = replica"); // past the append-only trigger, in this rolled-back transaction only
+      const strip = b => c.query("UPDATE policy_bundles SET bundle = bundle #- '{signature,pq}' WHERE id=$1", [b.id]);
+      await strip(chain[0]);
+      assert.deepEqual(await problems(), [], "the first ones were issued before the second key");
+      await c.query("UPDATE signing_keys SET public_key=$2 WHERE fingerprint=$1", [keys.fingerprint, keys.public.split(".")[0]]);
+      assert.deepEqual(await registerSigningKey(c, keys), { rotated: false });
+      assert.equal((await c.query("SELECT public_key FROM signing_keys WHERE fingerprint=$1", [keys.fingerprint])).rows[0].public_key, keys.public);
+      await strip(chain.at(-1));
+      assert.deepEqual(await problems(), [[chain.at(-1).version, "missing_quantum_safe_signature"]], "once the chain has two signatures it keeps them");
+    } finally { await c.query("ROLLBACK").catch(() => {}); await c.end(); }
+  });
+
   it("signing keys rotate in the registry; a revoked key is never used again", async () => {
     const configured = bundleKeys(env.MC_POLICY_SIGNING_SECRET);
     let keys = ok(await as("op")("GET", "/signing-keys"));
@@ -814,7 +842,10 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal(rv.stillConfigured, true); assert.ok(rv.bundlesSigned > 0);
     const rel = await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "after revocation" });
     assert.equal(rel.status, 503); assert.equal(rel.body.error, "policy_key_revoked");
-    assert.equal((await as("op")("GET", "/policy-signing-key")).body.data.status, "revoked");
+    const list = await as("op")("GET", `/directory/releases/${ids.directoryRelease}/file`);
+    assert.deepEqual([list.status, list.body], [503, { error: "policy_key_revoked" }], "the district list file is refused too");
+    const shown = (await as("op")("GET", "/policy-signing-key")).body.data;
+    assert.deepEqual([shown.status, shown.publicKey, shown.fingerprint], ["revoked", configured.public, configured.fullFingerprint]);
     const alerts = ok(await as("op")("GET", "/security/alerts"));
     assert.ok(alerts.some(a => a.kind === "revoked_key_configured" && a.severity === "critical"));
     const check = await run(["src/master-control/security-check.js"], { ...env });

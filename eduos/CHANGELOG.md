@@ -7,6 +7,15 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Fixed
+
+- Saving notification preferences and confirming a phone number failed on every request, and text messages could not be turned on. All three work.
+- Due-work notices for school operations could not be sent to anyone but the person sending them.
+- A library borrowing policy with 0 overdue grace days, the default, was refused.
+- An enrollment inquiry naming a school outside the district, and malformed ids or dates on several routes, answer 4xx instead of 500.
+- A staff handoff is acknowledged once; acknowledging it again no longer moves the time.
+- Integration tests cover the 43 routes that still had none (`docs/ROUTE-TEST-GAPS-2026-12-07.md`).
+
 ### Added
 
 - LRN-04 lets teachers save a reviewed Lesson Studio lesson as a curriculum draft for a course they manage. The draft keeps teacher answers and citations, lists what was left out, and opens in the existing web and Flutter review workflow. Saving does not publish or assign the lesson.
@@ -71,11 +80,14 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - TRN-01: transport managers add, retire, and reorder route stops with append-only history (db/285).
 
 ### Fixed
+- FED-08: after a policy signing key is revoked, Master Control now refuses to sign the federal district list file with it too (`policy_key_revoked`), as it already did for policy bundles and exchange terms.
 - Safety incident status changes (confirm, cancel, reunification, all clear, debrief) now lock the incident row and update only from the expected status, so two taps at once cannot both succeed or send alerts twice. A second request gets `409 incident_status_changed`.
 - Private-school messages: creating a message ran its rate limiter before `requireSession`, so every caller shared one counter (60 a minute for the whole deployment). The limiter now runs after the session check. The same mistake was in two learner-transfer routes (`PUT /api/transfers/settings` and the two `release` routes), which also shared one counter; fixed too. `test/limiter-order.test.js` now also checks routes whose path is a variable and limiters written inline, which it skipped before.
 - SAFE-08: a contact check now lapses when a custody restriction expires by the school's date and midnight, not the database's UTC date (`db/279`). Before, between UTC midnight and the school's midnight the lapse and the custody block disagreed, and the SAFE-08 integration test failed in CI every night for hours after 00:00 UTC.
 
 ### Changed
+- SEC-09 slice 5: a district's exchange reports, athlete eligibility attestations, and game challenge, travelling medical card and state association messages carry an ML-DSA-65 signature beside Ed25519. Both keys come from the existing `EXCHANGE_SIGNING_SECRET`. For an existing exchange agreement, replace the key in Master Control with the two-part key on Data links. `GET /api/association/attestations` keeps its Ed25519 key and adds `signingKey.quantumSafe`.
+- SEC-09 slice 4: Master Control signs policy bundles, the federal district list and exchange terms with ML-DSA-65, a quantum-safe method, beside Ed25519. Both keys come from the existing `MC_POLICY_SIGNING_SECRET`. Existing setups keep working; once a server's `MC_POLICY_PUBLIC_KEY` holds the new two-part key, a file with only the old signature is refused. Run `npm run mc:migrate` (`db/master-control/018`). Steps: `docs/architecture/federation/fed-08-security-operations.md`.
 - SEC-09 slice 2: the phone, tablet and Windows app is built with Flutter 3.47.9 (was 3.24.5), so its connection to the server uses quantum-safe key exchange whenever the server offers it. Installed apps get this with their next update. The app now needs iOS 15 or later (was iOS 12); Android stays at 6.
 - SEC-09 slice 1: the API, Master Control, school nodes and CI run Node 24 (was Node 22, whose support ends on 30 April 2027). Node 24 has the quantum-safe signing and key-exchange methods later slices need. No signature or key changes yet. The plan is `docs/SEC-09-QUANTUM-SAFE-REQUIREMENTS.md`.
 - Audit: `docs/AUDIT-2026-12-12.md` (ENG-02): one finding fixed in #629, branch hygiene noted, and what was not checked. Docs only.
