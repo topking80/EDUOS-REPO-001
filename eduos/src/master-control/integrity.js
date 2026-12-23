@@ -20,12 +20,14 @@ export async function verifyIntegrity(db, { configuredKey = null } = {}) {
   const { rows: bundles } = await db.query("SELECT id, district_node_id, version, sha256, issued_at, bundle FROM policy_bundles ORDER BY district_node_id, version");
   const problems = [], warnings = [];
   let prev = null;
+  const hasPq = b => Boolean(b?.bundle?.signature?.pq);
   for (const b of bundles) {
     const where = { bundle: b.id, district: b.district_node_id, version: b.version };
     if (prev?.district_node_id !== b.district_node_id) prev = null;
     const fp = b.bundle?.signature?.keyFingerprint, key = keyOf.get(fp);
     if (key) {
-      const v = verifyBundle(b.bundle, key);
+      // SEC-09: bundles issued before the ML-DSA-65 key have one signature; once a district's chain has two, it keeps two.
+      const v = verifyBundle(b.bundle, hasPq(b) || hasPq(prev) ? key : { ...key, pq: null });
       if (!v.ok) problems.push({ ...where, problem: v.reason });
       else if (v.sha256 !== b.sha256) problems.push({ ...where, problem: "sha256_mismatch" });
     } else {

@@ -15,6 +15,7 @@ import pg from "pg";
 import { PG_URL, ROOT, startIdp, baseEnv, run, createDatabase, freePort } from "./harness.js";
 import { verifyBundle, parsePublicKey, bundleKeys } from "../../src/federation/policy-bundle.js";
 import { verifyDirectory } from "../../src/federation/district-directory.js";
+import { verifyIntegrity } from "../../src/master-control/integrity.js";
 import { registerSigningKey } from "../../src/master-control/security.js";
 import { ENVELOPE_FORMAT, DATASETS, minimize, exchangeKeys, signEnvelope, verifyTerms } from "../../src/federation/exchange.js";
 
@@ -791,6 +792,26 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     await assert.rejects(admin.query("DELETE FROM master_control.restore_events"), /append-only/);
   });
 
+  it("SEC-09: a key registered before its quantum-safe half gains it, older bundles still check out, and a stripped one doesn't", async () => {
+    const keys = bundleKeys(env.MC_POLICY_SIGNING_SECRET);
+    const c = new pg.Client(db.adminUrl); await c.connect();
+    try {
+      await c.query("SET search_path = master_control"); await c.query("BEGIN");
+      const problems = async () => (await verifyIntegrity(c)).bundles.problems.map(p => [p.version, p.problem]);
+      const { rows: chain } = await c.query(`SELECT id, version FROM policy_bundles WHERE district_node_id=$1 ORDER BY version`, [ids.d1]);
+      assert.ok(chain.length > 2); assert.deepEqual(await problems(), []);
+      await c.query("SET LOCAL session_replication_role = replica"); // past the append-only trigger, in this rolled-back transaction only
+      const strip = b => c.query("UPDATE policy_bundles SET bundle = bundle #- '{signature,pq}' WHERE id=$1", [b.id]);
+      await strip(chain[0]);
+      assert.deepEqual(await problems(), [], "the first ones were issued before the second key");
+      await c.query("UPDATE signing_keys SET public_key=$2 WHERE fingerprint=$1", [keys.fingerprint, keys.public.split(".")[0]]);
+      assert.deepEqual(await registerSigningKey(c, keys), { rotated: false });
+      assert.equal((await c.query("SELECT public_key FROM signing_keys WHERE fingerprint=$1", [keys.fingerprint])).rows[0].public_key, keys.public);
+      await strip(chain.at(-1));
+      assert.deepEqual(await problems(), [[chain.at(-1).version, "missing_quantum_safe_signature"]], "once the chain has two signatures it keeps them");
+    } finally { await c.query("ROLLBACK").catch(() => {}); await c.end(); }
+  });
+
   it("signing keys rotate in the registry; a revoked key is never used again", async () => {
     const configured = bundleKeys(env.MC_POLICY_SIGNING_SECRET);
     let keys = ok(await as("op")("GET", "/signing-keys"));
@@ -814,7 +835,8 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal(rv.stillConfigured, true); assert.ok(rv.bundlesSigned > 0);
     const rel = await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "after revocation" });
     assert.equal(rel.status, 503); assert.equal(rel.body.error, "policy_key_revoked");
-    assert.equal((await as("op")("GET", "/policy-signing-key")).body.data.status, "revoked");
+    const shown = (await as("op")("GET", "/policy-signing-key")).body.data;
+    assert.deepEqual([shown.status, shown.publicKey, shown.fingerprint], ["revoked", configured.public, configured.fullFingerprint]);
     const alerts = ok(await as("op")("GET", "/security/alerts"));
     assert.ok(alerts.some(a => a.kind === "revoked_key_configured" && a.severity === "critical"));
     const check = await run(["src/master-control/security-check.js"], { ...env });

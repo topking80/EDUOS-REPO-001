@@ -597,7 +597,7 @@ Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exce
 | INF-16 | Deployment rollback | Partial: procedure and schema-compatibility rehearsal; not yet exercised on a real deployment | `docs/ROLLBACK.md`, `test/integration/rollback.test.js` (`npm run rollback:rehearsal`) |
 | INF-17 | Production monitoring and service-level objectives | Partial | `eduos/monitoring/` |
 | INF-18 | Read-only source inspection and feature reconstruction tooling | Partial | Slices A–D: `eduos/tools/software-inspector/` (read-only inventory, import map, route and SQL map, feature report), `eduos/test/software-inspector.test.js`. Slice E not built. Scope: `eduos/docs/EDUOS-SOFTWARE-INSPECTOR.md` |
-| SEC-09 | Quantum-safe signatures and key exchange | Partial: plan, slice 1 (Node 24) and slice 2 (Flutter 3.47.9, quantum-safe app connection); no EduOS signature or key has changed yet | [Plan](SEC-09-QUANTUM-SAFE-REQUIREMENTS.md), `eduos/Dockerfile` |
+| SEC-09 | Quantum-safe signatures and key exchange | Partial: slices 1 (Node 24), 2 (Flutter 3.47.9, quantum-safe app connection) and 4 (Master Control signs with ML-DSA-65 beside Ed25519) | [Plan](SEC-09-QUANTUM-SAFE-REQUIREMENTS.md), `eduos/Dockerfile` |
 
 ### Definition of finished
 
