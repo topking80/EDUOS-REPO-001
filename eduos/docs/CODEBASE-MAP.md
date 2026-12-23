@@ -234,6 +234,7 @@ The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues com
 
 - **Substitute bus drivers (TRN-04).** `db/344_trn04_substitute_driver_handoff.sql` links an assigned coverage shift to a route. `src/transport-routes.js` serves the handoff, manifest and run endpoints.
 - **Bus eligibility (TRN-06 slice 1).** `db/386_trn06_eligibility_rules.sql` holds the district's rules and append-only decisions per learner and school year, behind definers; `src/transport-eligibility.js` checks the input and `src/transport-routes.js` serves `/api/transport/eligibility/*` and the warning or refusal at rider assignment.
+- **Bus eligibility home address (TRN-06 slice 2).** `db/388_trn06_home_addresses.sql` holds one closed home address per learner behind definers (the guardian, the school's principal or vice principal, the superintendent); `src/transport-eligibility.js` checks it and `src/transport-routes.js` serves `/api/transport/eligibility/students/:studentId/home-address`. A change of school or records deletion removes it; the records export leaves it out.
 
 The database itself enforces who sees which rows, so a bug in a route can't leak another district's data.
 The migrations in `db/` run in number order, from `001_initial.sql` upward.

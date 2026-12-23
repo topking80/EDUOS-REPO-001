@@ -52,3 +52,57 @@ it("HD-03: a new request sends the four fields the API accepts, trimmed", async 
   await r.all.find(n => n.tag === "form").attrs.onsubmit({ preventDefault() {} });
   assert.deepEqual(r.sent, [["/api/support/requests", { category: "technical", impact: "blocked", subject: "Projector", description: "Blank" }]]);
 });
+
+const queue = async ({ role = "principal", schoolId = "s1", status = "new", queueId = "q1", escalatedAt = null } = {}) => {
+  const asked = [], sent = [];
+  const h = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids: kids.flat(Infinity), value: "", addEventListener() {} });
+  const request = { id: "q1", reference: "HD-2", category: "technical", impact: "blocked", subject: "Projector", status, priority: null,
+    assigneeUserId: null, escalatedAt, requesterName: "Jordan", createdAt: "2026-12-23T12:00:00Z", description: "Blank",
+    assignees: [{ userId: "u2", name: "Pat" }], replies: [] };
+  const VIEWS = { me: () => "account" };
+  runInNewContext(source, { VIEWS, state: { me: { role, schoolId }, queueId },
+    api: { get: async path => { asked.push(path); return { data: queueId ? request : [request] }; }, post: async (path, body) => { sent.push([path, JSON.parse(JSON.stringify(body))]); } },
+    h, chip: (tone, label) => h("chip", {}, label), empty: text => h("p", {}, text), back: () => h("button"), ask: async () => true, toast: () => {},
+    openView: () => {}, tabsFor: () => [], fmtDay: String, fmtTime: String, encodeURIComponent });
+  const view = await VIEWS.supportqueue();
+  const all = [];
+  const walk = node => { if (node && typeof node === "object") { all.push(node); (node.kids || []).forEach(walk); } };
+  if (Array.isArray(view)) view.forEach(walk);
+  const field = id => all.find(n => n.attrs.id === `queue-${id}`);
+  const button = label => all.find(n => n.tag === "button" && n.kids.includes(label));
+  const save = () => all.filter(n => n.tag === "form").at(-1).attrs.onsubmit({ preventDefault() {} });
+  return { view, asked, sent, field, button, save };
+};
+
+it("HD-04: only queue staff get the queue", async () => {
+  for (const [role, schoolId] of [["teacher", "s1"], ["parent", "s1"], ["principal", null]]) {
+    const r = await queue({ role, schoolId });
+    assert.equal(r.view, "account", role);
+    assert.deepEqual(r.asked, [], role);
+  }
+});
+
+it("HD-04: offers the database's next steps and sends only what changed", async () => {
+  const r = await queue();
+  assert.deepEqual(r.field("status").kids.map(o => o.attrs.value), ["", "triaged"]);
+  r.field("status").value = "triaged";
+  r.field("priority").value = "high";
+  r.save();
+  assert.deepEqual(r.sent, [["/api/support/queue/q1", { status: "triaged", priority: "high" }]]);
+  const closed = await queue({ status: "closed" });
+  assert.equal(closed.field("status"), undefined);
+  assert.equal(closed.field("reply"), undefined);
+});
+
+it("HD-04: reopening needs a reason; only a principal can send a request to the district", async () => {
+  const r = await queue({ status: "resolved" });
+  r.field("status").value = "in_progress";
+  r.save();
+  assert.deepEqual(r.sent, []);
+  r.field("reason").value = " Came back ";
+  r.save();
+  assert.deepEqual(r.sent, [["/api/support/queue/q1", { status: "in_progress", reason: "Came back" }]]);
+  assert.ok(r.button("Send to the district"));
+  assert.equal((await queue({ escalatedAt: "2026-12-23T12:00:00Z" })).button("Send to the district"), undefined);
+  assert.equal((await queue({ role: "superintendent", schoolId: null })).button("Send to the district"), undefined);
+});
