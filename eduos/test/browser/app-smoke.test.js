@@ -3011,6 +3011,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const sentCount = async n => { for (let i = 0; i < 50 && saSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="State associations"]')`;
+    // Each successful write reloads the panel asynchronously. Waiting for a
+    // pre-existing input or button alone can interact with the old DOM.
+    const markRefresh = () => page.eval(`document.getElementById("sa-name").dataset.stale = "1"`);
+    const waitRefresh = async action => assert.ok(await waitFor(`!!document.getElementById("sa-name") && !document.getElementById("sa-name").dataset.stale`),
+      `superintendent: association panel did not refresh after ${action}`);
     const vouchLabel = "Vouch for Florida High School Athletic Association (FHSAA), Florida";
     const linkLabel = "Link Arkansas Activities Association (AAA), Arkansas", unlinkLabel = "Unlink University Interscholastic League (UIL), Texas";
     ath14sa = true; saSent = [];
@@ -3027,14 +3032,18 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${vouchLabel}"]`)})?.click()`);
       if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("superintendent: vouching asks for no confirmation");
       await axeScan(page, "superintendent: vouch confirmation", a11y);
+      await markRefresh();
       await page.eval(`document.querySelector("dialog[open] button[type=submit]")?.click()`);
       await sentCount(1);
+      await waitRefresh("vouch");
       if (JSON.stringify(saSent[0]) !== JSON.stringify({ path: "/api/district/associations/sa1/vouch" })) failures.push(`superintendent vouch: ${JSON.stringify(saSent[0])}`);
       await waitFor(`!!document.getElementById("sa-name")`);
+      await markRefresh();
       await page.eval(`(() => { for (const [id, v] of [["sa-name", "Texas Association of Private and Parochial Schools"], ["sa-short", "TAPPS"], ["sa-state", "TX"], ["sa-website", "https://www.tapps.biz"],
         ["sa-staff", "https://www.tapps.biz/staff"], ["sa-sports", "Football, Soccer ,"], ["sa-admin-name", "Pat Director"], ["sa-admin-email", "Pat@TAPPS.test"]]) document.getElementById(id).value = v;
         document.getElementById("sa-name").form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(2);
+      await waitRefresh("propose");
       if (JSON.stringify(saSent[1]) !== JSON.stringify({ path: "/api/district/associations", name: "Texas Association of Private and Parochial Schools", shortName: "TAPPS", state: "TX",
         website: "https://www.tapps.biz", staffPageUrl: "https://www.tapps.biz/staff", sports: ["Football", "Soccer"], firstAdminName: "Pat Director", firstAdminEmail: "pat@tapps.test" }))
         failures.push(`superintendent propose: ${JSON.stringify(saSent[1])}`);
@@ -3047,8 +3056,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${linkLabel}"]`)})?.click()`);
       if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("superintendent: linking asks for no confirmation");
       await axeScan(page, "superintendent: link confirmation", a11y);
+      await markRefresh();
       await page.eval(`document.querySelector("dialog[open] button[type=submit]")?.click()`);
       await sentCount(3);
+      await waitRefresh("link");
       if (JSON.stringify(saSent[2]) !== JSON.stringify({ path: "/api/district/association-links", associationId: "sa4" })) failures.push(`superintendent link: ${JSON.stringify(saSent[2])}`);
       await waitFor(`!!document.querySelector(${jsLiteral(`button[aria-label="${unlinkLabel}"]`)})`);
       await page.eval(`document.querySelector(${jsLiteral(`button[aria-label="${unlinkLabel}"]`)})?.click()`);
