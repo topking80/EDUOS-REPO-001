@@ -105,7 +105,7 @@ class CoachTeamsScreen extends StatelessWidget {
           ),
         if (str(t['kind']) == 'sport')
           OutlinedButton.icon(
-            onPressed: () => ActivityPhysicalsScreen.open(context, activityId: str(t['id']), title: str(t['title'])),
+            onPressed: () => ActivityPhysicalsScreen.open(context, activityId: str(t['id']), title: str(t['title']), coach: true),
             icon: const Icon(Icons.health_and_safety_outlined),
             label: const Text('Physicals'),
           ),
