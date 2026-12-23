@@ -1086,7 +1086,7 @@ export function createApp({ cfg, db, providers }) {
   }));
 
   registerServiceCatalog(app, { db, requireOperator, platformDecision, HttpError, id, text });
-  registerDirectory(app, { db, requireOperator, platformDecision, policyKeys });
+  registerDirectory(app, { db, requireOperator, platformDecision, signingKeysFor });
   registerGeographicDirectory(app, { db, requireOperator, platformDecision, provider: authorizedBoundaryProvider });
 
   // ---- console -------------------------------------------------------------
