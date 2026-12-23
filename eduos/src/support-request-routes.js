@@ -78,11 +78,12 @@ export function registerSupportRequestRoutes(app) {
   };
   const replies = (c, id, userId) => rows(c, `SELECT p.id, p.body, p.author_user_id=$2 AS mine, p.created_at AS "createdAt",
     (SELECT display_name FROM users WHERE id=p.author_user_id) AS "authorName" FROM support_request_replies p WHERE p.request_id=$1 ORDER BY p.created_at`, [id, userId]);
-  const replyRoute = (path, gate, lock, tell) => app.post(path, requireSession, limit, requireCsrf, gate, (req, res, next) => {
+  // Each route is registered with its path spelled out, so test/flutter-api-links.test.js sees it.
+  const reply = (lock, tell) => (req, res, next) => {
     const body = text(req.body?.body, 4000);
     if (!keysOnly(req.body, ["body"]) || !body) return res.status(400).json({ error: "invalid_reply" });
     return handle(201, async c => { const r = await lock(c, req); const made = await addReply(c, req, body); await tell(c, req, r); return made; })(req, res, next);
-  });
+  };
 
   // Who can work a request: the school's leads, and the district for its own or an escalated one.
   const workers = (c, districtId, schoolId, escalated) => rows(c, `SELECT DISTINCT u.id AS "userId", u.display_name AS name
@@ -139,9 +140,9 @@ export function registerSupportRequestRoutes(app) {
   }));
 
   // Answering a question puts the request back in progress.
-  replyRoute("/api/support/requests/:id/replies", adult, (c, req) =>
+  app.post("/api/support/requests/:id/replies", requireSession, limit, requireCsrf, adult, reply((c, req) =>
     touch(c, req.actor, req.params.id, "CASE WHEN status='waiting_on_requester' THEN 'in_progress' ELSE status END"),
-    (c, req) => notifyStaff(c, req.actor, req.params.id));
+    (c, req) => notifyStaff(c, req.actor, req.params.id)));
 
   app.post("/api/support/requests/:id/close", requireSession, limit, requireCsrf, adult, handle(200, async (c, req) => {
     const closed = await touch(c, req.actor, req.params.id, "'closed'");
@@ -213,9 +214,9 @@ export function registerSupportRequestRoutes(app) {
     })(req, res, next);
   });
 
-  replyRoute("/api/support/queue/:id/replies", staff, async (c, req) => {
+  app.post("/api/support/queue/:id/replies", requireSession, limit, requireCsrf, staff, reply(async (c, req) => {
     const found = await open(c, req.params.id);
     await c.query("UPDATE support_requests SET updated_at=clock_timestamp() WHERE id=$1", [req.params.id]);
     return found;
-  }, (c, req, r) => notify(c, req.actor, r.schoolId, r.id, [r.requesterUserId], UPDATE));
+  }, (c, req, r) => notify(c, req.actor, r.schoolId, r.id, [r.requesterUserId], UPDATE)));
 }
