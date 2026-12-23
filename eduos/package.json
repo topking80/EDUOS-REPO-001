@@ -12,6 +12,7 @@
     "test": "node --test",
     "db:migrate": "node src/migrate.js",
     "db:restore-drill": "node scripts/restore-drill.js",
+    "rollback:rehearsal": "node --test test/integration/rollback.test.js",
     "db:retention": "node src/retention.js",
     "history:preserve": "node src/history-preservation.js",
     "donations:charge": "node src/donation-schedules.js",

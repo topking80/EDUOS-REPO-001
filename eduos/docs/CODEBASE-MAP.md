@@ -216,7 +216,8 @@ uploads it; every state's Select a District screen lists and searches that state
 the list published as https.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, the synthetic
-[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), retention,
+[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), the [rollback rehearsal](ROLLBACK.md)
+(`test/integration/rollback.test.js`, skipped unless given the previous release's commit), retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
 The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from

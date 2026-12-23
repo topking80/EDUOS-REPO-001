@@ -78,9 +78,9 @@ export function baseEnv(extra = {}) {
   };
 }
 
-export function run(args, env) {
+export function run(args, env, cwd = ROOT) {
   return new Promise(resolve => {
-    const child = spawn(process.execPath, args, { cwd: ROOT, env });
+    const child = spawn(process.execPath, args, { cwd, env });
     let out = ""; child.stdout.on("data", d => out += d); child.stderr.on("data", d => out += d);
     child.on("exit", code => resolve({ code, out }));
   });
@@ -143,8 +143,8 @@ export async function freePort() {
   const { port } = s.address(); await new Promise(r => s.close(r)); return port;
 }
 
-export async function startServer(env) {
-  const child = spawn(process.execPath, ["src/server.js"], { cwd: ROOT, env: { ...env, PORT: String(await freePort()) } });
+export async function startServer(env, cwd = ROOT) {
+  const child = spawn(process.execPath, ["src/server.js"], { cwd, env: { ...env, PORT: String(await freePort()) } });
   let out = "";
   const port = await new Promise((resolve, reject) => {
     const onData = d => { out += d; const m = /listening on (\d+)/.exec(out); if (m) resolve(Number(m[1])); };
