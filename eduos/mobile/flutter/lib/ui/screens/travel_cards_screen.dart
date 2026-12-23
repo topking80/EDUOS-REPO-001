@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'activity_ops_screens.dart' show PhysicalTeamsSection;
 
 /// ATH-14 part C (db/349): the athletic trainer's traveling-team medical cards.
 /// For each game the host school's athletic director assigned them to, the
@@ -15,7 +16,8 @@ import '../widgets.dart';
 /// Below them, "Our athletes": the shared action cards of athletes on the
 /// trainer's own school's active sports rosters, the same four fields (GET
 /// /api/athletics/medical-cards/home, db/353; logged). Sending their own team's
-/// cards stays on the web. Nothing is cached on the
+/// cards stays on the web. Last, the trainer's school's sports teams, each
+/// opening its physicals and return-to-play holds (ATH-07 slice 5). Nothing is cached on the
 /// device, and marking treated needs the server: it is never queued offline.
 class TravelCardsScreen extends StatefulWidget {
   const TravelCardsScreen({super.key});
@@ -118,6 +120,7 @@ class _TravelCardsScreenState extends State<TravelCardsScreen> {
                 if (c['whoToCall'] != null) Text('Who to call: ${str(c['whoToCall'])}'),
               ],
             ]),
+            const PhysicalTeamsSection(), // ATH-07 slice 5
           ]),
         );
       },
