@@ -5,6 +5,7 @@
 // here is stored; the route computes it on each read and audits the view.
 // ATH-07 slice 1: the latest physical clearance (dates only) counts too, by
 // the district's physical rule: block (not eligible), warn or off.
+// ATH-07 slice 4: so does an open return-to-play hold, as a flag only.
 import { courseGrade, effectiveAttempt } from "./gradebook.js";
 
 export const RULES = {
@@ -51,7 +52,8 @@ function coursePercent(course, now) {
  * One learner -> {status: eligible|not_eligible|not_enough_records, reasons:[...], warnings:[...]}.
  * A missing or expired physical is a reason under "block" (not eligible even
  * without enough records) and a warning under "warn"; one expiring within 30
- * days is a warning under either; "off" ignores it. `today` is the school's day.
+ * days is a warning under either; "off" ignores it. An open return-to-play hold
+ * (`held`) is "Not medically cleared" under the same rule. `today` is the school's day.
  */
 export function evaluateStudent(st, policy, now = new Date(), today = ymd(now)) {
   const reasons = [], warnings = [];
@@ -60,6 +62,8 @@ export function evaluateStudent(st, policy, now = new Date(), today = ymd(now)) 
     const p = physicalCheck(st.physical, today);
     if (p.state === "expiring" || (rule === "warn" && p.state !== "current")) warnings.push({ rule: "physical", text: p.text });
     else if (p.state !== "current") reasons.push({ rule: "physical", text: p.text });
+    // ATH-07 slice 4: an open return-to-play hold, in the same words for every reason.
+    if (st.held) (rule === "warn" ? warnings : reasons).push({ rule: "physical", text: "Not medically cleared" });
   }
   const att = st.attendance || {};
   const records = Number(att.records || 0);

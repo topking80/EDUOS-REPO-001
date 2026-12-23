@@ -287,6 +287,21 @@ describe("ATH-14 state-overseen games and the association roster", { skip, concu
     assert.equal((await ok(overseen("elig-a")))[0].rosters.find(r => r.school === "S1").athletes[0].eligible, true);
   });
 
+  it("ATH-07D: an open return-to-play hold reaches the association only as eligible false, with no reason or word about it", async () => {
+    const { rows: [hold] } = await admin.query("INSERT INTO ho_rtp_holds(district_id,school_id,student_id,reason,placed_by) VALUES ($1,$2,$3,'injury',$4) RETURNING id",
+      [ID.d1, ID.s1, ID.alice, uid("p1")]);
+    assert.deepEqual(await ok(send("ad1", awayGame)), { sent: 2 });
+    const [g] = await ok(overseen("elig-a"));
+    assert.deepEqual(g.rosters.find(r => r.school === "S1").athletes,
+      [{ name: "Alice A", school: "S1", grade: "3", eligible: false }, { name: "Bob B", school: "S1", grade: "3", eligible: false }]);
+    for (const r of g.rosters) for (const a of r.athletes) assert.deepEqual(Object.keys(a).sort(), ATHLETE_KEYS);
+    const stored = JSON.stringify((await admin.query("SELECT athletes, envelope FROM state_association_rosters")).rows);
+    for (const text of [JSON.stringify(g), stored]) assert.doesNotMatch(text, /concuss|injur|illness|hold|clear|reason|medical/i);
+    await admin.query("DELETE FROM ho_rtp_holds WHERE id=$1", [hold.id]);
+    assert.deepEqual(await ok(send("ad1", awayGame)), { sent: 2 });
+    assert.equal((await ok(overseen("elig-a")))[0].rosters.find(r => r.school === "S1").athletes[0].eligible, true);
+  });
+
   it("no association function returns any other district row, and the runtime role reaches no table", async () => {
     const text = JSON.stringify([await ok(overseen("exec-a")), await ok(as("ad2")("GET", `${games}/${hostGame}/oversight`)), await ok(as("supt2")("GET", links))]);
     for (const x of [ID.d1, ID.d2, ID.s1, ID.sd2, ID.alice, ID.bob, ID.xavier, hostGame, awayGame, uid("ad1"), uid("supt1"), "TAPPS"])
