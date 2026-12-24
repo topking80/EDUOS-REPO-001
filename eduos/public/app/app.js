@@ -1842,6 +1842,8 @@ VIEWS.staffing = async () => {
   const cePanels = await continuingEducationPanels();
   const facilityPanels = ["principal", "superintendent", "it_admin"].includes(state.me?.role) ? [...await facilityPlanningPanels(), ...await facilityPartsPanels()] : [];
   const supplyCard = await supplyRequestsCard();
+  // LIB-01: a teacher has no Library tab, so their library requests sit beside their supply requests.
+  const libraryCard = state.me?.role === "teacher" ? await libraryRequestsCard(null) : null;
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
   const reason = h("select", {}, ...[["personal","Personal"],["professional_development","Professional development"],["other","Other"]].map(([v,l]) => h("option", { value:v }, l)));
@@ -1879,6 +1881,7 @@ VIEWS.staffing = async () => {
     h("section", {class:"card"}, h("h2", {}, "Upcoming shifts"),
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
     supplyCard,
+    libraryCard,
     checklistPanel,
     credentialPanel,
     ...cePanels,
@@ -13247,7 +13250,7 @@ async function libraryHoldCards(canCirculate, inventory, refresh) {
     h("section", { class: "card", "aria-label": "Holds" }, h("h3", {}, "Holds"),
       h("p", { class: "muted small" }, "A student waiting for a book that's out. When it comes back, mark it ready, then picked up."),
       holds.length ? h("ul", { class: "list" }, holds.slice(0, 100).map(holdRow)) : empty("No one is waiting for a book."),
-      canCirculate ? h("details", {}, h("summary", {}, "Place a hold"), place) : null),
+      canCirculate ? h("details", {}, h("summary", { class: "tap" }, "Place a hold"), place) : null),
     h("section", { class: "card", "aria-label": "Overdue books" }, h("h3", {}, "Overdue books"),
       late.length ? h("ul", { class: "list" }, late.slice(0, 100).map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"),
         h("span", { class: "muted small" }, `${l.barcode || l.isbn || "No barcode"} · Due ${fmtDay(l.due_at)}`)), chip("absent", "Overdue")))) : empty("No overdue books."),
@@ -13329,6 +13332,237 @@ async function familyReadingCards() {
   return Promise.all(list.map(s => readingLogCard(s, pupil ? { title: "Books I've read", canRecord: true, canRemove: r => r.recorded_by === state.me.userId }
     : { title: `Books ${s.display_name} has read` })));
 }
+// LIB-01: the library services that had an API and no screen. Catalogue import and request decisions are for the
+// managers in library-routes.js (superintendent, IT admin, principal); a teacher asks and follows their own requests;
+// the borrowing rules are set by library-circulation-routes.js's managers (those three and the librarian), who also
+// read library intelligence. A card stays away when its read fails, so a role the route refuses sees nothing.
+// The forms check their own fields (novalidate), so each refusal is said in words and a hidden field never blocks a send.
+const LIB_MANAGERS = ["superintendent", "it_admin", "principal"], LIB_DESK = [...LIB_MANAGERS, "librarian"];
+const LIB_ERRORS = { invalid_catalogue_import: "The file couldn't be imported. Check it has a Title column and 5,000 books or fewer.",
+  school_outside_district: "That school isn't in your district.", library_manager_required: "Only the principal or the district can do this.",
+  library_access_forbidden: "Your role can't do this.", invalid_library_request: "Say what's needed and a quantity from 1 to 10,000.",
+  school_scope_denied: "That's another school's. You can work only on your own school's.", invalid_transfer_schools: "Choose two different schools to move copies between.",
+  transfer_school_outside_district: "Both schools must be in your district.", invalid_request_status: "That change isn't possible.",
+  library_request_not_found: "That request is gone. The list is up to date now.", invalid_library_policy: "Each number must be a whole number in the range shown.",
+  school_id_required: "Choose a school first.", too_big: "The file is too big to send at once. Split it into files of about 1,000 books and import each one." };
+const libErr = (e, fallback) => e?.status === 413 ? LIB_ERRORS.too_big : LIB_ERRORS[e?.body?.error] || fallback;
+// District roles have no school of their own: they choose one for each write, as on Staffing.
+const libSchools = async () => staffDistrict() ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : null;
+const libSelect = (id, label, schools) => {
+  const sel = h("select", { id, required: true }, h("option", { value: "" }, "Choose a school"), schools.map(x => h("option", { value: x.id }, x.name)));
+  return { sel, node: h("div", { class: "stack" }, h("label", { for: id }, label), sel) };
+};
+// A catalogue file the manager uploads, read in the browser (RFC 4180 quoting) and previewed before it's sent.
+// Columns are matched by name; any other column stays on the device.
+const LIB_CSV = { title: "title", author: "creator", creator: "creator", isbn: "isbn", barcode: "barcode", publisher: "publisher", subject: "subject",
+  callnumber: "callNumber", year: "publicationYear", publicationyear: "publicationYear", copies: "copyCount", copycount: "copyCount",
+  available: "availableCount", availablecount: "availableCount", recordid: "recordId" };
+// shortcut: the route reads the API's default 256 KB JSON body (JSON_BODY_LIMIT), about 1,500 books, under its own 5,000;
+// a bigger file is refused here in plain words. Move the route to the bulk parser when districts need bigger files.
+const LIB_IMPORT_MAX = 5000, LIB_IMPORT_BYTES = 250000;
+function libCsv(text) {
+  const out = []; let row = [], cell = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c !== '"') cell += c; else if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+    else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); out.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); out.push(row); }
+  return out.filter(r => r.some(x => x.trim()));
+}
+function libCatalogueRecords(text) {
+  const [head = [], ...lines] = libCsv(text.replace(/^\uFEFF/, ""));
+  const keys = head.map(x => LIB_CSV[x.toLowerCase().replace(/[^a-z]/g, "")] || null);
+  if (!keys.includes("title")) return { error: "The file needs a Title column in its first row." };
+  return { records: lines.map(cells => Object.fromEntries(keys.flatMap((k, i) => k && cells[i]?.trim() ? [[k, cells[i].trim()]] : []))) };
+}
+function libraryImportCard(schools) {
+  const err = h("p", { class: "notice", role: "alert", hidden: true }), result = h("p", { role: "status" }), preview = h("div", {});
+  const source = h("input", { id: "lib-imp-source", required: true, maxlength: 120, autocomplete: "off" });
+  const pick = schools ? libSelect("lib-imp-school", "School", schools) : null;
+  const send = h("button", { class: "btn primary", type: "submit" }, "Import");
+  let records = null, named = "";
+  const stop = (msg, el) => { err.hidden = false; err.textContent = msg; el?.focus(); };
+  const file = h("input", { id: "lib-imp-file", type: "file", accept: ".csv,text/csv", required: true, onchange: async () => {
+    err.hidden = true; result.textContent = ""; records = null; preview.replaceChildren(); send.textContent = "Import";
+    const f = file.files?.[0]; if (!f) return;
+    // Named after the file unless the person typed a name of their own.
+    if (!source.value.trim() || source.value === named) source.value = named = f.name.replace(/\.[^.]*$/, "").slice(0, 120);
+    let parsed; try { parsed = libCatalogueRecords(await f.text()); } catch { return stop("That file couldn't be read. Save it as CSV and try again.", file); }
+    if (parsed.error) return stop(parsed.error, file);
+    if (!parsed.records.length) return stop("The file has no books under its first row.", file);
+    if (parsed.records.length > LIB_IMPORT_MAX) return stop(`The file has ${parsed.records.length} books. Import ${LIB_IMPORT_MAX.toLocaleString()} or fewer at a time.`, file);
+    records = parsed.records;
+    // The API skips a book with no title, or a title over 300 characters.
+    const skip = records.filter(r => !r.title || r.title.length > 300).length, shown = records.slice(0, 10);
+    send.textContent = `Import ${records.length} ${records.length === 1 ? "book" : "books"}`;
+    preview.replaceChildren(h("p", {}, `${records.length} ${records.length === 1 ? "book" : "books"} in the file${skip ? `. ${skip} without a usable title will be skipped` : ""}. A book with a barcode this school already has is updated.`),
+      h("div", { class: "tablewrap", role: "region", "aria-label": "Catalogue preview", tabindex: 0 },
+        h("table", {}, h("caption", { class: "sr" }, `The first ${shown.length} of ${records.length} books in the file`),
+          h("thead", {}, h("tr", {}, ["Title", "Author", "ISBN", "Barcode", "Copies"].map(x => h("th", { scope: "col" }, x)))),
+          h("tbody", {}, shown.map(r => h("tr", {}, h("th", { scope: "row" }, r.title || "No title: skipped"),
+            h("td", {}, r.creator || ""), h("td", {}, r.isbn || ""), h("td", {}, r.barcode || ""), h("td", {}, r.copyCount || "1")))))));
+  } });
+  return h("section", { class: "card", "aria-label": "Import a catalogue" }, h("h3", {}, "Import a catalogue"),
+    h("p", { class: "muted small" }, "Upload a CSV file exported from your catalogue. The first row names the columns: Title, and any of Author, ISBN, Barcode, Publisher, Subject, Call number, Year, Copies, Available and Record ID. Other columns stay on your device."),
+    h("form", { class: "stack", novalidate: true, onsubmit: async e => { e.preventDefault();
+      if (send.disabled) return;
+      err.hidden = true;
+      if (!records) return stop("Choose a CSV file first.", file);
+      const sourceName = source.value.trim();
+      if (!sourceName) return stop("Name where the file came from.", source);
+      if (pick && !pick.sel.value) return stop("Choose the school whose catalogue it is.", pick.sel);
+      const body = { sourceName, sourceType: "csv", records, ...(pick ? { schoolId: pick.sel.value } : {}) };
+      if (new TextEncoder().encode(JSON.stringify(body)).length > LIB_IMPORT_BYTES) return stop(LIB_ERRORS.too_big, file);
+      send.disabled = true;
+      try {
+        const r = (await api.post("/api/library/catalogues/import", body)).data;
+        records = null; file.value = ""; preview.replaceChildren(); send.textContent = "Import";
+        result.textContent = `Imported from ${sourceName}: ${r.accepted} ${r.accepted === 1 ? "book" : "books"} added or updated${r.skipped ? `, ${r.skipped} skipped for want of a title` : ""}.`;
+        toast("Catalogue imported.");
+      } catch (ex) { stop(libErr(ex, "Couldn't import the file. Try again."), file); }
+      finally { send.disabled = false; }
+    } }, pick?.node, h("label", { for: "lib-imp-file" }, "Catalogue file (CSV)"), file, h("label", { for: "lib-imp-source" }, "Where it came from"), source, err, preview, send),
+    result);
+}
+// Library requests: buy, repair, withdraw, review, or (for the district, who can see every school) move copies between schools.
+const LIB_REQ_TYPE = { purchase: "Buy copies", repair: "Repair", withdrawal: "Withdraw from the collection", review: "Review", transfer: "Move copies between schools" };
+const LIB_REQ_STATUS = { open: ["expected", "Waiting for a decision"], approved: ["present", "Approved"], in_transit: ["expected", "On the way"],
+  completed: ["present", "Done"], declined: ["absent", "Declined"], cancelled: ["absent", "Cancelled"] };
+async function libraryRequestsCard(schools) {
+  const me = state.me, decides = LIB_MANAGERS.includes(me.role);
+  if (!decides && me.role !== "teacher") return null;
+  const card = h("section", { class: "card", "aria-label": "Library requests" });
+  const chipOf = s => { const [tone, label] = LIB_REQ_STATUS[s] || ["expected", s]; return chip(tone, label); };
+  const line = r => [LIB_REQ_TYPE[r.request_type] || r.request_type,
+    r.request_type === "transfer" ? `From ${r.from_school_name || "a school"} to ${r.to_school_name || "a school"}` : schools ? r.school_name : null,
+    r.requested_by === me.userId ? "You asked" : null, `Asked ${fmtDay(r.created_at)}`].filter(Boolean).join(" · ");
+  const step = async (r, status, done) => {
+    try { await api.post(`/api/library/requests/${encodeURIComponent(r.id)}/status`, { status }); await draw(done); }
+    catch (e) { toast(libErr(e, "Couldn't save. Try again.")); if (e?.status === 404) await draw(); }
+  };
+  const go1 = (r, status, label, done, primary) => h("button", { class: `btn small${primary ? " primary" : ""}`, type: "button", "aria-label": `${label}: ${r.title}`, onclick: () => step(r, status, done) }, label);
+  const sure = (r, status, label, text, done) => h("button", { class: "btn small secondary", type: "button", "aria-label": `${label}: ${r.title}`, onclick: async () => {
+    if (await ask({ title: `${label}: ${r.title}?`, text, confirm: label, cancel: "Keep it", danger: true })) await step(r, status, done); } }, label);
+  const actions = r => (r.status === "open" ? [go1(r, "approved", "Approve", "Request approved.", true), sure(r, "declined", "Decline", "The person who asked sees it as declined.", "Request declined.")]
+    : r.status === "approved" ? [r.request_type === "transfer" ? go1(r, "in_transit", "Mark on the way", "Marked on the way.") : null, go1(r, "completed", "Mark done", "Marked done."),
+      sure(r, "cancelled", "Cancel", "It stays on the list as cancelled.", "Request cancelled.")]
+    : r.status === "in_transit" ? [go1(r, "completed", "Mark done", "Marked done.")] : []).filter(Boolean);
+  const row = (r, act) => h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, `${r.title} · ${r.quantity}`), chipOf(r.status)),
+    h("p", { class: "small muted" }, line(r)), r.note ? h("p", { class: "small" }, `Note: ${r.note}`) : null,
+    act && actions(r).length ? h("div", { class: "btns" }, actions(r)) : null);
+  const list = (items, act, none) => items.length ? h("ul", { class: "list" }, items.map(r => row(r, act))) : empty(none);
+  const form = () => {
+    const err = h("p", { class: "notice", role: "alert", hidden: true });
+    const type = h("select", { id: "lib-req-type", required: true }, Object.entries(LIB_REQ_TYPE).filter(([k]) => k !== "transfer" || schools?.length > 1).map(([v, l]) => h("option", { value: v }, l)));
+    const title = h("input", { id: "lib-req-title", required: true, maxlength: 300, autocomplete: "off" });
+    const qty = h("input", { id: "lib-req-qty", type: "number", required: true, min: 1, max: 10000, step: 1, inputmode: "numeric", value: "1" });
+    const note = h("textarea", { id: "lib-req-note", maxlength: 1000, rows: 2 });
+    const school = schools ? libSelect("lib-req-school", "School it's for", schools) : null;
+    const from = schools ? libSelect("lib-req-from", "Move from", schools) : null, to = schools ? libSelect("lib-req-to", "Move to", schools) : null;
+    const moving = schools ? h("div", { class: "stack", hidden: true }, from.node, to.node) : null;
+    // A move is for the school that receives the copies.
+    type.addEventListener("change", () => { if (moving) { moving.hidden = type.value !== "transfer"; school.node.hidden = !moving.hidden; } });
+    const send = h("button", { class: "btn primary", type: "submit" }, "Send request");
+    const stop = (msg, el) => { err.hidden = false; err.textContent = msg; el.focus(); };
+    return [h("h4", {}, "Ask the library"), h("p", { class: "small muted" }, "Don't name a student: this is a request for books, not a record."),
+      h("form", { class: "stack", novalidate: true, onsubmit: async e => { e.preventDefault();
+        if (send.disabled) return;
+        err.hidden = true;
+        const t = title.value.trim(), quantity = Number(qty.value), move = type.value === "transfer";
+        if (!t) return stop("Say which book or books.", title);
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) return stop("The quantity must be a whole number from 1 to 10,000.", qty);
+        if (move && (!from.sel.value || !to.sel.value || from.sel.value === to.sel.value)) return stop(LIB_ERRORS.invalid_transfer_schools, from.sel.value ? to.sel : from.sel);
+        if (school && !move && !school.sel.value) return stop("Choose the school it's for.", school.sel);
+        const body = { requestType: type.value, title: t, quantity, ...(note.value.trim() ? { note: note.value.trim() } : {}),
+          ...(move ? { schoolId: to.sel.value, fromSchoolId: from.sel.value, toSchoolId: to.sel.value } : school ? { schoolId: school.sel.value } : {}) };
+        send.disabled = true;
+        try { await api.post("/api/library/requests", body); await draw("Request sent."); }
+        catch (ex) { stop(libErr(ex, "Couldn't send the request. Try again."), title); }
+        finally { send.disabled = false; }
+      } }, h("label", { for: "lib-req-type" }, "What's needed"), type, h("label", { for: "lib-req-title" }, "Book or books"), title,
+        h("label", { for: "lib-req-qty" }, "Quantity"), qty, school?.node, moving, h("label", { for: "lib-req-note" }, "Note (optional)"), note, err, send)];
+  };
+  const build = all => {
+    const nodes = [h("h3", { tabindex: -1 }, "Library requests"), ...form()];
+    if (!decides) return [...nodes, h("h4", {}, "Your requests"), list(all.filter(r => r.requested_by === me.userId), false, "You haven't asked the library for anything yet. Use the form above.")];
+    const closed = all.filter(r => ["completed", "declined", "cancelled"].includes(r.status));
+    return [...nodes, h("h4", {}, schools ? "Waiting across the district" : "Waiting for a decision"), list(all.filter(r => r.status === "open"), true, "No requests are waiting."),
+      h("h4", {}, "Approved, still open"), list(all.filter(r => ["approved", "in_transit"].includes(r.status)), true, "Nothing approved is still open."),
+      closed.length ? h("details", {}, h("summary", { class: "tap" }, `Closed requests (${closed.length})`), list(closed, false, "")) : null];
+  };
+  // Returns false when the list can't be read (not deployed here, or refused): the card then stays away.
+  const draw = async msg => {
+    const all = (await safe(api.get("/api/library/requests")))?.data;
+    if (!Array.isArray(all)) { if (msg) toast(msg); return false; }
+    card.replaceChildren(...build(all).flat(Infinity).filter(n => n !== null && n !== undefined && n !== false));
+    if (msg) { toast(msg); card.querySelector("h3")?.focus(); }
+    return true;
+  };
+  return (await draw()) ? card : null;
+}
+// The borrowing rules: renewals and overdue notices follow them, and the desk's checkout starts from the loan length.
+const LIB_POLICY_FIELDS = [["loanDays", "loan_days", "Loan length in days", 1, 120], ["maxRenewals", "max_renewals", "Renewals allowed", 0, 10],
+  ["renewalDays", "renewal_days", "Days each renewal adds", 1, 120], ["overdueGraceDays", "overdue_grace_days", "Days after the due date before an overdue notice", 0, 60]];
+async function libraryPolicyCard(schools) {
+  if (!LIB_DESK.includes(state.me.role)) return null;
+  const pick = schools ? libSelect("lib-pol-school", "School", schools) : null, body = h("div", {});
+  const show = async msg => {
+    const school = pick?.sel.value;
+    if (pick && !school) { body.replaceChildren(empty("Choose a school to see and set its borrowing rules.")); return true; }
+    const p = (await safe(api.get(`/api/library/policy${school ? `?schoolId=${encodeURIComponent(school)}` : ""}`)))?.data;
+    if (!Number.isInteger(p?.loan_days)) { body.replaceChildren(h("p", { class: "notice" }, "The borrowing rules couldn't be loaded. Reload Library to try again.")); return false; }
+    const err = h("p", { class: "notice", role: "alert", hidden: true }), save = h("button", { class: "btn", type: "submit" }, "Save borrowing rules");
+    const fields = LIB_POLICY_FIELDS.map(([key, col, label, min, max]) => ({ key, label, min, max,
+      el: h("input", { id: `lib-pol-${key}`, type: "number", required: true, min, max, step: 1, inputmode: "numeric", value: String(p[col]) }) }));
+    body.replaceChildren(...[p.defaults ? h("p", { class: "small muted" }, "Not set for this school yet: these are EduOS's defaults.") : null,
+      h("form", { class: "stack", novalidate: true, onsubmit: async e => { e.preventDefault();
+        if (save.disabled) return;
+        err.hidden = true;
+        const bad = fields.find(f => { const n = Number(f.el.value); return f.el.value.trim() === "" || !Number.isInteger(n) || n < f.min || n > f.max; });
+        if (bad) { err.hidden = false; err.textContent = `${bad.label} must be a whole number from ${bad.min} to ${bad.max}.`; return bad.el.focus(); }
+        save.disabled = true;
+        try { await api.put("/api/library/policy", { ...Object.fromEntries(fields.map(f => [f.key, Number(f.el.value)])), ...(school ? { schoolId: school } : {}) }); await show("Borrowing rules saved."); }
+        catch (ex) { err.hidden = false; err.textContent = libErr(ex, "Couldn't save the borrowing rules. Try again."); }
+        finally { save.disabled = false; }
+      } }, fields.map(f => [h("label", { for: f.el.id }, `${f.label} (${f.min} to ${f.max})`), f.el]), err, save)].filter(Boolean));
+    if (msg) { toast(msg); body.querySelector("input")?.focus(); }
+    return true;
+  };
+  if (pick) pick.sel.addEventListener("change", () => show());
+  if (!(await show()) && !pick) return null;
+  return h("section", { class: "card", "aria-label": "Borrowing rules" }, h("h3", {}, "Borrowing rules"),
+    h("p", { class: "muted small" }, "Renewals and overdue notices follow these rules. The desk's checkout starts with the loan length as its due date."), pick?.node, body);
+}
+// Library intelligence: counts and suggestions from the catalogue and loans. Nothing here names a borrower or moves stock.
+async function libraryInsightCard() {
+  if (!LIB_DESK.includes(state.me.role)) return null;
+  const [o, r] = (await Promise.all([safe(api.get("/api/library/intelligence/overview")), safe(api.get("/api/library/intelligence/recommendations"))])).map(x => x?.data);
+  if (!o?.totals) return null;
+  const t = o.totals, schools = o.schools || [], many = schools.length > 1, nameOf = id => schools.find(s => s.id === id)?.name || "A school";
+  const group = (label, items, row) => h("details", {}, h("summary", { class: "tap" }, `${label} (${items.length})`),
+    items.length ? h("ul", { class: "list" }, items.map(row)) : empty("None right now."));
+  const item = (title, ...lines) => h("li", { class: "item" }, h("strong", {}, title), ...lines.filter(Boolean).map(x => h("p", { class: "small muted" }, x)));
+  return h("section", { class: "card", "aria-label": "Library insights" }, h("h3", {}, "Library insights"),
+    h("p", { class: "muted small" }, ["superintendent", "it_admin"].includes(state.me.role) ? "Counts across the district's libraries." : "Counts for your school's library."),
+    h("div", { class: "stats" }, stat(t.title_records, "Titles"), stat(t.physical_copies, "Copies"), stat(t.available_copies, "On the shelf"), stat(t.unavailable_copies, "Out now"),
+      stat(t.out_of_stock_titles, "Titles with none on the shelf", true), stat(t.high_demand_titles, "Titles with half or more out"),
+      stat(o.overdue?.overdue_loans, "Overdue loans", true), stat(o.losses?.lost_loans, "Lost books", true)),
+    many ? h("div", { class: "tablewrap", role: "region", "aria-label": "Libraries by school", tabindex: 0 },
+      h("table", {}, h("caption", { class: "sr" }, "Titles, copies and copies on the shelf at each school"),
+        h("thead", {}, h("tr", {}, ["School", "Titles", "Copies", "On the shelf"].map(x => h("th", { scope: "col" }, x)))),
+        h("tbody", {}, schools.map(s => h("tr", {}, h("th", { scope: "row" }, s.name), h("td", {}, String(s.title_records)), h("td", {}, String(s.copies)), h("td", {}, String(s.available_copies))))))) : null,
+    r ? [h("h4", {}, "Suggestions"), h("p", { class: "notice" }, "A suggestion to review. Nothing moves until a librarian approves."),
+      group("Copies another school could share", r.transferCandidates || [], x => item(x.title, [x.creator, x.isbn && `ISBN ${x.isbn}`].filter(Boolean).join(" · "),
+        `${x.from_school} has ${x.available_copies} on the shelf. ${x.to_school} has none of its ${x.destination_copies} on the shelf.`)),
+      group("Subjects with titles out of stock", r.collectionGaps || [], x => item(x.subject, [many ? nameOf(x.school_id) : null, `${x.out_of_stock_titles} ${x.out_of_stock_titles === 1 ? "title" : "titles"} with none on the shelf`].filter(Boolean).join(" · "))),
+      group("Books to check for replacing", r.purchaseReview || [], x => item(x.title, [many ? nameOf(x.school_id) : null, x.isbn && `ISBN ${x.isbn}`, `${x.active_overdue_or_lost} overdue or lost`].filter(Boolean).join(" · "),
+        "Check the shelf first, then decide whether to replace it or buy more."))]
+      : h("p", { class: "notice" }, "Suggestions couldn't be loaded. Reload Library to try again."));
+}
 VIEWS.library = async () => {
   if (state.me.role === "parent" || state.me.role === "pupil") {
     const endpoint = state.me.role === "parent" ? "/api/library/family-loans" : "/api/library/my-loans";
@@ -13340,8 +13574,9 @@ VIEWS.library = async () => {
       h("p", { class: "muted small" }, "For renewals, returns or questions, contact your school library."), ...await familyReadingCards()];
   }
   const canCirculate = ["principal", "superintendent", "it_admin", "librarian"].includes(state.me.role);
-  const [inv, loans, summary] = await Promise.all([
-    safe(api.get("/api/library/inventory")), safe(api.get("/api/library/loans")), safe(api.get("/api/library/summary"))
+  const [inv, loans, summary, policy] = await Promise.all([
+    safe(api.get("/api/library/inventory")), safe(api.get("/api/library/loans")), safe(api.get("/api/library/summary")),
+    canCirculate && state.me.schoolId ? safe(api.get("/api/library/policy")) : null
   ]);
   const inventory = inv?.data || [], activeLoans = (loans?.data || []).filter(x => !x.returned_at);
   const out = [h("h2", {}, "Librarian console"), h("p", { class: "muted" }, "Fast desk workflows for USB, Bluetooth and wireless barcode scanners that type like a keyboard. Scan into the focused field; most scanners send Enter automatically."),
@@ -13359,10 +13594,14 @@ VIEWS.library = async () => {
       borrower=h("input",{class:"field",type:"text",placeholder:"Scan student ID card or enter account UUID","aria-label":"Borrower account ID"}),
       due=h("input",{class:"field",type:"date","aria-label":"Due date"}),
       h("button",{class:"btn",type:"button",onclick:async()=>{try{const code=checkoutBarcode.value.trim(),item=await libraryItemByBarcode(code);if(!item)return feedback("Book barcode not found.",false);let borrowerUserId=borrower.value.trim();if(!/^[0-9a-f-]{36}$/i.test(borrowerUserId)){const found=await api.post("/api/library/borrower-cards/lookup",{barcode:borrowerUserId});borrowerUserId=found.data?.borrowerUserId;if(!borrowerUserId)return feedback("Student card was not recognized.",false);}const dueAt=new Date(`${due.value||localDay(14)}T23:59:00`).toISOString();await api.post("/api/library/loans/checkout",{itemId:item.id,borrowerUserId,dueAt});feedback(`Checked out: ${item.title}`);checkoutBarcode.value="";borrower.value="";refresh();}catch(e){feedback(e.body?.error||"Checkout could not be completed.",false);}}},"Check out")));
-    due.value=localDay(14);
+    // The school's loan length (LIB-01 borrowing rules); 14 days, the API's default, when it can't be read.
+    const loanDays = policy?.data?.loan_days;
+    due.value=localDay(Number.isInteger(loanDays) ? loanDays : 14);
   }
   out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out")))):empty("No active loans.")));
   out.push(...await libraryHoldCards(canCirculate, inventory, refresh), ...await libraryReadingCards(inventory));
+  const schools = await libSchools();
+  out.push(...(await Promise.all([libraryInsightCard(), libraryRequestsCard(schools), LIB_MANAGERS.includes(state.me.role) ? libraryImportCard(schools) : null, libraryPolicyCard(schools)])).filter(Boolean));
   out.push(h("section",{class:"card"},h("h3",{},"Scanner compatibility"),h("ul",{class:"list"},h("li",{},"USB wired HID keyboard-wedge scanners"),h("li",{},"Bluetooth HID scanners paired as keyboards"),h("li",{},"Wireless 2.4 GHz USB-dongle scanners"),h("li",{},"Scanners configured to append Enter/Return")),h("p",{class:"muted small"},"No vendor-specific driver or SDK is required for keyboard-wedge mode. Configure scanners to send the barcode followed by Enter; focus the scan field before scanning.")));
   if (state.me.role === "librarian") out.push(await supplyRequestsCard());
   setTimeout(()=>scanInput?.focus(),0);
