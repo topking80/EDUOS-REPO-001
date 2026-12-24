@@ -3628,6 +3628,16 @@ function removedFromPlay(st, refresh) {
     catch (e) { toast(e.body?.error === "hold_open" ? "Already marked." : "Couldn't mark this athlete."); }
   } }, "Removed from play");
 }
+// ATH-07: the learner's own status and expiry, nothing else.
+async function myClearanceCard() {
+  const mine = actList((await safe(api.get("/api/my/sports-clearance"), { data: [] }))?.data);
+  if (!mine.length) return null;
+  return h("section", { class: "card stack", "aria-label": "Your sports physical" }, h("h3", {}, "Your sports physical"), mine.map(c => h("div", { class: "row wrap" },
+    chip(PHYS_TEXT[c.status][0], PHYS_TEXT[c.status][1], PHYS_TEXT[c.status][2]),
+    c.expiresOn ? h("span", { class: "small muted" }, `Expires ${c.expiresOn}`) : null,
+    c.status === "not_cleared" ? h("p", { class: "small" }, "The school nurse or athletic trainer will tell you when you may play.") : null)));
+}
+
 async function familyClearance(kid) {
   const r = (await safe(api.get(`/api/students/${kid.id}/return-to-play`)))?.data;
   if (r?.cleared !== false) return null;
@@ -4295,6 +4305,7 @@ async function activitiesLiveView() {
     role === "parent" ? await familyAlertsCard("activities") : null,
     role === "teacher" ? await staffRollCard() : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
+    role === "pupil" ? await myClearanceCard() : null,
     role === "parent" ? await familyTripsCard() : null,
     role === "parent" ? await familyProgramsCard() : null,
     ["principal", "vice_principal", "superintendent"].includes(role) ? await leadTripsCard() : null,

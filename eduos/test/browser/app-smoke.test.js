@@ -378,6 +378,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       case "/api/transport/eligibility/students/c1/requests": return family ? { data: { studentId: "c1", requests: [{ ...received, id: "rq8", schoolYear: `${Number(TRN06_YEAR.slice(0, 4)) + 1}-${Number(TRN06_YEAR.slice(0, 4)) + 2}`, note: null },
         { ...received, id: "rq9", note: null, status: "answered", words: no.words, answer: no, secondLookAllowed: true }], secondLooks: [] } } : null;
       case "/api/transport/eligibility/students/c1/home-address": return family ? { data: { studentId: "c1", address: { street: "12 Elm Street", unit: "Apt 4", city: "Hilltop", postalCode: "05001", givenAt: now } } } : null;
+      case "/api/my/sports-clearance": return role === "pupil" ? { data: [{ status: "expiring", clearedOn: "2026-01-05", expiresOn: "2027-01-05" }] } : null;
       case "/api/transport/routes": return manager ? { data: [{ id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", driver_user_id: null, driver_name: null, status: "active", stops: [
         { id: "sp1", seq: 1, name: "Oak St", time: "07:10", is_school: false, riders: [{ studentId: "st2", name: "Bob B", grade: "4", status: "expected", at: null }] },
         { id: "sp2", seq: 2, name: "Elm Ave", time: null, is_school: false, riders: [] }] }] } : null;
