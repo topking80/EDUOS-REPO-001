@@ -1705,8 +1705,9 @@ function startServer() {
             reply(200, { data: { userId: lead[1], on: body.on } }); });
         }
         if (pathname === "/api/pickup/accountability" && req.method === "GET") {
-          if (!["superintendent", "principal"].includes(role)) return reply(403, { error: "forbidden" });
-          const schoolId = role === "principal" ? "s1" : searchParams.get("schoolId");
+          // A vice principal acts with the principal's permissions (src/auth.js authorityRole), so reads their own school too.
+          if (!["superintendent", "principal", "vice_principal"].includes(role)) return reply(403, { error: "forbidden" });
+          const schoolId = role === "superintendent" ? searchParams.get("schoolId") : "s1";
           if (!schoolId) return reply(400, { error: "school_id_required" });
           if (!["s1", "s2"].includes(schoolId)) return reply(404, { error: "school_not_found" });
           const ev = (id, event, student_name, adult_name, relationship, reason, recorded_by) => ({ id, event, at: now, reason, student_name, adult_name, relationship, recorded_by });
@@ -6651,8 +6652,8 @@ test("OPS-08: supply requests open by role and send only what the API takes", { 
 
 // SAFE-06 / pick-up: on Safety, the superintendent names a principal or vice principal as a district safety lead (each person once,
 // a refusal in plain words) and removes one after a plain confirmation. On Pick-up, Today's releases shows the principal their own
-// school's totals and events, and the superintendent the school they pick (read only on Show). A principal and a vice principal get
-// no lead switches and ask for no list; a vice principal and a teacher get no ledger and never ask for one. Passes axe.
+// school's totals and events (a vice principal too, acting as the principal), and the superintendent the school they pick (read
+// only on Show). A principal and a vice principal get no lead switches and ask for no list; a teacher gets no ledger. Passes axe.
 test("SAFE-06 / pick-up: safety leads and today's releases open by role and send only what the API takes", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
   const { server, state, port } = await startServer();
   t.after(() => { server.closeAllConnections?.(); server.close(); saf01 = false; mockSchool = "s1"; });
@@ -6741,14 +6742,21 @@ test("SAFE-06 / pick-up: safety leads and today's releases open by role and send
   await no(leads, "principal: sees the Safety leads card");
   assert.deepEqual(asked("principal").filter(x => x.includes("leads")), [], "principal: asked for the leads list");
 
-  // Negative: a vice principal gets no lead switches and no ledger; a teacher no ledger. None of them asks.
-  for (const [role, tab] of [["vice_principal", "safety"], ["vice_principal", "pickup"], ["teacher", "pickup"]]) {
+  // A vice principal acts as the principal on Pick-up, so reads their own school's releases, but gets no lead switches.
+  await open("vice_principal", "pickup");
+  await page.eval(`${segment("Today's releases")}.click()`);
+  assert.ok(await waitFor(`(${ledger}?.innerText || "").includes("Maple · today")`), "vice principal: their school's releases didn't show");
+  await no(`document.getElementById("rel-school")`, "vice principal: offered a school picker");
+  assert.deepEqual(page.errors, [], "vice principal: pick-up");
+
+  // Negative: a vice principal gets no lead switches on Safety; a teacher no ledger. Neither asks for what they can't see.
+  for (const [role, tab] of [["vice_principal", "safety"], ["teacher", "pickup"]]) {
     await open(role, tab);
     await no(leads, `${role}: sees the Safety leads card on #/${tab}`);
-    await no(`${segment("Today's releases")} || ${ledger}`, `${role}: offered Today's releases on #/${tab}`);
+    if (role === "teacher") await no(`${segment("Today's releases")} || ${ledger}`, `${role}: offered Today's releases on #/${tab}`);
     assert.deepEqual(page.errors, [], `${role}: #/${tab}`);
   }
-  assert.deepEqual(asked("vice_principal"), [], "vice principal: asked for leads or the ledger");
+  assert.deepEqual(asked("vice_principal"), ["vice_principal GET /api/pickup/accountability"], "vice principal: asked for the leads list, or more than their own ledger");
   assert.deepEqual(asked("teacher"), [], "teacher: asked for the ledger");
   assert.equal(saf01Sent.length, 3, "writes");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
