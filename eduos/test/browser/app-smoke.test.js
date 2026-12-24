@@ -6689,14 +6689,14 @@ test("SAFE-06 / pick-up: safety leads and today's releases open by role and send
   await open("superintendent", "safety");
   assert.ok(await waitFor(`!!${leads}?.querySelector("ul")`), "superintendent: no Safety leads card on Safety");
   await has(leads, ["Vera Vice", "Pat Principal · Principal", "Owen Oak · Principal"], "superintendent");
-  assert.equal(await page.eval(`document.querySelectorAll('main button[aria-label="Name Pat Principal as a safety lead"]').length`), 1, "superintendent: a person at two schools is listed twice");
-  await no(`document.querySelector('main button[aria-label="Name Vera Vice as a safety lead"]')`, "superintendent: a lead is offered as a lead again");
+  assert.equal(await page.eval(`document.querySelectorAll('main button[aria-label="Name as lead: Pat Principal"]').length`), 1, "superintendent: a person at two schools is listed twice");
+  await no(`document.querySelector('main button[aria-label="Name as lead: Vera Vice"]')`, "superintendent: a lead is offered as a lead again");
   await axeScan(page, "superintendent: safety leads", a11y);
   await layoutScan(page, "superintendent: safety leads", a11y);
-  assert.ok(await act(click("Name Pat Principal as a safety lead"), 1), "superintendent: the card didn't redraw after naming");
+  assert.ok(await act(click("Name as lead: Pat Principal"), 1), "superintendent: the card didn't redraw after naming");
   sent(0, { role: "superintendent", path: "/api/district-alerts/leads/u-pat", on: true }, "name a lead");
   assert.ok(await page.eval(`!!document.querySelector('main button[aria-label="Remove Pat Principal as a safety lead"]')`), "superintendent: the new lead isn't listed");
-  assert.ok(await act(click("Name Owen Oak as a safety lead"), 2), "superintendent: the card didn't redraw after a refusal");
+  assert.ok(await act(click("Name as lead: Owen Oak"), 2), "superintendent: the card didn't redraw after a refusal");
   sent(1, { role: "superintendent", path: "/api/district-alerts/leads/u-owen", on: true }, "a refused name");
   assert.ok(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("Only an active principal or vice principal can be a safety lead.")`), "superintendent: the refusal isn't in plain words");
   await page.eval(click("Remove Vera Vice as a safety lead"));
@@ -6709,7 +6709,7 @@ test("SAFE-06 / pick-up: safety leads and today's releases open by role and send
   assert.ok(await waitFor(`!!document.querySelector("dialog[open]")`));
   assert.ok(await act(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Remove").click()`, 3), "superintendent: the card didn't redraw after removing");
   sent(2, { role: "superintendent", path: "/api/district-alerts/leads/u-vera", on: false }, "remove a lead");
-  assert.ok(await page.eval(`!!document.querySelector('main button[aria-label="Name Vera Vice as a safety lead"]')`), "superintendent: a removed lead isn't offered again");
+  assert.ok(await page.eval(`!!document.querySelector('main button[aria-label="Name as lead: Vera Vice"]')`), "superintendent: a removed lead isn't offered again");
   assert.deepEqual(page.errors, [], "superintendent: safety");
 
   // The superintendent reads one school's releases, on Show only.
