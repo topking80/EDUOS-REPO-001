@@ -977,6 +977,107 @@ async function renderPsThread(id) {
       t.status === "open" && (t.participant || t.canHide) ? h("button", { class: "btn small", type: "button", onclick: () => api.post(`/api/private-school/messages/${id}/close`, {}).then(() => { toast("Closed."); reload(); }).catch(e => psErr(e, "Couldn't close it.")) }, "Close conversation")
         : t.status === "closed" ? h("p", { class: "small muted" }, "This conversation is closed.") : null));
 }
+// ---- HSP-10 slice 2: employee records (src/private-school-employee-routes.js) -------
+// The same fixed lists as CREDENTIAL_KINDS, CONTRACT_KINDS and STEPS in the route file.
+const PSE_CRED = { teaching_license: "Teaching license", first_aid: "First aid", cpr: "CPR", background_check_on_file: "Background check on file", child_safety_training: "Child safety training" };
+const PSE_CONTRACT = { employment: "Employment", fixed_term: "Fixed term", contractor: "Contractor", volunteer: "Volunteer" };
+const PSE_STEPS = { onboarding: { contract_signed: "Contract signed", credentials_on_file: "Credentials on file", background_check_on_file: "Background check on file",
+  handbook_acknowledged: "Handbook acknowledged", equipment_issued: "Equipment issued" }, offboarding: { access_removed: "Access removed", equipment_returned: "Equipment returned", exit_conversation_held: "Exit conversation held" } };
+const PSE_PHASE = { onboarding: "Onboarding", offboarding: "Offboarding" };
+Object.assign(PS_ERRORS, { already_recorded: "That's already recorded.", invalid_credential: "Check the credential: pick a kind, give an issuer of at least 2 letters, and use real dates.",
+  invalid_contract: "Check the contract: pick a kind and a start date, and use real dates.", invalid_step: "That step isn't on the list.",
+  invalid_employee_record: "Couldn't save it. Check that the dates are in order and the reference isn't the full number.",
+  no_submitted_credential: "That credential was already decided, or you submitted it yourself. Another manager has to decide it." });
+const pseChip = c => c.status === "submitted" ? chip("pending", "Waiting for approval", "pending") : c.status === "rejected" ? chip("absent", "Not approved", "not-approved")
+  : c.expiresOn && c.expiresOn < localDay() ? chip("absent", "Expired", "expired") : c.expiresOn && c.expiresOn <= localDay(60) ? chip("tardy", "Expires soon", "expiring-soon") : chip("present", "Approved", "approved");
+// A manager (school administrator or HR representative) gets "Staff records"; every staff member gets "My record". The API decides who is a manager.
+async function psEmployees(r, myId) {
+  if (r === "guardian") return [];
+  const E = "/api/private-school/employees", admin = r === "school_admin";
+  const manage = h("section", { class: "card", "aria-label": "Staff records" }), mine = h("section", { class: "card", "aria-label": "My record" });
+  let openId = null, staff = [], isManager = false;
+  const write = (p, msg, redraw) => p.then(res => { toast(typeof msg === "function" ? msg(res) : msg); return redraw(); }).catch(e => psErr(e, "Couldn't save it."));
+  const credForm = (p, button, save) => {
+    const f = { kind: h("select", { id: `${p}-kind` }, Object.entries(PSE_CRED).map(([v, t]) => h("option", { value: v }, t))), issuer: h("input", { id: `${p}-issuer`, minlength: 2, maxlength: 120 }),
+      ref: h("input", { id: `${p}-ref`, maxlength: 40, autocomplete: "off" }), issued: h("input", { id: `${p}-issued`, type: "date" }), expires: h("input", { id: `${p}-expires`, type: "date" }) };
+    return h("form", { class: "stack", onsubmit: e => { e.preventDefault(); save({ kind: f.kind.value, issuer: f.issuer.value.trim() || undefined, reference: f.ref.value.trim() || undefined,
+        issuedOn: f.issued.value || undefined, expiresOn: f.expires.value || undefined }); } },
+      h("label", { for: `${p}-kind` }, "Kind"), f.kind, h("label", { for: `${p}-issuer` }, "Issued by (optional)"), f.issuer,
+      h("label", { for: `${p}-ref` }, "Reference (optional, not the full number)"), f.ref, h("label", { for: `${p}-issued` }, "Issued on (optional)"), f.issued,
+      h("label", { for: `${p}-expires` }, "Expires on (optional)"), f.expires, h("button", { class: "btn", type: "submit" }, button));
+  };
+  const credList = (list, decide) => list.length ? h("ul", { class: "list" }, list.map(c => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, PSE_CRED[c.kind] || c.kind),
+      h("span", { class: "small muted" }, `${c.issuer ? ` · ${c.issuer}` : ""}${c.reference ? ` · ref. ${c.reference}` : ""}${c.issuedOn ? ` · issued ${fullDay(c.issuedOn)}` : ""} · ${c.expiresOn ? `expires ${fullDay(c.expiresOn)}` : "no expiry date"}`)),
+    pseChip(c), decide && c.status === "submitted" ? decide(c) : null))) : empty("No credentials yet.");
+  const contractList = list => list.length ? h("ul", { class: "list small" }, list.map(k => h("li", {},
+    `${PSE_CONTRACT[k.kind] || k.kind} · from ${fullDay(k.startsOn)}${k.endsOn ? ` to ${fullDay(k.endsOn)}` : ", no end date"} · ${k.signedOn ? `signed ${fullDay(k.signedOn)}` : "no signed date"}`))) : empty("No contracts yet.");
+  const stepList = (done, tick) => Object.entries(PSE_STEPS).map(([phase, steps]) => [h("p", {}, h("b", {}, PSE_PHASE[phase])), h("ul", { class: "list small" }, Object.entries(steps).map(([s, t]) => {
+    const d = done.find(x => x.phase === phase && x.step === s);
+    return h("li", { class: "row" }, h("span", { class: "grow" }, t), d ? chip("present", `Done ${fullDay(d.doneAt)}`, "approved")
+      : tick ? h("button", { class: "btn small", type: "button", "aria-label": `Mark done: ${t}`, onclick: () => tick(phase, s, t) }, "Mark done") : chip("expected", "Not done"));
+  }))]);
+  const focusIn = (card, sel) => () => card.querySelector(sel)?.focus();
+  const redrawManage = () => drawManage().then(focusIn(manage, openId ? "#pse-who" : "#pse-title"));
+  const recordPanel = rec => {
+    const who = staff.find(m => m.membershipId === openId)?.name || "This person";
+    const k = { kind: h("select", { id: "pse-k-kind" }, Object.entries(PSE_CONTRACT).map(([v, t]) => h("option", { value: v }, t))), starts: h("input", { id: "pse-k-start", type: "date", required: true }),
+      ends: h("input", { id: "pse-k-end", type: "date" }), signed: h("input", { id: "pse-k-signed", type: "date" }) };
+    const post = (path, body, msg) => write(api.post(`${E}/${openId}/${path}`, body), msg, redrawManage);
+    const decide = c => ["Approve", "Reject"].map(d => h("button", { class: "btn small", type: "button", "aria-label": `${d}: ${PSE_CRED[c.kind] || c.kind}`,
+      onclick: () => write(api.post(`${E}/credentials/${c.id}/decision`, { decision: d.toLowerCase() }), d === "Approve" ? "Approved." : "Not approved.", redrawManage) }, d));
+    return h("div", {}, h("h4", { id: "pse-who", tabindex: "-1" }, `${who}'s record`),
+      h("h4", {}, "Credentials"), credList(rec.credentials, decide),
+      h("details", {}, h("summary", { class: "tap" }, "Record a credential"), h("p", { class: "small muted" }, "A credential you record is approved at once."),
+        credForm("pse-c", "Record credential", b => post("credentials", b, "Credential recorded."))),
+      h("h4", {}, "Contracts"), contractList(rec.contracts),
+      h("details", {}, h("summary", { class: "tap" }, "Record a contract"), h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+          post("contracts", { kind: k.kind.value, startsOn: k.starts.value, endsOn: k.ends.value || undefined, signedOn: k.signed.value || undefined }, "Contract recorded."); } },
+        h("label", { for: "pse-k-kind" }, "Kind"), k.kind, h("label", { for: "pse-k-start" }, "Starts on"), k.starts, h("label", { for: "pse-k-end" }, "Ends on (optional)"), k.ends,
+        h("label", { for: "pse-k-signed" }, "Signed on (optional)"), k.signed, h("button", { class: "btn", type: "submit" }, "Record contract"))),
+      h("h4", {}, "Onboarding and offboarding"), stepList(rec.steps, (phase, step, t) => post("steps", { phase, step }, `${t}: done.`)),
+      h("button", { class: "btn small", type: "button", onclick: () => { openId = null; redrawManage(); } }, "Close record"));
+  };
+  async function drawManage() {
+    // Only an administrator or an office role can be a manager (db/329), so nobody else asks; the API still answers 403 to a non-manager.
+    const list = ["school_admin", "registrar", "finance", "staff"].includes(r) ? await safe(api.get(E)) : null;
+    if (!list) return false;
+    const soon = await safe(api.get(`${E}/expiring?days=60`));
+    staff = list.data || [];
+    const name = id => staff.find(m => m.membershipId === id)?.name || "Someone no longer listed";
+    const record = openId ? (await safe(api.get(`${E}/${openId}`)))?.data : null;
+    manage.replaceChildren(h("h3", { id: "pse-title", tabindex: "-1" }, "Staff records"),
+      h("p", { class: "small muted" }, "Only the school administrator and HR representatives see these. Opening someone else's record is logged."),
+      staff.length ? h("ul", { class: "list" }, staff.map(m => {
+        const hr = m.hrRepresentative ? "Remove as HR representative" : "Make HR representative";
+        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, m.name),
+          h("span", { class: "small muted" }, ` · ${PS_ROLE[m.role] || m.role}${m.hrRepresentative ? " · HR representative" : ""}${m.status === "active" ? "" : " · no longer active"}`)),
+          // Only the school administrator names one, and only on an office role (db/329).
+          admin && m.status === "active" && ["registrar", "finance", "staff"].includes(m.role) ? h("button", { class: "btn small", type: "button", "aria-label": `${hr}: ${m.name}`,
+            onclick: () => write(api.put(`${E}/${m.membershipId}/hr`, { on: !m.hrRepresentative }), m.hrRepresentative ? `${m.name} is no longer an HR representative.` : `${m.name} is now an HR representative.`, redrawManage) }, hr) : null,
+          h("button", { class: "btn small", type: "button", "aria-label": `Open ${m.name}'s record`, onclick: () => { openId = m.membershipId; drawManage().then(focusIn(manage, "#pse-who")); } }, "Open"));
+      })) : empty("No staff yet."),
+      h("h4", {}, "Expiring in the next 60 days, or expired"),
+      soon?.data?.length ? h("ul", { class: "list small" }, soon.data.map(x => h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${name(x.membershipId)} · ${PSE_CRED[x.kind] || x.kind} · ${x.expired ? "expired" : "expires"} ${fullDay(x.expiresOn)}`),
+        x.expired ? chip("absent", "Expired", "expired") : chip("tardy", "Expires soon", "expiring-soon")))) : empty(soon ? "Nothing expires in the next 60 days." : "Couldn't load the expiry list."),
+      record ? recordPanel(record) : openId ? h("p", { class: "notice" }, "Couldn't open that record.") : null);
+    return true;
+  }
+  async function drawMine() {
+    const rec = (await safe(api.get(`${E}/me`)))?.data;
+    if (!rec) return false;
+    mine.replaceChildren(h("h3", { id: "psm-title", tabindex: "-1" }, "My record"),
+      h("p", { class: "small muted" }, "What the school keeps about your credentials, contracts and first and last days. Only you, the school administrator and HR representatives see it."),
+      h("h4", {}, "Credentials"), credList(rec.credentials),
+      myId ? h("details", {}, h("summary", { class: "tap" }, "Add a credential"), h("p", { class: "small muted" }, isManager ? "A credential you record is approved at once." : "The school approves it before it counts."),
+        credForm("psm-c", isManager ? "Record credential" : "Submit for approval", b => write(api.post(`${E}/${myId}/credentials`, b),
+          res => res?.data?.status === "approved" ? "Credential recorded." : "Sent. It shows as waiting for approval.", () => drawMine().then(focusIn(mine, "#psm-title"))))) : null,
+      h("h4", {}, "Contracts"), contractList(rec.contracts),
+      h("h4", {}, "Onboarding and offboarding"), h("div", {}, stepList(rec.steps)));
+    return true;
+  }
+  isManager = await drawManage();
+  return [isManager ? manage : null, (await drawMine()) ? mine : null];
+}
 async function renderPrivateSchool() {
   const [meRes, learners, campuses, members, cal, ctx, apps, classes, cards, week] = await Promise.all([api.get("/api/private-school/me"), safe(api.get("/api/private-school/learners")), safe(api.get("/api/private-school/campuses")),
     safe(api.get("/api/private-school/members")), safe(api.get("/api/private-school/calendar")), safe(api.get("/api/session/contexts")),
@@ -1014,6 +1115,7 @@ async function renderPrivateSchool() {
   const receive = ["school_admin", "registrar"].includes(r) && active ? xferReceiveCard("/api/private-school", camps, reload) : null;
   const messages = active ? await psMessagesCard(r, learnerList).catch(() => null) : null;
   const compliance = ["school_admin", "registrar", "campus_admin"].includes(r) ? await complianceCard("/api/private-school", psErr, reload).catch(() => null) : null;
+  const employees = staff ? await psEmployees(r, ctx?.data?.current?.membershipId).catch(() => []) : [];
   put(h("h2", {}, sch.displayName),
     sch.status !== "active" ? h("p", { class: "notice" }, `${PS_STATUS[sch.status]}. ${sch.status === "pending_verification" ? "You can set up campuses and staff now; learner records can be added once the platform has verified the school." : ""}`) : null,
     h("section", { class: "card", "aria-label": r === "guardian" ? "Your children" : "Learners" }, h("h3", {}, r === "guardian" ? "Your children" : "Learners"),
@@ -1026,7 +1128,7 @@ async function renderPrivateSchool() {
         h("h4", {}, "Enroll a learner"), h("label", { for: "ps-l-name" }, "Name"), ln.name, h("label", { for: "ps-l-grade" }, "Grade"), ln.grade,
         ln.campus ? [h("label", { for: "ps-l-campus" }, "Campus"), ln.campus] : null, h("label", { for: "ps-l-number" }, "Student number (optional)"), ln.number, h("button", { class: "btn", type: "submit" }, "Enroll")) : null),
     psAcademics({ r, active, enrolls, camps, campName, learnerList, apps: apps?.data || [], classes: classes?.data || [], cards: cards?.data || [], week: week?.data || [], members: members?.data?.members || [], post }),
-    messages, billing, transfers, receive, compliance,
+    messages, billing, transfers, receive, compliance, employees,
     h("section", { class: "card", "aria-label": "Calendar" }, h("h3", {}, "Calendar"),
       (cal?.data || []).length ? h("ul", { class: "list" }, cal.data.map(e => h("li", {}, h("b", {}, e.title), h("span", { class: "small muted" }, ` · ${PS_KINDS[e.kind]} · ${fmt(e.startsAt)}${e.campus ? ` · ${e.campus}` : ""}${e.audience === "staff" ? " · staff only" : ""}`)))) : h("p", { class: "muted" }, "Nothing scheduled."),
       ["school_admin", "campus_admin"].includes(r) ? h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); const day = new Date(`${ev.day.value}T08:00:00`);
