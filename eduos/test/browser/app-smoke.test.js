@@ -6660,7 +6660,7 @@ test("SAFE-06 / pick-up: safety leads and today's releases open by role and send
   saf01 = true; saf01Sent = []; saf01Trail = []; saf01Leads = [{ userId: "u-vera", name: "Vera Vice", namedAt: "2026-12-01T15:00:00Z" }];
   const a11y = [];
   let page;
-  const leads = `document.querySelector('main section[aria-label="Safety leads"]')`, ledger = `document.querySelector('main section[aria-label="Today\'s releases"]')`;
+  const leads = `document.querySelector('main section[aria-label="Safety leads"]')`, ledger = `document.querySelector(${jsLiteral('main section[aria-label="Today\'s releases"]')})`;
   const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
   const settle = () => new Promise(r => setTimeout(r, 400));
   const open = async (role, tab) => {
