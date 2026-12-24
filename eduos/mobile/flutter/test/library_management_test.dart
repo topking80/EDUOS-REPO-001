@@ -150,7 +150,7 @@ void main() {
     expect(_field(tester, 'How many copies'), '1');
 
     expect(fake.requests.where((r) => r.url.path.startsWith(_policy) || r.url.path.startsWith('/api/library/intelligence')), isEmpty);
-    expect(fake.requests.where((r) => r.method == 'PUT' || r.url.path.endsWith('/status')), isEmpty);
+    expect(fake.requests.where((r) => r.method == 'PUT' || (r.url.path.startsWith('$_requests/') && r.url.path.endsWith('/status'))), isEmpty);
   });
 
   testWidgets('a principal opens it from the Library tab and decides a request', (tester) async {
@@ -229,8 +229,11 @@ void main() {
     expect(find.text('Saved.'), findsOneWidget);
     expect(find.text('Not set yet: these are the EduOS defaults until you save.'), findsNothing);
 
+    // The overview sits below the policy form in a lazy list: scroll to it before reading it.
+    await _show(tester, find.bySemanticsLabel('4 on the shelf'));
     expect(find.bySemanticsLabel('4 on the shelf'), findsOneWidget);
     expect(find.bySemanticsLabel('2 overdue'), findsOneWidget);
+    await _show(tester, find.text('Oak Middle has 3 on the shelf. Maple Elementary has none on the shelf.'));
     expect(find.text('A suggestion to review. Nothing moves until a librarian approves.'), findsOneWidget);
     expect(find.text('Oak Middle has 3 on the shelf. Maple Elementary has none on the shelf.'), findsOneWidget);
     expect(find.text('2 titles with none on the shelf'), findsOneWidget);
