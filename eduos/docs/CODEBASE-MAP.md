@@ -326,6 +326,14 @@ installs on a phone from `/app/`.
   supply report minimum. Nobody is offered a decision on their own request. On the phone,
   `mobile/flutter/lib/ui/screens/school_supplies_screen.dart` does the same from Staffing, Library desk and My teams;
   delegations and the report minimum stay on the web.
+- **Library management (LIB-01):** cards on the Library tab, beside the desk, hold, reading-log and digital-resource
+  cards. The superintendent, IT admin and principal import a CSV catalogue (read and previewed in the browser; only
+  known columns are sent to `/api/library/catalogues/import`) and approve, decline, mark on the way, done or cancel
+  library requests (`/api/library/requests`). A teacher asks for books and follows their own requests from a Library
+  requests card on Staffing. Those three managers and the librarian set the school's borrowing rules
+  (`/api/library/policy`; the desk's checkout starts from its loan length) and read library insights and suggestions
+  (`/api/library/intelligence/*`), which only suggest: nothing moves stock. District roles choose a school for each
+  write; only they, who see every school, can ask to move copies between two schools.
 - **State associations (ATH-14 slice 1):** a State associations card on Data links, for the superintendent and
   district IT only, lists pending and active associations with their vouch count, vouches (after a plain
   confirmation) through `/api/district/associations/:id/vouch` and proposes one with its first administrator. The
