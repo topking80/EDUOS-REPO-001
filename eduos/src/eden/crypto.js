@@ -1,20 +1,24 @@
 // EduOS 32.7.0 EDEN: signed node identity under one trust root.
 //
 // This is NOT X.509 and NOT mutual TLS. It is a small, explicit certificate
-// format (canonical JSON signed with Ed25519) with a three-level chain:
+// format (canonical JSON signed with Ed25519 and, since SEC-09, ML-DSA-65; both
+// signatures must pass) with a three-level chain:
 //
 //   root (offline, src/eden/authority-cli.js)  ->  district hub  ->  school node
 //
-// Every node pins the root certificate. Each certificate carries an Ed25519
-// signing key and (for hubs and nodes) an X25519 key used to seal DECN
-// continuity packages to a partner node. Requests between tiers are signed
+// Every node pins the root certificate. Each certificate carries a pair of
+// signing keys and (for hubs and nodes) a pair of sealing keys (X25519 and
+// ML-KEM-768) used to seal DECN continuity packages to a partner node.
+// A public pair is both keys joined by a dot; a private pair is one 32-byte seed. Requests between tiers are signed
 // (see signRequest/verifyRequest); transport encryption is TLS in production
 // (plain HTTP only inside the local docker simulation network).
 import crypto from "node:crypto";
+import { signerKeys, signText, checkText, parsePublicKey } from "../federation/policy-bundle.js";
+import { hybridKeys, wrapFor, unwrap } from "../hybrid-kem.js";
 
-export const CERT_VERSION = "EDEN-CERT-1";
-export const SEAL_VERSION = "EDEN-SEAL-1";
-export const BUNDLE_VERSION = "EDEN-BUNDLE-1";
+export const CERT_VERSION = "EDEN-CERT-2";
+export const SEAL_VERSION = "EDEN-SEAL-2";
+export const BUNDLE_VERSION = "EDEN-BUNDLE-2";
 const KINDS = new Set(["root", "district", "node"]);
 const ISSUER_OF = { root: "root", district: "root", node: "district" };
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
@@ -34,30 +38,23 @@ export const sha256 = data => crypto.createHash("sha256").update(data).digest("h
 const b64 = buf => Buffer.from(buf).toString("base64");
 const unb64 = s => Buffer.from(String(s), "base64");
 
+function seedOf(text) {
+  const seed = unb64(text);
+  if (seed.length !== 32) throw new TypeError("not an EDEN private key (keys from before EDEN-CERT-2 must be made again)");
+  return seed;
+}
+const signPair = seed => signerKeys(seedOf(seed), "eduos-eden-sign-v2");
+const boxPair = seed => hybridKeys(seedOf(seed), "eduos-eden-box-v2");
 export function generateIdentityKeys({ box = true } = {}) {
-  const sign = crypto.generateKeyPairSync("ed25519");
-  const out = {
-    signPrivate: b64(sign.privateKey.export({ type: "pkcs8", format: "der" })),
-    signPublic: b64(sign.publicKey.export({ type: "spki", format: "der" }))
-  };
-  if (box) {
-    const bx = crypto.generateKeyPairSync("x25519");
-    out.boxPrivate = b64(bx.privateKey.export({ type: "pkcs8", format: "der" }));
-    out.boxPublic = b64(bx.publicKey.export({ type: "spki", format: "der" }));
-  }
-  return out;
+  const signPrivate = b64(crypto.randomBytes(32)), boxPrivate = b64(crypto.randomBytes(32));
+  return { signPrivate, signPublic: signPair(signPrivate).public, ...(box && { boxPrivate, boxPublic: boxPair(boxPrivate).public }) };
 }
-const privKey = der => crypto.createPrivateKey({ key: unb64(der), format: "der", type: "pkcs8" });
-const pubKey = der => crypto.createPublicKey({ key: unb64(der), format: "der", type: "spki" });
-export function signBytes(signPrivate, data) { return b64(crypto.sign(null, Buffer.from(data), privKey(signPrivate))); }
+export const signBytes = (signPrivate, data) => signText(data, signPair(signPrivate));
+/** Both signatures must pass: one key alone, or one signature alone, is refused. */
 export function verifyBytes(signPublic, data, signature) {
-  try {
-    const key = pubKey(signPublic);
-    if (key.asymmetricKeyType !== "ed25519") return false;
-    return crypto.verify(null, Buffer.from(data), key, unb64(signature));
-  } catch { return false; }
+  const keys = parsePublicKey(signPublic);
+  return Boolean(keys?.pq) && checkText(data, signature, keys);
 }
-export function publicKeyFingerprint(der) { return sha256(unb64(der)).slice(0, 32); }
 /** Proof that the caller holds the private half of a signing key. */
 export function proofOfPossession(signPrivate, challenge) { return signBytes(signPrivate, `EDEN-POP\n${challenge}`); }
 export function checkProofOfPossession(signPublic, challenge, proof) { return verifyBytes(signPublic, `EDEN-POP\n${challenge}`, proof); }
@@ -129,7 +126,7 @@ export function verifyCertificate(cert, { root, chain = [], now = Date.now(), re
 // ---------------------------------------------------------------------------
 export const REQUEST_SKEW_MS = 5 * 60_000;
 export function requestSigningString({ method, path, timestamp, nonce, body }) {
-  return `EDEN1\n${String(method).toUpperCase()}\n${path}\n${timestamp}\n${nonce}\n${sha256(body || "")}`;
+  return `EDEN2\n${String(method).toUpperCase()}\n${path}\n${timestamp}\n${nonce}\n${sha256(body || "")}`;
 }
 export function signRequest({ nodeId, signPrivate, method, path, body = "", now = Date.now() }) {
   const timestamp = String(Math.floor(now / 1000)), nonce = crypto.randomBytes(16).toString("hex");
@@ -174,16 +171,14 @@ export function verifyBundle(bundle, { root, chain = [], minVersion = 0, now = D
 }
 
 // ---------------------------------------------------------------------------
-// Sealed boxes for DECN continuity and return packages: X25519 ECDH with an
-// ephemeral key, HKDF-SHA256, AES-256-GCM, signed by the sender. The district
+// Sealed boxes for DECN continuity and return packages: X25519 with an
+// ephemeral key and ML-KEM-768 together (src/hybrid-kem.js), AES-256-GCM,
+// signed by the sender. The district
 // hub stores and relays the ciphertext but holds no key that can open it.
 // ---------------------------------------------------------------------------
 export function seal({ plaintext, recipientBoxPublic, senderId, senderSignPrivate, recipientId, purpose, ref }) {
-  const eph = crypto.generateKeyPairSync("x25519");
-  const shared = crypto.diffieHellman({ privateKey: eph.privateKey, publicKey: pubKey(recipientBoxPublic) });
-  const epk = b64(eph.publicKey.export({ type: "spki", format: "der" }));
-  const header = { v: SEAL_VERSION, from: senderId, to: recipientId, purpose, ref: ref || null, epk, createdAt: new Date().toISOString() };
-  const key = Buffer.from(crypto.hkdfSync("sha256", shared, Buffer.from(epk), Buffer.from(`EDEN-SEAL ${purpose}`), 32));
+  const { epk, kemCt, key } = wrapFor(recipientBoxPublic, "", `${SEAL_VERSION} ${purpose}`);
+  const header = { v: SEAL_VERSION, from: senderId, to: recipientId, purpose, ref: ref || null, epk, kemCt, createdAt: new Date().toISOString() };
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(canonical(header)));
@@ -197,15 +192,14 @@ export function open(box, { recipientBoxPrivate, senderSignPublic, expectPurpose
   if (expectPurpose && box.purpose !== expectPurpose) throw new Error("unexpected sealed box purpose");
   const { sig, ...sealed } = box;
   if (!verifyBytes(senderSignPublic, canonical(sealed), sig)) throw new Error("sealed box sender signature is invalid");
-  const header = { v: box.v, from: box.from, to: box.to, purpose: box.purpose, ref: box.ref, epk: box.epk, createdAt: box.createdAt };
-  const shared = crypto.diffieHellman({ privateKey: privKey(recipientBoxPrivate), publicKey: pubKey(box.epk) });
-  const key = Buffer.from(crypto.hkdfSync("sha256", shared, Buffer.from(box.epk), Buffer.from(`EDEN-SEAL ${box.purpose}`), 32));
+  const { iv: _iv, ct: _ct, tag: _tag, ...header } = sealed;
+  const key = unwrap(boxPair(recipientBoxPrivate), box, "", `${SEAL_VERSION} ${box.purpose}`);
   const decipher = crypto.createDecipheriv("aes-256-gcm", key, unb64(box.iv));
   decipher.setAAD(Buffer.from(canonical(header)));
   decipher.setAuthTag(unb64(box.tag));
   return Buffer.concat([decipher.update(unb64(box.ct)), decipher.final()]).toString("utf8");
 }
 
-/** Env helpers: certificates and keys travel as base64(JSON) / base64(DER). */
+/** Env helpers: certificates and keys travel as base64(JSON). */
 export const encodeCert = cert => Buffer.from(JSON.stringify(cert)).toString("base64");
 export function decodeCert(s) { if (!s) return null; try { return JSON.parse(Buffer.from(String(s), "base64").toString("utf8")); } catch { return null; } }
