@@ -6236,7 +6236,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (mine.length !== 1 || !mine[0].startsWith("You accepted an invitation")) failures.push(`guardian activity: ${JSON.stringify(mine)}`);
       if (await page.eval(`/Family moved away|Rita Registrar|removed a member/.test(${card}.textContent)`)) failures.push("guardian activity: shows another person's entry");
       if (page.errors.length) failures.push(`guardian activity: ${page.errors[0].split("\n")[0]}`);
-      if (aud01Trail.join() !== "homeschool /api/homeschool/audit,homeschool /api/homeschool/audit,private_school /api/private-school/audit,private_school /api/private-school/audit")
+      // Each view reads the log once on open, and again after Remove access reloads it to show the change.
+      if (aud01Trail.join() !== ["homeschool", "homeschool", "homeschool", "private_school", "private_school", "private_school"]
+        .map(t => `${t} /api/${t === "homeschool" ? "homeschool" : "private-school"}/audit`).join())
         failures.push(`activity: unexpected audit reads (${aud01Trail.join(", ")})`);
       // Negative: a guardian and a teacher get no Remove access and never ask for the list.
       if (await page.eval(`!!${access}`)) failures.push("guardian: sees Remove access");
