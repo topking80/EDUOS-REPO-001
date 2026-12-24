@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
+import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../profile_switcher.dart';
@@ -48,6 +49,7 @@ class HomeschoolHomeScreen extends StatelessWidget {
                         builder: (_) => HomeschoolLearnerScreen(id: str(l['id']), name: str(l['displayName'])))),
                   ),
               ]),
+              const ActivityEntry(path: '/api/homeschool/audit', note: 'Changes made in this family, newest first. The owner sees everyone\'s; other members see their own.'),
             ]),
           );
         },
@@ -94,8 +96,152 @@ class PrivateSchoolHomeScreen extends StatelessWidget {
               const Notice('School work for staff is in EduOS on the web.'),
               EmployeeRecordsEntry(role: str(me['role'])), // HSP-10 slice 3
             ],
+            const ActivityEntry(path: '/api/private-school/audit', note: 'Changes made in this school, newest first. The school administrator sees everyone\'s; others see their own.'),
           ]),
         );
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// AUD-01: each environment's Activity (its audit trail) on Home. Row security
+// decides what each person reads (db/160, db/162): a homeschool owner and a
+// private-school administrator see every change, anyone else only their own.
+// A 403 hides the card. Plain words only: no ids, and the detail only where it
+// is a reason someone typed.
+//
+// shortcut: no Remove access on the phone, because neither API lists a family's
+// relationships or a school's guardian links (only the revoke routes exist) and
+// the phone shows none; add it here once a GET route lists them.
+
+/// What each kind of record is called (the resource types the routes write).
+const _activityNouns = {
+  'family': 'the family details', 'family_learner': 'a learner', 'family_invitation': 'an invitation', 'family_membership': 'a member',
+  'family_learner_relationship': 'a person\'s access to a learner', 'family_event': 'a calendar event', 'family_course': 'a course', 'family_goal': 'a goal',
+  'family_resource': 'a resource', 'family_syllabus_item': 'a syllabus item', 'family_reading': 'a reading log entry', 'family_attendance': 'attendance',
+  'family_work': 'a piece of work', 'family_record': 'records', 'compliance_profile': 'the compliance plan', 'learner_transfer': 'a records transfer',
+  'private_school': 'the school details', 'private_school_campus': 'a campus', 'private_school_invitation': 'an invitation', 'private_school_membership': 'a member',
+  'private_school_learner': 'a learner', 'private_school_guardian_link': 'a guardian link', 'private_school_event': 'a calendar event', 'ps_application': 'an application',
+  'ps_class': 'a class', 'ps_attendance': 'attendance', 'ps_report_card': 'a report card', 'ps_invoice': 'an invoice', 'ps_invoice_line': 'an invoice line',
+  'ps_payment': 'a payment', 'ps_refund': 'a refund', 'ps_billing_account': 'a billing account', 'ps_payment_provider': 'a payment provider',
+  'ps_reconciliation': 'a reconciliation', 'receivables_aging': 'the unpaid balances report', 'ps_message_thread': 'a conversation', 'ps_message': 'a message',
+  'employee_record': 'an employee record', 'employee_credential': 'a credential', 'employee_contract': 'a contract', 'employee_step': 'an onboarding step',
+  'hr_representative': 'an HR representative',
+};
+
+/// What each action did, before the record's name.
+const _activityVerbs = {
+  'add': 'added', 'add_line': 'added a line to', 'adopt': 'adopted', 'approve': 'approved', 'approve_refund': 'approved', 'archive': 'archived',
+  'cancel': 'cancelled', 'change_role': 'changed the role of', 'check': 'checked', 'close': 'closed', 'complete': 'completed', 'create': 'added',
+  'decline': 'declined', 'disable': 'turned off', 'end': 'ended', 'enroll': 'enrolled', 'export': 'exported', 'grade': 'graded', 'hide_message': 'hid',
+  'issue': 'issued', 'open': 'opened', 'prepare': 'prepared', 'propose': 'proposed', 'publish': 'published', 'read': 'opened', 'reactivate': 'reactivated',
+  'reconcile_refund': 'reconciled', 'record': 'recorded', 'record_payment': 'recorded', 'reject': 'rejected', 'reject_refund': 'rejected', 'release': 'released',
+  'remove_line': 'removed a line from', 'request_refund': 'asked for', 'roster_add': 'added a learner to', 'roster_remove': 'removed a learner from',
+  'schedule': 'scheduled', 'set_retention': 'set how long to keep', 'sign_off': 'signed off', 'status': 'changed the status of', 'submit': 'submitted',
+  'suspend': 'suspended', 'update': 'updated', 'verify': 'verified', 'view': 'viewed', 'void': 'voided', 'withdraw': 'withdrew', 'write_line': 'wrote a line on',
+};
+
+/// Whole phrases where the verb and the name together read badly.
+const _activityPhrases = {
+  'invite:family_invitation': 'sent an invitation', 'invite:private_school_invitation': 'sent an invitation',
+  'accept:family_invitation': 'accepted an invitation and joined', 'accept:private_school_invitation': 'accepted an invitation and joined',
+  'revoke:family_invitation': 'withdrew an invitation', 'revoke:private_school_invitation': 'withdrew an invitation',
+  'revoke:family_membership': 'removed a member', 'revoke:private_school_membership': 'removed a member',
+  'change_role:family_membership': 'changed a member\'s role', 'change_role:private_school_membership': 'changed a member\'s role',
+  'relate:family_learner_relationship': 'gave a person access to a learner', 'unrelate:family_learner_relationship': 'removed a person\'s access to a learner',
+  'link:private_school_guardian_link': 'linked a guardian to a learner', 'unlink:private_school_guardian_link': 'removed a guardian\'s link to a learner',
+  'delete:family_learner': 'deleted a learner\'s records', 'delete:private_school_learner': 'deleted a learner\'s records',
+  'export:private_school': 'exported the school\'s records', 'register:private_school': 'registered the school',
+  'request_closure:private_school': 'asked to close the school', 'name:hr_representative': 'named an HR representative',
+  'remove:hr_representative': 'removed an HR representative', 'accept:learner_transfer': 'accepted a records transfer',
+  'revoke:learner_transfer': 'withdrew a records transfer', 'void_record:learner_transfer': 'voided a transferred record',
+  'attendance:ps_attendance': 'recorded attendance', 'create:family': 'created the family', 'verify:private_school': 'verified the school',
+  'suspend:private_school': 'suspended the school', 'reactivate:private_school': 'reactivated the school', 'close:private_school': 'closed the school',
+};
+
+/// The entries whose detail is a reason a person typed (everything else holds ids or counts).
+const _activityReasons = {
+  'unrelate:family_learner_relationship', 'void:family_attendance', 'void:family_work', 'void:ps_invoice', 'request_closure:private_school',
+  'withdraw:private_school_learner', 'hide_message:ps_message', 'revoke:learner_transfer', 'decline:learner_transfer',
+};
+
+/// One entry in plain words: "Rita Registrar linked a guardian to a learner".
+String activityText(Json a) {
+  final action = str(a['action']), type = str(a['resourceType']);
+  final verb = _activityVerbs[action], noun = _activityNouns[type];
+  final what = _activityPhrases['$action:$type'] ?? (verb != null && noun != null ? '$verb $noun' : 'changed a record');
+  return '${str(a['by'], 'Someone')} $what';
+}
+
+/// The typed reason, if this entry has one; never ids or key=value text.
+String? activityReason(Json a) {
+  final d = str(a['detail']).trim();
+  if (d.isEmpty || !_activityReasons.contains('${str(a['action'])}:${str(a['resourceType'])}')) return null;
+  if (d.contains('=') || RegExp(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-').hasMatch(d)) return null;
+  return d;
+}
+
+List<Widget> _activityTiles(Iterable<Json> events) => [
+      for (final a in events)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.history),
+          title: Text(activityText(a)),
+          subtitle: Text([
+            [fmtDate(a['at']), fmtTime(date(a['at']))].where((x) => x.isNotEmpty).join(' · '),
+            if (activityReason(a) != null) 'Reason: ${activityReason(a)}',
+          ].join('\n')),
+        ),
+    ];
+
+/// The Activity card on an environment's Home: the latest few entries and the
+/// rest (up to the 200 the server sends) a tap away. Hidden on a 403.
+class ActivityEntry extends StatelessWidget {
+  const ActivityEntry({super.key, required this.path, required this.note});
+
+  /// '/api/homeschool/audit' or '/api/private-school/audit'.
+  final String path;
+
+  /// Who sees what here, in a line.
+  final String note;
+
+  static const _shown = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = AppScope.read(context).api;
+    return InlineLoader<List<Json>?>(
+      load: () async {
+        try {
+          return objs((await api.get(path))['data']);
+        } on ApiException catch (e) {
+          if (e.status == 403) return null;
+          rethrow;
+        }
+      },
+      builder: (context, events) {
+        if (events == null) return const SizedBox.shrink();
+        return SectionCard(title: 'Activity', children: [
+          Text(note, style: Theme.of(context).textTheme.bodySmall),
+          if (events.isEmpty) const EmptyState('Nothing recorded yet. Changes made here will show in this list.'),
+          ..._activityTiles(events.take(_shown)),
+          if (events.length > _shown)
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => Scaffold(
+                  appBar: AppBar(title: const Text('Activity')),
+                  body: ListView(padding: const EdgeInsets.all(16), children: [
+                    Text(note, style: Theme.of(context).textTheme.bodySmall),
+                    const SizedBox(height: 8),
+                    ..._activityTiles(events),
+                  ]),
+                ),
+              )),
+              icon: const Icon(Icons.history),
+              label: Text('See all activity (${events.length})'),
+            ),
+        ]);
       },
     );
   }
