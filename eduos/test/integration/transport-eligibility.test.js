@@ -241,11 +241,15 @@ describe("TRN-06 slice 1: bus eligibility rules and decisions", { skip }, () => 
   });
 
   it("the records export gives school year, outcome and basis only; the purge and retention remove decisions", async () => {
+    await admin.query("UPDATE students SET created_at=$2 WHERE id=$1", [ID.bob, "2020-01-02T03:04:12.400Z"]);
     const exp = await as("p1")("POST", `/api/students/${ID.bob}/records-export`);
     assert.equal(exp.status, 200, JSON.stringify(exp.body).slice(0, 200));
     const record = exp.body.data ?? exp.body;
     assert.deepEqual(record.transportEligibility, [{ school_year: lastYear, outcome: "eligible", basis: "distance" }]);
-    assert.ok(!JSON.stringify(record).includes("2.4"), "no distance in the export");
+    // The complete export legitimately contains timestamps like ...12.400Z.
+    assert.equal(record.student.created_at, "2020-01-02T03:04:12.400Z");
+    assert.doesNotMatch(JSON.stringify(record), /"(?:distance_miles|distanceMiles)"\s*:/, "no distance field in the export");
+    assert.ok(!Object.hasOwn(record.otherRecords || {}, "transport_eligibility_decisions"), "no raw decision table in the export");
     assert.ok(!(record.notReadableByYourRole || []).includes("transport_eligibility_decisions"));
     // Retention: a decision is kept for its school year plus RETENTION_TRANSPORT_DAYS.
     await admin.query(`INSERT INTO transport_eligibility_decisions(district_id,school_id,student_id,school_year,outcome,decided_by)

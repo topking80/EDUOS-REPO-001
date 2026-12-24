@@ -30,6 +30,7 @@ function fixture(profile = {}, edit = () => {}) {
   const click = name => buttons.get(name).onclick();
   click("Help");
   click("Find accessibility settings");
+  if (buttons.has("Start") && panel.isConnected) click("Start");
   return { state, controls, panel, click, buttons, document, status: panel.children[0] };
 }
 
@@ -42,6 +43,25 @@ test("HD-01 requires an enabled teacher profile and preserves pupil safety Help"
   assert.match(pupil, /api\/resources/);
   assert.match(pupil, /href: r.source.url/);
   assert.doesNotMatch(pupil, /staffHelp/);
+});
+
+test("HD-01 previews the registered steps and changes nothing until Start", () => {
+  const { click, status, buttons, document } = fixture();
+  assert.match(status.textContent, /Step 1/);
+  click("Find accessibility settings");
+  assert.equal(status.textContent, "", "opening a preview ends a running walkthrough");
+  click("Cancel");
+  assert.equal(status.textContent, "");
+  assert.equal(document.activeElement, buttons.get("Find accessibility settings"));
+  for (const change of [s => s.me = { ...s.me, schoolId: "s2" }, s => s.me.helpGuideVersion = 2, s => s.tab = "home"]) {
+    const view = fixture();
+    view.click("Find accessibility settings");
+    const startNow = view.buttons.get("Start");
+    change(view.state);
+    startNow.onclick();
+    assert.equal(view.status.textContent, "", "stale Start is refused");
+    assert.equal(view.panel.isConnected, false);
+  }
 });
 
 test("HD-01 pauses, resumes, and advances only through Help and Display", () => {
@@ -83,9 +103,11 @@ test("HD-01 queued callbacks cannot cross pause, stop or restart", async () => {
   assert.equal(status.textContent, "");
   click("Help");
   click("Find accessibility settings");
+  click("Start");
   const oldStop = assert.doesNotReject(Promise.resolve().then(buttons.get("Stop").onclick));
   click("Help");
   click("Find accessibility settings");
+  click("Start");
   await oldStop;
   assert.match(status.textContent, /Step 1/);
 });
