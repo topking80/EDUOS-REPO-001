@@ -16,8 +16,12 @@ recordings.
 
 1. Plug in a wired network cable with internet access, a screen, a keyboard and the USB stick.
 2. Boot from the stick (Dell PowerEdge: **F11** at startup, then pick the USB device; UEFI mode if offered).
-3. Answer the screens: network, disk, your name and password, SSH. On the SSH screen, import your key from GitHub
-   and leave password sign-in off.
+3. Answer the screens:
+   - **Disk:** check the size and name before you go on. Clear **Set up this disk as an LVM group**: with it on,
+     Ubuntu uses only 100 GB of a large disk.
+   - **SSH:** import your key from GitHub and leave password sign-in off. Without a key you can sign in only at the
+     server's own screen and keyboard.
+   - **Confirm destructive action** comes last. Nothing is erased until you choose **Continue** there.
 4. Remove the stick when it restarts. The tools then install by themselves; allow an hour on a slow connection.
    Watch with `journalctl -fu edos-setup`. It ends with `EdOS setup: finished`.
 
