@@ -88,7 +88,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('contributions', 'History items', Icons.auto_stories_outlined, native: true),
     _schoolNotices,
   ],
-  'librarian': [RoleTab('library', 'Library desk', Icons.menu_book, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
+  'librarian': [RoleTab('library', 'Library desk', Icons.menu_book, native: true), RoleTab('mediacenter', 'Media center', Icons.how_to_reg_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
   'vice_principal': [
     RoleTab('operations', 'Operations', Icons.grid_view, native: true),
     RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true),
