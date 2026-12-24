@@ -427,7 +427,7 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 | 3.3 | HSP-08 | Approved tutors (screening and authorization) | 3.2 | integration test | ENG-04 first |
 | 3.4 | HSP-09 | Family storage quotas | 3.1 | integration test | Agent (API) |
 | 3.5 | HSP-09 | Storage usage and billing visibility | 3.4 | integration test | Agent (API), Owner (screens) |
-| 3.6 | HSP-10 | Private-school employee credentials and contracts | 2.2 | integration test | Agent (API), Owner (screens) Slice 1 API/DB merged in **#696** (`db/329`): credentials, contracts, onboarding/offboarding checklist; screens remain. |
+| 3.6 | HSP-10 | Private-school employee credentials and contracts | 2.2 | integration test | Agent (API), Owner (screens) Slice 1 API/DB merged in **#696** (`db/329`): credentials, contracts, onboarding/offboarding checklist. Slice 2 web screens in review (Staff records and My record, browser smoke `app-smoke.test.js`). Slice 3 Flutter screens in review (`private_school_employees_screen.dart`, `test/private_school_employees_test.dart`). |
 
 ## Wave 4: transportation and safety
 

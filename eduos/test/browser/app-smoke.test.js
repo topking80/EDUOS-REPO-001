@@ -172,6 +172,22 @@ let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // OPS-08: when set, the school has supply requests (waiting, approved, declined; one at another school), one live and one
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
 let ops08 = false, ops08Sent = [], ops08Trail = [];
+// HSP-10 slice 2: when set, the private-school session is hsp10Who (admin, hr, teacher or guardian) against the employee records
+// API in hsp10Data (reset with hsp10Reset). hsp10Sent lists every write, hsp10Trail every request, as "who METHOD path".
+let hsp10 = false, hsp10Who = "admin", hsp10Sent = [], hsp10Trail = [], hsp10Data = null;
+const HSP10 = { admin: { id: "pm1", role: "school_admin", name: "Smoke Test" }, hr: { id: "pm2", role: "registrar", name: "Rita Registrar" },
+  teacher: { id: "pm3", role: "teacher", name: "Terry Teacher" }, guardian: { id: "pm4", role: "guardian", name: "Gwen Lin" } };
+const hsp10Day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const hsp10Reset = () => {
+  const cred = (id, kind, status, by, x = {}) => ({ id, kind, issuer: null, reference: null, issuedOn: null, expiresOn: null, status, decidedAt: status === "submitted" ? null : "2026-12-01T15:00:00Z", by, ...x });
+  hsp10Data = { hr: false, n: 10,
+    staff: [{ membershipId: "pm1", name: "Smoke Test", role: "school_admin" }, { membershipId: "pm2", name: "Rita Registrar", role: "registrar" }, { membershipId: "pm3", name: "Terry Teacher", role: "teacher" }],
+    records: { pm1: { credentials: [], contracts: [], steps: [] },
+      pm2: { credentials: [cred("pc4", "cpr", "approved", "pm1", { expiresOn: hsp10Day(-5) }), cred("pc5", "first_aid", "submitted", "pm2", { expiresOn: hsp10Day(300) })], contracts: [], steps: [] },
+      pm3: { credentials: [cred("pc1", "teaching_license", "approved", "pm1", { issuer: "State Board", reference: "TL-4410", issuedOn: "2024-08-01", expiresOn: "2099-07-31" }),
+        cred("pc2", "first_aid", "submitted", "pm3", { issuer: "Red Cross", expiresOn: hsp10Day(400) }), cred("pc3", "cpr", "approved", "pm1", { expiresOn: hsp10Day(20) })],
+        contracts: [{ id: "pk1", kind: "employment", startsOn: "2024-08-01", endsOn: null, signedOn: "2024-07-20" }], steps: [{ phase: "onboarding", step: "contract_signed", doneAt: "2024-08-01T15:00:00Z" }] } } };
+};
 const TRN06_YEAR = (() => { const d = new Date(), y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${y + 1}`; })();
 // LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
 let lrn08 = false, pmSent = [];
@@ -591,13 +607,14 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/app-requests": return { data: [{ id: "r1", status: "pending" }] };
     case "/api/my/apps": return { data: [{ id: "a1", name: "Reading Room", category: "Reading", integrationType: "link" }, { id: "a2", name: "MathQuest", category: "Math", integrationType: "lti13" }] };
     case "/api/me": if (role === "private_school") return { userId: "u1", displayName: "Smoke Test", role: "private_school_member", membershipRole: "private_school_member", districtId: null, schoolId: null,
-        tenantKind: "private_school", privateSchoolId: "ps1", privateSchoolRole: "school_admin", privateSchoolStatus: "active" };
+        tenantKind: "private_school", privateSchoolId: "ps1", privateSchoolRole: hsp10 ? HSP10[hsp10Who].role : "school_admin", privateSchoolStatus: "active" };
       return role === "homeschool" ? { userId: "u1", displayName: "Smoke Test", role: "family_member", membershipRole: "family_member", districtId: null, schoolId: null,
         tenantKind: "homeschool_family", familyId: "f1", familyRole: "owner" }
       : { userId: "u1", displayName: "Smoke Test", role: role === "vice_principal" ? "principal" : role, membershipRole: role, districtId: "d1", schoolId: mockSchool, memberships: [] };
     // HSP-03: an independent private school (school administrator).
     case "/api/private-school/me": return { data: { school: { id: "ps1", legalName: "Hillside Academy, Inc.", displayName: "Hillside Academy", status: "active", timeZone: "America/Chicago",
-      websiteDomain: "hillside.example", domainVerified: true, branding: {} }, role: "school_admin", campus: null, displayName: "Smoke Test", learnersYouCanSee: 1, campuses: 1 } };
+      websiteDomain: "hillside.example", domainVerified: true, branding: {} }, role: hsp10 ? HSP10[hsp10Who].role : "school_admin", campus: null, displayName: hsp10 ? HSP10[hsp10Who].name : "Smoke Test",
+      learnersYouCanSee: 1, campuses: 1 } };
     case "/api/private-school/learners": return { data: [{ id: "pl1", campusId: "pc1", displayName: "Ava Lin", gradeLevel: "4", localNumber: "H-001", enrollmentStatus: "enrolled" }] };
     case "/api/private-school/campuses": return { data: [{ id: "pc1", name: "Main Campus", city: "Austin", status: "active" }] };
     case "/api/private-school/members": return { data: { members: [{ id: "pm1", role: "school_admin", name: "Smoke Test", you: true }, { id: "pm2", role: "registrar", name: "Rita Registrar", you: false }], invitations: [] } };
@@ -664,7 +681,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/homeschool/learners/l1/work": return { data: [{ id: "w1", courseId: "c1", title: "Unit 1 test", kind: "test", doneOn: "2026-11-24", score: 18, maxScore: 20, provenance: "parent_entered", voided: false }] };
     case "/api/homeschool/calendar": return { data: [{ id: "e1", learnerId: "l1", title: "Fractions", kind: "lesson", startsAt: now, endsAt: now, allDay: false, cancelled: false }] };
     case "/api/homeschool/members": return { data: { members: [{ id: "m1", role: "owner", name: "Smoke Test", you: true }, { id: "m2", role: "co_educator", name: "Tutor Tess", you: false }], invitations: [] } };
-    case "/api/session/contexts": return { data: { current: role === "homeschool" ? { kind: "homeschool_family", membershipId: "m1" } : { kind: "district" },
+    case "/api/session/contexts": return { data: { current: role === "homeschool" ? { kind: "homeschool_family", membershipId: "m1" }
+      : role === "private_school" && hsp10 ? { kind: "private_school", membershipId: HSP10[hsp10Who].id } : { kind: "district" },
       contexts: [{ kind: "district", membershipId: "dm1", label: "Lakeside ISD · Maple", role: "parent" }, { kind: "homeschool_family", membershipId: "m1", label: "Ortiz Homeschool", role: "owner" }] } };
     case "/api/session": return { csrfToken: "smoke" };
     case "/api/safety/status": return { data: { incidents: liveLockdown ? [{ id: "inc1", schoolId: "s1", schoolName: "Maple", kind: "lockdown", label: "Lockdown", isDrill: true, status: liveStatus,
@@ -853,6 +871,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "pg2", school_id: "s1", title: "Early birds", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], starts_at: "07:00", ends_at: "08:00", capacity: 10, enrolled: 0, status: "published" }] };
     case "/api/programs/pg1/enrollments": return { data: [{ id: "pe1", student_id: "c1", display_name: "Alice A", status: "requested" }] };
     case "/api/activity-alerts": return { data: [{ id: "al1", studentName: "Alice A", activityTitle: "Homework club" }] };
+    case "/api/volunteers": return { data: [{ id: "vc1", userId: "vu1", name: "Val Helper", expiresOn: "2099-06-30", expired: false }] };
     case "/api/field-trips": return { data: [{ id: "t1", school_id: "s1", title: "Museum day", destination: "City Museum", trip_date: "2099-03-04", departs_at: "09:00", returns_at: "14:00", status: "approved", granted: 0, asked: 1, declined: 0 }] };
     case "/api/field-trips/t1/permissions": return { data: [{ id: "tp1", student_id: "c1", display_name: "Alice A", status: "asked" }] };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
@@ -1333,6 +1352,52 @@ function startServer() {
           });
         }
       }
+      // HSP-10 slice 2: the employee records API as src/private-school-employee-routes.js answers: 403 to a non-manager, and 404
+      // (never the { data: [] } fallback) for any path it doesn't have or when no test asked for it.
+      if (pathname.startsWith("/api/private-school/employees")) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(body)); };
+        if (!hsp10) return reply(404, { error: "not_found" });
+        const sub = pathname.slice("/api/private-school/employees".length) || "/", me = HSP10[hsp10Who], d = hsp10Data;
+        const manager = hsp10Who === "admin" || (hsp10Who === "hr" && d.hr), out = r => ({ ...r, credentials: r.credentials.map(({ by: _b, ...c }) => c) });
+        hsp10Trail.push(`${hsp10Who} ${req.method} ${sub}${searchParams.toString() ? `?${searchParams}` : ""}`);
+        const no = () => reply(403, { error: "not_allowed" }), [, id, what] = sub.split("/");
+        if (req.method === "GET") {
+          if (sub === "/") return manager ? reply(200, { data: d.staff.map(m => ({ ...m, hrRepresentative: m.membershipId === "pm2" && d.hr, status: "active", campusId: null })) }) : no();
+          if (sub === "/me") return reply(200, { data: out(d.records[me.id] || { credentials: [], contracts: [], steps: [] }) });
+          if (sub === "/expiring") return !manager ? no() : searchParams.get("days") !== "60" ? reply(400, { error: "invalid_days" })
+            : reply(200, { data: Object.entries(d.records).flatMap(([m, r]) => r.credentials.filter(c => c.status === "approved" && c.expiresOn && c.expiresOn <= hsp10Day(60))
+              .map(c => ({ id: c.id, membershipId: m, kind: c.kind, expiresOn: c.expiresOn, expired: c.expiresOn < hsp10Day(0) }))) });
+          if (!what && d.records[id]) return manager || id === me.id ? reply(200, { data: out(d.records[id]) }) : no();
+          return reply(404, { error: "not_found" });
+        }
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => {
+          const b = JSON.parse(raw || "{}"), rec = d.records[id];
+          hsp10Sent.push(`${hsp10Who} ${req.method} ${sub} ${JSON.stringify(b)}`);
+          if (req.method === "PUT" && what === "hr" && rec) { if (hsp10Who !== "admin") return no(); d.hr = b.on; return reply(200, { data: { membershipId: id, hrRepresentative: b.on } }); }
+          if (req.method !== "POST") return reply(404, { error: "not_found" });
+          if (id === "credentials" && sub.endsWith("/decision")) {
+            if (!manager) return no();
+            const c = Object.values(d.records).flatMap(r => r.credentials).find(x => x.id === what && x.status === "submitted" && x.by !== me.id);
+            if (!c) return reply(404, { error: "no_submitted_credential" });
+            c.status = b.decision === "approve" ? "approved" : "rejected"; c.decidedAt = new Date().toISOString();
+            return reply(200, { data: { id: c.id, status: c.status } });
+          }
+          if (!rec) return reply(404, { error: "not_found" });
+          if (what === "credentials") {
+            if (!manager && id !== me.id) return no();
+            if (rec.credentials.some(c => c.status !== "rejected" && c.kind === b.kind && c.issuedOn == b.issuedOn && c.expiresOn == b.expiresOn)) return reply(409, { error: "already_recorded" });
+            const c = { id: `pc${++d.n}`, kind: b.kind, issuer: b.issuer ?? null, reference: b.reference ?? null, issuedOn: b.issuedOn ?? null, expiresOn: b.expiresOn ?? null,
+              status: manager ? "approved" : "submitted", decidedAt: manager ? new Date().toISOString() : null, by: me.id };
+            rec.credentials.push(c);
+            return reply(201, { data: { id: c.id, status: c.status } });
+          }
+          if (!manager) return no();
+          if (what === "contracts") { rec.contracts.unshift({ id: `pk${++d.n}`, kind: b.kind, startsOn: b.startsOn, endsOn: b.endsOn ?? null, signedOn: b.signedOn ?? null }); return reply(201, { data: { id: `pk${d.n}` } }); }
+          if (what === "steps") { rec.steps.push({ phase: b.phase, step: b.step, doneAt: new Date().toISOString() }); return reply(201, { data: { id: `ps${++d.n}` } }); }
+          return reply(404, { error: "not_found" });
+        });
+      }
       if (/^\/api\/safety\/(drills|plans)/.test(pathname)) safetyTrail.push({ role: state.role, method: req.method, path: pathname });
       if (/^\/api\/safety\/(drills|plans)/.test(pathname) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -1753,6 +1818,16 @@ test("school calendar notices open by role with local dates, and stay separate f
   } finally { liveLockdown = false; }
 });
 
+// HSP-10 slice 2: the web app shows the route file's fixed lists in plain words, so every kind and step it offers is one the API takes.
+test("HSP-10: the employee record lists in the web app match the API's", () => {
+  const route = fs.readFileSync(new URL("../../src/private-school-employee-routes.js", import.meta.url), "utf8");
+  const words = src => [...src.matchAll(/"(\w+)"/g)].map(m => m[1]);
+  const keys = name => [...ui.slice(ui.indexOf(`const ${name} = `), ui.indexOf("};", ui.indexOf(`const ${name} = `))).matchAll(/(\w+): "/g)].map(m => m[1]);
+  assert.deepEqual(keys("PSE_CRED"), words(route.match(/CREDENTIAL_KINDS = \[([^\]]*)\]/)[1]));
+  assert.deepEqual(keys("PSE_CONTRACT"), words(route.match(/CONTRACT_KINDS = \[([^\]]*)\]/)[1]));
+  assert.deepEqual(keys("PSE_STEPS"), words(route.match(/STEPS = \{([^}]*)\}/)[1]).filter(w => !["onboarding", "offboarding"].includes(w)));
+});
+
 test("private-school billing supports three-person verification before issue or provider payment",
   { skip: !CHROME && !required && "Chrome not installed", timeout: 60000 }, async t => {
   const { server, state, port } = await startServer();
@@ -1907,6 +1982,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push(`parent #/${tab}: the missing-child alert is missing`);
         if (!problem && role === "teacher" && tab === "activities" && !(text.includes("Today's rolls") && text.includes("Early birds")))
           failures.push("teacher #/activities: today's roll list is missing");
+        if (!problem && role === "principal" && tab === "activities" && !text.includes("Val Helper"))
+          failures.push("principal #/activities: the certified volunteer is missing");
+        // A page-wide rule once stretched every "present" badge to the full screen height.
+        if (!problem && await page.eval(`[...document.querySelectorAll(".chip")].some(c => c.offsetHeight > 100)`))
+          failures.push(`${role} #/${tab}: a status badge is stretched`);
         const driverExpect = { "driver/route": ["Bus 12 · North", "as a substitute for this school day"],
           "principal/transport": ["Bus drivers", "Create handoff", "End handoff", "Revoke handoff", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
           "superintendent/transport": ["not riding", "Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];
@@ -5652,6 +5732,121 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "private school workspace", a11y);
       if (page.errors.length) failures.push(`private school workspace: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
+  }
+  // HSP-10 slice 2: the school administrator names an HR representative, opens a teacher's record, approves the teacher's
+  // submitted credential, records a credential (a repeat is refused in plain words), a contract and a step; the HR
+  // representative manages records with no HR switch and can't decide their own submission; a teacher reads their own
+  // record and submits a credential that waits for approval, and sees no staff list; a guardian sees neither card and asks
+  // for nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const card = label => `document.querySelector('main section[aria-label="${label}"]')`;
+    // textContent, not innerText: the record forms sit in closed <details>.
+    const text = async label => page.eval(`${card(label)}?.textContent || ""`);
+    const has = async (label, words, who) => { const t = await text(label); for (const w of words) if (!t.includes(w)) failures.push(`${who}: "${w}" is missing`); return t; };
+    const click = label => `document.querySelector(${jsLiteral(`main button[aria-label="${label}"]`)}).click()`;
+    const set = pairs => `for (const [id, v] of ${jsLiteral(pairs)}) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("change")); }`;
+    const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+    // Mark the card's heading, act, wait for the write, then for the heading the redraw puts back.
+    const act = async (title, js, n) => {
+      await page.eval(`document.getElementById(${jsLiteral(title)}).dataset.stale = "1"`);
+      await page.eval(js);
+      for (let i = 0; i < 50 && hsp10Sent.length < n; i++) await new Promise(r => setTimeout(r, 100));
+      return waitFor(`!!document.getElementById(${jsLiteral(title)}) && !document.getElementById(${jsLiteral(title)}).dataset.stale`);
+    };
+    const toastSays = t => waitFor(`document.getElementById("toast").textContent === ${jsLiteral(t)}`);
+    const expectSent = (i, want) => { if (hsp10Sent[i] !== want) failures.push(`HSP-10 write ${i + 1}: ${hsp10Sent[i]} (expected ${want})`); };
+    const openAs = async who => {
+      hsp10Who = who; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/` });
+      await page.mainText();
+      return waitFor(`(document.querySelector("main")?.innerText || "").includes("Export the school's records") || !!${card("Calendar")}`);
+    };
+    hsp10 = true; hsp10Sent = []; hsp10Trail = []; hsp10Reset(); state.role = "private_school";
+    try {
+      await openAs("admin");
+      if (!(await waitFor(`!!${card("Staff records")} && !!${card("My record")}`))) failures.push("admin: no Staff records or My record card");
+      else {
+        await has("Staff records", ["Rita Registrar", "Registrar", "Terry Teacher", "Teacher", "Expiring in the next 60 days, or expired", "Rita Registrar · CPR · expired", "Terry Teacher · CPR · expires", "Expired", "Expires soon"], "admin staff list");
+        if (await page.eval(`!!document.querySelector('main button[aria-label$=": Terry Teacher"]') || !!document.querySelector('main button[aria-label$=": Smoke Test"]')`))
+          failures.push("admin: an HR switch on a teacher or the administrator");
+        await has("My record", ["No credentials yet.", "No contracts yet.", "Contract signed", "Not done", "Add a credential"], "admin own record");
+        await axeScan(page, "private school: staff records", a11y);
+        await act("pse-title", click("Make HR representative: Rita Registrar"), 1);
+        expectSent(0, 'admin PUT /pm2/hr {"on":true}');
+        if (!(await page.eval(`!!document.querySelector('main button[aria-label="Remove as HR representative: Rita Registrar"]')`))) failures.push("admin: Rita isn't shown as an HR representative");
+        await page.eval(click("Open Terry Teacher's record"));
+        if (!(await waitFor(`document.activeElement?.id === "pse-who"`))) failures.push("admin: Terry's record didn't open with focus on its heading");
+        else {
+          await has("Staff records", ["Terry Teacher's record", "Teaching license", "State Board", "ref. TL-4410", "Approved", "First aid", "Red Cross", "Waiting for approval",
+            "Employment · from", "signed", "Contract signed", "Done", "Mark done", "Exit conversation held", "Reference (optional, not the full number)"], "admin: Terry's record");
+          await axeScan(page, "private school: a staff member's record", a11y);
+          await act("pse-who", click("Approve: First aid"), 2);
+          expectSent(1, 'admin POST /credentials/pc2/decision {"decision":"approve"}');
+          if ((await text("Staff records")).includes("Waiting for approval")) failures.push("admin: the approved credential still waits");
+          await act("pse-who", `${set([["pse-c-kind", "child_safety_training"], ["pse-c-issuer", " Safe Schools "], ["pse-c-ref", "CS-12"], ["pse-c-expires", "2028-06-30"]])} ${submit("pse-c-kind")}`, 3);
+          expectSent(2, 'admin POST /pm3/credentials {"kind":"child_safety_training","issuer":"Safe Schools","reference":"CS-12","expiresOn":"2028-06-30"}');
+          await has("Staff records", ["Child safety training", "Safe Schools", "ref. CS-12"], "admin: recorded credential");
+          await page.eval(`${set([["pse-c-kind", "child_safety_training"], ["pse-c-issuer", "Safe Schools"], ["pse-c-ref", "CS-12"], ["pse-c-expires", "2028-06-30"]])} ${submit("pse-c-kind")}`);
+          if (!(await toastSays("That's already recorded."))) failures.push("admin: a repeated credential isn't refused in plain words");
+          await act("pse-who", `${set([["pse-k-kind", "fixed_term"], ["pse-k-start", "2027-01-04"], ["pse-k-end", "2027-06-30"]])} ${submit("pse-k-start")}`, 5);
+          expectSent(4, 'admin POST /pm3/contracts {"kind":"fixed_term","startsOn":"2027-01-04","endsOn":"2027-06-30"}');
+          await has("Staff records", ["Fixed term · from", "no signed date"], "admin: recorded contract");
+          await act("pse-who", click("Mark done: Handbook acknowledged"), 6);
+          expectSent(5, 'admin POST /pm3/steps {"phase":"onboarding","step":"handbook_acknowledged"}');
+          if (await page.eval(`!!document.querySelector('main button[aria-label="Mark done: Handbook acknowledged"]')`)) failures.push("admin: the step still offers Mark done");
+          await axeScan(page, "private school: a record after changes", a11y);
+          await page.eval(`[...${card("Staff records")}.querySelectorAll("button")].find(b => b.textContent === "Close record").click()`);
+          if (!(await waitFor(`!document.getElementById("pse-who") && document.activeElement?.id === "pse-title"`))) failures.push("admin: closing the record didn't return focus to the card");
+        }
+      }
+      if (page.errors.length) failures.push(`admin staff records: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // The HR representative (Rita, a registrar) manages records but has no HR switch, and can't decide their own submission.
+      await openAs("hr");
+      if (!(await waitFor(`!!${card("Staff records")}`))) failures.push("HR representative: no Staff records card");
+      else {
+        if (await page.eval(`[...${card("Staff records")}.querySelectorAll("button")].some(b => /HR representative/.test(b.textContent))`)) failures.push("HR representative: sees the HR switch");
+        await page.eval(click("Open Rita Registrar's record"));
+        if (!(await waitFor(`!!document.querySelector('main button[aria-label="Approve: First aid"]')`))) failures.push("HR representative: own record didn't open");
+        else {
+          await page.eval(click("Approve: First aid"));
+          if (!(await toastSays("That credential was already decided, or you submitted it yourself. Another manager has to decide it."))) failures.push("HR representative: deciding their own submission isn't refused in plain words");
+          expectSent(6, 'hr POST /credentials/pc5/decision {"decision":"approve"}');
+        }
+        await axeScan(page, "private school: HR representative", a11y);
+      }
+      if (page.errors.length) failures.push(`HR representative staff records: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a teacher has no staff list, reads only their own record and submits a credential for approval.
+      await openAs("teacher");
+      if (!(await waitFor(`!!${card("My record")}`))) failures.push("teacher: no My record card");
+      else {
+        if (await page.eval(`!!${card("Staff records")}`)) failures.push("teacher: sees Staff records");
+        const t = await has("My record", ["Teaching license", "State Board", "First aid", "Approved", "Child safety training", "Fixed term · from", "Handbook acknowledged", "Not done", "Add a credential", "Submit for approval"], "teacher own record");
+        if (/Mark done|Reject|Record a contract|Record credential/.test(t) || (await page.eval(`!!document.querySelector('main button[aria-label^="Mark done"], main button[aria-label^="Approve"]')`)))
+          failures.push("teacher: own record offers a manager's controls");
+        await axeScan(page, "private school: my record", a11y);
+        await act("psm-title", `${set([["psm-c-kind", "background_check_on_file"]])} ${submit("psm-c-kind")}`, 8);
+        expectSent(7, 'teacher POST /pm3/credentials {"kind":"background_check_on_file"}');
+        if (!(await has("My record", ["Background check on file", "Waiting for approval"], "teacher submitted credential")).includes("Waiting for approval")) failures.push("teacher: the submission doesn't show as waiting");
+      }
+      // A teacher can't be an HR representative (db/329), so the app asks only for their own record and posts only their own credential.
+      if (hsp10Trail.filter(x => x.startsWith("teacher")).join() !== "teacher GET /me,teacher POST /pm3/credentials,teacher GET /me")
+        failures.push(`teacher: unexpected employee requests (${hsp10Trail.filter(x => x.startsWith("teacher")).join(", ")})`);
+      if (page.errors.length) failures.push(`teacher my record: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a guardian sees neither card and never asks the employee API.
+      await openAs("guardian");
+      if (await page.eval(`!!${card("Staff records")} || !!${card("My record")}`)) failures.push("guardian: sees an employee card");
+      if (hsp10Trail.some(x => x.startsWith("guardian"))) failures.push("guardian: asked for employee records");
+      if (page.errors.length) failures.push(`guardian private school: ${page.errors[0].split("\n")[0]}`);
+      if (hsp10Sent.length !== 8) failures.push(`employee records: ${hsp10Sent.length} writes, expected 8 (${hsp10Sent.join("; ")})`);
+    } finally { page?.close(); hsp10 = false; hsp10Who = "admin"; }
   }
   // Failed queue requests must be visibly different from genuinely empty queues.
   state.role = "superintendent";
