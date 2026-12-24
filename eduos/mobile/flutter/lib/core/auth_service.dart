@@ -57,6 +57,21 @@ class AuthService {
     return _finish(server, viewerLoginUrl(server, provider, pair), '/auth/viewer/native/token', pair, tenantKind: 'viewer');
   }
 
+  /// SIGN-01: the district's sign-in opens again in the system browser and comes
+  /// back with a one-time proof for one signature. Null when the person backs out.
+  Future<String?> signingProof(String authorizeUrl) async {
+    final String callback;
+    try {
+      callback = await _authenticate(url: authorizeUrl, callbackUrlScheme: nativeRedirectScheme);
+    } on PlatformException catch (e) {
+      if (e.code == 'CANCELED') return null;
+      throw SignInException('The sign-in page could not be opened (${e.code}).');
+    }
+    final proof = Uri.tryParse(callback)?.queryParameters['verification'];
+    if (proof == null || proof.isEmpty) throw const SignInException('The school server did not confirm the sign-in.');
+    return proof;
+  }
+
   /// The viewer sign-in options this server turns on; empty when none or unreachable.
   Future<List<({String id, String label})>> viewerProviders(Uri server) async {
     try {
