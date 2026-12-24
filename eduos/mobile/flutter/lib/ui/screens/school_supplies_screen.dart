@@ -294,7 +294,7 @@ class _SchoolSuppliesScreenState extends State<SchoolSuppliesScreen> {
         StatusChip(status, text: words, tone: tone),
       ]),
       Text([
-        '${own ? 'You asked' : 'A staff member asked'} ${fmtDay(date(r['requestedAt']))}',
+        '${own ? 'You asked' : r['requesterName'] != null ? '${str(r['requesterName'])} asked' : 'A staff member asked'} ${fmtDay(date(r['requestedAt']))}',
         if (school != null) school,
       ].join(' · '), style: text.bodySmall),
       if (r['reason'] != null) Text('Reason: ${str(r['reason'])}', style: text.bodySmall),

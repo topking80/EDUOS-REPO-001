@@ -91,7 +91,7 @@ describe("routes that had no test", { skip }, () => {
   });
 
   it("library requests and intelligence stay inside the school and district", async () => {
-    const id = (await one(`INSERT INTO library_resource_requests(district_id,school_id,request_type,title,requested_by) VALUES($1,$2,'purchase','Atlas',$3) RETURNING id`, [ID.d1, ID.s1, uid("p1")])).id;
+    const id = (await one(`INSERT INTO library_resource_requests(district_id,school_id,request_type,title,requested_by) VALUES($1,$2,'purchase','Atlas',$3) RETURNING id`, [ID.d1, ID.s1, uid("t1")])).id;
     const path = `/api/library/requests/${id}/status`;
     await refused(["t1", "pa"], "POST", path, { status: "approved" });
     await refused(["p2"], "POST", path, { status: "approved" });

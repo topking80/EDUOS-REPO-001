@@ -328,9 +328,15 @@ installs on a phone from `/app/`.
   the homeschool family view (`renderHomeschool`) and the private-school view (`renderPrivateSchool`). It reads
   `GET /api/homeschool/audit` or `GET /api/private-school/audit` (the latest 200 entries, newest first; row security
   gives a family owner or a school administrator every entry and anyone else their own) and shows each in plain words
-  with its time, and a typed reason only where the entry is one, never ids or key=value details. A refused read hides the card.
-  On the phone, `ActivityEntry` in `mobile/flutter/lib/ui/screens/environment_screens.dart` shows the latest three on
-  each environment's Home, with See all activity for the rest.
+  with its time, and a typed reason only where the entry is one, never ids or key=value details. Each entry carries the
+  actor's user id (`byUserId`, never shown), so "You" goes by id and a namesake keeps their name. A refused read hides the card.
+  `accessCard()` is Remove access beside the members list, for a family owner and for a school administrator, registrar or
+  campus administrator: `GET /api/homeschool/relationships` or `GET /api/private-school/guardian-links` (open rows only, as
+  names and since when, no ids but the row's own; row security gives others only their own) as sentences ("Gwen can see
+  Alice"), and Remove asks first (a typed reason for a family relationship, a confirmation for a guardian link), then
+  calls the existing revoke route and reloads. On the phone, `ActivityEntry` in
+  `mobile/flutter/lib/ui/screens/environment_screens.dart` shows the latest three on each environment's Home, with See all
+  activity for the rest, and `RemoveAccessEntry` gives the same people the same Remove access list.
 - **Supply requests (OPS-08):** `supplyRequestsCard()` in `public/app/app.js` is the Supply requests card on
   Staffing (the Library desk for a librarian, My teams for a coach). Requesters ask for an item and quantity and
   cancel a waiting request; the principal, a vice principal the principal gave the right to, and the superintendent
@@ -341,14 +347,24 @@ installs on a phone from `/app/`.
   delegations and the report minimum stay on the web.
 - **Library management (LIB-01):** cards on the Library tab, beside the desk, hold, reading-log and digital-resource
   cards. The superintendent, IT admin and principal import a CSV catalogue (read and previewed in the browser; only
-  known columns are sent to `/api/library/catalogues/import`) and approve, decline, mark on the way, done or cancel
-  library requests (`/api/library/requests`). A teacher asks for books and follows their own requests from a Library
+  known columns are sent to `/api/library/catalogues/import`, which parses its own body of up to 8 MB, 5,000 books) and,
+  with the school's librarian, approve, decline, mark on the way, done or cancel library requests (`/api/library/requests`);
+  nobody approves or declines their own. A teacher asks for books and follows their own requests from a Library
   requests card on Staffing. Those three managers and the librarian set the school's borrowing rules
   (`/api/library/policy`; the desk's checkout starts from its loan length) and read library insights and suggestions
   (`/api/library/intelligence/*`), which only suggest: nothing moves stock. District roles choose a school for each
-  write; only they, who see every school, can ask to move copies between two schools.
+  write and can ask to move copies between any two schools; a principal asks for a suggested move into their own school.
   On the phone, `mobile/flutter/lib/ui/screens/library_management_screens.dart` offers the same requests, borrowing
   rules and insights from Library desk and School day; catalogue import stays on the web.
+- **District safety leads (SAFE-06):** `safetyLeadsCard()` in `public/app/app.js` is the Safety leads card beside the
+  district alert controls on Safety, for the superintendent only: it lists the leads and the district's principals and
+  vice principals, names one (Name as lead) and removes one after a plain confirmation (`/api/district-alerts/leads`).
+  On the phone, `mobile/flutter/lib/ui/screens/safety_leads_screen.dart` (from the Safety board).
+- **Today's releases (pick-up accountability):** `pickupReleasesCard()` is the Today's releases view on Pick-up for the
+  principal and a vice principal, who acts as the principal (their own school), and the superintendent (a school they
+  pick, read on Show): the day's totals and events from `GET /api/pickup/accountability`. It names learners and adults,
+  so it is read fresh, kept only in the card and never cached, notified or exported. On the phone, a Releases segment
+  on Pick-up (`staff_pickup_screen.dart`) shows the same, read fresh.
 - **State associations (ATH-14 slice 1):** a State associations card on Data links, for the superintendent and
   district IT only, lists pending and active associations with their vouch count, vouches (after a plain
   confirmation) through `/api/district/associations/:id/vouch` and proposes one with its first administrator. The

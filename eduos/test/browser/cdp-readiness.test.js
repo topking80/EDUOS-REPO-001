@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import {waitForDevTools} from "./cdp.js";
+import {chromeArgs, waitForDevTools} from "./cdp.js";
 const live=()=>({exitCode:null,signalCode:null});
 test("DevTools port file alone is not readiness",async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"eduos-cdp-test-"));
@@ -30,4 +30,13 @@ test("DevTools readiness fails closed on timeout or exited process",async t=>{
  const portFile=path.join(dir,"DevToolsActivePort");
  await assert.rejects(waitForDevTools(portFile,live(),50),/not ready/);
  await assert.rejects(waitForDevTools(portFile,{exitCode:1,signalCode:null},1000),/exited/);
+});
+test("chromeArgs disables extensions and background networking for fresh profiles", () => {
+  const args = chromeArgs("/tmp/profile");
+  for (const flag of [
+    "--headless=new", "--no-sandbox", "--disable-extensions",
+    "--disable-component-extensions-with-background-pages", "--disable-background-networking",
+    "--disable-default-apps", "--disable-sync", "--metrics-recording-only", "--mute-audio",
+    "--remote-debugging-port=0", "--user-data-dir=/tmp/profile", "about:blank"
+  ]) assert.ok(args.includes(flag), `missing ${flag}`);
 });

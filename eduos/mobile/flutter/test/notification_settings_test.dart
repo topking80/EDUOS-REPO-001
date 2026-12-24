@@ -213,14 +213,16 @@ void main() {
     expect(fake.sent('GET', _ops), isEmpty);
   });
 
-  testWidgets('a teacher gets no bus switch and no school operations reminders', (tester) async {
-    final (fake, _) = await _pump(tester, 'teacher', const NotificationSettingsScreen(), {'GET $_prefs': (_) => _mine()});
-    expect(find.text('Email and text messages'), findsOneWidget);
-    expect(find.text('Bus arrival notices'), findsNothing);
-    expect(find.text('School operations reminders'), findsNothing);
-    expect(fake.sent('GET', _bus), isEmpty);
-    expect(fake.sent('GET', _ops), isEmpty);
-  });
+  for (final role in ['teacher', 'superintendent', 'it_admin']) {
+    testWidgets('a $role gets no bus switch and no school operations reminders', (tester) async {
+      final (fake, _) = await _pump(tester, role, const NotificationSettingsScreen(), {'GET $_prefs': (_) => _mine()});
+      expect(find.text('Email and text messages'), findsOneWidget);
+      expect(find.text('Bus arrival notices'), findsNothing);
+      expect(find.text('School operations reminders'), findsNothing);
+      expect(fake.sent('GET', _bus), isEmpty);
+      expect(fake.sent('GET', _ops), isEmpty, reason: 'nobody sends $role a reminder');
+    });
+  }
 
   for (final (kind, me) in [
     ('homeschool_family', {'userId': 'u1', 'displayName': 'Maria Lopez', 'role': 'family_member', 'districtId': null, 'tenantKind': 'homeschool_family', 'familyRole': 'owner'}),

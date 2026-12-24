@@ -161,7 +161,7 @@ import { registerReadingProficiencyRoutes } from "./reading-proficiency-routes.j
 import { registerAssessmentBankRoutes } from "./assessment-bank-routes.js";
 import { registerEdalRoutes } from "./edal-routes.js";
 import { registerWalletRoutes } from "./wallet-routes.js";
-import { registerLibraryRoutes } from "./library-routes.js";
+import { registerLibraryRoutes, LIBRARY_IMPORT_PATH } from "./library-routes.js";
 import { registerLibraryCirculationRoutes } from "./library-circulation-routes.js";
 import { registerLibraryReadingRoutes } from "./library-reading-routes.js";
 import { registerLibraryIntelligenceRoutes } from "./library-intelligence-routes.js";
@@ -222,7 +222,8 @@ app.use(metricsMiddleware);
 app.use(compression());
 // Request-body size limits are DoS protections, not product caps (docs/LIMITS.md).
 // JSON_BODY_LIMIT (default 256kb) everywhere except the SIS import routes, which
-// parse up to SIS_IMPORT_MAX_MB (default 50) only AFTER the session is verified.
+// parse up to SIS_IMPORT_MAX_MB (default 50) only AFTER the session is verified,
+// and the routes below that parse their own body (the library catalogue import: 8 MB).
 const BULK_PATHS = new Set(["/api/integrations/sis/import-csv", "/api/integrations/sis/import"]);
 const smallJson = express.json({ limit: config.jsonBodyLimit, strict: true, verify: (req, _res, buf) => {
   // Provider signatures cover the exact bytes, not re-serialized JSON. Keep a
@@ -234,7 +235,7 @@ const bulkJson = express.json({ limit: config.sisImportMaxBytes, strict: true })
 // that parser keeps the raw text (and allows the larger sealed DECN packages).
 const edenJson = express.json({ limit: "16mb", strict: true, verify: (req, _res, buf) => { req.rawBody = buf.toString("utf8"); } });
 // TEACH-06: a package file (up to 12 MB) is parsed by its own route, after the session is checked.
-app.use((req, res, next) => req.path.startsWith("/api/eden/v1/") ? edenJson(req, res, next) : BULK_PATHS.has(req.path) || STORAGE_FILE_PATHS.has(req.path) || HISTORY_IMPORT_PATHS.has(req.path) || req.path === DIRECTORY_UPLOAD_PATH ? next() : smallJson(req, res, next));
+app.use((req, res, next) => req.path.startsWith("/api/eden/v1/") ? edenJson(req, res, next) : BULK_PATHS.has(req.path) || STORAGE_FILE_PATHS.has(req.path) || HISTORY_IMPORT_PATHS.has(req.path) || req.path === DIRECTORY_UPLOAD_PATH || req.path === LIBRARY_IMPORT_PATH ? next() : smallJson(req, res, next));
 app.use((req,res,next)=>{ req.requestId=crypto.randomUUID(); res.setHeader("X-Request-Id",req.requestId); next(); });
 // SEC-05: API, sign-in and LTI answers are never stored by a browser or a
 // shared cache unless a route says otherwise (public branding sets its own

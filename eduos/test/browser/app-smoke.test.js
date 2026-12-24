@@ -172,6 +172,10 @@ let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // OPS-08: when set, the school has supply requests (waiting, approved, declined; one at another school), one live and one
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
 let ops08 = false, ops08Sent = [], ops08Trail = [];
+// SAFE-06 / pick-up: when set, the district has one safety lead (Vera Vice) and three principals or vice principals who could be one
+// (Pat Principal listed twice, as one is at two schools; Owen Oak's membership has just ended, so naming him is refused), and Maple
+// has today's pick-ups. saf01Sent lists every write, saf01Trail every leads or ledger request, as "role METHOD path?query".
+let saf01 = false, saf01Sent = [], saf01Trail = [], saf01Leads = [];
 // LIB-01: when set, the library services answer as their routes do for each role: requests (two waiting, one approved move, one
 // declined; one at another school), the borrowing rules, intelligence and catalogue import. lib01Trail lists each request.
 let lib01 = false, lib01Sent = [], lib01Trail = [], lib01Policy = null;
@@ -181,8 +185,8 @@ let hsp10 = false, hsp10Who = "admin", hsp10Sent = [], hsp10Trail = [], hsp10Dat
 // HSP-10 reminders: GET /api/private-school/notices answers hsp10Data.notices for hsp10Who (only their own, as row security does);
 // psnSent lists each mark-read, psnTrail every notices request.
 let psnSent = [], psnTrail = [];
-const HSP10 = { admin: { id: "pm1", role: "school_admin", name: "Smoke Test" }, hr: { id: "pm2", role: "registrar", name: "Rita Registrar" },
-  teacher: { id: "pm3", role: "teacher", name: "Terry Teacher" }, guardian: { id: "pm4", role: "guardian", name: "Gwen Lin" } };
+const HSP10 = { admin: { id: "pm1", userId: "u1", role: "school_admin", name: "Smoke Test" }, hr: { id: "pm2", userId: "u2", role: "registrar", name: "Rita Registrar" },
+  teacher: { id: "pm3", userId: "u3", role: "teacher", name: "Terry Teacher" }, guardian: { id: "pm4", userId: "u4", role: "guardian", name: "Gwen Lin" } };
 const hsp10Day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const hsp10Reset = () => {
   const cred = (id, kind, status, by, x = {}) => ({ id, kind, issuer: null, reference: null, issuedOn: null, expiresOn: null, status, decidedAt: status === "submitted" ? null : "2026-12-01T15:00:00Z", by, ...x });
@@ -197,26 +201,35 @@ const hsp10Reset = () => {
         contracts: [{ id: "pk1", kind: "employment", startsOn: "2024-08-01", endsOn: null, signedOn: "2024-07-20" }], steps: [{ phase: "onboarding", step: "contract_signed", doneAt: "2024-08-01T15:00:00Z" }] } } };
 };
 // AUD-01: when set, GET /api/homeschool/audit and /api/private-school/audit answer AUD01_TRAILS as the routes do (newest
-// first; in the private school, school administrators read every entry and anyone else only their own, by hsp10Who), or 403
-// when aud01Deny is set. Unset, both answer 404. aud01Trail lists each read as "role path".
+// first; in the private school, school administrators read every entry and anyone else only their own, by hsp10Who's user
+// id), or 403 when aud01Deny is set. Unset, both answer 404. aud01Trail lists each read as "role path". The signed-in
+// person is u1 ("Smoke Test"); u9 is another person with the same name, whose entry must keep the name.
 let aud01 = false, aud01Deny = false, aud01Trail = [];
 const AUD01_TRAILS = (() => {
   const at = n => new Date(Date.UTC(2026, 11, 20, 15) - n * 3600_000).toISOString();
-  const e = (n, action, resourceType, detail, by, role) => ({ action, resourceType, resourceId: `rid-${n}`, detail, at: at(n), by, role });
+  const e = (n, action, resourceType, detail, by, role, byUserId) => ({ action, resourceType, resourceId: `rid-${n}`, detail, at: at(n), by, byUserId, role });
   return {
-    home: [e(0, "unrelate", "family_learner_relationship", "Tutoring ended in June", "Smoke Test", "owner"),
-      e(1, "delete", "family_learner", JSON.stringify({ reason: "Moved to a district school", tables: 4 }), "Smoke Test", "owner"),
-      e(2, "record", "family_attendance", "learner=l1;day=2026-12-18;minutes=240;kind=present", "Tutor Tess", "co_educator"),
-      e(3, "mystery_action", "family_widget", "secret=42", "Tutor Tess", "co_educator"),
-      e(4, "accept", "family_invitation", "learners=1", "Tutor Tess", "co_educator"),
-      e(5, "invite", "family_invitation", "role=co_educator;learners=1", "Smoke Test", "owner"),
-      ...Array.from({ length: 8 }, (_, i) => e(6 + i, "create", "family_event", "learner=l1", "Smoke Test", "owner"))],
-    school: [e(0, "link", "private_school_guardian_link", "learner=pl1", "Rita Registrar", "registrar"),
-      e(1, "withdraw", "private_school_learner", "Family moved away", "Smoke Test", "school_admin"),
-      e(2, "revoke", "private_school_membership", "links=1;sessions=2", "Smoke Test", "school_admin"),
-      e(3, "accept", "private_school_invitation", "learners=1", "Gwen Lin", "guardian"),
-      e(4, "register", "private_school", null, "Smoke Test", "school_admin")] };
+    home: [e(0, "unrelate", "family_learner_relationship", "Tutoring ended in June", "Smoke Test", "owner", "u1"),
+      e(1, "delete", "family_learner", JSON.stringify({ reason: "Moved to a district school", tables: 4 }), "Smoke Test", "owner", "u1"),
+      e(2, "record", "family_attendance", "learner=l1;day=2026-12-18;minutes=240;kind=present", "Tutor Tess", "co_educator", "u5"),
+      e(3, "mystery_action", "family_widget", "secret=42", "Tutor Tess", "co_educator", "u5"),
+      e(4, "accept", "family_invitation", "learners=1", "Tutor Tess", "co_educator", "u5"),
+      e(5, "invite", "family_invitation", "role=co_educator;learners=1", "Smoke Test", "owner", "u9"),
+      ...Array.from({ length: 8 }, (_, i) => e(6 + i, "create", "family_event", "learner=l1", "Smoke Test", "owner", "u1"))],
+    school: [e(0, "link", "private_school_guardian_link", "learner=pl1", "Rita Registrar", "registrar", "u2"),
+      e(1, "withdraw", "private_school_learner", "Family moved away", "Smoke Test", "school_admin", "u1"),
+      e(2, "revoke", "private_school_membership", "links=1;sessions=2", "Smoke Test", "school_admin", "u1"),
+      e(3, "accept", "private_school_invitation", "learners=1", "Gwen Lin", "guardian", "u4"),
+      e(4, "register", "private_school", null, "Smoke Test", "school_admin", "u1")] };
 })();
+// AUD-01: when aud01 is set, GET /api/homeschool/relationships and /api/private-school/guardian-links answer AUD01_ACCESS
+// (as the routes do: no user or learner ids), and their revokes answer 200; unset, all answer 404. aud01Access lists each
+// call as "role METHOD path body".
+let aud01Access = [];
+const AUD01_ACCESS = {
+  home: [{ id: "hr1", adultName: "Gwen Ortiz", learnerName: "Alice Ortiz", relationship: "parent", authority: "view", since: "2026-11-02T15:00:00Z" },
+    { id: "hr2", adultName: "Tutor Tess", learnerName: "Alice Ortiz", relationship: "co_educator", authority: "educational", since: "2026-11-05T15:00:00Z" }],
+  school: [{ id: "gl1", adultName: "Gwen Lin", learnerName: "Ava Lin", relationship: "parent", authority: "full", since: "2026-09-01T15:00:00Z" }] };
 // NTF-01: when set, the notification settings answer from ntf01Data (reset with ntf01Reset) as the API does: texts need a verified
 // phone, 123456 is the right code, noTexts answers 503 as when verification isn't set up, and bus notices are a parent's only.
 // ntf01Sent lists every write, ntf01Trail every request, as "role METHOD path".
@@ -646,7 +659,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/apps": return { data: [{ id: "app3", name: "New LTI Tool", vendor: "Tool Co", integrationType: "lti13", registrationStatus: "pending" }] };
     case "/api/app-requests": return { data: [{ id: "r1", status: "pending" }] };
     case "/api/my/apps": return { data: [{ id: "a1", name: "Reading Room", category: "Reading", integrationType: "link" }, { id: "a2", name: "MathQuest", category: "Math", integrationType: "lti13" }] };
-    case "/api/me": if (role === "private_school") return { userId: "u1", displayName: "Smoke Test", role: "private_school_member", membershipRole: "private_school_member", districtId: null, schoolId: null,
+    case "/api/me": if (role === "private_school") return { userId: hsp10 ? HSP10[hsp10Who].userId : "u1", displayName: "Smoke Test", role: "private_school_member", membershipRole: "private_school_member", districtId: null, schoolId: null,
         tenantKind: "private_school", privateSchoolId: "ps1", privateSchoolRole: hsp10 ? HSP10[hsp10Who].role : "school_admin", privateSchoolStatus: "active" };
       return role === "homeschool" ? { userId: "u1", displayName: "Smoke Test", role: "family_member", membershipRole: "family_member", districtId: null, schoolId: null,
         tenantKind: "homeschool_family", familyId: "f1", familyRole: "owner" }
@@ -1404,7 +1417,19 @@ function startServer() {
         if (aud01Deny) return reply(403, { error: "not_allowed" });
         if (pathname === "/api/homeschool/audit") return reply(200, { data: AUD01_TRAILS.home });
         const me = hsp10 ? HSP10[hsp10Who] : HSP10.admin;
-        return reply(200, { data: AUD01_TRAILS.school.filter(a => me.role === "school_admin" || a.by === me.name) });
+        return reply(200, { data: AUD01_TRAILS.school.filter(a => me.role === "school_admin" || a.byUserId === me.userId) });
+      }
+      if (/^\/api\/(homeschool\/relationships|private-school\/guardian-links)(\/[^/]+\/revoke)?$/.test(pathname)) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(body)); };
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => {
+          if (!aud01) return reply(404, { error: "not_found" });
+          aud01Access.push(`${state.role} ${req.method} ${pathname}${raw ? ` ${raw}` : ""}`);
+          const list = pathname.startsWith("/api/homeschool") ? AUD01_ACCESS.home : AUD01_ACCESS.school;
+          if (req.method === "GET" && !pathname.endsWith("/revoke")) return reply(200, { data: list });
+          if (req.method === "POST" && pathname.endsWith("/revoke")) return reply(200, { data: { revoked: true } });
+          return reply(404, { error: "not_found" });
+        });
       }
       // HSP-10 reminders: each person's own notices and mark read (404 for anyone else's), as the routes answer.
       if (pathname.startsWith("/api/private-school/notices")) {
@@ -1592,7 +1617,7 @@ function startServer() {
               : reply(201, { data: { importId: "im1", accepted: body.records.filter(r => r.title).length, skipped: body.records.filter(r => !r.title).length, submitted: body.records.length } });
             if (pathname === "/api/library/requests") return !staff.includes(role) ? reply(403, { error: "library_access_forbidden" })
               : /Refused/.test(body.title || "") ? reply(400, { error: "invalid_library_request" }) : reply(201, { data: { id: "rq9", status: "open", ...body } });
-            if (pathname.startsWith("/api/library/requests/")) return managers.includes(role) ? reply(200, { data: { id: pathname.split("/")[4], status: body.status } }) : reply(403, { error: "library_manager_required" });
+            if (pathname.startsWith("/api/library/requests/")) return desk.includes(role) ? reply(200, { data: { id: pathname.split("/")[4], status: body.status } }) : reply(403, { error: "library_manager_required" });
             if (pathname === "/api/library/policy" && req.method === "PUT") { if (!desk.includes(role)) return reply(403, { error: "library_manager_required" });
               lib01Policy = { school_id: body.schoolId || "s1", loan_days: body.loanDays, max_renewals: body.maxRenewals, renewal_days: body.renewalDays, overdue_grace_days: body.overdueGraceDays, updated_at: now };
               return reply(200, { data: lib01Policy }); }
@@ -1604,7 +1629,7 @@ function startServer() {
           rq("rq3", "s1", "u3", "transfer", "Holes", 4, "approved", { from_school_id: "s2", to_school_id: "s1", from_school_name: "Oak", to_school_name: "Maple" }),
           rq("rq4", "s1", "u1", "withdrawal", "Old encyclopedia", 1, "declined"), rq("rq5", "s2", "u4", "purchase", "Oak shelf book", 2, "open")];
         switch (pathname) {
-          case "/api/library/requests": return !staff.includes(role) ? reply(403, { error: "library_access_forbidden" })
+          case "/api/library/requests": return ![...staff, "librarian"].includes(role) ? reply(403, { error: "library_access_forbidden" })
             : reply(200, { data: district ? all : all.filter(r => [r.school_id, r.from_school_id, r.to_school_id].includes("s1")) });
           case "/api/library/policy": { if (![...desk, "teacher"].includes(role)) return reply(403, { error: "library_access_forbidden" });
             const school = district ? searchParams.get("schoolId") : "s1";
@@ -1664,7 +1689,7 @@ function startServer() {
             reply(req.method === "POST" && /\/(school-supplies|delegations|purchasing-link)$/.test(pathname) ? 201 : 200, { data: { id: "x8" } }); });
         }
         const sr = (id, requestedBy, item, quantity, status, extra = {}) => ({ id, schoolId: "s1", requestedBy, item, quantity, status, requestedAt: now, ...extra });
-        const all = [sr("sr1", "u2", "Whiteboard markers", 24, "requested", { reason: "Room 12 is out" }), sr("sr2", "u1", "Graph paper", 5, "requested"),
+        const all = [sr("sr1", "u2", "Whiteboard markers", 24, "requested", { reason: "Room 12 is out", requesterName: "Terry Teacher" }), sr("sr2", "u1", "Graph paper", 5, "requested"),
           sr("sr3", "u3", "Glue sticks", 40, "approved", { decisionNote: "Order this week.", decidedAt: now }),
           sr("sr4", "u1", "Chart paper", 2, "declined", { decisionNote: "Not in this term's budget.", decidedAt: now }), sr("sr5", "u4", "Paper towels", 10, "requested", { schoolId: "s2" })];
         const asker = ["teacher", "counselor", "nurse", "librarian", "coach", "maintenance", "lunch_staff", "school_secretary", "principal", "vice_principal"].includes(role);
@@ -1689,6 +1714,48 @@ function startServer() {
           case "/api/schools": return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
         }
         // A real server answers 404 for a supply path it has no answer for, never an empty list.
+        return reply(404, { error: "not_found" });
+      }
+      // SAFE-06 / pick-up: the safety leads and the release ledger as src/district-alert-routes.js and src/pickup-routes.js answer.
+      // A real server answers 404 for these paths before they're deployed, never the { data: [] } fallback.
+      if (pathname.startsWith("/api/district-alerts/leads") || pathname === "/api/pickup/accountability" || (saf01 && pathname === "/api/schools" && state.role === "superintendent")) {
+        const role = state.role, now = new Date().toISOString();
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (!saf01) return reply(404, { error: "not_found" });
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }, { id: "s3", name: "Old Mill", status: "inactive" }] });
+        saf01Trail.push(`${role} ${req.method} ${pathname}${searchParams.toString() ? `?${searchParams}` : ""}`);
+        const leader = ["superintendent", "principal", "vice_principal"].includes(role);
+        if (pathname === "/api/district-alerts/leads" && req.method === "GET") {
+          if (!leader) return reply(403, { error: "forbidden" });
+          // eduos_district_safety_leads() and the eligible list answer only the superintendent.
+          return reply(200, { data: role === "superintendent" ? { leads: saf01Leads, eligible: [{ id: "u-owen", name: "Owen Oak", role: "principal" },
+            { id: "u-pat", name: "Pat Principal", role: "principal" }, { id: "u-pat", name: "Pat Principal", role: "vice_principal" }, { id: "u-vera", name: "Vera Vice", role: "vice_principal" }] } : { leads: [], eligible: [] } });
+        }
+        const lead = pathname.match(/^\/api\/district-alerts\/leads\/([^/]+)$/);
+        if (lead && req.method === "PUT") {
+          let raw = ""; req.on("data", c => { raw += c; });
+          return req.on("end", () => { const body = JSON.parse(raw || "{}"); saf01Sent.push({ role, path: pathname, ...body });
+            if (!leader) return reply(403, { error: "forbidden" });
+            if (role !== "superintendent") return reply(403, { error: "not_authorized_for_district_alerts" });
+            if (typeof body.on !== "boolean") return reply(400, { error: "invalid_lead" });
+            const names = { "u-pat": "Pat Principal", "u-vera": "Vera Vice" };
+            if (body.on && !names[lead[1]]) return reply(400, { error: "not_eligible" });
+            saf01Leads = body.on ? [...saf01Leads.filter(l => l.userId !== lead[1]), { userId: lead[1], name: names[lead[1]], namedAt: now }].sort((a, b) => a.name.localeCompare(b.name))
+              : saf01Leads.filter(l => l.userId !== lead[1]);
+            reply(200, { data: { userId: lead[1], on: body.on } }); });
+        }
+        if (pathname === "/api/pickup/accountability" && req.method === "GET") {
+          // A vice principal acts with the principal's permissions (src/auth.js authorityRole), so reads their own school too.
+          if (!["superintendent", "principal", "vice_principal"].includes(role)) return reply(403, { error: "forbidden" });
+          const schoolId = role === "superintendent" ? searchParams.get("schoolId") : "s1";
+          if (!schoolId) return reply(400, { error: "school_id_required" });
+          if (!["s1", "s2"].includes(schoolId)) return reply(404, { error: "school_not_found" });
+          const ev = (id, event, student_name, adult_name, relationship, reason, recorded_by) => ({ id, event, at: now, reason, student_name, adult_name, relationship, recorded_by });
+          return reply(200, { data: schoolId === "s1" ? { school: { id: "s1", name: "Maple" }, totals: { released: 1, verified: 2, denied: 1, blocked: 1, learners_released: 1 }, events: [
+            ev("pe1", "released", "Alice A", "Gwen A", "Mother", null, "Teacher S1"), ev("pe2", "verified", "Alice A", "Gwen A", "Mother", null, "Teacher S1"),
+            ev("pe3", "denied", "Bob B", "Sam B", "Uncle", "pass_expired", "Teacher S1"), ev("pe4", "blocked", "Bob B", "Ray R", null, "do_not_release", null)] }
+            : { school: { id: "s2", name: "Oak" }, totals: { released: 0, verified: 0, denied: 0, blocked: 0, learners_released: 0 }, events: [] } });
+        }
         return reply(404, { error: "not_found" });
       }
       // TRN-06 slice 4: who asked for bus eligibility, and one school's list or the superintendent's counts (?schoolId= decides).
@@ -5129,6 +5196,13 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         await axeScan(page, "maintenance: notifications", a11y);
       }
       if (page.errors.length) failures.push(`maintenance notifications: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // District roles are never sent a school operations reminder, so they get no switches and never ask for them.
+      if (!(await open("superintendent"))) failures.push("superintendent: no Notifications card on Account");
+      else if ((await text()).includes("School operations reminders")) failures.push("superintendent: sees school operations reminders");
+      if (ntf01Trail.some(x => x.startsWith("superintendent") && x.includes("school-operations"))) failures.push("superintendent: asked for reminder settings");
+      if (page.errors.length) failures.push(`superintendent notifications: ${page.errors[0].split("\n")[0]}`);
       if (ntf01Sent.length !== 8) failures.push(`notifications: ${ntf01Sent.length} writes, expected 8`);
     } finally { page?.close(); ntf01 = false; }
   }
@@ -6104,8 +6178,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     } finally { page?.close(); hsp10 = false; hsp10Who = "admin"; }
   }
   // AUD-01: a family owner and a school administrator read the Activity card in plain words, newest first, with a typed
-  // reason where the entry is one and never an id or a key=value detail; an unknown entry reads "changed a record". A
-  // guardian reads only their own entry, and a refused read hides the card. All pass axe.
+  // reason where the entry is one and never an id or a key=value detail; an unknown entry reads "changed a record"; "You"
+  // goes by user id, so a namesake keeps their name. A guardian reads only their own entry, and a refused read hides the
+  // card. The owner and the administrator also get Remove access: each relationship or guardian link as a sentence, and
+  // Remove asks first (a reason in the family, a confirmation at the school). A guardian and a teacher get no list and
+  // never ask for one. All pass axe.
   {
     let page;
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
@@ -6117,19 +6194,38 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       return waitFor(done);
     };
     const lines = () => page.eval(`[...${card}?.querySelectorAll("li") || []].map(li => li.textContent)`);
-    const noIds = (who, t) => { for (const bad of ["rid-", "=", "learner=", "{", "tables", "secret", "pl1"]) if (t.includes(bad)) failures.push(`${who} activity: shows "${bad}"`); };
-    aud01 = true; aud01Deny = false; aud01Trail = [];
+    const noIds = (who, t) => { for (const bad of ["rid-", "=", "learner=", "{", "tables", "secret", "pl1", "hr1", "gl1", "u1", "u9"]) if (t.includes(bad)) failures.push(`${who} activity: shows "${bad}"`); };
+    const access = `document.querySelector('main section[aria-label="Remove access"]')`;
+    const accessLines = () => page.eval(`[...${access}?.querySelectorAll("li") || []].map(li => li.querySelector(".grow")?.textContent || "")`);
+    const clickRemove = n => page.eval(`[...${access}.querySelectorAll("li button")].filter(b => b.textContent === "Remove")[${n}]?.click()`);
+    const sent = async (line, n = 1) => { for (let i = 0; i < 100; i++) { if (aud01Access.filter(x => x === line).length >= n) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    aud01 = true; aud01Deny = false; aud01Trail = []; aud01Access = [];
     try {
       await open("homeschool", `!!${card}`);
       const home = await lines();
       const want = ["You removed someone's access to a learner: “Tutoring ended in June”", "You deleted a learner's records: “Moved to a district school”",
-        "Tutor Tess recorded attendance", "Tutor Tess changed a record", "Tutor Tess accepted an invitation", "You sent an invitation"];
+        "Tutor Tess recorded attendance", "Tutor Tess changed a record", "Tutor Tess accepted an invitation", "Smoke Test sent an invitation"];
       want.forEach((w, i) => { if (!(home[i] || "").startsWith(w)) failures.push(`homeschool activity ${i + 1}: "${home[i]}" (expected "${w} · …")`); });
       if (home.length !== 14) failures.push(`homeschool activity: ${home.length} entries, expected 14`);
       if (!(await page.eval(`${card}.textContent.includes("Show 4 older") && ${card}.querySelectorAll("details li").length === 4 && !!${card}.querySelector("li time[datetime]")`)))
         failures.push("homeschool activity: the older entries aren't behind Show 4 older, or an entry has no time");
       noIds("homeschool", await page.eval(`${card}.textContent`));
+      // Remove access: two sentences, then Remove asks for a reason and sends it.
+      const homeAccess = await accessLines();
+      ["Gwen Ortiz can see Alice Ortiz · Parent · view only · since ", "Tutor Tess can see Alice Ortiz · Co-educator · teaches · since "]
+        .forEach((w, i) => { if (!(homeAccess[i] || "").startsWith(w)) failures.push(`homeschool remove access ${i + 1}: "${homeAccess[i]}" (expected "${w}…")`); });
+      if (homeAccess.length !== 2) failures.push(`homeschool remove access: ${homeAccess.length} rows, expected 2`);
+      noIds("homeschool remove access", await page.eval(`${access}?.textContent || ""`));
       await axeScan(page, "homeschool: activity", a11y);
+      await clickRemove(0);
+      if (!(await waitFor(`!!${access}.querySelector("form input") && document.activeElement === ${access}.querySelector("form input")`)))
+        failures.push("homeschool remove access: Remove didn't ask for a reason");
+      if (aud01Access.some(x => x.includes("POST"))) failures.push("homeschool remove access: sent before a reason was given");
+      await page.eval(`(() => { const i = ${access}.querySelector("form input"); i.value = "Moved to another tutor"; i.form.requestSubmit(); })()`);
+      if (!(await sent('homeschool POST /api/homeschool/relationships/hr1/revoke {"reason":"Moved to another tutor"}')))
+        failures.push(`homeschool remove access: no revoke with the reason (${aud01Access.join("; ")})`);
+      if (!(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("Gwen Ortiz can no longer see Alice Ortiz")`)))
+        failures.push("homeschool remove access: no confirmation after removing");
       if (page.errors.length) failures.push(`homeschool activity: ${page.errors[0].split("\n")[0]}`);
       page.close();
 
@@ -6146,20 +6242,48 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         .forEach((w, i) => { if (!(school[i] || "").startsWith(w)) failures.push(`private school activity ${i + 1}: "${school[i]}" (expected "${w} · …")`); });
       if (await page.eval(`!!${card}.querySelector("details")`)) failures.push("private school activity: five entries put behind Show older");
       noIds("private school", await page.eval(`${card}.textContent`));
+      const schoolAccess = await accessLines();
+      if (schoolAccess.length !== 1 || !schoolAccess[0].startsWith("Gwen Lin can see Ava Lin · Parent · full access · since "))
+        failures.push(`private school remove access: ${JSON.stringify(schoolAccess)}`);
+      noIds("private school remove access", await page.eval(`${access}?.textContent || ""`));
       await axeScan(page, "private school: activity", a11y);
+      // The guardian-link revoke takes no reason, so Remove asks to confirm; Cancel sends nothing.
+      await clickRemove(0);
+      if (!(await waitFor(`(document.querySelector("dialog[open]")?.textContent || "").includes("Remove Gwen Lin's access to Ava Lin?")`)))
+        failures.push("private school remove access: Remove didn't ask first");
+      await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent.trim() === "Cancel")?.click()`);
+      await new Promise(r => setTimeout(r, 300));
+      if (aud01Access.some(x => x.includes("POST /api/private-school"))) failures.push("private school remove access: sent after Cancel");
+      await clickRemove(0);
+      await waitFor(`!!document.querySelector("dialog[open]")`);
+      await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent.trim() === "Remove")?.click()`);
+      if (!(await sent("private_school POST /api/private-school/guardian-links/gl1/revoke {}")))
+        failures.push(`private school remove access: no revoke after confirming (${aud01Access.join("; ")})`);
+      if (!(await sent("private_school GET /api/private-school/guardian-links", 2))) failures.push("private school remove access: the list didn't reload after removing");
       if (page.errors.length) failures.push(`private school activity: ${page.errors[0].split("\n")[0]}`);
       page.close();
 
       // Negative: a guardian reads only their own entry, none of the administrators' changes or reasons.
+      const accessCalls = aud01Access.length;
       hsp10 = true; hsp10Who = "guardian"; hsp10Reset();
       await open("private_school", `!!${card}`);
       const mine = await lines();
       if (mine.length !== 1 || !mine[0].startsWith("You accepted an invitation")) failures.push(`guardian activity: ${JSON.stringify(mine)}`);
       if (await page.eval(`/Family moved away|Rita Registrar|removed a member/.test(${card}.textContent)`)) failures.push("guardian activity: shows another person's entry");
       if (page.errors.length) failures.push(`guardian activity: ${page.errors[0].split("\n")[0]}`);
-      if (aud01Trail.join() !== "homeschool /api/homeschool/audit,homeschool /api/homeschool/audit,private_school /api/private-school/audit,private_school /api/private-school/audit")
+      // Each view reads the log once on open, and again after Remove access reloads it to show the change.
+      if (aud01Trail.join() !== ["homeschool", "homeschool", "homeschool", "private_school", "private_school", "private_school"]
+        .map(t => `${t} /api/${t === "homeschool" ? "homeschool" : "private-school"}/audit`).join())
         failures.push(`activity: unexpected audit reads (${aud01Trail.join(", ")})`);
-    } finally { page?.close(); aud01 = false; aud01Deny = false; hsp10 = false; hsp10Who = "admin"; }
+      // Negative: a guardian and a teacher get no Remove access and never ask for the list.
+      if (await page.eval(`!!${access}`)) failures.push("guardian: sees Remove access");
+      page.close();
+      hsp10Who = "teacher";
+      await open("private_school", `!!${card}`);
+      if (await page.eval(`!!${access}`)) failures.push("teacher: sees Remove access");
+      if (page.errors.length) failures.push(`teacher activity: ${page.errors[0].split("\n")[0]}`);
+      if (aud01Access.length !== accessCalls) failures.push(`remove access: the guardian or teacher asked (${aud01Access.slice(accessCalls).join("; ")})`);
+    } finally { page?.close(); aud01 = false; aud01Deny = false; aud01Access = []; hsp10 = false; hsp10Who = "admin"; }
   }
   // Failed queue requests must be visibly different from genuinely empty queues.
   state.role = "superintendent";
@@ -6569,7 +6693,7 @@ test("OPS-08: supply requests open by role and send only what the API takes", { 
 
   // The principal decides, fulfils, links, delegates and sets the minimum.
   assert.ok(await open("principal"), "principal: no Supply requests card on Staffing");
-  await has(["Waiting for a decision", "Whiteboard markers · 24", "Why: Room 12 is out", "You asked for this, so someone else must decide it.", "Approved, waiting to be fulfilled",
+  await has(["Waiting for a decision", "Whiteboard markers · 24", "Why: Room 12 is out", "Terry Teacher asked", "You asked for this, so someone else must decide it.", "Approved, waiting to be fulfilled",
     "Glue sticks · 40", "Note: Order this week.", "Who else decides", "Vice Principal Two", "Supply report privacy"], "principal");
   await no(`document.querySelector('main button[aria-label="Approve: Graph paper"]')`, "principal: offered a decision on their own request");
   assert.deepEqual(await page.eval(`[...document.getElementById("sup-link-sr3").options].map(o => o.value)`), ["", "pr1"], "principal: only their own waiting purchase request at the school can be linked");
@@ -6639,6 +6763,118 @@ test("OPS-08: supply requests open by role and send only what the API takes", { 
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
+// SAFE-06 / pick-up: on Safety, the superintendent names a principal or vice principal as a district safety lead (each person once,
+// a refusal in plain words) and removes one after a plain confirmation. On Pick-up, Today's releases shows the principal their own
+// school's totals and events (a vice principal too, acting as the principal), and the superintendent the school they pick (read
+// only on Show). A principal and a vice principal get no lead switches and ask for no list; a teacher gets no ledger. Passes axe.
+test("SAFE-06 / pick-up: safety leads and today's releases open by role and send only what the API takes", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); saf01 = false; mockSchool = "s1"; });
+  const chrome = await startChrome(t);
+  saf01 = true; saf01Sent = []; saf01Trail = []; saf01Leads = [{ userId: "u-vera", name: "Vera Vice", namedAt: "2026-12-01T15:00:00Z" }];
+  const a11y = [];
+  let page;
+  const leads = `document.querySelector('main section[aria-label="Safety leads"]')`, ledger = `document.querySelector(${jsLiteral('main section[aria-label="Today\'s releases"]')})`;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const settle = () => new Promise(r => setTimeout(r, 400));
+  const open = async (role, tab) => {
+    state.role = role; mockSchool = role === "superintendent" ? null : "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText(); await settle();
+  };
+  const click = label => `document.querySelector(${jsLiteral(`main button[aria-label="${label}"]`)}).click()`;
+  const segment = name => `[...document.querySelectorAll("main .seg button")].find(b => b.textContent === ${jsLiteral(name)})`;
+  // The leads card redraws its own contents after a write: mark its heading, act, wait for the write, then for the new heading.
+  const act = async (js, n) => {
+    await page.eval(`${leads}.querySelector("h2").dataset.stale = "1"`);
+    await page.eval(js);
+    for (let i = 0; i < 50 && saf01Sent.length < n; i++) await new Promise(r => setTimeout(r, 100));
+    return waitFor(`!!${leads}?.querySelector("h2") && !${leads}.querySelector("h2").dataset.stale`);
+  };
+  const text = async js => page.eval(`${js}?.innerText || ""`);
+  const has = async (js, words, who) => { const got = await text(js); for (const w of words) assert.ok(got.includes(w), `${who}: "${w}" is missing`); return got; };
+  const no = async (js, what) => assert.equal(await page.eval(`!!(${js})`), false, what);
+  const sent = (i, want, what) => assert.deepEqual(saf01Sent[i], want, what);
+  const asked = who => saf01Trail.filter(x => x.startsWith(`${who} `));
+
+  // The superintendent names and removes safety leads.
+  await open("superintendent", "safety");
+  assert.ok(await waitFor(`!!${leads}?.querySelector("ul")`), "superintendent: no Safety leads card on Safety");
+  await has(leads, ["Vera Vice", "Pat Principal · Principal", "Owen Oak · Principal"], "superintendent");
+  assert.equal(await page.eval(`document.querySelectorAll('main button[aria-label="Name as lead: Pat Principal"]').length`), 1, "superintendent: a person at two schools is listed twice");
+  await no(`document.querySelector('main button[aria-label="Name as lead: Vera Vice"]')`, "superintendent: a lead is offered as a lead again");
+  await axeScan(page, "superintendent: safety leads", a11y);
+  await layoutScan(page, "superintendent: safety leads", a11y);
+  assert.ok(await act(click("Name as lead: Pat Principal"), 1), "superintendent: the card didn't redraw after naming");
+  sent(0, { role: "superintendent", path: "/api/district-alerts/leads/u-pat", on: true }, "name a lead");
+  assert.ok(await page.eval(`!!document.querySelector('main button[aria-label="Remove Pat Principal as a safety lead"]')`), "superintendent: the new lead isn't listed");
+  assert.ok(await act(click("Name as lead: Owen Oak"), 2), "superintendent: the card didn't redraw after a refusal");
+  sent(1, { role: "superintendent", path: "/api/district-alerts/leads/u-owen", on: true }, "a refused name");
+  assert.ok(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("Only an active principal or vice principal can be a safety lead.")`), "superintendent: the refusal isn't in plain words");
+  await page.eval(click("Remove Vera Vice as a safety lead"));
+  assert.ok(await waitFor(`(document.querySelector("dialog[open]")?.innerText || "").includes("Remove Vera Vice as a safety lead?")`), "superintendent: no confirmation before removing");
+  await axeScan(page, "superintendent: remove a safety lead", a11y);
+  await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Cancel").click()`);
+  await settle();
+  assert.equal(saf01Sent.length, 2, "superintendent: Cancel still removed the lead");
+  await page.eval(click("Remove Vera Vice as a safety lead"));
+  assert.ok(await waitFor(`!!document.querySelector("dialog[open]")`));
+  assert.ok(await act(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Remove").click()`, 3), "superintendent: the card didn't redraw after removing");
+  sent(2, { role: "superintendent", path: "/api/district-alerts/leads/u-vera", on: false }, "remove a lead");
+  assert.ok(await page.eval(`!!document.querySelector('main button[aria-label="Name as lead: Vera Vice"]')`), "superintendent: a removed lead isn't offered again");
+  assert.deepEqual(page.errors, [], "superintendent: safety");
+
+  // The superintendent reads one school's releases, on Show only.
+  await open("superintendent", "pickup");
+  await page.eval(`${segment("Today's releases")}.click()`);
+  assert.ok(await waitFor(`!!document.getElementById("rel-school")`), "superintendent: no school picker in Today's releases");
+  assert.deepEqual(await page.eval(`[...document.getElementById("rel-school").options].map(o => o.value)`), ["s1", "s2"], "superintendent: an inactive school is offered");
+  await settle();
+  assert.deepEqual(asked("superintendent").filter(x => x.includes("accountability")), [], "superintendent: the ledger was read before Show");
+  await axeScan(page, "superintendent: today's releases picker", a11y);
+  await page.eval(`{ const el = document.getElementById("rel-school"); el.value = "s2"; el.form.querySelector("button[type=submit]").click(); }`);
+  assert.ok(await waitFor(`(${ledger}?.innerText || "").includes("Oak · today")`), "superintendent: Oak's releases didn't show");
+  await has(ledger, ["No pick-ups yet today."], "superintendent: Oak");
+  assert.deepEqual(asked("superintendent").filter(x => x.includes("accountability")), ["superintendent GET /api/pickup/accountability?schoolId=s2"], "superintendent: ledger reads");
+  await axeScan(page, "superintendent: today's releases", a11y);
+  assert.deepEqual(page.errors, [], "superintendent: pick-up");
+
+  // The principal reads their own school's releases and gets no lead switches.
+  await open("principal", "pickup");
+  await page.eval(`${segment("Today's releases")}.click()`);
+  assert.ok(await waitFor(`(${ledger}?.innerText || "").includes("Maple · today")`), "principal: no Today's releases");
+  await has(ledger, ["released", "learners released", "passes checked", "refused", "blocked", "Released: Alice A → Gwen A (Mother) · recorded by Teacher S1",
+    "Refused: Bob B → Sam B (Uncle) · Pass expired", "BLOCKED: Bob B → Ray R · Do not release"], "principal");
+  await no(`document.getElementById("rel-school")`, "principal: offered a school picker");
+  assert.deepEqual(asked("principal"), ["principal GET /api/pickup/accountability"], "principal: asked with a school");
+  await axeScan(page, "principal: today's releases", a11y);
+  await layoutScan(page, "principal: today's releases", a11y);
+  assert.deepEqual(page.errors, [], "principal: pick-up");
+  await open("principal", "safety");
+  await no(leads, "principal: sees the Safety leads card");
+  assert.deepEqual(asked("principal").filter(x => x.includes("leads")), [], "principal: asked for the leads list");
+
+  // A vice principal acts as the principal on Pick-up, so reads their own school's releases, but gets no lead switches.
+  await open("vice_principal", "pickup");
+  await page.eval(`${segment("Today's releases")}.click()`);
+  assert.ok(await waitFor(`(${ledger}?.innerText || "").includes("Maple · today")`), "vice principal: their school's releases didn't show");
+  await no(`document.getElementById("rel-school")`, "vice principal: offered a school picker");
+  assert.deepEqual(page.errors, [], "vice principal: pick-up");
+
+  // Negative: a vice principal gets no lead switches on Safety; a teacher no ledger. Neither asks for what they can't see.
+  for (const [role, tab] of [["vice_principal", "safety"], ["teacher", "pickup"]]) {
+    await open(role, tab);
+    await no(leads, `${role}: sees the Safety leads card on #/${tab}`);
+    if (role === "teacher") await no(`${segment("Today's releases")} || ${ledger}`, `${role}: offered Today's releases on #/${tab}`);
+    assert.deepEqual(page.errors, [], `${role}: #/${tab}`);
+  }
+  assert.deepEqual(asked("vice_principal"), ["vice_principal GET /api/pickup/accountability"], "vice principal: asked for the leads list, or more than their own ledger");
+  assert.deepEqual(asked("teacher"), [], "teacher: asked for the ledger");
+  assert.equal(saf01Sent.length, 3, "writes");
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
 // LIB-01: the library services with no screen until now. The principal reads the insights and suggestions, approves, declines
 // (after a plain confirmation) and moves requests along, asks for books, imports a CSV catalogue after a preview (only known
 // columns leave the device; a file with no Title column sends nothing) and sets the borrowing rules, which the desk's checkout
@@ -6697,11 +6933,12 @@ test("LIB-01: library management cards open by role and send only what the API t
 
   assert.ok(await act(click("Approve: Charlotte's Web"), 1), "principal: no redraw after approving");
   sent(0, { role: "principal", method: "POST", path: "/api/library/requests/rq1/status", status: "approved" }, "approve");
-  await page.eval(click("Decline: Atlas"));
+  await no(`document.querySelector('main button[aria-label="Approve: Atlas"], main button[aria-label="Decline: Atlas"]')`, "principal: offered a decision on their own request");
+  await page.eval(click("Decline: Charlotte's Web"));
   assert.ok(await waitFor(`!!document.querySelector("dialog[open]")`), "principal: no confirmation before declining");
   await axeScan(page, "principal: decline confirmation", a11y);
   assert.ok(await act(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Decline").click()`, 2), "principal: no redraw after declining");
-  sent(1, { role: "principal", method: "POST", path: "/api/library/requests/rq2/status", status: "declined" }, "decline");
+  sent(1, { role: "principal", method: "POST", path: "/api/library/requests/rq1/status", status: "declined" }, "decline");
   assert.ok(await act(click("Mark on the way: Holes"), 3), "principal: no redraw after marking on the way");
   sent(2, { role: "principal", method: "POST", path: "/api/library/requests/rq3/status", status: "in_transit" }, "on the way");
   await page.eval(`${set("lib-req-title", "Wonder")} ${set("lib-req-qty", "0")} ${submit("lib-req-title")}`);
@@ -6744,6 +6981,14 @@ test("LIB-01: library management cards open by role and send only what the API t
   assert.ok(await open("principal", "library", "Borrowing rules"));
   assert.ok(await waitFor(`!!document.querySelector('main input[aria-label="Due date"]')`));
   assert.equal(await dueIn(21), true, "principal: the checkout doesn't start from the school's loan length");
+  // A suggested move becomes a request for one copy, after a confirmation.
+  assert.ok(await waitFor(`!!document.querySelector('main button[aria-label="Ask to move a copy: Holes"]')`), "principal: no way to ask for a suggested move");
+  await page.eval(click("Ask to move a copy: Holes"));
+  assert.ok(await waitFor(`!!document.querySelector("dialog[open]")`), "principal: no confirmation before asking for a move");
+  await axeScan(page, "principal: move confirmation", a11y);
+  await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Send request").click()`);
+  await writes(8);
+  sent(7, { role: "principal", method: "POST", path: "/api/library/requests", requestType: "transfer", title: "Holes", quantity: 1, schoolId: "s1", fromSchoolId: "s2", toSchoolId: "s1" }, "move from a suggestion");
   lib01Policy = null;
 
   // A teacher asks from Staffing and sees only their own requests; no decisions, import or rules.
@@ -6753,17 +6998,21 @@ test("LIB-01: library management cards open by role and send only what the API t
   assert.doesNotMatch(tText, /Charlotte's Web|Holes/, "teacher: sees other people's requests");
   await no(`document.querySelector('main button[aria-label^="Approve"], main button[aria-label^="Decline"], main button[aria-label^="Mark"], #lib-imp-file, #lib-pol-loanDays')`, "teacher: sees a manager's controls");
   await axeScan(page, "teacher: library requests", a11y);
-  assert.ok(await act(`${set("lib-req-type", "purchase")} ${set("lib-req-title", "Holes")} ${set("lib-req-qty", "25")} ${set("lib-req-note", "For the class read")} ${submit("lib-req-title")}`, 8), "teacher: no redraw after asking");
-  sent(7, { role: "teacher", method: "POST", path: "/api/library/requests", requestType: "purchase", title: "Holes", quantity: 25, note: "For the class read" }, "teacher asks");
+  assert.ok(await act(`${set("lib-req-type", "purchase")} ${set("lib-req-title", "Holes")} ${set("lib-req-qty", "25")} ${set("lib-req-note", "For the class read")} ${submit("lib-req-title")}`, 9), "teacher: no redraw after asking");
+  sent(8, { role: "teacher", method: "POST", path: "/api/library/requests", requestType: "purchase", title: "Holes", quantity: 25, note: "For the class read" }, "teacher asks");
   assert.deepEqual(lib01Trail.filter(x => x.startsWith("teacher ") && !/ \/api\/library\/requests$/.test(x)), [], "teacher: asked for intelligence, rules or import");
   assert.deepEqual(page.errors, [], "teacher");
 
-  // A librarian: insights and rules only.
-  assert.ok(await open("librarian", "library", "Library insights"), "librarian: no Library insights card");
-  assert.ok(await waitFor(`!!${card("Borrowing rules")}`), "librarian: no Borrowing rules card");
-  await no(`${card("Library requests")} || ${card("Import a catalogue")}`, "librarian: sees requests or import");
-  assert.deepEqual(lib01Trail.filter(x => /^librarian .*(requests|catalogues)/.test(x)), [], "librarian: asked for requests or import");
+  // A librarian: insights, rules, and their school's requests to decide; no request form, import or suggested move.
+  assert.ok(await open("librarian", "library", "Library requests"), "librarian: no Library requests card");
+  for (const label of ["Library insights", "Borrowing rules"]) assert.ok(await waitFor(`!!${card(label)}`), `librarian: no ${label} card`);
+  await has("Library requests", ["Waiting for a decision", "Charlotte's Web · 3", "Approved, still open", "Holes · 4"], "librarian");
+  await no(`document.getElementById("lib-req-title") || ${card("Import a catalogue")} || document.querySelector('main button[aria-label^="Ask to move"], main button[aria-label="Approve: Atlas"]')`,
+    "librarian: sees a request form, import, a suggested move or a decision on their own request");
   await axeScan(page, "librarian: library management", a11y);
+  assert.ok(await act(click("Approve: Charlotte's Web"), 10), "librarian: no redraw after approving");
+  sent(9, { role: "librarian", method: "POST", path: "/api/library/requests/rq1/status", status: "approved" }, "librarian approves");
+  assert.deepEqual(lib01Trail.filter(x => /^librarian .*catalogues/.test(x)), [], "librarian: asked for import");
   assert.deepEqual(page.errors, [], "librarian");
 
   // The superintendent chooses a school for each write and can ask to move copies between two schools.
@@ -6776,24 +7025,24 @@ test("LIB-01: library management cards open by role and send only what the API t
   assert.ok(await waitFor(`!!document.getElementById("lib-pol-loanDays")`), "superintendent: the chosen school's rules didn't load");
   assert.ok(lib01Trail.includes("superintendent GET /api/library/policy?schoolId=s2"), "superintendent: the rules weren't read for the chosen school");
   await page.eval(`${set("lib-pol-maxRenewals", "3")} ${submit("lib-pol-loanDays")}`);
-  await writes(9);
-  sent(8, { role: "superintendent", method: "PUT", path: "/api/library/policy", loanDays: 14, maxRenewals: 3, renewalDays: 14, overdueGraceDays: 0, schoolId: "s2" }, "district rules");
+  await writes(11);
+  sent(10, { role: "superintendent", method: "PUT", path: "/api/library/policy", loanDays: 14, maxRenewals: 3, renewalDays: 14, overdueGraceDays: 0, schoolId: "s2" }, "district rules");
   await page.eval(`${set("lib-req-type", "transfer")} ${set("lib-req-title", "Holes")} ${set("lib-req-qty", "2")} ${set("lib-req-from", "s1")} ${set("lib-req-to", "s1")} ${submit("lib-req-title")}`);
   assert.ok(await waitFor(`(${card("Library requests")}.querySelector("[role=alert]")?.innerText || "").startsWith("Choose two different schools")`), "superintendent: a move within one school isn't explained");
   await settle();
-  assert.equal(lib01Sent.length, 9, "superintendent: a move within one school was sent");
+  assert.equal(lib01Sent.length, 11, "superintendent: a move within one school was sent");
   await axeScan(page, "superintendent: library management", a11y);
-  assert.ok(await act(`${set("lib-req-from", "s2")} ${submit("lib-req-title")}`, 10), "superintendent: no redraw after asking for a move");
-  sent(9, { role: "superintendent", method: "POST", path: "/api/library/requests", requestType: "transfer", title: "Holes", quantity: 2, schoolId: "s1", fromSchoolId: "s2", toSchoolId: "s1" }, "move");
+  assert.ok(await act(`${set("lib-req-from", "s2")} ${submit("lib-req-title")}`, 12), "superintendent: no redraw after asking for a move");
+  sent(11, { role: "superintendent", method: "POST", path: "/api/library/requests", requestType: "transfer", title: "Holes", quantity: 2, schoolId: "s1", fromSchoolId: "s2", toSchoolId: "s1" }, "move");
   await page.eval(upload("oak.csv", "Title\nOak tales\n"));
   assert.ok(await waitFor(`!!${card("Import a catalogue")}.querySelector("table")`), "superintendent: no preview");
   await page.eval(submit("lib-imp-file"));
   assert.ok(await waitFor(`(${card("Import a catalogue")}.querySelector("[role=alert]")?.innerText || "").startsWith("Choose the school")`), "superintendent: no school chosen isn't explained");
   await settle();
-  assert.equal(lib01Sent.length, 10, "superintendent: an import with no school was sent");
+  assert.equal(lib01Sent.length, 12, "superintendent: an import with no school was sent");
   await page.eval(`${set("lib-imp-school", "s2")} ${submit("lib-imp-file")}`);
-  await writes(11);
-  sent(10, { role: "superintendent", method: "POST", path: "/api/library/catalogues/import", sourceName: "oak", sourceType: "csv", records: [{ title: "Oak tales" }], schoolId: "s2" }, "district import");
+  await writes(13);
+  sent(12, { role: "superintendent", method: "POST", path: "/api/library/catalogues/import", sourceName: "oak", sourceType: "csv", records: [{ title: "Oak tales" }], schoolId: "s2" }, "district import");
   assert.deepEqual(page.errors, [], "superintendent");
 
   // Negative: a family and a pupil see none of it and ask for nothing.
@@ -6805,7 +7054,7 @@ test("LIB-01: library management cards open by role and send only what the API t
     await no(`${card("Library requests")} || ${card("Library insights")} || ${card("Import a catalogue")} || ${card("Borrowing rules")}`, `${role}: sees a library management card`);
     assert.deepEqual(lib01Trail.filter(x => x.startsWith(`${role} `)), [], `${role}: asked for library management`);
   }
-  assert.equal(lib01Sent.length, 11, "writes");
+  assert.equal(lib01Sent.length, 13, "writes");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
