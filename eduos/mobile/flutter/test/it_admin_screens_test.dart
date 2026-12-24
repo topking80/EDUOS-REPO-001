@@ -44,11 +44,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  test('only district IT gets the Apps, Classroom devices and Data links tabs', () {
+  test('Apps and Data links go to the two district leads, Classroom devices to IT alone', () {
     expect([for (final t in roleTabs['it_admin']!) t.id], ['apps', 'devices', 'nodes', 'integrations', 'staffing', 'library', 'meals']);
     for (final role in roleTabs.keys.where((r) => r != 'it_admin')) {
       final ids = [for (final t in roleTabs[role]!) t.id];
-      expect(ids, isNot(anyOf(contains('apps'), contains('devices'), contains('integrations'))), reason: role);
+      // APP-06: the superintendent is the second approver for apps and data links.
+      expect(ids.contains('apps'), role == 'superintendent', reason: role);
+      expect(ids.contains('integrations'), role == 'superintendent', reason: role);
+      expect(ids, isNot(contains('devices')), reason: role);
     }
   });
 

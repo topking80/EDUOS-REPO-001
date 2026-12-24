@@ -132,6 +132,9 @@ const roleTabs = <String, List<RoleTab>>{
     _schoolNotices,
     RoleTab('purchasing', 'Purchasing', Icons.shopping_cart_outlined, native: true),
     _mealCounts,
+    // The second district lead for data links and classroom apps (IT admin screens).
+    RoleTab('apps', 'Apps', Icons.apps, native: true),
+    RoleTab('integrations', 'Data links', Icons.link, native: true),
   ],
   'driver': [RoleTab('route', 'Route', Icons.directions_bus, native: true), RoleTab('handoffs', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
   'sro': [RoleTab('safety', 'Safety', Icons.shield_outlined, native: true), RoleTab('reunification', 'Handoffs', Icons.diversity_3_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
