@@ -1,0 +1,15 @@
+# SRV-01: answers for Ubuntu's own installer. The owner answers the interactive
+# screens: which disk to erase, network, admin user and SSH key. No secrets here.
+autoinstall:
+  version: 1
+  interactive-sections: [storage, network, identity, ssh]
+  ssh:
+    install-server: true
+    allow-pw: false
+  late-commands:
+    - mkdir -p /target/opt/edos
+    - cp /cdrom/edos/setup.sh /target/opt/edos/setup.sh
+    - chmod 755 /target/opt/edos/setup.sh
+    - cp /cdrom/edos/edos-setup.service /target/etc/systemd/system/edos-setup.service
+    - chmod 644 /target/etc/systemd/system/edos-setup.service
+    - curtin in-target -- systemctl enable edos-setup.service
