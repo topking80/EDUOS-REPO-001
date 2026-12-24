@@ -60,7 +60,7 @@ Map<String, Handler> _leader(Map<String, String> status, {Map<String, Handler> m
       'GET $_base': (_) => {
             'data': [
               _req('r1', 'requested', by: 'u1', item: 'Staplers', quantity: 2),
-              _req('r2', status['r2']!, item: 'Graph paper', quantity: 5, more: {'reason': 'Unit on graphs'}),
+              _req('r2', status['r2']!, item: 'Graph paper', quantity: 5, more: {'reason': 'Unit on graphs', 'requesterName': 'Terry Teacher'}),
               _req('r3', status['r3']!, item: 'Glitter', quantity: 40, more: {if (status['note'] != null) 'decisionNote': status['note']}),
               _req('r4', status['r4']!, item: 'Tissues', quantity: 12),
             ]
@@ -144,7 +144,8 @@ void main() {
     expect(find.text('Staplers (2)'), findsOneWidget);
     expect(find.bySemanticsLabel('Cancel request: Staplers (2)'), findsOneWidget);
     expect(find.bySemanticsLabel('Approve: Staplers (2)'), findsNothing, reason: 'nobody decides their own request');
-    expect(find.text('A staff member asked Sun, Dec 20'), findsNWidgets(3));
+    expect(find.text('Terry Teacher asked Sun, Dec 20'), findsOneWidget, reason: 'names who asked');
+    expect(find.text('A staff member asked Sun, Dec 20'), findsNWidgets(2), reason: 'no name, no guess');
     expect(find.text('Reason: Unit on graphs'), findsOneWidget);
     expect(find.textContaining('on the web'), findsOneWidget, reason: 'delegations and settings stay on the web');
 
