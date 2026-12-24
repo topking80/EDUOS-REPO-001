@@ -182,12 +182,17 @@ let lib01 = false, lib01Sent = [], lib01Trail = [], lib01Policy = null;
 // HSP-10 slice 2: when set, the private-school session is hsp10Who (admin, hr, teacher or guardian) against the employee records
 // API in hsp10Data (reset with hsp10Reset). hsp10Sent lists every write, hsp10Trail every request, as "who METHOD path".
 let hsp10 = false, hsp10Who = "admin", hsp10Sent = [], hsp10Trail = [], hsp10Data = null;
+// HSP-10 reminders: GET /api/private-school/notices answers hsp10Data.notices for hsp10Who (only their own, as row security does);
+// psnSent lists each mark-read, psnTrail every notices request.
+let psnSent = [], psnTrail = [];
 const HSP10 = { admin: { id: "pm1", userId: "u1", role: "school_admin", name: "Smoke Test" }, hr: { id: "pm2", userId: "u2", role: "registrar", name: "Rita Registrar" },
   teacher: { id: "pm3", userId: "u3", role: "teacher", name: "Terry Teacher" }, guardian: { id: "pm4", userId: "u4", role: "guardian", name: "Gwen Lin" } };
 const hsp10Day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const hsp10Reset = () => {
   const cred = (id, kind, status, by, x = {}) => ({ id, kind, issuer: null, reference: null, issuedOn: null, expiresOn: null, status, decidedAt: status === "submitted" ? null : "2026-12-01T15:00:00Z", by, ...x });
-  hsp10Data = { hr: false, n: 10,
+  const notice = (id, readAt = null) => ({ id, title: "Please check EduOS", body: "Open EduOS to see an item that needs attention.", refType: "employee_credential", refId: "pc4",
+    createdAt: "2026-12-20T15:00:00Z", readAt });
+  hsp10Data = { hr: false, n: 10, notices: { pm1: [notice("pn1")], pm2: [], pm3: [notice("pn3"), notice("pn2", "2026-12-21T15:00:00Z")], pm4: [] },
     staff: [{ membershipId: "pm1", name: "Smoke Test", role: "school_admin" }, { membershipId: "pm2", name: "Rita Registrar", role: "registrar" }, { membershipId: "pm3", name: "Terry Teacher", role: "teacher" }],
     records: { pm1: { credentials: [], contracts: [], steps: [] },
       pm2: { credentials: [cred("pc4", "cpr", "approved", "pm1", { expiresOn: hsp10Day(-5) }), cred("pc5", "first_aid", "submitted", "pm2", { expiresOn: hsp10Day(300) })], contracts: [], steps: [] },
@@ -1425,6 +1430,20 @@ function startServer() {
           if (req.method === "POST" && pathname.endsWith("/revoke")) return reply(200, { data: { revoked: true } });
           return reply(404, { error: "not_found" });
         });
+      }
+      // HSP-10 reminders: each person's own notices and mark read (404 for anyone else's), as the routes answer.
+      if (pathname.startsWith("/api/private-school/notices")) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(body)); };
+        if (!hsp10) return reply(404, { error: "not_found" });
+        const sub = pathname.slice("/api/private-school/notices".length) || "/", mine = hsp10Data.notices[HSP10[hsp10Who].id] || [];
+        psnTrail.push(`${hsp10Who} ${req.method} ${sub}`);
+        if (req.method === "GET" && sub === "/") return reply(200, { data: mine });
+        const [, id, what] = sub.split("/"), n = mine.find(x => x.id === id);
+        if (req.method !== "POST" || what !== "read") return reply(404, { error: "not_found" });
+        psnSent.push(`${hsp10Who} POST ${sub}`);
+        if (!n) return reply(404, { error: "not_found" });
+        n.readAt ??= new Date().toISOString();
+        return reply(200, { data: n });
       }
       // HSP-10 slice 2: the employee records API as src/private-school-employee-routes.js answers: 403 to a non-manager, and 404
       // (never the { data: [] } fallback) for any path it doesn't have or when no test asked for it.
@@ -6031,7 +6050,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // submitted credential, records a credential (a repeat is refused in plain words), a contract and a step; the HR
   // representative manages records with no HR switch and can't decide their own submission; a teacher reads their own
   // record and submits a credential that waits for approval, and sees no staff list; a guardian sees neither card and asks
-  // for nothing. All pass axe.
+  // for nothing. HSP-10 reminders: the administrator and the teacher see their own neutral notices, mark one read and open
+  // their records from it; the HR representative's empty list shows no card; a guardian neither sees nor asks for one. All pass axe.
   {
     let page;
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
@@ -6057,7 +6077,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText();
       return waitFor(`(document.querySelector("main")?.innerText || "").includes("Export the school's records") || !!${card("Calendar")}`);
     };
-    hsp10 = true; hsp10Sent = []; hsp10Trail = []; hsp10Reset(); state.role = "private_school";
+    hsp10 = true; hsp10Sent = []; hsp10Trail = []; psnSent = []; psnTrail = []; hsp10Reset(); state.role = "private_school";
     try {
       await openAs("admin");
       if (!(await waitFor(`!!${card("Staff records")} && !!${card("My record")}`))) failures.push("admin: no Staff records or My record card");
@@ -6066,7 +6086,16 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (await page.eval(`!!document.querySelector('main button[aria-label$=": Terry Teacher"]') || !!document.querySelector('main button[aria-label$=": Smoke Test"]')`))
           failures.push("admin: an HR switch on a teacher or the administrator");
         await has("My record", ["No credentials yet.", "No contracts yet.", "Contract signed", "Not done", "Add a credential"], "admin own record");
+        // HSP-10 reminders: the administrator's own notice, neutral, with Mark read and a way to the records.
+        const nt = await has("Notices", ["Please check EduOS", "Open EduOS to see an item that needs attention.", "Mark read", "Open Employee records"], "admin notices");
+        if (/CPR|license|Rita|Terry|expire/i.test(nt)) failures.push("admin notices: a notice names a credential or a person");
         await axeScan(page, "private school: staff records", a11y);
+        await page.eval(`[...${card("Notices")}.querySelectorAll("button")].find(b => b.textContent === "Open Employee records").click()`);
+        if (!(await waitFor(`document.activeElement?.id === "pse-title"`))) failures.push("admin notices: Open Employee records didn't move focus to Staff records");
+        await page.eval(`${card("Notices")}.querySelector('button[aria-label^="Mark read: Please check EduOS"]').click()`);
+        if (!(await waitFor(`document.activeElement?.id === "psn-title" && !${card("Notices")}.querySelector('button[aria-label^="Mark read"]')`))) failures.push("admin notices: Mark read didn't redraw with focus on the card");
+        if (!(await text("Notices")).includes("Read")) failures.push("admin notices: the notice doesn't show as read");
+        if (psnSent.join() !== "admin POST /pn1/read") failures.push(`admin notices: unexpected writes (${psnSent.join(", ")})`);
         await act("pse-title", click("Make HR representative: Rita Registrar"), 1);
         expectSent(0, 'admin PUT /pm2/hr {"on":true}');
         if (!(await page.eval(`!!document.querySelector('main button[aria-label="Remove as HR representative: Rita Registrar"]')`))) failures.push("admin: Rita isn't shown as an HR representative");
@@ -6103,6 +6132,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!(await waitFor(`!!${card("Staff records")}`))) failures.push("HR representative: no Staff records card");
       else {
         if (await page.eval(`[...${card("Staff records")}.querySelectorAll("button")].some(b => /HR representative/.test(b.textContent))`)) failures.push("HR representative: sees the HR switch");
+        if (await page.eval(`!!${card("Notices")}`)) failures.push("HR representative: an empty Notices card shows");
         await page.eval(click("Open Rita Registrar's record"));
         if (!(await waitFor(`!!document.querySelector('main button[aria-label="Approve: First aid"]')`))) failures.push("HR representative: own record didn't open");
         else {
@@ -6123,6 +6153,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         const t = await has("My record", ["Teaching license", "State Board", "First aid", "Approved", "Child safety training", "Fixed term · from", "Handbook acknowledged", "Not done", "Add a credential", "Submit for approval"], "teacher own record");
         if (/Mark done|Reject|Record a contract|Record credential/.test(t) || (await page.eval(`!!document.querySelector('main button[aria-label^="Mark done"], main button[aria-label^="Approve"]')`)))
           failures.push("teacher: own record offers a manager's controls");
+        const tn = await has("Notices", ["Please check EduOS", "Read", "Mark read"], "teacher notices");
+        if ((await page.eval(`${card("Notices")}.querySelectorAll('button[aria-label^="Mark read"]').length`)) !== 1) failures.push(`teacher notices: expected one unread (${tn})`);
+        await page.eval(`[...${card("Notices")}.querySelectorAll("button")].find(b => b.textContent === "Open Employee records").click()`);
+        if (!(await waitFor(`document.activeElement?.id === "psm-title"`))) failures.push("teacher notices: Open Employee records didn't move focus to My record");
         await axeScan(page, "private school: my record", a11y);
         await act("psm-title", `${set([["psm-c-kind", "background_check_on_file"]])} ${submit("psm-c-kind")}`, 8);
         expectSent(7, 'teacher POST /pm3/credentials {"kind":"background_check_on_file"}');
@@ -6138,6 +6172,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await openAs("guardian");
       if (await page.eval(`!!${card("Staff records")} || !!${card("My record")}`)) failures.push("guardian: sees an employee card");
       if (hsp10Trail.some(x => x.startsWith("guardian"))) failures.push("guardian: asked for employee records");
+      if (await page.eval(`!!${card("Notices")}`) || psnTrail.some(x => x.startsWith("guardian"))) failures.push("guardian: sees or asks for notices");
       if (page.errors.length) failures.push(`guardian private school: ${page.errors[0].split("\n")[0]}`);
       if (hsp10Sent.length !== 8) failures.push(`employee records: ${hsp10Sent.length} writes, expected 8 (${hsp10Sent.join("; ")})`);
     } finally { page?.close(); hsp10 = false; hsp10Who = "admin"; }

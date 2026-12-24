@@ -324,7 +324,7 @@ const AUD_NOUN = { family: "the family's details", family_learner: "a learner", 
   private_school_learner: "a learner", private_school_event: "a calendar event", ps_application: "an application", ps_class: "a class", ps_report_card: "a report card",
   ps_attendance: "attendance", ps_invoice: "an invoice", ps_invoice_line: "an invoice line", ps_payment: "a payment", ps_refund: "a refund", ps_billing_account: "a billing account",
   ps_payment_provider: "a payment provider", ps_reconciliation: "a reconciliation", ps_message_thread: "a conversation", employee_credential: "a staff credential",
-  employee_contract: "a staff contract", employee_step: "a staff step", employee_record: "a staff record" };
+  employee_contract: "a staff contract", employee_step: "a staff step", employee_record: "a staff record", ps_notice: "a notice" };
 // Only these entries keep a reason a person typed in `detail`; every other detail holds ids or key=value pairs and is never shown.
 const AUD_REASON = new Set(["unrelate", "void", "withdraw", "request_closure", "hide_message", "decline", "revoke:learner_transfer"]);
 const audReason = a => {
@@ -1142,6 +1142,27 @@ async function psEmployees(r, myId) {
   isManager = await drawManage();
   return [isManager ? manage : null, (await drawMine()) ? mine : null];
 }
+// HSP-10 reminders (db/397): your own in-app notices, newest first. They say only that something needs attention; the details
+// are in Employee records. Hidden when there are none or the API refuses.
+async function psNoticesCard() {
+  const N = "/api/private-school/notices", card = h("section", { class: "card", "aria-label": "Notices" });
+  const when = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  // The manager's Staff records card, else your own My record (both drawn by psEmployees()).
+  const openRecords = () => (document.getElementById("pse-title") || document.getElementById("psm-title"))?.focus();
+  async function draw() {
+    const list = (await safe(api.get(N)))?.data;
+    if (!Array.isArray(list) || !list.length) return false;
+    card.replaceChildren(h("h3", { id: "psn-title", tabindex: "-1" }, "Notices"),
+      h("ul", { class: "list" }, list.map(n => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, h("b", {}, n.title), h("span", { class: "small" }, ` ${n.body}`), h("span", { class: "small muted" }, ` · ${when(n.createdAt)}`)),
+        n.readAt ? chip("present", "Read") : h("button", { class: "btn small", type: "button", "aria-label": `Mark read: ${n.title}, ${when(n.createdAt)}`,
+          onclick: () => api.post(`${N}/${n.id}/read`, {}).then(() => { toast("Marked read."); return draw(); }).then(() => document.getElementById("psn-title")?.focus())
+            .catch(e => psErr(e, "Couldn't mark it read.")) }, "Mark read"),
+        n.refType === "employee_credential" ? h("button", { class: "btn small", type: "button", onclick: openRecords }, "Open Employee records") : null))));
+    return true;
+  }
+  return (await draw()) ? card : null;
+}
 async function renderPrivateSchool() {
   const [meRes, learners, campuses, members, cal, ctx, apps, classes, cards, week] = await Promise.all([api.get("/api/private-school/me"), safe(api.get("/api/private-school/learners")), safe(api.get("/api/private-school/campuses")),
     safe(api.get("/api/private-school/members")), safe(api.get("/api/private-school/calendar")), safe(api.get("/api/session/contexts")),
@@ -1180,6 +1201,7 @@ async function renderPrivateSchool() {
   const messages = active ? await psMessagesCard(r, learnerList).catch(() => null) : null;
   const compliance = ["school_admin", "registrar", "campus_admin"].includes(r) ? await complianceCard("/api/private-school", psErr, reload).catch(() => null) : null;
   const employees = staff ? await psEmployees(r, ctx?.data?.current?.membershipId).catch(() => []) : [];
+  const notices = staff ? await psNoticesCard().catch(() => null) : null;
   const activity = await activityCard("/api/private-school", state.me?.userId);
   // The guardian-link revoke takes no reason, so Remove asks to confirm.
   const access = enrolls ? await accessCard("/api/private-school/guardian-links", async x => {
@@ -1187,6 +1209,7 @@ async function renderPrivateSchool() {
     post(`/api/private-school/guardian-links/${x.id}/revoke`, {}, `${x.adultName} can no longer see ${x.learnerName}.`); }) : null;
   put(h("h2", {}, sch.displayName),
     sch.status !== "active" ? h("p", { class: "notice" }, `${PS_STATUS[sch.status]}. ${sch.status === "pending_verification" ? "You can set up campuses and staff now; learner records can be added once the platform has verified the school." : ""}`) : null,
+    notices,
     h("section", { class: "card", "aria-label": r === "guardian" ? "Your children" : "Learners" }, h("h3", {}, r === "guardian" ? "Your children" : "Learners"),
       learnerList.length ? h("ul", { class: "list" }, learnerList.map(l => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, l.displayName),
         h("span", { class: "small muted" }, ` · ${PS_GRADES.find(g => g[0] === l.gradeLevel)?.[1] || "No grade"} · ${campName(l.campusId)}${l.localNumber ? ` · #${l.localNumber}` : ""}${l.enrollmentStatus === "withdrawn" ? " · withdrawn" : ""}`)),
