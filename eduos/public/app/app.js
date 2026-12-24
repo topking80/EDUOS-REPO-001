@@ -188,6 +188,7 @@ function applyBranding(b) {
 
 // ---------------- role apps: tabs ----------------
 const ROLE_TABS = {
+  volunteer: [["volunteering", "Volunteering", "trophy"]],
   pupil: [["home", "Home", "home"], ["schedule", "Schedule", "calendar"], ["progress", "Grades", "check"], ["portfolio", "My history", "book"], ["capsules", "Time Capsules", "spark"], ["library", "My library", "book"], ["courses", "Courses", "book"], ["christie", "Christie", "spark"], ["path", "My path", "path"], ["activities", "Clubs & Sports", "trophy"], ["news", "News", "news"], ["help", "Help", "shield"], ["schoolnotices", "School notices", "calendar"]],
   teacher: [["dashboard", "Dashboard", "home"], ["classes", "Classes", "grid"], ["schoolday", "School day", "bus"], ["staffing", "Staffing", "people"], ["courses", "Courses", "book"], ["contributions", "History items", "book"], ["grading", "Grading", "check"], ["copilot", "Christie", "spark"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["schoolnotices", "School notices", "calendar"]],
   parent: [["children", "Children", "child"], ["mealaccounts", "Meal accounts", "utensils"], ["capsules", "Time Capsules", "spark"], ["library", "Library books", "book"], ["arrival", "Arrival", "bus"], ["pickup", "Pick-up", "car"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -211,7 +212,7 @@ const ROLE_TABS = {
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"]]
 };
-const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
+const APP_NAME = { volunteer: "Volunteer", chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
 const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null, purchaseId: null };
 let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
@@ -222,10 +223,13 @@ const onDismissalCrew = () => api.get("/api/dismissal-crew/me").then(r => r.data
 function renderTop() {
   const b = state.brand, me = state.me;
   const mascotSrc = b?.mascot ? (b.mascot["96"] || Object.values(b.mascot)[0]) : null;
+  const initials = () => h("span", { class: "mascot initials", "aria-hidden": "true" }, String(b?.school?.name || b?.districtName || "EduOS").replace(/\(.*?\)/g, "").split(/\s+/).filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join("") || "E");
   const top = document.getElementById("top");
   top.replaceChildren(
-    mascotSrc ? h("img", { class: "mascot", src: mascotSrc, alt: `${b.branding?.mascotName || "School"} mascot` })
-      : h("span", { class: "mascot initials", "aria-hidden": "true" }, String(b?.school?.name || b?.districtName || "EduOS").replace(/\(.*?\)/g, "").split(/\s+/).filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join("") || "E"),
+    mascotSrc ? h("img", { class: "mascot", src: mascotSrc, alt: `${b.branding?.mascotName || "School"} mascot`,
+      // A role the server refuses branding files to (a volunteer) gets the initials, not a broken image.
+      onerror: e => e.target.replaceWith(initials()) })
+      : initials(),
     h("div", { class: "who" },
       (state.profiles || []).length > 1
         ? h("button", { class: "school switch", type: "button", "aria-haspopup": "dialog", "aria-label": `${b?.school?.name || b?.districtName || "EduOS"} · ${roleName()}. Switch profile`, onclick: openProfiles },
@@ -4216,6 +4220,43 @@ async function volunteersCard() {
       h("button", { class: "btn small primary", type: "submit" }, "Certify")) : null,
     h("div", {}, h("button", { class: "btn small", type: "button", onclick: reads }, "Who opened rosters")), log);
 }
+
+// OPS-11 the volunteer's own view (db/261): only assigned activities, names,
+// grade levels and which forms are on file. Today's roll and drop-offs only.
+async function volunteerRoster(activity, box) {
+  const path = `/api/activities/${activity.activityId}`;
+  let list;
+  try { list = actList((await api.get(`${path}/volunteer-roster`)).data); }
+  catch { toast("Couldn't open that list. Ask the school office."); return; }
+  const picks = list.map(k => [k, activity.meetsToday
+    ? h("select", { "aria-label": `${k.name}: today's mark` }, h("option", { value: "" }, "Not marked"), ROLL_MARKS.map(([v, l]) => h("option", { value: v }, l))) : null]);
+  const failed = e => toast(e?.body?.error === "child_not_on_activity_today" ? "Someone isn't on today's list." : e?.body?.error === "already_recorded" ? "That drop-off is already recorded." : "Couldn't save that.");
+  box.replaceChildren(...[
+    picks.length ? h("ul", { class: "list" }, picks.map(([k, select]) => h("li", { class: "stack" },
+      h("div", {}, h("b", {}, k.name), h("p", { class: "small muted" }, [k.gradeLevel ? `Grade ${k.gradeLevel}` : "",
+        activity.kind === "field_trip" ? (k.enrollment === "granted" ? "Permission given" : "No permission yet") : "",
+        k.physicalOnFile ? "Sports physical on file" : "No sports physical on file",
+        k.slips.total ? `${k.slips.granted} of ${k.slips.total} slips signed` : ""].filter(Boolean).join(" · "))),
+      select ? h("div", { class: "row wrap" }, h("span", { class: "grow" }, select),
+        h("button", { class: "btn small", type: "button", "aria-label": `Dropped off: ${k.name}`, onclick: async () => {
+          try { await api.post(`${path}/volunteer-drop-offs`, { studentIds: [k.studentId] }); toast("Drop-off recorded."); } catch (e) { failed(e); }
+        } }, "Dropped off")) : null))) : empty("Nobody is on this list yet."),
+    activity.meetsToday && picks.length ? h("button", { class: "btn small primary", type: "button", onclick: async () => {
+      const marks = picks.filter(([, select]) => select.value).map(([k, select]) => ({ studentId: k.studentId, status: select.value }));
+      if (!marks.length) return toast("Nothing to save.");
+      try { await api.put(`${path}/volunteer-roll`, { marks: marks.slice(0, 200) }); toast("Roll saved."); } catch (e) { failed(e); }
+    } }, "Save roll") : null].filter(Boolean));
+}
+
+VIEWS.volunteering = async () => {
+  const mine = actList((await safe(api.get("/api/volunteers/my-activities"), { data: [] }))?.data);
+  return [h("h2", {}, "Volunteering"), mine.length ? h("section", { class: "card" }, h("ul", { class: "list" }, mine.map(activity => {
+    const box = h("div", { class: "stack" });
+    return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, activity.title),
+      h("p", { class: "small muted" }, activity.meetsToday ? "Meets today" : "Not today")),
+      h("button", { class: "btn small", type: "button", "aria-label": `Open list: ${activity.title}`, onclick: () => volunteerRoster(activity, box) }, "Open list")), box);
+  }))) : empty("You aren't assigned to anything yet. The school office certifies and assigns volunteers.")];
+};
 
 async function activitiesLiveView() {
   const role = state.me.role, family = ["parent", "pupil"].includes(role);
@@ -13961,6 +14002,87 @@ async function reminderSettingsCard() {
       h("p", { class: "small muted" }, "In quiet hours, at each school's own time, nothing goes to email, text or push; students see it in the app."),
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
+// NTF-01: the person's own notification settings. Email and texts (texts need a phone verified by code), assigned school
+// operations reminders, and a parent's bus arrival notices. Turning email or texts on records consent at that moment (server).
+const OPS_REMINDER_ROLES = ["superintendent", "it_admin", "principal", "vice_principal", "maintenance", "nurse", "counselor", "lunch_staff"];
+const OPS_REMINDER_KEYS = [["in_app_enabled", "Reminders in EduOS"], ["due_soon_enabled", "A task is due within a day"], ["overdue_enabled", "A task is overdue"], ["escalation_enabled", "A task is escalated"]];
+const NTF_ERR = {
+  phone_verification_unavailable: "Text messages aren't available in your district yet.",
+  verified_phone_required: "Verify your phone number before you turn on text messages.",
+  verification_rate_limited: "Too many tries. Wait a while, then try again.",
+  verification_not_approved: "That code didn't work. Check it, or send a new code.",
+  phone_must_be_e164: "Check the number. Start with + and the country code, like +1 555 555 0123.",
+  invalid_verification_input: "Enter the code from the text message, numbers only.",
+  verification_unavailable: "Couldn't send a code to that number. Check it and try again." };
+const ntfError = (e, fallback) => NTF_ERR[e?.body?.error] || (e?.status === 429 ? NTF_ERR.verification_rate_limited : fallback);
+async function notificationsCard() {
+  if (state.me.tenantKind && state.me.tenantKind !== "district") return null;
+  const ops = OPS_REMINDER_ROLES.includes(state.me.role), parent = state.me.role === "parent";
+  const [mine, opsRes, bus] = await Promise.all([safe(api.get("/api/me/notification-preferences")),
+    ops ? safe(api.get("/api/school-operations/notification-preferences")) : null, parent ? safe(api.get("/api/transport/arrival-alerts/preference")) : null]);
+  const p = mine?.data && typeof mine.data === "object" && !Array.isArray(mine.data) ? { ...mine.data } : null;
+  const status = h("p", { class: "small", role: "status", "aria-live": "polite" });
+  const say = text => { status.textContent = text; };
+  // One checkbox with its plain line; `save` answers whether the change stuck, and a refusal puts the box back.
+  const toggle = (id, label, checked, hint, save) => {
+    const box = h("input", { type: "checkbox", id, checked, "aria-describedby": hint ? `${id}-hint` : null });
+    box.addEventListener("change", async () => { if (!(await save(box.checked))) box.checked = !box.checked; });
+    return [h("label", { class: "inline", for: id }, box, ` ${label}`), hint ? h("p", { class: "small muted", id: `${id}-hint` }, hint) : null];
+  };
+  const putMine = async (body, done) => {
+    try { Object.assign(p, (await api.put("/api/me/notification-preferences", body)).data); toast(done); return true; }
+    catch (e) { toast(ntfError(e, "Couldn't save. Try again.")); return false; }
+  };
+  const texts = h("div", { class: "stack" });
+  const drawTexts = () => {
+    const verified = Boolean(p.phoneE164 && p.phoneVerifiedAt);
+    const phone = h("input", { id: "ntf-phone", type: "tel", autocomplete: "tel", inputmode: "tel", maxlength: 20, required: true, value: verified ? p.phoneE164 : "", "aria-describedby": "ntf-phone-hint" });
+    const code = h("input", { id: "ntf-code", autocomplete: "one-time-code", inputmode: "numeric", pattern: "[0-9]{4,10}", maxlength: 10, required: true });
+    const step2 = h("form", { class: "stack", hidden: true, onsubmit: async e => {
+      e.preventDefault();
+      const digits = code.value.trim();
+      if (!/^\d{4,10}$/.test(digits)) return say(NTF_ERR.invalid_verification_input);
+      try {
+        Object.assign(p, (await api.post("/api/me/phone-verification/check", { phoneE164: step2.dataset.phone, code: digits })).data);
+        drawTexts(); say("Phone verified. You can turn on text messages."); document.getElementById("ntf-sms")?.focus();
+      } catch (err) { say(ntfError(err, "Couldn't check the code. Try again later.")); }
+    } }, h("label", { for: code.id }, "Code from the text message"), code, h("button", { class: "btn primary", type: "submit" }, "Verify"));
+    const step1 = h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      const number = phone.value.replace(/[\s().-]/g, "");
+      if (!/^\+[1-9]\d{7,14}$/.test(number)) return say(NTF_ERR.phone_must_be_e164);
+      try {
+        await api.post("/api/me/phone-verification/start", { phoneE164: number });
+        step2.dataset.phone = number; step2.hidden = false; code.value = ""; code.focus(); say(`Code sent to ${number}. It can take a minute to arrive.`);
+      } catch (err) { say(ntfError(err, "Couldn't send a code right now. Try again later.")); }
+    } }, h("label", { for: phone.id }, verified ? "New phone number" : "Mobile phone number"), phone,
+      h("p", { class: "small muted", id: "ntf-phone-hint" }, "Start with + and the country code, like +1 555 555 0123. We'll text you a code to check it's yours."),
+      h("button", { class: "btn", type: "submit" }, "Send code"));
+    texts.replaceChildren(...[verified
+      ? [h("p", {}, `Your phone: ${p.phoneE164}`), ...toggle("ntf-sms", "Text messages", p.smsEnabled, "EduOS will send you messages by text. Message and data rates may apply.",
+          on => putMine({ smsEnabled: on }, on ? "Text messages on." : "Text messages off."))]
+      : [h("p", { class: "small" }, "To get text messages, add your mobile number and enter the code we text you.")],
+      verified ? h("details", {}, h("summary", { class: "btn" }, "Change phone number"), step1, step2) : [step1, step2]].flat(Infinity).filter(Boolean));
+  };
+  if (p) drawTexts();
+  const opsData = opsRes?.data && typeof opsRes.data.in_app_enabled === "boolean" ? { ...opsRes.data } : null;
+  const busOn = typeof bus?.data?.enabled === "boolean" ? bus.data.enabled : null;
+  return h("section", { class: "card", "aria-label": "Notifications" }, h("h3", {}, "Notifications"),
+    p ? [h("p", { class: "small muted" }, "Emails and texts say only that you have a new EduOS notification. The details stay in EduOS."),
+      h("fieldset", {}, h("legend", {}, "Email"), toggle("ntf-email", "Email", p.emailEnabled, "EduOS will send you messages by email.",
+        on => putMine({ emailEnabled: on }, on ? "Email on." : "Email off."))),
+      h("fieldset", {}, h("legend", {}, "Text messages"), texts, status)]
+      : h("p", { class: "small" }, "Couldn't load your email and text settings. Reload to try again."),
+    opsData ? h("fieldset", {}, h("legend", {}, "School operations reminders"),
+      h("p", { class: "small muted" }, "For school operations tasks assigned to you. These stay in EduOS; they never go to email or text."),
+      OPS_REMINDER_KEYS.map(([k, label]) => toggle(`ntf-ops-${k.split("_")[0]}`, label, opsData[k], null, async on => {
+        try { Object.assign(opsData, (await api.put("/api/school-operations/notification-preferences", { ...opsData, [k]: on })).data); toast("Saved."); return true; }
+        catch { toast("Couldn't save. Try again."); return false; }
+      }))) : null,
+    busOn === null ? null : h("fieldset", {}, h("legend", {}, "Bus"), toggle("ntf-bus", "Bus arrival notices", busOn, "A notice when your child's bus is a few minutes from their stop. The driver chooses when it's sent.",
+      async on => { try { await api.put("/api/transport/arrival-alerts/preference", { enabled: on }); toast(on ? "Bus arrival notices on." : "Bus arrival notices off."); return true; }
+        catch { toast("Couldn't save. Try again."); return false; } })));
+}
 function displaySettings() {
   const p = state.brand?.preferences || {};
   const size = ["standard", "large", "larger"].map(v => h("input", { type: "radio", name: "pref-size", id: `pref-size-${v}`, value: v, checked: (p.textSize || "standard") === v }));
@@ -14595,6 +14717,7 @@ VIEWS.me = async () => {
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
     await districtPlaceCard(),
     await languageCard(),
+    await notificationsCard(),
     await reminderSettingsCard(),
     await cosMineCard(),
     await classShareSettingsCard(),

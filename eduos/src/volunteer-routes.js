@@ -10,6 +10,7 @@
 //   GET  /api/activities/:id/volunteers               the activity's volunteers (leads and the activity's staff)
 //   POST /api/activities/:id/volunteers               {userId}  (leads; the volunteer needs a live certification)
 //   POST /api/activities/volunteers/:id/end           (leads)
+//   GET  /api/volunteers/my-activities                (the volunteer: their own assignments)
 //   GET  /api/activities/:id/volunteer-roster         (the assigned, certified volunteer: names, grade levels, forms on file; each read is logged)
 //   PUT  /api/activities/:id/volunteer-roll          {marks: [{studentId, status}]}  (the assigned volunteer; today's roll)
 //   POST /api/activities/:id/volunteer-drop-offs     {studentIds}  (the assigned volunteer; today)
@@ -135,6 +136,19 @@ export function registerVolunteerRoutes(app) {
       });
       if (!done) return res.status(404).json({ error: "assignment_not_found" });
       res.json({ data: { id: done.id } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.get("/api/volunteers/my-activities", requireSession, async (req, res, next) => {
+    const a = req.actor;
+    if (a.role !== "volunteer") return res.status(403).json({ error: "volunteers_only" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const list = await rows(c, "SELECT * FROM eduos_volunteer_activities()");
+        await audit(c, req, "read", "volunteer_activities", a.userId, `count=${list.length}`);
+        return list.map(l => ({ activityId: l.activity_id, title: l.title, kind: l.kind, meetsToday: l.meets_today }));
+      });
+      res.setHeader("Cache-Control", "no-store"); res.json({ data });
     } catch (e) { sendError(res, next, e); }
   });
 
