@@ -121,7 +121,9 @@ const server = http.createServer(async (req, res) => {
       const name = known?.name || String(p.name || p.sub).slice(0, 120);
       const email = known?.email || (String(p.email || "").trim().toLowerCase().slice(0, 320) || undefined);
       const code = crypto.randomBytes(32).toString("base64url");
-      codes.set(code, { sub: p.sub, name, email, nonce: p.nonce, challenge: p.code_challenge, redirectUri: p.redirect_uri, exp: Date.now() + CODE_TTL_MS });
+      codes.set(code, { sub: p.sub, name, email, nonce: p.nonce, challenge: p.code_challenge, redirectUri: p.redirect_uri, exp: Date.now() + CODE_TTL_MS,
+        // Picking an account is the sign-in: signings (SIGN-01) require to know when it happened.
+        authTime: Math.floor(Date.now() / 1000) });
       const back = new URL(p.redirect_uri);
       back.searchParams.set("code", code); back.searchParams.set("state", p.state);
       res.writeHead(302, { location: back.toString(), "cache-control": "no-store" });
@@ -135,7 +137,7 @@ const server = http.createServer(async (req, res) => {
       if (p.client_id !== CLIENT_ID || !safeEqual(p.client_secret || "", CLIENT_SECRET)) return send(res, 401, { error: "invalid_client" });
       if (!entry || entry.exp < Date.now() || entry.redirectUri !== p.redirect_uri ||
           !safeEqual(sha256b64url(p.code_verifier || ""), entry.challenge)) return send(res, 400, { error: "invalid_grant" });
-      const claims = { nonce: entry.nonce, name: entry.name };
+      const claims = { nonce: entry.nonce, name: entry.name, auth_time: entry.authTime };
       if (entry.email) Object.assign(claims, { email: entry.email, email_verified: true });
       const idToken = await new SignJWT(claims).setProtectedHeader({ alg: "RS256", kid })
         .setIssuer(ISSUER).setAudience(CLIENT_ID).setSubject(entry.sub).setIssuedAt().setExpirationTime("5m").sign(privateKey);
