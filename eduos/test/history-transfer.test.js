@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { transferKeys, signTransfer, verifyTransfer, readTransfer, TRANSFER_FORMAT } from "../src/history-transfer.js";
 
 import OLDER from "./fixtures/sec-09-older-files.json" with { type: "json" };
+import { OLDER_SIGNATURE_ENDS } from "../src/federation/policy-bundle.js";
 
 const keys = transferKeys("a-test-only-transfer-secret-of-at-least-32-chars");
 const body = () => ({ format: TRANSFER_FORMAT, packageId: "p1", createdAt: "2026-11-24T12:00:00.000Z", student: { name: "Alice A" },
@@ -29,7 +30,8 @@ test("changing anything, swapping the key, or dropping the signature is caught",
   assert.throws(() => signTransfer(body(), null), /transfer_signing_not_configured/);
   assert.throws(() => transferKeys("short"), /at least 32/);
 });
-test("SEC-09: the fingerprint people compare covers both keys, so no half can be swapped or dropped unnoticed", () => {
+test("SEC-09: the fingerprint people compare covers both keys, so no half can be swapped or dropped unnoticed", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: OLDER_SIGNATURE_ENDS - 1 }); // while the older signature still counts
   const pkg = signTransfer(body(), keys), v = verifyTransfer(pkg);
   assert.deepEqual([v.quantumSafe, v.keyId], [true, keys.olderFingerprint]);
   assert.match(keys.fingerprint, /^[0-9a-f]{32}$/); assert.notEqual(keys.fingerprint, keys.olderFingerprint);
@@ -45,7 +47,8 @@ test("SEC-09: the fingerprint people compare covers both keys, so no half can be
   assert.equal(verifyTransfer(wrong).reason, "bad_signature");
   assert.equal(verifyTransfer({ ...pkg, signature: { ...pkg.signature, pq: {} } }).reason, "malformed");
 });
-test("SEC-09: a file signed before still opens, marked as the older kind", () => {
+test("SEC-09: a file signed before still opens, marked as the older kind", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: OLDER_SIGNATURE_ENDS - 1 }); // while the older signature still counts
   const v = verifyTransfer(OLDER.transfer);
   assert.deepEqual([v.ok, v.quantumSafe, v.fingerprint], [true, false, "93b0b5d5bc6358423bdcc19f71686bd7"]);
   const { signature, ...old } = OLDER.transfer, now = signTransfer(old, transferKeys("sec-09-fixed-test-secret-not-used-anywhere")).signature;
@@ -78,4 +81,10 @@ test("the receiving side reads a package into items ready to add; anything off-f
   assert.equal(bad(b => { b.items = {}; }), "malformed");
   const odd = structuredClone(good); odd.items[0].source = "hacker"; odd.items[0].audience = "everyone";
   assert.deepEqual([readTransfer(odd).items[0].source, readTransfer(odd).items[0].audience], ["other", null]);
+});
+
+test("SEC-09: after 31 December 2027 a history file signed only the older way is refused", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: OLDER_SIGNATURE_ENDS });
+  assert.equal(verifyTransfer(OLDER.transfer).reason, "older_signature_ended");
+  assert.equal(verifyTransfer(signTransfer(body(), keys)).ok, true);
 });

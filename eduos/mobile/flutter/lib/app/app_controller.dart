@@ -198,6 +198,13 @@ class AppController extends ChangeNotifier {
     return Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null);
   }
 
+  /// SIGN-01: sign in again for exactly these terms. Null when the person backs out.
+  Future<String?> signingProof(String kind, Json subject) async {
+    final r = await api.post('/api/signing/verifications',
+        {'kind': kind, 'subject': subject, 'next': 'native', 'appRedirect': nativeRedirectUri});
+    return _auth.signingProof(str(obj(r.data)['authorizeUrl']));
+  }
+
   Future<void> signIn() async {
     final target = server;
     if (target == null) return _setStage(AppStage.needsServer);

@@ -3656,6 +3656,90 @@ function schedulingOfficialsCard() {
     h("p", { class: "small muted" }, "Game schedules and officials' assignments are managed in Arbiter (opens in a new tab). EduOS doesn't send your schedules, rosters or student information there."),
     h("ul", { class: "list" }, ARBITER_LINKS.map(([label, url]) => h("li", {}, h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, label)))));
 }
+// OPS-11 field trips: a lead plans, approves and asks; a parent answers with a
+// fresh sign-in (SIGN-01). The server scopes every list.
+const TRIP_STATUS = { planned: ["expected", "Planned"], approved: ["present", "Approved"], cancelled: ["absent", "Cancelled"] };
+const TRIP_ANSWER = { asked: ["expected", "Waiting for a parent"], granted: ["present", "Permission given"], declined: ["absent", "Declined"] };
+const TRIP_ERRORS = { invalid_field_trip: "Check the date and times: today or later, and back after you leave.", trip_not_open: "This trip is no longer open.",
+  trip_already_decided: "This trip can't be changed that way any more.", permission_exists: "That family has already been asked.",
+  signing_verification_required: "That sign-in was for a different answer or has expired. Press the button again to sign in." };
+const tripWhen = t => `${t.destination} · ${fmtDay(t.trip_date)}, ${t.departs_at} to ${t.returns_at}`;
+const tripFail = e => toast(TRIP_ERRORS[e?.body?.error] || "Couldn't save that. Please try again.");
+const tripSend = async (request, done) => { try { await request(); toast(done); go("activities", { push: false }); } catch (e) { tripFail(e); } };
+
+async function familyTripsCard() {
+  const trips = actList((await safe(api.get("/api/field-trips"), { data: [] }))?.data)
+    .filter(t => t.status === "approved" && t.trip_date >= localDay()).reverse();
+  // shortcut: one request per upcoming trip; add a family list route if schools run dozens at once.
+  const asked = await Promise.all(trips.map(async t => actList((await safe(api.get(`/api/field-trips/${t.id}/permissions`), { data: [] }))?.data).map(p => [t, p])));
+  const rows = asked.flat();
+  return h("section", { class: "card", "aria-label": "Field trips" }, h("h3", {}, "Field trips"),
+    rows.length ? h("ul", { class: "list" }, rows.map(([t, p]) => {
+      const answer = (word, answered) => h("button", { class: `btn small${answered === "granted" ? " primary" : ""}`, type: "button",
+        "aria-label": `${word}: ${t.title} for ${p.display_name}`, onclick: async () => {
+          try {
+            await withSigning("trip_permission", { permissionId: p.id, decision: answered }, "activities",
+              verificationId => api.post(`/api/field-trips/permissions/${p.id}/answer`, { answer: answered === "granted" ? "grant" : "decline", verificationId }));
+            toast(answered === "granted" ? "Permission given." : "Declined."); go("activities", { push: false });
+          } catch (e) { tripFail(e); }
+        } }, word);
+      return h("li", { class: "stack" },
+        h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, `${t.title} · ${p.display_name}`), h("p", { class: "small muted" }, tripWhen(t))),
+          chip(...(TRIP_ANSWER[p.status] || ["none", p.status]))),
+        t.description ? h("p", {}, t.description) : null,
+        h("div", { class: "row wrap" }, p.status === "granted" ? null : answer("Give permission", "granted"), p.status === "declined" ? null : answer("Decline", "declined")));
+    })) : empty("No field trip permissions to answer."));
+}
+
+async function leadTripsCard() {
+  const trips = actList((await safe(api.get("/api/field-trips"), { data: [] }))?.data);
+  const panel = async (t, box) => {
+    const asked = actList((await safe(api.get(`/api/field-trips/${t.id}/permissions`), { data: [] }))?.data);
+    const open = t.status === "approved" && t.trip_date >= localDay();
+    const have = new Set(asked.map(p => p.student_id));
+    const students = open ? actList((await safe(api.get(`/api/students?limit=200&schoolId=${encodeURIComponent(t.school_id)}`), { data: [] }))?.data).filter(k => !have.has(k.id)) : [];
+    const picks = students.map(k => [k.id, h("input", { type: "checkbox" }), k.display_name]);
+    box.replaceChildren(
+      asked.length ? h("ul", { class: "list small" }, asked.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, p.display_name), chip(...(TRIP_ANSWER[p.status] || ["none", p.status])))))
+        : empty("No families asked yet."),
+      picks.length ? h("fieldset", { class: "stack" }, h("legend", {}, "Ask a parent about"),
+        ...picks.map(([, input, name]) => h("label", { class: "row" }, input, h("span", {}, name))),
+        h("button", { class: "btn small primary", type: "button", onclick: () => {
+          const studentIds = picks.filter(([, input]) => input.checked).map(([id]) => id);
+          if (!studentIds.length || studentIds.length > 100) return toast("Choose between 1 and 100 learners.");
+          tripSend(() => api.post(`/api/field-trips/${t.id}/permissions`, { studentIds }), "Parents asked.");
+        } }, "Ask parents")) : null);
+  };
+  const decide = (t, decision) => tripSend(() => api.post(`/api/field-trips/${t.id}/decision`, { decision }), decision === "approve" ? "Trip approved." : "Trip cancelled.");
+  const field = (id, label, attrs) => { const input = h(attrs.rows ? "textarea" : "input", { id, ...attrs }); return [input, h("label", { for: id }, label)]; };
+  const [title, titleLabel] = field("trip-title", "Trip name", { required: true, minlength: 2, maxlength: 160 });
+  const [place, placeLabel] = field("trip-place", "Destination", { required: true, minlength: 2, maxlength: 200 });
+  const [date, dateLabel] = field("trip-date", "Date", { type: "date", required: true, min: localDay() });
+  const [departs, departsLabel] = field("trip-departs", "Leaves at", { type: "time", required: true });
+  const [returns, returnsLabel] = field("trip-returns", "Back at", { type: "time", required: true });
+  const [note, noteLabel] = field("trip-note", "What families should know (optional)", { rows: 3, maxlength: 4000 });
+  return h("section", { class: "card stack", "aria-label": "Field trips" }, h("h3", {}, "Field trips"),
+    trips.length ? h("ul", { class: "list" }, trips.map(t => {
+      const box = h("div", { class: "stack" });
+      return h("li", { class: "stack" },
+        h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, t.title),
+          h("p", { class: "small muted" }, `${tripWhen(t)} · ${t.granted} yes, ${t.declined} no, ${t.asked} waiting`)), chip(...(TRIP_STATUS[t.status] || ["none", t.status]))),
+        h("div", { class: "row wrap" },
+          t.status === "planned" && t.trip_date >= localDay() ? h("button", { class: "btn small primary", type: "button", "aria-label": `Approve ${t.title}`, onclick: () => decide(t, "approve") }, "Approve") : null,
+          h("button", { class: "btn small", type: "button", "aria-label": `Permissions: ${t.title}`, onclick: () => panel(t, box) }, "Permissions"),
+          t.status === "cancelled" ? null : h("button", { class: "btn small", type: "button", "aria-label": `Cancel trip ${t.title}`, onclick: async () => {
+            if (await ask({ title: "Cancel this trip?", text: "It can't be turned back on.", confirm: "Cancel trip", cancel: "Keep it", danger: true })) decide(t, "cancel");
+          } }, "Cancel trip")),
+        box);
+    })) : empty("No field trips yet."),
+    state.me.schoolId ? h("form", { class: "stack", "aria-label": "Plan a field trip", onsubmit: e => {
+      e.preventDefault();
+      tripSend(() => api.post("/api/field-trips", { title: title.value, destination: place.value, tripDate: date.value, departsAt: departs.value, returnsAt: returns.value,
+        ...(note.value.trim() ? { description: note.value.trim() } : {}) }), "Trip planned. Approve it before asking parents.");
+    } }, h("h4", {}, "Plan a field trip"), titleLabel, title, placeLabel, place, dateLabel, date, departsLabel, departs, returnsLabel, returns, noteLabel, note,
+      h("button", { class: "btn primary", type: "submit" }, "Plan trip")) : null);
+}
+
 async function activitiesLiveView() {
   const role = state.me.role, family = ["parent", "pupil"].includes(role);
   const staff = ["teacher", "principal", "vice_principal", "superintendent", "it_admin"].includes(role);
@@ -3691,6 +3775,8 @@ async function activitiesLiveView() {
     role === "teacher" && coachOf.size ? h("button", { class: "btn primary block", type: "button", onclick: () => go("teams") }, icon("trophy"), "My teams") : null,
     ["principal", "teacher"].includes(role) && state.me.schoolId ? await associationNoticesCard({ mine: role === "teacher" && !my.athleticDirector }) : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
+    role === "parent" ? await familyTripsCard() : null,
+    ["principal", "vice_principal", "superintendent"].includes(role) ? await leadTripsCard() : null,
     role === "parent" ? await Promise.all((state.family?.kids || []).map(async k => h("section", { class: "card" },
       h("h3", {}, `Sports physical · ${k.display_name}`), await familyClearance(k), physicalUpload(k.id, k.display_name)))) : null,
     role === "parent" ? await familySportsSlipCard() : null,
@@ -9649,6 +9735,7 @@ const XR_ERRORS = { exchange_signing_not_configured: "This server has no exchang
   malformed: "The terms file is damaged or not in the expected format.", not_for_this_district: "Those terms are for another district.",
   consent_reference_required: "The district's rules need a recorded consent or authorization, and this agreement has none. Approve it again in Master Control with one.",
   recipient_outside_residency: "The district's residency rule doesn't allow sending data to this recipient.",
+  older_signature_ended: "This server knows only Master Control's older key, which stopped being accepted at the end of 2027. Ask your administrator to add Master Control's two-part key (MC_POLICY_PUBLIC_KEY).",
   missing_quantum_safe_signature: "The terms are missing Master Control's quantum-safe signature. Download them again from Master Control.",
   key_revoked: "The terms were signed with a Master Control key that has been revoked. Download them again from Master Control.",
   agreement_not_started: "This agreement hasn't started yet.", agreement_ended: "This agreement has ended." };
@@ -9681,6 +9768,7 @@ const PB_ERRORS = { not_a_policy_bundle: "That isn't a policy bundle file.", mal
   altered: "The file was changed after Master Control signed it.", wrong_key: "It wasn't signed with the key this server trusts.",
   bad_signature: "The signature doesn't check out.", not_for_this_district: "That bundle is for another district.",
   older_than_received: "A newer bundle has already been received.", policy_key_not_configured: "This server has no Master Control key (MC_POLICY_PUBLIC_KEY).",
+  older_signature_ended: "This server knows only Master Control's older key, which stopped being accepted at the end of 2027. Ask your administrator to add Master Control's two-part key (MC_POLICY_PUBLIC_KEY).",
   missing_quantum_safe_signature: "It's missing Master Control's quantum-safe signature. Ask Master Control to issue it again.",
   key_revoked: "It was signed with a Master Control key that has been revoked (MC_POLICY_REVOKED_KEYS)." };
 // FED-07: the jurisdiction rules EduOS follows, from the newest policy bundle in effect.
@@ -14142,6 +14230,7 @@ async function openPackageFile() {
   try { const r = (await api.post("/api/portfolio/files/open", v)).data;
     toast(`Opened: ${r.items} item${r.items === 1 ? "" : "s"}${r.signed ? ", signature checked" : ", not signed"}. Bring it into this district below.`); go("mywork", { push: false }); }
   catch (e) { toast({ wrong_code_or_damaged_file: "Wrong unlock code, or the file is damaged.", package_failed_its_check: "This package failed its check.",
+    older_signature_ended: "This file is signed only with the older method, which stopped being accepted at the end of 2027. Ask the district that made it for a new package.",
     missing_quantum_safe_signature: "This file has only an older signature, and it isn't one of the packages kept here. Make a new package instead." }[e.body?.error] || (e.status === 429 ? "Too many tries. Wait a few minutes." : "Couldn't open it.")); }
 }
 async function storageReviewCard() {
@@ -14570,6 +14659,7 @@ async function familyTransferCard(studentId) {
 const IMPORT_STATUS = { received: ["expected", "Check & choose student"], reviewing: ["expected", "Choosing items"], completed: ["present", "Done"], rejected: ["absent", "Rejected"] };
 const IMPORT_ERRORS = { not_a_transfer_package: "That isn't a history transfer file.", malformed: "The file is damaged or not in the expected format.",
   altered: "The file was changed after it was signed. Ask the sending district for a new copy.", bad_signature: "The signature doesn't check out. Ask the sending district for a new copy.",
+  older_signature_ended: "This file is signed only with the older method, which stopped being accepted at the end of 2027. Ask the sending district for a new copy.",
   missing_quantum_safe_signature: "This district's earlier files had a quantum-safe signature and this one doesn't. Don't use it. Ask the sending district for a new copy.",
   received_elsewhere: "Another school in your district has already received this file." };
 async function incomingTransfersCard() {
@@ -14633,7 +14723,7 @@ VIEWS.historyimport = async () => {
       d.knownFingerprints.length ? h("p", { class: "small" }, d.knownFingerprints.some(k => k.fingerprint === d.fingerprint)
         ? `You confirmed this same fingerprint for ${d.from.district} on ${fmtDay(d.knownFingerprints.find(k => k.fingerprint === d.fingerprint).confirmedAt)}.`
         : `Careful: earlier files from ${d.from.district} had a different fingerprint. Check with them before going on.`) : null,
-      d.olderSignature ? h("p", { class: "small" }, "This file is signed with the older method, which a future quantum computer could forge. If the sending district has updated EduOS, ask them for a new copy.") : null,
+      d.olderSignature ? h("p", { class: "small" }, "This file is signed with the older method, which a future quantum computer could forge. EduOS stops accepting these files after December 31, 2027. If the sending district has updated EduOS, ask them for a new copy.") : null,
       h("label", { for: "hi-fp" }, "Fingerprint from the sending district"), fp],
       h("h3", {}, "2. Choose the student"), pickBox,
       h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: async () => {

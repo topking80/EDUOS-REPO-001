@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { DATASETS, ENVELOPE_FORMAT, TERMS_FORMAT, minimize, exchangeKeys, signEnvelope, checkEnvelope, signTerms, verifyTerms } from "../src/federation/exchange.js";
-import { bundleKeys, parsePublicKey } from "../src/federation/policy-bundle.js";
+import { bundleKeys, parsePublicKey, OLDER_SIGNATURE_ENDS } from "../src/federation/policy-bundle.js";
 
 const keys = exchangeKeys(crypto.randomBytes(24).toString("hex"));
 const agreement = { id: "xa-0123456789abcdef", producer_tenant_ref: "district-1", dataset: "enrollment_by_grade", fields: DATASETS.enrollment_by_grade.fields,
@@ -57,7 +57,8 @@ test("anything not agreed, not minimized, altered or from another key is refused
   assert.equal(reason({ hello: 1 }), "not_an_exchange_envelope");
 });
 
-test("SEC-09: once an agreement holds the producer's two-part key, a report needs both signatures", () => {
+test("SEC-09: once an agreement holds the producer's two-part key, a report needs both signatures", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: OLDER_SIGNATURE_ENDS - 1 }); // while the older signature still counts
   const pkg = envelope(minimize("enrollment_by_grade", raw, agreement.fields, 10)), old = { ...agreement, producer_public_key: keys.public.split(".")[0] };
   const oneSignature = structuredClone(pkg); delete oneSignature.signature.pq;
   assert.equal(checkEnvelope(oneSignature, old).ok, true, "a producer that hasn't upgraded");

@@ -338,6 +338,20 @@ One slice per PR, branched from `main`.
 3. **Guardian requests and second look (server).** Requests with the address
    and a note; the manager's decision answers the request; one second look,
    decided by the superintendent; neutral notices.
+   **Built (db/389):** append-only `transport_eligibility_requests`,
+   `transport_eligibility_second_looks` and `transport_eligibility_second_look_answers`, behind definers;
+   `GET`/`POST /api/transport/eligibility/students/:studentId/requests` (the linked guardian, never under a custody
+   restriction; the principal or vice principal enters a paper request, marked as entered by the school; the
+   superintendent at any school), `GET /api/transport/eligibility/requests` (waiting requests for the school's
+   managers), `POST /api/transport/eligibility/students/:studentId/decisions/:decisionId/second-look` (the guardian,
+   once per current "not eligible" decision), `GET /api/transport/eligibility/second-looks` and
+   `POST /api/transport/eligibility/second-looks/:secondLookId/answer` (the superintendent only). The request saves
+   its address through slice 2's record; one open request per child per school year; a request's answer is the
+   latest decision for its learner, school and year made after it, in plain words for the family. The
+   superintendent's answer is a new decision through slice 1's path and gets no second look. Notices say only "A new
+   bus request is waiting.", "A bus decision is waiting for a second look." and "There's an update on your bus
+   request for <first name>. Open EduOS to see it." The records export gives the year, program and dates, never a
+   note. Nothing adds or removes a rider. Acceptance: `test/integration/transport-requests.test.js`.
 4. **Web screens.** Managers' Transport eligibility card (rules, requests,
    decisions, the list, and assigning or revoking riders through the existing
    TRN-03 routes); the family's "Ask for the bus" and answer.
