@@ -369,6 +369,16 @@ One slice per PR, branched from `main`.
    `test/browser/app-smoke.test.js`, with axe.
 5. **Flutter screens.** The guardian's request and answer; the manager's read
    view.
+   **Built (Flutter only, no server change):** `mobile/flutter/lib/ui/screens/bus_eligibility_screens.dart`.
+   `FamilyBusCard` in the family's Arrival tab, one per child from `/api/home`: Received or the answer in plain words
+   with the measured walk, Ask for a second look on a "not eligible" answer, and Ask for the bus (this school year or the
+   next without an open request, the address on file filled in, the program typed by name, an optional note). A child the
+   API refuses gets no card, and its address is never read. `BusEligibilityEntry` in the Transport tab for the principal,
+   vice principal and superintendent opens a read-only view: requests waiting, riding without current eligibility (the
+   superintendent's counts per school, then one school's list) and one learner's decisions. Decisions, rules, addresses,
+   paper requests, second looks and riders stay on the web. Drivers and every other role see nothing new; no new tab.
+   Writes are never queued offline; a failed save says nothing was saved. Acceptance:
+   `mobile/flutter/test/bus_eligibility_test.dart`.
 
 ## 13. Notes from reading the code
 
