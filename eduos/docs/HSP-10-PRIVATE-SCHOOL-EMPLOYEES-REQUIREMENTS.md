@@ -97,7 +97,7 @@ What these decisions change in the proposal above:
 - C. The fixed credential list itself, and whether each kind has a default validity period.
 - D. May a submitted document be seen by the employee's school before approval, and who can reject it?
 
-**Owner answers, 24 December 2026:** "Use all 13" confirmed A, C and D as slice 1 built them (below): the HR representative stays a flag, the fixed lists stay as they are with no default validity period, and the school's administrators and HR see a submitted credential and approve or reject it. B was answered on 19 December (section after slice 3). The reminder to the person and the place waits for a private-school notice channel, which the owner chose the same day (in the app first).
+**Owner answers, 24 December 2026:** "Use all 13" confirmed A, C and D as slice 1 built them (below): the HR representative stays a flag, the fixed lists stay as they are with no default validity period, and the school's administrators and HR see a submitted credential and approve or reject it. B was answered on 19 December (section after slice 3). The same day the owner chose an in-app notice channel for the reminder to the person and the place, built below.
 
 **Slice 1, built 19 December (A, C and D confirmed on 24 December):**
 - **A. HR representative:** a flag on a registrar, finance or staff membership, set by the school administrator (`PUT /api/private-school/employees/:id/hr`). Not a new role.
