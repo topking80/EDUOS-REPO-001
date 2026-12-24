@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'attestations_screen.dart';
 
 const _eligibility = {'eligible': ('present', 'Eligible'), 'not_eligible': ('absent', 'Not eligible'), 'not_enough_records': ('expected', 'Not enough records')};
 
@@ -62,7 +63,8 @@ class _AthleticDashboardEntryState extends State<AthleticDashboardEntry> {
 }
 
 class _Data {
-  const _Data({required this.sports, required this.games, required this.officials});
+  const _Data({required this.sports, required this.games, required this.officials, required this.director});
+  final bool director;
   final List<Json> sports, games;
   final Map<String, List<Json>?> officials; // game id -> assignments, for the next games only
 }
@@ -101,7 +103,14 @@ class _AthleticDashboardScreenState extends State<AthleticDashboardScreen> {
         officials[str(g['id'])] = null;
       }
     }
-    return _Data(sports: sports, games: games, officials: officials);
+    // Certifying is the athletic director's alone; a principal reads this page too.
+    var director = false;
+    try {
+      director = obj((await api.get('/api/sports/my-roles'))['data'])['athleticDirector'] == true;
+    } on ApiException {
+      director = false;
+    }
+    return _Data(sports: sports, games: games, officials: officials, director: director);
   }
 
   Future<void> _loadEligibility(String id) async {
@@ -148,6 +157,15 @@ class _AthleticDashboardScreenState extends State<AthleticDashboardScreen> {
                   subtitle: Text('${integer(a['member_count'])} on the roster · $upcoming upcoming'),
                   trailing: TextButton(onPressed: () => _loadEligibility(id), child: Text('Eligibility', semanticsLabel: 'Eligibility for ${str(a['title'])}')),
                 ),
+                if (d.director)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => Navigator.of(context)
+                          .push(MaterialPageRoute<void>(builder: (_) => AttestationsScreen(activityId: id, title: str(a['title'])))),
+                      child: Text('Certify to the association', semanticsLabel: 'Certify ${str(a['title'])} to the association'),
+                    ),
+                  ),
                 if (e != null) ...[
                   Text('${count('eligible')} eligible · ${count('not_eligible')} not eligible · ${count('not_enough_records')} not enough records'),
                   for (final s in students)

@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../profile_switcher.dart';
 import '../widgets.dart';
 import 'homeschool_learner_screen.dart';
+import 'tuition_screen.dart';
 import 'private_school_employees_screen.dart';
 
 /// PARENT-08 (P8-1): the first native screens in a homeschool family or a
@@ -91,6 +92,13 @@ class PrivateSchoolHomeScreen extends StatelessWidget {
                     title: Text(str(k['displayName'])),
                     subtitle: Text([if (str(k['gradeLevel']).isNotEmpty) 'Grade ${str(k['gradeLevel'])}', statusLabel(str(k['enrollmentStatus']))].join(' · ')),
                   ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.receipt_long_outlined),
+                  title: const Text('Tuition and fees'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TuitionScreen())),
+                ),
               ])
             else ...[
               const Notice('School work for staff is in EduOS on the web.'),

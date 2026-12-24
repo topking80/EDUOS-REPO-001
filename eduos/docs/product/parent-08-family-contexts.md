@@ -32,6 +32,10 @@ District routes answer `403 district_context_required` in the other environments
 
 **P8-4 built (24 December):** tapping a learner on the phone's homeschool home opens their courses, goals, attendance, work and reading (the last 90 days for attendance and work), read only.
 
+**P8-5 built (24 December):** someone who teaches the learner logs attendance, adds work and adds a book from the same screen. Nothing is queued offline.
+
+**P8-3 built (24 December):** a private-school guardian opens **Tuition and fees** on the phone's home and reads their accounts, invoices, payments, refunds and balances. Paying stays P8-6.
+
 **Out of scope:** creating a family or a private school, inviting or revoking members, transfers between environments (HSP-06), compliance exports, co-op administration, private-school staff tools and finance-office tools. Those stay on the web, where an owner or administrator does them.
 
 ## 4. Authority

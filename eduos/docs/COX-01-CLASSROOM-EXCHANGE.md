@@ -16,6 +16,12 @@ Classroom Exchange helps participating schools on one EdOS installation transfer
 
 There is no description or media field. The item title accepts plain text with restrictive syntax and blocks basic contact/link and prohibited-item indicators. That check is not a content classifier. Before publishing, the approver verifies the actual item is safe, eligible and free of private information. Never list a recalled or unsafe item, weapon, chemical, medicine, food, student record or data-bearing/controlled device. Do not use the title or audit trail as a contact directory. Use the offering school's existing staff channels for pickup.
 
+## School asset release (COX-07)
+
+For a school-owned lot, publication is the release decision. In **Review**, a different active principal at the offering school chooses **Approve release and publish** or **Refuse release**. A refusal returns the lot for changes. The lister sees the reason in **My listings** until they edit or withdraw the lot. Editing requires a fresh submission and review. Requesters see only published lots and their approval status. Reservation and both pickup confirmations require the lot to remain available. District dispute resolution can cancel a reservation but cannot approve a listing.
+
+Migration `387_cox07_asset_release.sql` adds a reason to the existing append-only event log. Existing approvals stand and historical refusals have no invented reason. POST `/api/classroom-exchange/lots/:id/reject` takes `commandId` and, for school ownership only, a required `reason` (3–500 trimmed characters). Leave out personal information. Retry with the same key and reason. GET `/api/classroom-exchange` includes `refusalReason` only on the lister’s currently refused lot and includes ownership on requests. Reasons stay out of the catalog, requests, district views and notices. Teacher-owned returns still take only `commandId`.
+
 ## Favorites and saved search
 
 Teachers and principals can save up to 100 favorites and one search per district account across sessions. The search holds up to 100 characters of trimmed text, a category and a condition. Leave out personal details. Restoring a search filters only the loaded catalog.

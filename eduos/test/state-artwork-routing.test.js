@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, lstatSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { JURISDICTIONS } from "../src/state-index-data.js";
 
 const appJs = readFileSync(new URL("../public/app/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../public/app/app.css", import.meta.url), "utf8");
@@ -211,8 +212,16 @@ test("ART-2 navigation still yields to a live incident", async () => {
   assert.equal(location.hash, "#/safety");
 });
 
-test("ART-2 Flutter state index shortcut carries the selected state code", () => {
-  assert.ok(screenDart.includes("path: '/app/#/stateinfo/${s.code}'"));
+test("ART-2 Flutter state index shortcuts match the signed-in index coverage", () => {
+  const indexCodes = new Set(JURISDICTIONS.map(([code]) => code));
+  assert.equal(indexCodes.size, 51);
+  for (const code of stateCodes) assert.ok(indexCodes.has(code), code);
+  for (const code of territoryCodes) assert.ok(!indexCodes.has(code), code);
+  // Territory directory artwork stays available, but the state-specific index
+  // route would call /api/states/:code and return state_not_found.
+  assert.match(screenDart, /if \(!territoryPickCodes\.contains\(s\.code\)\)\s+_NavTile\([\s\S]*?path: '\/app\/#\/stateinfo\/\$\{s\.code\}'/);
+  assert.doesNotMatch(screenDart, /states and territories index/i);
+  assert.equal(screenDart.match(/State index \(50 states and D\.C\.\)/g)?.length, 3);
 });
 
 
