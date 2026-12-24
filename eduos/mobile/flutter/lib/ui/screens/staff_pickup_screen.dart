@@ -29,30 +29,142 @@ class StaffPickupScreen extends StatefulWidget {
 }
 
 class _StaffPickupScreenState extends State<StaffPickupScreen> {
-  bool _approvals = false;
+  String _view = 'line';
 
   @override
   Widget build(BuildContext context) {
     final role = AppScope.of(context).me?.role;
+    // A vice principal's session carries the role "principal" (src/auth.js authorityRole).
     final lead = role == 'principal' || role == 'superintendent';
+    final view = lead ? _view : 'line';
     return Column(children: [
       if (lead)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: SegmentedButton<bool>(
-            segments: const [ButtonSegment(value: false, label: Text('Pick-up line')), ButtonSegment(value: true, label: Text('Approvals'))],
-            selected: {_approvals},
-            onSelectionChanged: (v) => setState(() => _approvals = v.first),
+          child: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'line', label: Text('Pick-up line')),
+              ButtonSegment(value: 'approvals', label: Text('Approvals')),
+              ButtonSegment(value: 'releases', label: Text('Releases')),
+            ],
+            selected: {view},
+            onSelectionChanged: (v) => setState(() {
+              _view = v.first;
+            }),
           ),
         ),
       Expanded(
-        child: _approvals
-            ? const PickupApprovals()
-            : role == 'superintendent'
-                ? ListView(padding: const EdgeInsets.all(16), children: const [Notice('Pick-up is verified by staff at each school.')])
-                : const _PickupLine(),
+        child: switch (view) {
+          'approvals' => const PickupApprovals(),
+          'releases' => const ReleaseLedger(),
+          _ => role == 'superintendent'
+              ? ListView(padding: const EdgeInsets.all(16), children: const [Notice('Pick-up is verified by staff at each school.')])
+              : const _PickupLine(),
+        },
       ),
     ]);
+  }
+}
+
+const _ledgerEvent = {
+  'released': ('present', 'Released'),
+  'verified': ('current', 'Pass checked'),
+  'denied': ('denied', 'Refused'),
+  'blocked': ('denied', 'Blocked'),
+};
+
+/// Today's releases at one school (GET /api/pickup/accountability): totals,
+/// then each event with the learner, the adult, who recorded it and why.
+/// Read-only, for a principal (their own school) and the district (pick a
+/// school). It names children and adults, so it is held in memory only and
+/// never cached, exported or sent in a notification.
+class ReleaseLedger extends StatefulWidget {
+  const ReleaseLedger({super.key});
+
+  @override
+  State<ReleaseLedger> createState() => _ReleaseLedgerState();
+}
+
+class _ReleaseLedgerState extends State<ReleaseLedger> {
+  String? _schoolId;
+  Key _key = UniqueKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    // The server always gives a principal their own school and needs a school from the district.
+    final district = app.me?.role != 'principal';
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      if (district)
+        InlineLoader<List<Json>>(
+          load: () async => objs((await app.api.get('/api/schools'))['data']).where((s) => s['status'] != 'inactive').toList(),
+          builder: (context, schools) => DropdownButtonFormField<String>(
+            initialValue: _schoolId,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'School'),
+            items: [for (final s in schools) DropdownMenuItem(value: str(s['id']), child: Text(str(s['name'])))],
+            onChanged: (v) => setState(() {
+              _schoolId = v;
+              _key = UniqueKey();
+            }),
+          ),
+        ),
+      if (district && _schoolId == null)
+        const EmptyState('Choose a school to see today\'s releases.')
+      else
+        InlineLoader<Json>(
+          key: _key,
+          load: () async => obj((await app.api.get(district
+                  ? '/api/pickup/accountability?schoolId=${Uri.encodeQueryComponent(_schoolId!)}'
+                  : '/api/pickup/accountability'))['data']),
+          builder: (context, d) => _ledger(d),
+        ),
+      const Notice('Only school and district leaders see this list. It is not kept on this phone.'),
+    ]);
+  }
+
+  Widget _ledger(Json d) {
+    final t = obj(d['totals']);
+    final events = objs(d['events']);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionCard(title: 'Today\'s releases · ${str(obj(d['school'])['name'])}', children: [
+        Wrap(spacing: 24, runSpacing: 12, children: [
+          StatTile(integer(t['released']), 'Released'),
+          StatTile(integer(t['learners_released']), 'Learners released'),
+          StatTile(integer(t['verified']), 'Passes checked'),
+          StatTile(integer(t['denied']), 'Refused', warnWhenPositive: true),
+          StatTile(integer(t['blocked']), 'Blocked', warnWhenPositive: true),
+        ]),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: () => setState(() {
+              _key = UniqueKey();
+            }),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Refresh'),
+          ),
+        ),
+      ]),
+      SectionCard(title: 'Events today (${events.length})', children: [
+        if (events.isEmpty) const EmptyState('No pick-up events yet today.'),
+        for (final e in events) _event(e),
+        if (events.length >= 100) const Notice('Showing the latest 100 events.'),
+      ]),
+    ]);
+  }
+
+  Widget _event(Json e) {
+    final (status, label) = _ledgerEvent[str(e['event'])] ?? ('waiting', str(e['event']));
+    final relationship = e['relationship'] == null ? '' : ' (${str(e['relationship'])})';
+    final reason = e['reason'] == null ? null : _reasonText[str(e['reason'])] ?? str(e['reason']);
+    final detail = [fmtTime(date(e['at'])), 'Recorded by ${str(e['recorded_by'], 'staff')}', if (reason != null) reason];
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text('${str(e['student_name'])} → ${str(e['adult_name'], 'No adult on file')}$relationship'),
+      subtitle: Text(detail.join(' · ')),
+      trailing: StatusChip(status, text: label),
+    );
   }
 }
 
