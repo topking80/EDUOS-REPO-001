@@ -4,14 +4,21 @@ import 'dart:convert';
 
 import 'package:eduos_mobile_branding/app/app_controller.dart';
 import 'package:eduos_mobile_branding/app/app_scope.dart';
+import 'package:eduos_mobile_branding/core/auth_service.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/ui/screens/family_forms_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'operations_screens_test.dart' show FakeServer, Handler, server;
+
+/// SIGN-01: the server's sign-in address, and a system browser that comes back with a proof.
+Handler signingRoute = (_) => {
+      'data': {'authorizeUrl': 'https://idp.example/authorize'}
+    };
 
 const sha = 'a3f1c0de9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1';
 
@@ -32,16 +39,19 @@ Map<String, Object?> slip(
       if (decision != 'pending') ...{'signedName': 'Maria Lopez', 'signedAt': '2027-03-08T14:00:00Z'},
     };
 
-Future<FakeServer> pumpForms(WidgetTester tester, Map<String, Handler> routes, {String role = 'parent'}) async {
+Future<FakeServer> pumpForms(WidgetTester tester, Map<String, Handler> routes, {String role = 'parent', bool cancelSignIn = false}) async {
   tester.view.physicalSize = const Size(800, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final fake = FakeServer(routes, role: role);
+  final fake = FakeServer({'POST /api/signing/verifications': signingRoute, ...routes}, role: role);
   final kv = MemoryKeyValueStore();
   final sessions = SessionStore(kv);
   await sessions.saveServer(server);
   await sessions.save(Session(serverUrl: server, token: 'tok', csrfToken: 'csrf', expiresAt: DateTime.now().add(const Duration(hours: 8))));
-  final app = AppController(store: kv, httpClientFactory: fake.client, safetyPollInterval: null);
+  final auth = AuthService(
+      authenticate: ({required url, required callbackUrlScheme}) async =>
+          cancelSignIn ? throw PlatformException(code: 'CANCELED') : 'org.eduos.app:/oauth2redirect?verification=proof1');
+  final app = AppController(store: kv, httpClientFactory: fake.client, safetyPollInterval: null, auth: auth);
   addTearDown(app.dispose);
   await app.start();
   await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: Scaffold(body: FamilyFormsScreen()))));
@@ -80,7 +90,13 @@ void main() {
     await tester.tap(find.text('Give permission'));
     await tester.pumpAndSettle();
     final body = jsonDecode(fake.sent('POST', '/api/permission-slips/sl1/sign').single.body) as Map;
-    expect(body, {'studentId': 'k1', 'decision': 'granted', 'signedName': 'Maria Lopez', 'consent': true, 'bodySha256': sha});
+    expect(body, {'verificationId': 'proof1', 'studentId': 'k1', 'decision': 'granted', 'signedName': 'Maria Lopez', 'consent': true, 'bodySha256': sha});
+    expect(jsonDecode(fake.sent('POST', '/api/signing/verifications').single.body), {
+      'kind': 'permission_slip',
+      'subject': {'slipId': 'sl1', 'studentId': 'k1', 'decision': 'granted'},
+      'next': 'native',
+      'appRedirect': 'org.eduos.app:/oauth2redirect',
+    });
     expect(find.text('Permission given'), findsOneWidget);
     expect(find.text('Answered by Maria Lopez · Mon, Mar 8'), findsOneWidget);
     expect(find.text('Change to decline'), findsOneWidget, reason: 'an open slip can still be changed');
@@ -224,6 +240,15 @@ void main() {
     expect(find.text('Approved'), findsOneWidget);
   });
 
+  testWidgets('backing out of the sign-in sends nothing and leaves the switch off', (tester) async {
+    final fake = await pumpForms(tester, consents(), cancelSignIn: true);
+    await tester.tap(find.text('Ava Lopez: share with MaxPreps'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign-in cancelled. Nothing was signed.'), findsOneWidget);
+    expect(fake.sent('PUT', '/api/family/sports-sharing/k1'), isEmpty);
+    expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Ava Lopez: share with MaxPreps')).value, isFalse);
+  });
+
   testWidgets('sports sharing: only athletes are listed, each service is a separate yes', (tester) async {
     final fake = await pumpForms(tester, consents());
     expect(find.text('Ava Lopez: share with MaxPreps'), findsOneWidget);
@@ -232,7 +257,10 @@ void main() {
         reason: 'off until a parent says yes');
     await tester.tap(find.text('Ava Lopez: share with MaxPreps'));
     await tester.pumpAndSettle();
-    expect(jsonDecode(fake.sent('PUT', '/api/family/sports-sharing/k1').single.body), {'maxpreps': true});
+    expect(jsonDecode(fake.sent('PUT', '/api/family/sports-sharing/k1').single.body), {
+      'maxpreps': true,
+      'verifications': {'maxpreps': 'proof1'}
+    });
     expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Ava Lopez: share with MaxPreps')).value, isTrue);
     expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Ava Lopez: share with Hudl')).value, isFalse);
   });
@@ -243,7 +271,7 @@ void main() {
     expect(find.text('Saying no later withdraws anything already sent that lists your child.'), findsOneWidget);
     await tester.tap(find.text('Ava Lopez: share eligibility with State Athletic Association'));
     await tester.pumpAndSettle();
-    expect(jsonDecode(fake.sent('PUT', '/api/family/association-consents/k1').single.body), {'agreementId': 'ag1', 'share': true});
+    expect(jsonDecode(fake.sent('PUT', '/api/family/association-consents/k1').single.body), {'agreementId': 'ag1', 'share': true, 'verificationId': 'proof1'});
   });
 
   testWidgets('well-being: opting in names the notice the parent read; a changed notice says so', (tester) async {
@@ -252,7 +280,7 @@ void main() {
     expect(find.text('Notice v3 · kept 180 days'), findsOneWidget);
     await tester.tap(find.text('Opt Ava in'));
     await tester.pumpAndSettle();
-    expect(jsonDecode(fake.sent('POST', '/api/wellbeing/consent').single.body), {'studentId': 'k1', 'decision': 'opted_in', 'noticeVersion': 'v3'});
+    expect(jsonDecode(fake.sent('POST', '/api/wellbeing/consent').single.body), {'studentId': 'k1', 'decision': 'opted_in', 'noticeVersion': 'v3', 'verificationId': 'proof1'});
     expect(find.text('Opted in'), findsOneWidget);
   });
 
