@@ -335,12 +335,13 @@ installs on a phone from `/app/`.
   delegations and the report minimum stay on the web.
 - **Library management (LIB-01):** cards on the Library tab, beside the desk, hold, reading-log and digital-resource
   cards. The superintendent, IT admin and principal import a CSV catalogue (read and previewed in the browser; only
-  known columns are sent to `/api/library/catalogues/import`) and approve, decline, mark on the way, done or cancel
-  library requests (`/api/library/requests`). A teacher asks for books and follows their own requests from a Library
+  known columns are sent to `/api/library/catalogues/import`, which parses its own body of up to 8 MB, 5,000 books) and,
+  with the school's librarian, approve, decline, mark on the way, done or cancel library requests (`/api/library/requests`);
+  nobody approves or declines their own. A teacher asks for books and follows their own requests from a Library
   requests card on Staffing. Those three managers and the librarian set the school's borrowing rules
   (`/api/library/policy`; the desk's checkout starts from its loan length) and read library insights and suggestions
   (`/api/library/intelligence/*`), which only suggest: nothing moves stock. District roles choose a school for each
-  write; only they, who see every school, can ask to move copies between two schools.
+  write and can ask to move copies between any two schools; a principal asks for a suggested move into their own school.
   On the phone, `mobile/flutter/lib/ui/screens/library_management_screens.dart` offers the same requests, borrowing
   rules and insights from Library desk and School day; catalogue import stays on the web.
 - **District safety leads (SAFE-06):** `safetyLeadsCard()` in `public/app/app.js` is the Safety leads card beside the

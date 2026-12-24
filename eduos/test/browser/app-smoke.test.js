@@ -1577,7 +1577,7 @@ function startServer() {
               : reply(201, { data: { importId: "im1", accepted: body.records.filter(r => r.title).length, skipped: body.records.filter(r => !r.title).length, submitted: body.records.length } });
             if (pathname === "/api/library/requests") return !staff.includes(role) ? reply(403, { error: "library_access_forbidden" })
               : /Refused/.test(body.title || "") ? reply(400, { error: "invalid_library_request" }) : reply(201, { data: { id: "rq9", status: "open", ...body } });
-            if (pathname.startsWith("/api/library/requests/")) return managers.includes(role) ? reply(200, { data: { id: pathname.split("/")[4], status: body.status } }) : reply(403, { error: "library_manager_required" });
+            if (pathname.startsWith("/api/library/requests/")) return desk.includes(role) ? reply(200, { data: { id: pathname.split("/")[4], status: body.status } }) : reply(403, { error: "library_manager_required" });
             if (pathname === "/api/library/policy" && req.method === "PUT") { if (!desk.includes(role)) return reply(403, { error: "library_manager_required" });
               lib01Policy = { school_id: body.schoolId || "s1", loan_days: body.loanDays, max_renewals: body.maxRenewals, renewal_days: body.renewalDays, overdue_grace_days: body.overdueGraceDays, updated_at: now };
               return reply(200, { data: lib01Policy }); }
@@ -1589,7 +1589,7 @@ function startServer() {
           rq("rq3", "s1", "u3", "transfer", "Holes", 4, "approved", { from_school_id: "s2", to_school_id: "s1", from_school_name: "Oak", to_school_name: "Maple" }),
           rq("rq4", "s1", "u1", "withdrawal", "Old encyclopedia", 1, "declined"), rq("rq5", "s2", "u4", "purchase", "Oak shelf book", 2, "open")];
         switch (pathname) {
-          case "/api/library/requests": return !staff.includes(role) ? reply(403, { error: "library_access_forbidden" })
+          case "/api/library/requests": return ![...staff, "librarian"].includes(role) ? reply(403, { error: "library_access_forbidden" })
             : reply(200, { data: district ? all : all.filter(r => [r.school_id, r.from_school_id, r.to_school_id].includes("s1")) });
           case "/api/library/policy": { if (![...desk, "teacher"].includes(role)) return reply(403, { error: "library_access_forbidden" });
             const school = district ? searchParams.get("schoolId") : "s1";
@@ -6820,11 +6820,12 @@ test("LIB-01: library management cards open by role and send only what the API t
 
   assert.ok(await act(click("Approve: Charlotte's Web"), 1), "principal: no redraw after approving");
   sent(0, { role: "principal", method: "POST", path: "/api/library/requests/rq1/status", status: "approved" }, "approve");
-  await page.eval(click("Decline: Atlas"));
+  await no(`document.querySelector('main button[aria-label="Approve: Atlas"], main button[aria-label="Decline: Atlas"]')`, "principal: offered a decision on their own request");
+  await page.eval(click("Decline: Charlotte's Web"));
   assert.ok(await waitFor(`!!document.querySelector("dialog[open]")`), "principal: no confirmation before declining");
   await axeScan(page, "principal: decline confirmation", a11y);
   assert.ok(await act(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Decline").click()`, 2), "principal: no redraw after declining");
-  sent(1, { role: "principal", method: "POST", path: "/api/library/requests/rq2/status", status: "declined" }, "decline");
+  sent(1, { role: "principal", method: "POST", path: "/api/library/requests/rq1/status", status: "declined" }, "decline");
   assert.ok(await act(click("Mark on the way: Holes"), 3), "principal: no redraw after marking on the way");
   sent(2, { role: "principal", method: "POST", path: "/api/library/requests/rq3/status", status: "in_transit" }, "on the way");
   await page.eval(`${set("lib-req-title", "Wonder")} ${set("lib-req-qty", "0")} ${submit("lib-req-title")}`);
@@ -6867,6 +6868,14 @@ test("LIB-01: library management cards open by role and send only what the API t
   assert.ok(await open("principal", "library", "Borrowing rules"));
   assert.ok(await waitFor(`!!document.querySelector('main input[aria-label="Due date"]')`));
   assert.equal(await dueIn(21), true, "principal: the checkout doesn't start from the school's loan length");
+  // A suggested move becomes a request for one copy, after a confirmation.
+  assert.ok(await waitFor(`!!document.querySelector('main button[aria-label="Ask to move a copy: Holes"]')`), "principal: no way to ask for a suggested move");
+  await page.eval(click("Ask to move a copy: Holes"));
+  assert.ok(await waitFor(`!!document.querySelector("dialog[open]")`), "principal: no confirmation before asking for a move");
+  await axeScan(page, "principal: move confirmation", a11y);
+  await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Send request").click()`);
+  await writes(8);
+  sent(7, { role: "principal", method: "POST", path: "/api/library/requests", requestType: "transfer", title: "Holes", quantity: 1, schoolId: "s1", fromSchoolId: "s2", toSchoolId: "s1" }, "move from a suggestion");
   lib01Policy = null;
 
   // A teacher asks from Staffing and sees only their own requests; no decisions, import or rules.
@@ -6876,17 +6885,21 @@ test("LIB-01: library management cards open by role and send only what the API t
   assert.doesNotMatch(tText, /Charlotte's Web|Holes/, "teacher: sees other people's requests");
   await no(`document.querySelector('main button[aria-label^="Approve"], main button[aria-label^="Decline"], main button[aria-label^="Mark"], #lib-imp-file, #lib-pol-loanDays')`, "teacher: sees a manager's controls");
   await axeScan(page, "teacher: library requests", a11y);
-  assert.ok(await act(`${set("lib-req-type", "purchase")} ${set("lib-req-title", "Holes")} ${set("lib-req-qty", "25")} ${set("lib-req-note", "For the class read")} ${submit("lib-req-title")}`, 8), "teacher: no redraw after asking");
-  sent(7, { role: "teacher", method: "POST", path: "/api/library/requests", requestType: "purchase", title: "Holes", quantity: 25, note: "For the class read" }, "teacher asks");
+  assert.ok(await act(`${set("lib-req-type", "purchase")} ${set("lib-req-title", "Holes")} ${set("lib-req-qty", "25")} ${set("lib-req-note", "For the class read")} ${submit("lib-req-title")}`, 9), "teacher: no redraw after asking");
+  sent(8, { role: "teacher", method: "POST", path: "/api/library/requests", requestType: "purchase", title: "Holes", quantity: 25, note: "For the class read" }, "teacher asks");
   assert.deepEqual(lib01Trail.filter(x => x.startsWith("teacher ") && !/ \/api\/library\/requests$/.test(x)), [], "teacher: asked for intelligence, rules or import");
   assert.deepEqual(page.errors, [], "teacher");
 
-  // A librarian: insights and rules only.
-  assert.ok(await open("librarian", "library", "Library insights"), "librarian: no Library insights card");
-  assert.ok(await waitFor(`!!${card("Borrowing rules")}`), "librarian: no Borrowing rules card");
-  await no(`${card("Library requests")} || ${card("Import a catalogue")}`, "librarian: sees requests or import");
-  assert.deepEqual(lib01Trail.filter(x => /^librarian .*(requests|catalogues)/.test(x)), [], "librarian: asked for requests or import");
+  // A librarian: insights, rules, and their school's requests to decide; no request form, import or suggested move.
+  assert.ok(await open("librarian", "library", "Library requests"), "librarian: no Library requests card");
+  for (const label of ["Library insights", "Borrowing rules"]) assert.ok(await waitFor(`!!${card(label)}`), `librarian: no ${label} card`);
+  await has("Library requests", ["Waiting for a decision", "Charlotte's Web · 3", "Approved, still open", "Holes · 4"], "librarian");
+  await no(`document.getElementById("lib-req-title") || ${card("Import a catalogue")} || document.querySelector('main button[aria-label^="Ask to move"], main button[aria-label="Approve: Atlas"]')`,
+    "librarian: sees a request form, import, a suggested move or a decision on their own request");
   await axeScan(page, "librarian: library management", a11y);
+  assert.ok(await act(click("Approve: Charlotte's Web"), 10), "librarian: no redraw after approving");
+  sent(9, { role: "librarian", method: "POST", path: "/api/library/requests/rq1/status", status: "approved" }, "librarian approves");
+  assert.deepEqual(lib01Trail.filter(x => /^librarian .*catalogues/.test(x)), [], "librarian: asked for import");
   assert.deepEqual(page.errors, [], "librarian");
 
   // The superintendent chooses a school for each write and can ask to move copies between two schools.
@@ -6899,24 +6912,24 @@ test("LIB-01: library management cards open by role and send only what the API t
   assert.ok(await waitFor(`!!document.getElementById("lib-pol-loanDays")`), "superintendent: the chosen school's rules didn't load");
   assert.ok(lib01Trail.includes("superintendent GET /api/library/policy?schoolId=s2"), "superintendent: the rules weren't read for the chosen school");
   await page.eval(`${set("lib-pol-maxRenewals", "3")} ${submit("lib-pol-loanDays")}`);
-  await writes(9);
-  sent(8, { role: "superintendent", method: "PUT", path: "/api/library/policy", loanDays: 14, maxRenewals: 3, renewalDays: 14, overdueGraceDays: 0, schoolId: "s2" }, "district rules");
+  await writes(11);
+  sent(10, { role: "superintendent", method: "PUT", path: "/api/library/policy", loanDays: 14, maxRenewals: 3, renewalDays: 14, overdueGraceDays: 0, schoolId: "s2" }, "district rules");
   await page.eval(`${set("lib-req-type", "transfer")} ${set("lib-req-title", "Holes")} ${set("lib-req-qty", "2")} ${set("lib-req-from", "s1")} ${set("lib-req-to", "s1")} ${submit("lib-req-title")}`);
   assert.ok(await waitFor(`(${card("Library requests")}.querySelector("[role=alert]")?.innerText || "").startsWith("Choose two different schools")`), "superintendent: a move within one school isn't explained");
   await settle();
-  assert.equal(lib01Sent.length, 9, "superintendent: a move within one school was sent");
+  assert.equal(lib01Sent.length, 11, "superintendent: a move within one school was sent");
   await axeScan(page, "superintendent: library management", a11y);
-  assert.ok(await act(`${set("lib-req-from", "s2")} ${submit("lib-req-title")}`, 10), "superintendent: no redraw after asking for a move");
-  sent(9, { role: "superintendent", method: "POST", path: "/api/library/requests", requestType: "transfer", title: "Holes", quantity: 2, schoolId: "s1", fromSchoolId: "s2", toSchoolId: "s1" }, "move");
+  assert.ok(await act(`${set("lib-req-from", "s2")} ${submit("lib-req-title")}`, 12), "superintendent: no redraw after asking for a move");
+  sent(11, { role: "superintendent", method: "POST", path: "/api/library/requests", requestType: "transfer", title: "Holes", quantity: 2, schoolId: "s1", fromSchoolId: "s2", toSchoolId: "s1" }, "move");
   await page.eval(upload("oak.csv", "Title\nOak tales\n"));
   assert.ok(await waitFor(`!!${card("Import a catalogue")}.querySelector("table")`), "superintendent: no preview");
   await page.eval(submit("lib-imp-file"));
   assert.ok(await waitFor(`(${card("Import a catalogue")}.querySelector("[role=alert]")?.innerText || "").startsWith("Choose the school")`), "superintendent: no school chosen isn't explained");
   await settle();
-  assert.equal(lib01Sent.length, 10, "superintendent: an import with no school was sent");
+  assert.equal(lib01Sent.length, 12, "superintendent: an import with no school was sent");
   await page.eval(`${set("lib-imp-school", "s2")} ${submit("lib-imp-file")}`);
-  await writes(11);
-  sent(10, { role: "superintendent", method: "POST", path: "/api/library/catalogues/import", sourceName: "oak", sourceType: "csv", records: [{ title: "Oak tales" }], schoolId: "s2" }, "district import");
+  await writes(13);
+  sent(12, { role: "superintendent", method: "POST", path: "/api/library/catalogues/import", sourceName: "oak", sourceType: "csv", records: [{ title: "Oak tales" }], schoolId: "s2" }, "district import");
   assert.deepEqual(page.errors, [], "superintendent");
 
   // Negative: a family and a pupil see none of it and ask for nothing.
@@ -6928,7 +6941,7 @@ test("LIB-01: library management cards open by role and send only what the API t
     await no(`${card("Library requests")} || ${card("Library insights")} || ${card("Import a catalogue")} || ${card("Borrowing rules")}`, `${role}: sees a library management card`);
     assert.deepEqual(lib01Trail.filter(x => x.startsWith(`${role} `)), [], `${role}: asked for library management`);
   }
-  assert.equal(lib01Sent.length, 11, "writes");
+  assert.equal(lib01Sent.length, 13, "writes");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 

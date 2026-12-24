@@ -13458,19 +13458,20 @@ async function familyReadingCards() {
   return Promise.all(list.map(s => readingLogCard(s, pupil ? { title: "Books I've read", canRecord: true, canRemove: r => r.recorded_by === state.me.userId }
     : { title: `Books ${s.display_name} has read` })));
 }
-// LIB-01: the library services that had an API and no screen. Catalogue import and request decisions are for the
-// managers in library-routes.js (superintendent, IT admin, principal); a teacher asks and follows their own requests;
+// LIB-01: the library services that had an API and no screen. Catalogue import is for the managers in library-routes.js
+// (superintendent, IT admin, principal); those three and the school's librarian decide requests, never their own;
+// a teacher asks and follows their own requests, and a manager can ask to move copies from a suggestion;
 // the borrowing rules are set by library-circulation-routes.js's managers (those three and the librarian), who also
 // read library intelligence. A card stays away when its read fails, so a role the route refuses sees nothing.
 // The forms check their own fields (novalidate), so each refusal is said in words and a hidden field never blocks a send.
 const LIB_MANAGERS = ["superintendent", "it_admin", "principal"], LIB_DESK = [...LIB_MANAGERS, "librarian"];
 const LIB_ERRORS = { invalid_catalogue_import: "The file couldn't be imported. Check it has a Title column and 5,000 books or fewer.",
   school_outside_district: "That school isn't in your district.", library_manager_required: "Only the principal or the district can do this.",
-  library_access_forbidden: "Your role can't do this.", invalid_library_request: "Say what's needed and a quantity from 1 to 10,000.",
+  library_access_forbidden: "Your role can't do this.", own_request: "Someone else decides your own request.", invalid_library_request: "Say what's needed and a quantity from 1 to 10,000.",
   school_scope_denied: "That's another school's. You can work only on your own school's.", invalid_transfer_schools: "Choose two different schools to move copies between.",
   transfer_school_outside_district: "Both schools must be in your district.", invalid_request_status: "That change isn't possible.",
   library_request_not_found: "That request is gone. The list is up to date now.", invalid_library_policy: "Each number must be a whole number in the range shown.",
-  school_id_required: "Choose a school first.", too_big: "The file is too big to send at once. Split it into files of about 1,000 books and import each one." };
+  school_id_required: "Choose a school first.", too_big: "The file is too big to send at once. Split it into smaller files and import each one." };
 const libErr = (e, fallback) => e?.status === 413 ? LIB_ERRORS.too_big : LIB_ERRORS[e?.body?.error] || fallback;
 // District roles have no school of their own: they choose one for each write, as on Staffing.
 const libSchools = async () => staffDistrict() ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : null;
@@ -13483,9 +13484,8 @@ const libSelect = (id, label, schools) => {
 const LIB_CSV = { title: "title", author: "creator", creator: "creator", isbn: "isbn", barcode: "barcode", publisher: "publisher", subject: "subject",
   callnumber: "callNumber", year: "publicationYear", publicationyear: "publicationYear", copies: "copyCount", copycount: "copyCount",
   available: "availableCount", availablecount: "availableCount", recordid: "recordId" };
-// shortcut: the route reads the API's default 256 KB JSON body (JSON_BODY_LIMIT), about 1,500 books, under its own 5,000;
-// a bigger file is refused here in plain words. Move the route to the bulk parser when districts need bigger files.
-const LIB_IMPORT_MAX = 5000, LIB_IMPORT_BYTES = 250000;
+// The route takes up to 5,000 books in a body of up to 8 MB (LIBRARY_IMPORT_BYTES in library-routes.js); a bigger file is refused here in plain words.
+const LIB_IMPORT_MAX = 5000, LIB_IMPORT_BYTES = 8 * 1024 * 1024;
 function libCsv(text) {
   const out = []; let row = [], cell = "", quoted = false;
   for (let i = 0; i < text.length; i++) {
@@ -13554,12 +13554,12 @@ function libraryImportCard(schools) {
     } }, pick?.node, h("label", { for: "lib-imp-file" }, "Catalogue file (CSV)"), file, h("label", { for: "lib-imp-source" }, "Where it came from"), source, err, preview, send),
     result);
 }
-// Library requests: buy, repair, withdraw, review, or (for the district, who can see every school) move copies between schools.
+// Library requests: buy, repair, withdraw, review, or (for the district, who can see every school, or from a suggestion) move copies between schools.
 const LIB_REQ_TYPE = { purchase: "Buy copies", repair: "Repair", withdrawal: "Withdraw from the collection", review: "Review", transfer: "Move copies between schools" };
 const LIB_REQ_STATUS = { open: ["expected", "Waiting for a decision"], approved: ["present", "Approved"], in_transit: ["expected", "On the way"],
   completed: ["present", "Done"], declined: ["absent", "Declined"], cancelled: ["absent", "Cancelled"] };
 async function libraryRequestsCard(schools) {
-  const me = state.me, decides = LIB_MANAGERS.includes(me.role);
+  const me = state.me, decides = LIB_DESK.includes(me.role), asks = me.role !== "librarian";
   if (!decides && me.role !== "teacher") return null;
   const card = h("section", { class: "card", "aria-label": "Library requests" });
   const chipOf = s => { const [tone, label] = LIB_REQ_STATUS[s] || ["expected", s]; return chip(tone, label); };
@@ -13573,7 +13573,8 @@ async function libraryRequestsCard(schools) {
   const go1 = (r, status, label, done, primary) => h("button", { class: `btn small${primary ? " primary" : ""}`, type: "button", "aria-label": `${label}: ${r.title}`, onclick: () => step(r, status, done) }, label);
   const sure = (r, status, label, text, done) => h("button", { class: "btn small secondary", type: "button", "aria-label": `${label}: ${r.title}`, onclick: async () => {
     if (await ask({ title: `${label}: ${r.title}?`, text, confirm: label, cancel: "Keep it", danger: true })) await step(r, status, done); } }, label);
-  const actions = r => (r.status === "open" ? [go1(r, "approved", "Approve", "Request approved.", true), sure(r, "declined", "Decline", "The person who asked sees it as declined.", "Request declined.")]
+  // Nobody approves or declines their own request (the API refuses it).
+  const actions = r => (r.status === "open" ? (r.requested_by === me.userId ? [] : [go1(r, "approved", "Approve", "Request approved.", true), sure(r, "declined", "Decline", "The person who asked sees it as declined.", "Request declined.")])
     : r.status === "approved" ? [r.request_type === "transfer" ? go1(r, "in_transit", "Mark on the way", "Marked on the way.") : null, go1(r, "completed", "Mark done", "Marked done."),
       sure(r, "cancelled", "Cancel", "It stays on the list as cancelled.", "Request cancelled.")]
     : r.status === "in_transit" ? [go1(r, "completed", "Mark done", "Marked done.")] : []).filter(Boolean);
@@ -13613,7 +13614,8 @@ async function libraryRequestsCard(schools) {
         h("label", { for: "lib-req-qty" }, "Quantity"), qty, school?.node, moving, h("label", { for: "lib-req-note" }, "Note (optional)"), note, err, send)];
   };
   const build = all => {
-    const nodes = [h("h3", { tabindex: -1 }, "Library requests"), ...form()];
+    // A librarian decides requests and doesn't make them (the API's STAFF).
+    const nodes = [h("h3", { tabindex: -1 }, "Library requests"), ...(asks ? form() : [])];
     if (!decides) return [...nodes, h("h4", {}, "Your requests"), list(all.filter(r => r.requested_by === me.userId), false, "You haven't asked the library for anything yet. Use the form above.")];
     const closed = all.filter(r => ["completed", "declined", "cancelled"].includes(r.status));
     return [...nodes, h("h4", {}, schools ? "Waiting across the district" : "Waiting for a decision"), list(all.filter(r => r.status === "open"), true, "No requests are waiting."),
@@ -13671,7 +13673,14 @@ async function libraryInsightCard() {
   const t = o.totals, schools = o.schools || [], many = schools.length > 1, nameOf = id => schools.find(s => s.id === id)?.name || "A school";
   const group = (label, items, row) => h("details", {}, h("summary", { class: "tap" }, `${label} (${items.length})`),
     items.length ? h("ul", { class: "list" }, items.map(row)) : empty("None right now."));
-  const item = (title, ...lines) => h("li", { class: "item" }, h("strong", {}, title), ...lines.filter(Boolean).map(x => h("p", { class: "small muted" }, x)));
+  const item = (title, ...lines) => h("li", { class: "item" }, h("strong", {}, title), ...lines.filter(Boolean).map(x => typeof x === "string" ? h("p", { class: "small muted" }, x) : x));
+  // A manager asks for the move as a library request; a librarian or leader at either school decides it.
+  // shortcut: asks for one copy, the fewest that fills the empty shelf; add a quantity field if schools ask.
+  const askMove = x => h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Ask to move a copy: ${x.title}`, onclick: async () => {
+    if (!await ask({ title: `Ask to move a copy of ${x.title}?`, text: `From ${x.from_school} to ${x.to_school}. A librarian or school leader at either school decides.`, confirm: "Send request", cancel: "Not now" })) return;
+    try { await api.post("/api/library/requests", { requestType: "transfer", title: x.title, quantity: 1, schoolId: x.to_school_id, fromSchoolId: x.from_school_id, toSchoolId: x.to_school_id });
+      toast("Request sent."); go("library", { push: false }); }
+    catch (e) { toast(libErr(e, "Couldn't send the request. Try again.")); } } }, "Ask to move a copy"));
   return h("section", { class: "card", "aria-label": "Library insights" }, h("h3", {}, "Library insights"),
     h("p", { class: "muted small" }, ["superintendent", "it_admin"].includes(state.me.role) ? "Counts across the district's libraries." : "Counts for your school's library."),
     h("div", { class: "stats" }, stat(t.title_records, "Titles"), stat(t.physical_copies, "Copies"), stat(t.available_copies, "On the shelf"), stat(t.unavailable_copies, "Out now"),
@@ -13683,7 +13692,7 @@ async function libraryInsightCard() {
         h("tbody", {}, schools.map(s => h("tr", {}, h("th", { scope: "row" }, s.name), h("td", {}, String(s.title_records)), h("td", {}, String(s.copies)), h("td", {}, String(s.available_copies))))))) : null,
     r ? [h("h4", {}, "Suggestions"), h("p", { class: "notice" }, "A suggestion to review. Nothing moves until a librarian approves."),
       group("Copies another school could share", r.transferCandidates || [], x => item(x.title, [x.creator, x.isbn && `ISBN ${x.isbn}`].filter(Boolean).join(" · "),
-        `${x.from_school} has ${x.available_copies} on the shelf. ${x.to_school} has none of its ${x.destination_copies} on the shelf.`)),
+        `${x.from_school} has ${x.available_copies} on the shelf. ${x.to_school} has none of its ${x.destination_copies} on the shelf.`, LIB_MANAGERS.includes(state.me.role) ? askMove(x) : null)),
       group("Subjects with titles out of stock", r.collectionGaps || [], x => item(x.subject, [many ? nameOf(x.school_id) : null, `${x.out_of_stock_titles} ${x.out_of_stock_titles === 1 ? "title" : "titles"} with none on the shelf`].filter(Boolean).join(" · "))),
       group("Books to check for replacing", r.purchaseReview || [], x => item(x.title, [many ? nameOf(x.school_id) : null, x.isbn && `ISBN ${x.isbn}`, `${x.active_overdue_or_lost} overdue or lost`].filter(Boolean).join(" · "),
         "Check the shelf first, then decide whether to replace it or buy more."))]
