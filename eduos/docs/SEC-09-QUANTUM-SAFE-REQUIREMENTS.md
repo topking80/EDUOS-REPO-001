@@ -1,6 +1,6 @@
 # SEC-09: quantum-safe cryptography requirements and plan
 
-ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1, 2 and 4 to 8 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
+ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1 to 8 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
 
 ## 1. The problem
 
@@ -161,7 +161,7 @@ One PR each, from `main`, in this order. Migration numbers are taken when each P
 |---|---|---|---|---|
 | 1. Node 24 (**built**) | Server, Master Control, nodes and CI run Node 24. `Dockerfile` digests, `package.json` engines, seven workflow entries, `AGENTS.md` and the docs that name Node 22. No crypto change | Nothing | None | Previous image |
 | 2. Flutter upgrade (**built**) | Phone, tablet and Windows apps use quantum-safe key exchange. A CI step connects the app's own HTTP client to a server that accepts nothing else | Independent | None | Previous version pin |
-| 3. School nodes | Items 1 and 12 | 1 | Wider key columns on `eden_nodes` | Nodes enrol again on the old version |
+| 3. School nodes (**built**) | Items 1 and 12 | 1 | Wider key columns on `eden_nodes` | Nodes enrol again on the old version |
 | 4. Master Control signing (**built**) | Items 2, 3 and 4, and the shared functions | 1 | Wider `signing_keys.public_key` in Master Control | Older versions ignore the new field |
 | 5. District signing (**built**) | Items 5, 6 and 7 | 4 | None found | Same as 4 |
 | 6. History and teacher files (**built**) | Items 8, 9 and 13. May split in two if the diff is large | 4 | Wider columns on `portfolio_packages` and `storage_devices` | Same as 4; new drive files need the new version |
@@ -184,7 +184,7 @@ The roadmap row goes in with slice 1.
 | Only the partner node can open a package | Existing `test/integration/eden-decn.test.js` cases, plus a third node with a valid certificate |
 | Revoked and unknown keys are refused | `key-ring.test.js` and `key-rotation.test.js`, repeated with pairs |
 | No role gains access | Existing row-level security, grants, route and role tests run unchanged; new columns need no new grants |
-| Upgrade keeps data | `upgrade-path.test.js` with filled `eden_nodes`, `portfolio_packages` and `storage_devices` |
+| Upgrade keeps data | `upgrade-path.test.js` with an `eden_nodes` row from before. The columns on `portfolio_packages` and `storage_devices` are newer than that test's starting release, and their migration only raises a length limit |
 | Phones use quantum-safe key exchange | The slice 2 CI connection |
 | Screens | Wording only: "signed with the older method". Browser smoke with axe, and Flutter tests |
 

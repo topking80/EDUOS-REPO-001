@@ -13,6 +13,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
+// A signature is random letters, so a short name can turn up in it by chance (3% of runs with the quantum-safe half).
+const withoutSignature = v => JSON.stringify(v, (k, x) => k === "signature" ? undefined : x);
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const setup = "/api/district/athletic-exchange", mine = "/api/athletics/challenges", board = "/api/athletics/challenge-board";
 const games = "/api/athletics/cross-district-games";
@@ -354,7 +356,7 @@ describe("ATH-14 part B: challenges and games between districts", { skip }, () =
       const got = await ok(as("ad2")("GET", roster(gameB)));
       assert.deepEqual(got.athletes, [{ name: "Alice A", eligible: false }, { name: "Bob B", eligible: false }, { name: "Dana D", eligible: true }]);
       for (const a of got.athletes) assert.deepEqual(Object.keys(a).sort(), KEYS);
-      const stored = JSON.stringify((await admin.query("SELECT athletes, envelope FROM athletic_cross_district_rosters")).rows);
+      const stored = withoutSignature((await admin.query("SELECT athletes, envelope FROM athletic_cross_district_rosters")).rows);
       for (const text of [JSON.stringify(got), stored]) assert.doesNotMatch(text, /physical|expire|clear|reason|medical/i);
       await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES ($1,$2,$3,current_date-10,current_date+300,$4)",
         [ID.d1, ID.s1, ID.alice, uid("p1")]);
@@ -369,7 +371,7 @@ describe("ATH-14 part B: challenges and games between districts", { skip }, () =
       const got = await ok(as("ad2")("GET", roster(gameB)));
       assert.deepEqual(got.athletes, [{ name: "Alice A", eligible: false }, { name: "Bob B", eligible: false }, { name: "Dana D", eligible: true }]);
       for (const a of got.athletes) assert.deepEqual(Object.keys(a).sort(), KEYS);
-      const stored = JSON.stringify((await admin.query("SELECT athletes, envelope FROM athletic_cross_district_rosters")).rows);
+      const stored = withoutSignature((await admin.query("SELECT athletes, envelope FROM athletic_cross_district_rosters")).rows);
       for (const text of [JSON.stringify(got), stored]) assert.doesNotMatch(text, /concuss|injur|illness|hold|clear|reason|medical/i);
       await admin.query("DELETE FROM ho_rtp_holds WHERE id=$1", [hold.id]);
       ok(await as("ad1")("POST", roster(gameA), {}), 201);
