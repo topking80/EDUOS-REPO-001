@@ -76,6 +76,15 @@ FakeServer fakeEduOs({String schoolRole = 'guardian', bool refuse = false, bool 
     'GET /api/private-school/learners/p1/attendance': (r) => {'data': {'totals': {'present': 41, 'tardy': 2, 'absent': 1, 'excused': 1},
           'marks': [{'day': '2027-03-09', 'status': 'tardy', 'note': 'Bus late', 'classId': null, 'class': null}, {'day': '2027-03-08', 'status': 'absent', 'note': null, 'classId': 'c2', 'class': 'Choir'}]}},
     'GET /api/private-school/learners/p2/attendance': (r) => {'data': {'totals': {'present': 12, 'tardy': 0, 'absent': 0, 'excused': 0}, 'marks': []}},
+    'GET /api/private-school/billing/mine': (r) => {'data': [
+          {'id': 'b1', 'name': 'Lopez family', 'balanceCents': 50000, 'invoices': [
+            {'id': 'i1', 'number': 'INV-7', 'title': 'Fall tuition', 'status': 'issued', 'dueOn': '2027-04-01', 'totalCents': 250000, 'balanceCents': 50000,
+              'lines': [{'kind': 'tuition', 'description': 'Grade 5', 'learner': 'Sofia Lopez', 'amountCents': 300000}, {'kind': 'aid', 'description': 'Family aid', 'learner': null, 'amountCents': -50000}],
+              'payments': [{'amountCents': 200000, 'receivedOn': '2027-03-01', 'receiptNumber': 'R-1'}],
+              'refunds': [{'amountCents': 100, 'status': 'requested'}]},
+            {'id': 'i2', 'number': 'INV-6', 'title': 'Entered twice', 'status': 'void', 'totalCents': 1000, 'balanceCents': 0, 'lines': [], 'payments': [], 'refunds': []},
+          ]},
+        ]},
     'GET /api/private-school/report-cards': (r) => {'data': [{'id': 'rc1', 'learnerId': 'p1', 'learner': 'Sofia Lopez', 'schoolYear': '2026-2027', 'term': 'Fall', 'status': 'published', 'publishedAt': '2027-01-15T15:00:00Z'}]},
     'GET /api/private-school/report-cards/rc1': (r) => {'data': {'id': 'rc1', 'learner': 'Sofia Lopez', 'schoolYear': '2026-2027', 'term': 'Fall', 'status': 'published',
           'comment': 'A strong term.', 'publishedAt': '2027-01-15T15:00:00Z', 'lines': [{'class': 'Grade 5 Math', 'grade': 'A-', 'comment': 'Careful work.', 'by': 'Ms. Grant'}]}},
@@ -93,6 +102,23 @@ Future<void> switchTo(WidgetTester tester, String label) async {
 const districtRoutes = ['/api/branding/current', '/api/safety/status', '/api/notifications', '/api/memberships', '/api/home'];
 
 void main() {
+  testWidgets('P8-3: a guardian reads their tuition statement', (tester) async {
+    tester.view.physicalSize = const Size(400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await launch(tester, fakeEduOs());
+    await switchTo(tester, 'St. Anne');
+    await tester.tap(find.text('Tuition and fees'));
+    await tester.pumpAndSettle();
+    expect(find.text('Balance \$500.00'), findsOneWidget);
+    expect(find.text('\$500.00 due of \$2500.00 by Thu, Apr 1'), findsOneWidget);
+    expect(find.text('Tuition: Grade 5 (Sofia Lopez)'), findsOneWidget);
+    expect(find.text('-\$500.00'), findsOneWidget);
+    expect(find.text('Paid Mon, Mar 1 · receipt R-1'), findsOneWidget);
+    expect(find.text('Void'), findsOneWidget);
+    expect(find.text('Refunded'), findsNothing); // only an approved refund counts
+  });
+
   testWidgets('the switcher lists every environment, by kind, with the current one marked', (tester) async {
     await launch(tester, fakeEduOs());
     await tester.tap(find.byTooltip('Switch profile or school'));
