@@ -10,12 +10,22 @@ export { sleep };
 export const CHROME = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
   .find(p => p && fs.existsSync(p));
 
+// fresh profiles otherwise boot component-extension service workers and background networking that race with test page fetches.
+export function chromeArgs(dir) {
+  return [
+    "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
+    "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+    "--disable-component-extensions-with-background-pages", "--disable-background-networking",
+    "--disable-default-apps", "--disable-sync", "--metrics-recording-only", "--mute-audio",
+    "--remote-debugging-port=0", `--user-data-dir=${dir}`, "about:blank"
+  ];
+}
+
 // Chrome is always killed, even when it starts slowly or the test fails early:
 // a live child process would keep `node --test` (and the CI job) running forever.
 export async function startChrome(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eduos-smoke-"));
-  const proc = spawn(CHROME, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check",
-    "--remote-debugging-port=0", `--user-data-dir=${dir}`, "about:blank"], { stdio: "ignore" });
+  const proc = spawn(CHROME, chromeArgs(dir), { stdio: "ignore" });
   proc.unref();
   // Removing the profile is best effort: Chrome's helper processes can still
   // be writing into it for a moment after the kill, and a failed cleanup
