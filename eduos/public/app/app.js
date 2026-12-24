@@ -332,17 +332,31 @@ const audReason = a => {
   if (a.action === "delete") { try { const r = JSON.parse(a.detail).reason; return typeof r === "string" ? r : null; } catch { return null; } }
   return AUD_REASON.has(a.action) || AUD_REASON.has(`${a.action}:${a.resourceType}`) ? a.detail : null;
 };
-async function activityCard(base, myName) {
+async function activityCard(base, myUserId) {
   const list = (await safe(api.get(`${base}/audit`)))?.data;
   if (!Array.isArray(list)) return null;
   const said = a => AUD_SAID[`${a.action}:${a.resourceType}`] || (AUD_VERB[a.action] && AUD_NOUN[a.resourceType] ? `${AUD_VERB[a.action]} ${AUD_NOUN[a.resourceType]}` : "changed a record");
-  // shortcut: "You" matches on display name (the API returns no actor id), so a namesake's entry also reads "You"; return the actor's id to upgrade.
-  const row = a => { const why = audReason(a); return h("li", {}, h("span", {}, `${a.by === myName ? "You" : a.by || "Someone"} ${said(a)}`), why ? h("span", { class: "small" }, `: “${why}”`) : null,
+  // "You" by the actor's user id, so a namesake's entry keeps their name; the id itself is never shown.
+  const row = a => { const why = audReason(a); return h("li", {}, h("span", {}, `${myUserId && a.byUserId === myUserId ? "You" : a.by || "Someone"} ${said(a)}`), why ? h("span", { class: "small" }, `: “${why}”`) : null,
     h("span", { class: "small muted" }, " · ", h("time", { datetime: a.at }, `${fmtDay(a.at)} ${fmtTime(a.at)}`))); };
   return h("section", { class: "card", "aria-label": "Activity" }, h("h3", {}, "Activity"),
     list.length ? [h("p", { class: "small muted" }, "The latest changes you can see, newest first."), h("ul", { class: "list" }, list.slice(0, 10).map(row)),
       list.length > 10 ? h("details", {}, h("summary", { class: "tap" }, `Show ${list.length - 10} older`), h("ul", { class: "list" }, list.slice(10).map(row))) : null]
       : h("p", { class: "muted" }, "Nothing recorded yet."));
+}
+// AUD-01: Remove access. Each open homeschool relationship or private-school guardian link as a sentence, with Remove,
+// for those who may remove it (the caller decides; row security decides what the list holds). A refused read hides it.
+const ACCESS_KIND = { parent: "Parent", legal_guardian: "Legal guardian", co_educator: "Co-educator", other_guardian: "Guardian", learner_self: "Their own sign-in" };
+const ACCESS_AUTH = { full: "full access", educational: "teaches", view: "view only" };
+async function accessCard(path, remove) {
+  const list = (await safe(api.get(path)))?.data;
+  if (!Array.isArray(list)) return null;
+  return h("section", { class: "card", "aria-label": "Remove access" }, h("h3", {}, "Remove access"),
+    list.length ? [h("p", { class: "small muted" }, "Who can see each learner. Removing one takes effect at once; their other access stays."),
+      h("ul", { class: "list" }, list.map(x => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, x.adultName), ` can see ${x.learnerName}`,
+        h("span", { class: "small muted" }, [ACCESS_KIND[x.relationship], ACCESS_AUTH[x.authority], x.since ? `since ${fmtDay(x.since)}` : null].filter(Boolean).map(t => ` · ${t}`).join(""))),
+        h("span", {}, h("button", { class: "link", type: "button", "aria-label": `Remove ${x.adultName}'s access to ${x.learnerName}`, onclick: e => remove(x, e.target.parentNode, e.target) }, "Remove")))))]
+      : h("p", { class: "muted" }, "Nobody has been given access to a learner yet."));
 }
 async function switchContextTo(c, message) {
   const r = await api.post("/api/session/context", { kind: c.kind, membershipId: c.membershipId });
@@ -755,13 +769,15 @@ async function renderHomeschool() {
         h("h4", {}, "Invite an adult"), h("label", { for: "hs-i-email" }, "Their email (they accept signed in with it)"), inv.email, h("label", { for: "hs-i-role" }, "Role"), inv.role,
         learners.length ? h("fieldset", {}, h("legend", {}, "Learners they can see"), learners.map((l, i) => h("label", { class: "check" }, inv.picks[i], ` ${l.displayName}`))) : null,
         h("button", { class: "btn", type: "submit" }, "Create invitation link"), linkBox) : null),
+    owner ? await accessCard("/api/homeschool/relationships", (x, slot, btn) => reasonForm(slot, `Why remove ${x.adultName}'s access to ${x.learnerName}?`, async reason => {
+      try { await api.post(`/api/homeschool/relationships/${x.id}/revoke`, { reason }); toast(`${x.adultName} can no longer see ${x.learnerName}.`); reload(); } catch (err) { hsErr(err, "Couldn't remove that access."); } }, 500, btn)) : null,
     d.role === "learner" || d.role === "guardian_viewer" ? null : await homeschoolCoopsCard(owner, reload),
     ["owner", "co_educator"].includes(d.role) ? await complianceCard("/api/homeschool", hsErr, reload) : null,
     owner ? xferReceiveCard("/api/homeschool", null, reload) : null,
     owner ? h("section", { class: "card", "aria-label": "Add a learner" }, h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
         try { await api.post("/api/homeschool/learners", { displayName: ln.name.value.trim(), gradeBand: ln.grade.value }); toast("Learner added."); reload(); } catch (err) { hsErr(err, "Couldn't add the learner."); } } },
       h("h3", {}, "Add a learner"), h("label", { for: "hs-l-name" }, "Name"), ln.name, h("label", { for: "hs-l-grade" }, "Grade"), ln.grade, h("button", { class: "btn", type: "submit" }, "Add learner"))) : null,
-    await activityCard("/api/homeschool", d.displayName),
+    await activityCard("/api/homeschool", state.me?.userId),
     h("p", { class: "small muted" }, "This family workspace is private to its members. Records you keep here are labeled as family records; EduOS doesn't certify them or file anything with any agency."));
 }
 
@@ -1164,7 +1180,11 @@ async function renderPrivateSchool() {
   const messages = active ? await psMessagesCard(r, learnerList).catch(() => null) : null;
   const compliance = ["school_admin", "registrar", "campus_admin"].includes(r) ? await complianceCard("/api/private-school", psErr, reload).catch(() => null) : null;
   const employees = staff ? await psEmployees(r, ctx?.data?.current?.membershipId).catch(() => []) : [];
-  const activity = await activityCard("/api/private-school", d.displayName);
+  const activity = await activityCard("/api/private-school", state.me?.userId);
+  // The guardian-link revoke takes no reason, so Remove asks to confirm.
+  const access = enrolls ? await accessCard("/api/private-school/guardian-links", async x => {
+    if (!(await ask({ title: `Remove ${x.adultName}'s access to ${x.learnerName}?`, text: `${x.adultName} stops seeing ${x.learnerName}'s records at once. Their other links stay.`, confirm: "Remove", danger: true }))) return;
+    post(`/api/private-school/guardian-links/${x.id}/revoke`, {}, `${x.adultName} can no longer see ${x.learnerName}.`); }) : null;
   put(h("h2", {}, sch.displayName),
     sch.status !== "active" ? h("p", { class: "notice" }, `${PS_STATUS[sch.status]}. ${sch.status === "pending_verification" ? "You can set up campuses and staff now; learner records can be added once the platform has verified the school." : ""}`) : null,
     h("section", { class: "card", "aria-label": r === "guardian" ? "Your children" : "Learners" }, h("h3", {}, r === "guardian" ? "Your children" : "Learners"),
@@ -1200,6 +1220,7 @@ async function renderPrivateSchool() {
         h("label", { for: "ps-i-campus" }, "Campus (campus staff)"), inv.campus,
         inv.picks.length ? h("fieldset", {}, h("legend", {}, "Their children (guardians)"), learnerList.filter(l => l.enrollmentStatus === "enrolled").map((l, i) => h("label", { class: "check" }, inv.picks[i], ` ${l.displayName}`))) : null,
         h("button", { class: "btn", type: "submit" }, "Create invitation link"), linkBox) : null) : null,
+    access,
     admin ? h("section", { class: "card", "aria-label": "School" }, h("h3", {}, "School"),
       h("p", { class: "small" }, `${sch.legalName} · ${PS_STATUS[sch.status]}${sch.websiteDomain ? ` · ${sch.websiteDomain} ${sch.domainVerified ? "(verified)" : "(not verified)"}` : ""}`),
       h("ul", { class: "list small" }, camps.map(c => h("li", {}, `${c.name}${c.city ? ` · ${c.city}` : ""}`))),

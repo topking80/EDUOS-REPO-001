@@ -50,6 +50,7 @@ class HomeschoolHomeScreen extends StatelessWidget {
                         builder: (_) => HomeschoolLearnerScreen(id: str(l['id']), name: str(l['displayName'])))),
                   ),
               ]),
+              if (str(d['role']) == 'owner') const RemoveAccessEntry(family: true),
               const ActivityEntry(path: '/api/homeschool/audit', note: 'Changes made in this family, newest first. The owner sees everyone\'s; other members see their own.'),
             ]),
           );
@@ -104,6 +105,7 @@ class PrivateSchoolHomeScreen extends StatelessWidget {
               const Notice('School work for staff is in EduOS on the web.'),
               EmployeeRecordsEntry(role: str(me['role'])), // HSP-10 slice 3
             ],
+            if (const ['school_admin', 'registrar', 'campus_admin'].contains(str(me['role']))) const RemoveAccessEntry(family: false),
             const ActivityEntry(path: '/api/private-school/audit', note: 'Changes made in this school, newest first. The school administrator sees everyone\'s; others see their own.'),
           ]),
         );
@@ -117,11 +119,8 @@ class PrivateSchoolHomeScreen extends StatelessWidget {
 // decides what each person reads (db/160, db/162): a homeschool owner and a
 // private-school administrator see every change, anyone else only their own.
 // A 403 hides the card. Plain words only: no ids, and the detail only where it
-// is a reason someone typed.
-//
-// shortcut: no Remove access on the phone, because neither API lists a family's
-// relationships or a school's guardian links (only the revoke routes exist) and
-// the phone shows none; add it here once a GET route lists them.
+// is a reason someone typed. "You" goes by the actor's user id, so a namesake
+// keeps their name.
 
 /// What each kind of record is called (the resource types the routes write).
 const _activityNouns = {
@@ -174,12 +173,14 @@ const _activityReasons = {
   'withdraw:private_school_learner', 'hide_message:ps_message', 'revoke:learner_transfer', 'decline:learner_transfer',
 };
 
-/// One entry in plain words: "Rita Registrar linked a guardian to a learner".
-String activityText(Json a) {
+/// One entry in plain words: "Rita Registrar linked a guardian to a learner",
+/// or "You …" when the entry's actor is [myUserId].
+String activityText(Json a, [String? myUserId]) {
   final action = str(a['action']), type = str(a['resourceType']);
   final verb = _activityVerbs[action], noun = _activityNouns[type];
   final what = _activityPhrases['$action:$type'] ?? (verb != null && noun != null ? '$verb $noun' : 'changed a record');
-  return '${str(a['by'], 'Someone')} $what';
+  final you = myUserId != null && myUserId.isNotEmpty && str(a['byUserId']) == myUserId;
+  return '${you ? 'You' : str(a['by'], 'Someone')} $what';
 }
 
 /// The typed reason, if this entry has one; never ids or key=value text.
@@ -190,12 +191,12 @@ String? activityReason(Json a) {
   return d;
 }
 
-List<Widget> _activityTiles(Iterable<Json> events) => [
+List<Widget> _activityTiles(Iterable<Json> events, String? myUserId) => [
       for (final a in events)
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.history),
-          title: Text(activityText(a)),
+          title: Text(activityText(a, myUserId)),
           subtitle: Text([
             [fmtDate(a['at']), fmtTime(date(a['at']))].where((x) => x.isNotEmpty).join(' · '),
             if (activityReason(a) != null) 'Reason: ${activityReason(a)}',
@@ -218,7 +219,7 @@ class ActivityEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final api = AppScope.read(context).api;
+    final scope = AppScope.read(context), api = scope.api, myUserId = scope.me?.userId;
     return InlineLoader<List<Json>?>(
       load: () async {
         try {
@@ -233,7 +234,7 @@ class ActivityEntry extends StatelessWidget {
         return SectionCard(title: 'Activity', children: [
           Text(note, style: Theme.of(context).textTheme.bodySmall),
           if (events.isEmpty) const EmptyState('Nothing recorded yet. Changes made here will show in this list.'),
-          ..._activityTiles(events.take(_shown)),
+          ..._activityTiles(events.take(_shown), myUserId),
           if (events.length > _shown)
             FilledButton.tonalIcon(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -242,12 +243,108 @@ class ActivityEntry extends StatelessWidget {
                   body: ListView(padding: const EdgeInsets.all(16), children: [
                     Text(note, style: Theme.of(context).textTheme.bodySmall),
                     const SizedBox(height: 8),
-                    ..._activityTiles(events),
+                    ..._activityTiles(events, myUserId),
                   ]),
                 ),
               )),
               icon: const Icon(Icons.history),
               label: Text('See all activity (${events.length})'),
+            ),
+        ]);
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// AUD-01: Remove access on an environment's Home, shown only to those who may
+// remove access (a homeschool owner; a private school's administrator,
+// registrar or campus administrator). Row security decides what the list holds
+// (db/160, db/162); a 403 hides the card. Each open relationship or guardian
+// link is a sentence; Remove asks first, with a typed reason in a family and a
+// confirmation at a school (its revoke takes no reason). No ids are shown.
+
+const _accessKinds = {'parent': 'Parent', 'legal_guardian': 'Legal guardian', 'co_educator': 'Co-educator', 'other_guardian': 'Guardian', 'learner_self': 'Their own sign-in'};
+
+class RemoveAccessEntry extends StatefulWidget {
+  const RemoveAccessEntry({super.key, required this.family});
+
+  /// true: a homeschool family's relationships; false: a private school's guardian links.
+  final bool family;
+
+  @override
+  State<RemoveAccessEntry> createState() => _RemoveAccessEntryState();
+}
+
+class _RemoveAccessEntryState extends State<RemoveAccessEntry> {
+  var _round = 0; // a new round reloads the list
+  var _busy = false;
+
+  Future<void> _remove(Json x) async {
+    final who = str(x['adultName']), learner = str(x['learnerName']), id = Uri.encodeComponent(str(x['id']));
+    final title = 'Remove $who\'s access to $learner?';
+    String? reason;
+    if (widget.family) {
+      reason = await promptText(context, title: title, text: 'It ends at once. Their other access stays.', label: 'Why remove it?', action: 'Remove');
+      if (reason == null) return;
+    } else if (!await confirm(context, title: title, text: '$who stops seeing $learner\'s records at once. Their other links stay.', action: 'Remove', danger: true)) {
+      return;
+    }
+    if (!mounted) return;
+    if (reason != null && reason.length < 3) return toast(context, 'Say why in a few words.');
+    final api = AppScope.read(context).api;
+    setState(() => _busy = true);
+    try {
+      await (widget.family ? api.post('/api/homeschool/relationships/$id/revoke', {'reason': reason}) : api.post('/api/private-school/guardian-links/$id/revoke'));
+      if (mounted) toast(context, '$who can no longer see $learner.');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.isOffline ? 'You\'re offline. Try again when you\'re connected.' : 'Couldn\'t remove that access.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _round++;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final api = AppScope.read(context).api;
+    return InlineLoader<List<Json>?>(
+      key: ValueKey(_round),
+      load: () async {
+        try {
+          return objs((await api.get(widget.family ? '/api/homeschool/relationships' : '/api/private-school/guardian-links'))['data']);
+        } on ApiException catch (e) {
+          if (e.status == 403) return null;
+          rethrow;
+        }
+      },
+      builder: (context, list) {
+        if (list == null) return const SizedBox.shrink();
+        return SectionCard(title: 'Remove access', children: [
+          Text('Who can see each learner. Removing one takes effect at once; their other access stays.', style: Theme.of(context).textTheme.bodySmall),
+          if (list.isEmpty) const EmptyState('Nobody has been given access to a learner yet.'),
+          for (final x in list)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.person_remove_outlined),
+              title: Text('${str(x['adultName'])} can see ${str(x['learnerName'])}'),
+              subtitle: Text([
+                _accessKinds[str(x['relationship'])] ?? '',
+                _authority[str(x['authority'])] ?? '',
+                if (x['since'] != null) 'Since ${fmtDate(x['since'])}',
+              ].where((t) => t.isNotEmpty).join(' · ')),
+              trailing: TextButton(
+                onPressed: _busy ? null : () => _remove(x),
+                child: Semantics(
+                  label: 'Remove ${str(x['adultName'])}\'s access to ${str(x['learnerName'])}',
+                  excludeSemantics: true,
+                  child: const Text('Remove'),
+                ),
+              ),
             ),
         ]);
       },
