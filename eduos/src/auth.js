@@ -184,16 +184,16 @@ function setSessionCookie(res, rawSession, expiresAt) {
  * screen before they sign. Returns the identity provider's address; the
  * callback below records the proof. No session is created or changed.
  */
-export async function beginSigningVerification(actor, kind, sha256Hex, next) {
+export async function beginSigningVerification(actor, kind, sha256Hex, next, appRedirect = null) {
   const meta = await getOidcMetadata();
   const state = randomSecret(24), nonce = randomSecret(24), verifier = randomSecret(48);
   const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
   await pool.query("DELETE FROM oidc_pending_logins WHERE expires_at <= now()");
   await pool.query(
-    `INSERT INTO oidc_pending_logins(state_hash,nonce,code_verifier,expires_at,return_path,purpose,signing_user_id,signing_session_id,signing_kind,signing_sha256)
-     VALUES($1,$2,$3,now() + make_interval(secs => $4),$5,'signing',$6,$7,$8,$9)`,
-    [sha256(state), nonce, verifier, PENDING_LOGIN_TTL_MS / 1000, RETURN_PATHS.has(next) && next !== "/device/" ? next : "/app/",
-     actor.userId, actor.sessionId, kind, sha256Hex]);
+    `INSERT INTO oidc_pending_logins(state_hash,nonce,code_verifier,expires_at,return_path,purpose,signing_user_id,signing_session_id,signing_kind,signing_sha256,app_redirect)
+     VALUES($1,$2,$3,now() + make_interval(secs => $4),$5,'signing',$6,$7,$8,$9,$10)`,
+    [sha256(state), nonce, verifier, PENDING_LOGIN_TTL_MS / 1000, next === "native" || (RETURN_PATHS.has(next) && next !== "/device/") ? next : "/app/",
+     actor.userId, actor.sessionId, kind, sha256Hex, next === "native" ? appRedirect : null]);
   const url = new URL(meta.authorization_endpoint);
   // prompt=login and max_age=0 ask the provider to authenticate the person again.
   url.search = new URLSearchParams({
@@ -223,7 +223,11 @@ async function completeSigning(res, transaction, claims) {
        VALUES($1,$2,$3,$4,$5,to_timestamp($6)) RETURNING id`,
       [s.rows[0].district_id, transaction.signing_user_id, transaction.signing_session_id, transaction.signing_kind, transaction.signing_sha256, claims.auth_time])).rows[0].id);
   res.setHeader("Cache-Control", "no-store");
-  res.redirect(303, `${transaction.return_path}?verification=${id}`);
+  // The phone app: back to its registered redirect, only while it is still listed.
+  const back = transaction.return_path !== "native" ? transaction.return_path
+    : config.nativeAppRedirectUris.includes(transaction.app_redirect) ? transaction.app_redirect : null;
+  if (!back) return res.status(403).send("App redirect is no longer registered");
+  res.redirect(303, `${back}?verification=${id}`);
 }
 
 export async function completeLogin(req, res, next) {

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_controller.dart';
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
+import '../../core/auth_service.dart' show SignInException;
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
@@ -117,7 +119,10 @@ class _SlipState extends State<_Slip> {
     }
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).api.post('/api/permission-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+      final app = AppScope.read(context);
+      final proof = await _proof(context, app, 'permission_slip', {'slipId': str(s['id']), 'studentId': str(s['studentId']), 'decision': decision});
+      await app.api.post('/api/permission-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+        'verificationId': proof,
         'studentId': str(s['studentId']),
         'decision': decision,
         'signedName': _name.text.trim(),
@@ -127,6 +132,8 @@ class _SlipState extends State<_Slip> {
       if (!mounted) return;
       toast(context, decision == 'granted' ? 'Permission given.' : 'Declined.');
       await widget.onChanged();
+    } on _NotSigned {
+      // Already told.
     } on ApiException catch (e) {
       if (!mounted) return;
       toast(context, slipError(e));
@@ -174,12 +181,31 @@ class _SlipState extends State<_Slip> {
   }
 }
 
+/// The person didn't finish signing in; nothing is sent.
+class _NotSigned implements Exception {}
+
+/// SIGN-01: a signature needs a sign-in made for exactly these terms.
+Future<String> _proof(BuildContext context, AppController app, String kind, Json subject) async {
+  String? why;
+  try {
+    final proof = await app.signingProof(kind, subject);
+    if (proof != null) return proof;
+    why = 'Sign-in cancelled. Nothing was signed.';
+  } on SignInException catch (e) {
+    why = e.message;
+  }
+  if (context.mounted) toast(context, why);
+  throw _NotSigned();
+}
+
 /// Saves one answer and reloads, saying what happened. Never queued offline.
 Future<void> _save(BuildContext context, Future<void> Function() send, String done, Future<void> Function() reload,
     {String Function(ApiException)? error}) async {
   try {
     await send();
     if (context.mounted) toast(context, done);
+  } on _NotSigned {
+    // Already told; reload so a switch shows the saved answer.
   } on ApiException catch (e) {
     if (context.mounted) {
       toast(context, e.isOffline ? 'You\'re offline. Connect to save your answer.' : (error?.call(e) ?? 'Couldn\'t save your answer. Please try again.'));
@@ -241,7 +267,8 @@ class _SportsSharing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final api = AppScope.read(context).api;
+    final app = AppScope.read(context);
+    final api = app.api;
     bool onTeam(Json k) => k['teams'] is List && (k['teams'] as List).isNotEmpty;
     final athletes = kids.where(onTeam).toList();
     final agreements = objs(association?['agreements']);
@@ -261,7 +288,12 @@ class _SportsSharing extends StatelessWidget {
               title: Text('${str(k['name'])}: share with $name'),
               subtitle: Text(teams(k)),
               value: k[sv] != null,
-              onChanged: (on) => _save(context, () => api.put('/api/family/sports-sharing/${Uri.encodeComponent(str(k['studentId']))}', {sv: on}),
+              onChanged: (on) => _save(context, () async {
+                await api.put('/api/family/sports-sharing/${Uri.encodeComponent(str(k['studentId']))}', {
+                  sv: on,
+                  if (on) 'verifications': {sv: await _proof(context, app, 'athlete_sharing', {'studentId': str(k['studentId']), 'service': sv})},
+                });
+              },
                   on ? '${firstName(str(k['name']))} can be on $name rosters.' : '${firstName(str(k['name']))} won\'t be on $name rosters.', onChanged),
             ),
       ],
@@ -278,7 +310,13 @@ class _SportsSharing extends StatelessWidget {
               value: obj(k['consents'])[str(a['id'])] != null,
               onChanged: (on) => _save(
                   context,
-                  () => api.put('/api/family/association-consents/${Uri.encodeComponent(str(k['studentId']))}', {'agreementId': str(a['id']), 'share': on}),
+                  () async {
+                    await api.put('/api/family/association-consents/${Uri.encodeComponent(str(k['studentId']))}', {
+                      'agreementId': str(a['id']),
+                      'share': on,
+                      if (on) 'verificationId': await _proof(context, app, 'association_consent', {'studentId': str(k['studentId']), 'agreementId': str(a['id'])}),
+                    });
+                  },
                   on
                       ? 'The school can confirm ${firstName(str(k['name']))}\'s eligibility to ${str(a['associationName'])}.'
                       : '${firstName(str(k['name']))} won\'t be included for ${str(a['associationName'])}.',
@@ -301,12 +339,21 @@ class _Wellbeing extends StatelessWidget {
   Widget build(BuildContext context) {
     final kids = objs(data['children']);
     if (kids.isEmpty) return const SizedBox.shrink();
-    final api = AppScope.read(context).api;
+    final app = AppScope.read(context);
+    final api = app.api;
     String err(ApiException e) =>
         e.error == 'notice_changed_please_reread' ? 'The notice changed. Please read it again.' : 'Couldn\'t save your answer. Please try again.';
     Future<void> decide(Json k, String decision) => _save(
         context,
-        () => api.post('/api/wellbeing/consent', {'studentId': str(k['id']), 'decision': decision, 'noticeVersion': str(data['noticeVersion'])}),
+        () async {
+          await api.post('/api/wellbeing/consent', {
+            'studentId': str(k['id']),
+            'decision': decision,
+            'noticeVersion': str(data['noticeVersion']),
+            if (decision == 'opted_in')
+              'verificationId': await _proof(context, app, 'wellbeing_consent', {'studentId': str(k['id']), 'noticeVersion': str(data['noticeVersion'])}),
+          });
+        },
         decision == 'opted_in' ? '${firstName(str(k['name']))} is opted in.' : '${firstName(str(k['name']))} is opted out.',
         onChanged,
         error: err);
@@ -336,15 +383,10 @@ class _Wellbeing extends StatelessWidget {
   }
 }
 
-// shortcut: no native SIGN-01 return yet (docs/SIGN-01-SIGNING-VERIFICATION.md), so the phone sends only a no; add Sign when the native return is built.
-const sportsSlipSignOnWeb = 'To sign, open EduOS on the web. Signing needs a fresh sign-in, which this app can\'t do yet. You can decline here.';
-
 /// ATH-14 part C: the district's sports slip for the season, one per child.
 /// Signing lets the school send the child's action card to the host school of
 /// a game in another district. Needs the server; never queued offline.
-/// A yes is a signing (SIGN-01, db/372): the server takes it only with a fresh
-/// sign-in made for it, and this app can't make one yet, so the yes happens on
-/// the web. Declining never waits on a sign-in, so it works here.
+/// A yes is a signing (SIGN-01, db/372); a no never waits on a sign-in.
 class _SportsSlip extends StatefulWidget {
   const _SportsSlip({super.key, required this.slip, required this.onChanged});
   final Json slip;
@@ -364,24 +406,31 @@ class _SportsSlipState extends State<_SportsSlip> {
     super.dispose();
   }
 
-  Future<void> _decline() async {
+  Future<void> _answer(String decision) async {
     final s = widget.slip;
     if (_name.text.trim().length < 2 || !_read) {
-      toast(context, 'Type your full name and tick the box to decline.');
+      toast(context, 'Type your full name and tick the box to answer.');
       return;
     }
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).api.post('/api/family/sports-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+      final app = AppScope.read(context);
+      final proof = decision == 'granted'
+          ? await _proof(context, app, 'district_sports_slip', {'slipId': str(s['id']), 'studentId': str(s['studentId'])})
+          : null;
+      await app.api.post('/api/family/sports-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+        if (proof != null) 'verificationId': proof,
         'studentId': str(s['studentId']),
-        'decision': 'declined',
+        'decision': decision,
         'signedName': _name.text.trim(),
         'consent': true,
         'statementSha256': str(s['statementSha256']),
       });
       if (!mounted) return;
-      toast(context, 'Declined.');
+      toast(context, decision == 'granted' ? 'Signed.' : 'Declined.');
       await widget.onChanged();
+    } on _NotSigned {
+      // Already told.
     } on ApiException catch (e) {
       if (!mounted) return;
       toast(
@@ -415,7 +464,7 @@ class _SportsSlipState extends State<_SportsSlip> {
         maxLength: 120,
         autofillHints: const [AutofillHints.name],
         textCapitalization: TextCapitalization.words,
-        decoration: const InputDecoration(labelText: 'Type your full name to decline'),
+        decoration: const InputDecoration(labelText: 'Type your full name to answer'),
       ),
       CheckboxListTile(
         contentPadding: EdgeInsets.zero,
@@ -424,8 +473,10 @@ class _SportsSlipState extends State<_SportsSlip> {
         onChanged: (v) => setState(() => _read = v ?? false),
         title: const Text('I have read this and I am this learner\'s parent or guardian.'),
       ),
-      const Notice(sportsSlipSignOnWeb),
-      OutlinedButton(onPressed: _busy ? null : _decline, child: const Text('Decline')),
+      Wrap(spacing: 8, children: [
+        if (decision != 'granted') FilledButton(onPressed: _busy ? null : () => _answer('granted'), child: const Text('Sign')),
+        OutlinedButton(onPressed: _busy ? null : () => _answer('declined'), child: const Text('Decline')),
+      ]),
     ]);
   }
 }
