@@ -16,6 +16,7 @@ import 'cte_programs_screen.dart';
 import 'facility_inspections_screen.dart';
 import 'facility_parts_screen.dart';
 import 'school_assets_screen.dart';
+import 'school_supplies_screen.dart';
 import 'workforce_credentials_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
@@ -381,6 +382,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
           const ReadingProgramsEntry(),
           const WorkforceCredentialsEntry(),
           const CteProgramsEntry(),
+          const SchoolSuppliesEntry(), // OPS-08: ask for supplies; leaders decide
         ]);
       },
     );

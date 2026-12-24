@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../arbiter_links.dart';
 import '../widgets.dart';
 import 'activity_ops_screens.dart';
+import 'school_supplies_screen.dart';
 import 'state_associations_screen.dart';
 
 /// COACH-01: "My teams" (GET /api/coach/teams): the teams this coach (or
@@ -59,6 +60,8 @@ class CoachTeamsScreen extends StatelessWidget {
           if (teams.isNotEmpty) const AssociationNoticesEntry(),
           for (final t in teams) _team(context, t),
           if (teams.isNotEmpty) const ArbiterLinksCard(),
+          // OPS-08: the coach has no Staffing tab, so supply requests open from My teams.
+          const SchoolSuppliesEntry(),
         ]);
       },
     );
