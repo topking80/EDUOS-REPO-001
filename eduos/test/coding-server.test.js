@@ -25,6 +25,12 @@ test("setup.sh checks every download and turns off SSH passwords only with a key
   assert.equal(s.split("PasswordAuthentication no").length, 2);
 });
 
+test("a second copy of setup.sh waits, and apt waits for Ubuntu's own updates", () => {
+  const s = read("setup.sh");
+  assert.ok(s.indexOf("flock 9") > 0 && s.indexOf("flock 9") < s.indexOf("apt-get "));
+  assert.doesNotMatch(s, /^\s*apt-get (?!-o DPkg::Lock::Timeout=)/m);
+});
+
 test("setup.sh opens only SSH and keeps the dashboard and containers on this machine", () => {
   const s = read("setup.sh");
   assert.deepEqual(s.match(/ufw allow [^\n]*/g), ["ufw allow OpenSSH"]);

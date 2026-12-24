@@ -23,6 +23,9 @@ admin=$(getent passwd 1000 | cut -d: -f1)
 home=$(getent passwd 1000 | cut -d: -f6)
 as_admin() { runuser -u "$admin" -- env HOME="$home" "$@"; }
 
+exec 9> /run/edos-setup.lock
+flock -n 9 || { step "already running (first boot starts it); waiting for that to finish"; flock 9; }
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fetch() { curl -fsSL --retry 5 --retry-connrefused "$1" -o "$2"; }
@@ -32,13 +35,16 @@ fetch_checked() {
   echo "$3  $2" | "${4:-sha256sum}" -c - # sha256sum -c, or sha1sum -c
 }
 
+# Ubuntu's own automatic updates may hold the package lock for a while.
+apt() { apt-get -o DPkg::Lock::Timeout=600 "$@"; }
+
 step "system packages"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
-apt-get install -yq git gh docker.io docker-buildx docker-compose-v2 ufw unattended-upgrades \
+apt update -q
+apt install -yq git gh docker.io docker-buildx docker-compose-v2 ufw unattended-upgrades \
   openssh-server curl gnupg make python3 openjdk-17-jdk-headless unzip xz-utils zip libglu1-mesa
 # Without its extras, which would add a second network manager.
-apt-get install -yq --no-install-recommends cockpit
+apt install -yq --no-install-recommends cockpit
 
 step "access"
 if [ -s "$home/.ssh/authorized_keys" ]; then
@@ -118,8 +124,8 @@ if ! command -v google-chrome >/dev/null; then
   gpg --batch --homedir "$tmp" --yes --dearmor -o /usr/share/keyrings/google-chrome.gpg "$tmp/chrome.pub"
   # The package keeps this same file up to date afterwards.
   echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list
-  apt-get update -q
-  apt-get install -yq google-chrome-stable
+  apt update -q
+  apt install -yq google-chrome-stable
 fi
 
 step "Claude Code and Impeccable"

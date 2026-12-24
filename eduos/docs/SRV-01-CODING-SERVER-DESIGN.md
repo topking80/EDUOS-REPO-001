@@ -69,8 +69,8 @@ iOS builds still need a Mac and Windows MSIX builds still need Windows.
 
 ## Not verified
 
-- The server is a Dell PowerEdge R520 (2012, an Avigilon video recorder) with six 1 TB SATA disks, as the owner
-  reported on 2026-12-24. Its processors, memory, RAID controller and disk health are not known yet; SRV-01c depends
-  on them. Proposed: RAID 10 (3 TB usable), once the owner confirms the old recordings can be erased.
+- The server, as the owner reported on 2026-12-24: Dell PowerEdge (R520 by its chassis type), one Xeon E5-2407 (four
+  cores, no AVX2), 6 GB of memory, a PERC H710 Mini with six 1 TB drives in RAID 5. The array stays as it is. Drive
+  health and what is on the drives are not known.
 - Installation needs a wired internet connection.
 - Virtual machine testing needs hardware virtualization, which the cloud session that wrote this does not have.

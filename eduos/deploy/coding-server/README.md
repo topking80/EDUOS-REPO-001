@@ -41,10 +41,14 @@ run again. Run it again too if you add your SSH key later: that is what turns pa
 Only SSH is reachable from the network. The admin user can run Docker, which amounts to full control of the machine.
 Ubuntu installs its own security updates. Node, Flutter and the Android tools change only when you change them.
 
-## Dell PowerEdge R520
+## The Dell (PowerEdge, one Xeon E5-2407, 6 GB, PERC H710 Mini)
 
-- **RAID:** if the server has a PERC H310 or H710 card, create the virtual disk first (**Ctrl+R** at startup); Ubuntu
-  then sees one disk. The PERC S110 is software RAID without Linux support: set SATA to AHCI instead and use the
-  installer's own RAID.
-- **iDRAC7:** installing over the network needs its Enterprise licence. It is old software, so keep it on a private
-  network. USB is simpler.
+- **RAID:** the existing RAID 5 array appears to Ubuntu as one disk of about 4,655 GB. You can keep it; there is no need
+  to rebuild it. It survives one failed drive and is not a backup.
+- **Boot in UEFI mode.** It is the dependable way to start from a disk larger than 2 TB.
+- **Look before you erase.** The start menu still lists a Windows boot entry, so the array may hold an old system or
+  recordings.
+- **Memory:** 6 GB runs one task at a time. Build Android packages on GitHub instead; that build alone asks for 4 GB.
+  Before buying memory, check the exact model on Dell's site with the service tag: the inspected module's part number
+  is an unbuffered type, which can't be mixed with registered modules.
+- **iDRAC:** its firmware is very old. Leave its port unplugged, or on a private network, until it is updated.
