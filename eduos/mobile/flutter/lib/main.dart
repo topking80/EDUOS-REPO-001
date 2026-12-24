@@ -45,6 +45,9 @@ class EduOsApp extends StatelessWidget {
           final display = controller.brand?.display ?? const DisplayPrefs();
           final scheme = ColorScheme.fromSeed(seedColor: brand.primary, contrastLevel: display.highContrast ? 1.0 : 0.0);
           return MaterialApp(
+            // Locks are a navigation boundary, not just a replacement home.
+            // Drop pushed screens and dialogs immediately on lock/unlock.
+            key: ValueKey(controller.locked),
             title: 'EduOS',
             debugShowCheckedModeBanner: false,
             // TV remotes: OK / select and game-pad A press the focused control.

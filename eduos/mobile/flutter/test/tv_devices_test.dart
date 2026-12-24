@@ -182,4 +182,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('EduOS is locked'), findsOneWidget);
   });
+
+  testWidgets('Lock now on a pushed settings screen guards the whole route stack', (tester) async {
+    final fake = FakeServer({'GET /api/home': (_) => home, 'GET /api/memberships': (_) => {'data': []}}, role: 'parent');
+    final app = await launch(tester, fake);
+    await app.setPin('2468');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Account'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Screen lock'));
+    await tester.tap(find.text('Screen lock'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lock now'), findsOneWidget);
+
+    await tester.tap(find.text('Lock now'));
+    await tester.pumpAndSettle();
+    expect(app.locked, isTrue);
+    final lockTitle = find.text('EduOS is locked');
+    expect(lockTitle, findsOneWidget);
+    expect(find.text('Lock now', skipOffstage: false), findsNothing);
+    expect(find.byTooltip('Account', skipOffstage: false), findsNothing);
+    expect(Navigator.of(tester.element(lockTitle)).canPop(), isFalse);
+
+    for (final digit in ['2', '4', '6', '8']) {
+      await tester.tap(find.widgetWithText(OutlinedButton, digit));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(app.locked, isFalse);
+    expect(lockTitle, findsNothing);
+    expect(find.byTooltip('Account'), findsOneWidget);
+    expect(find.text('Lock now', skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('background lock dismisses a pushed modal and its settings route', (tester) async {
+    final fake = FakeServer({'GET /api/home': (_) => home, 'GET /api/memberships': (_) => {'data': []}}, role: 'parent');
+    final app = await launch(tester, fake);
+    await app.setPin('2468');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Account'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Screen lock'));
+    await tester.tap(find.text('Screen lock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Change PIN'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a PIN'), findsOneWidget);
+
+    // ActivityWatcher calls this same method when the app is backgrounded.
+    app.onBackgrounded();
+    await tester.pumpAndSettle();
+    final lockTitle = find.text('EduOS is locked');
+    expect(app.locked, isTrue);
+    expect(lockTitle, findsOneWidget);
+    expect(find.text('Choose a PIN', skipOffstage: false), findsNothing);
+    expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
+    expect(find.text('Lock now', skipOffstage: false), findsNothing);
+    expect(Navigator.of(tester.element(lockTitle)).canPop(), isFalse);
+
+    for (final digit in ['2', '4', '6', '8']) {
+      await tester.tap(find.widgetWithText(OutlinedButton, digit));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(app.locked, isFalse);
+    expect(find.byTooltip('Account'), findsOneWidget);
+    expect(find.text('Choose a PIN', skipOffstage: false), findsNothing);
+    expect(find.text('Lock now', skipOffstage: false), findsNothing);
+  });
 }
