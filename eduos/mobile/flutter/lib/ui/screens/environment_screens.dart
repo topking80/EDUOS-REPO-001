@@ -5,6 +5,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../profile_switcher.dart';
 import '../widgets.dart';
+import 'private_school_employees_screen.dart';
 
 /// PARENT-08 (P8-1): the first native screens in a homeschool family or a
 /// private school. Each environment is its own session (POST /api/session/context);
@@ -49,7 +50,8 @@ class HomeschoolHomeScreen extends StatelessWidget {
       );
 }
 
-/// Private school: the school, your role, and (for a guardian) your children.
+/// Private school: the school, your role, and (for a guardian) your children;
+/// staff get their employee record (HSP-10).
 class PrivateSchoolHomeScreen extends StatelessWidget {
   const PrivateSchoolHomeScreen({super.key});
 
@@ -84,8 +86,10 @@ class PrivateSchoolHomeScreen extends StatelessWidget {
                     subtitle: Text([if (str(k['gradeLevel']).isNotEmpty) 'Grade ${str(k['gradeLevel'])}', statusLabel(str(k['enrollmentStatus']))].join(' · ')),
                   ),
               ])
-            else
+            else ...[
               const Notice('School work for staff is in EduOS on the web.'),
+              EmployeeRecordsEntry(role: str(me['role'])), // HSP-10 slice 3
+            ],
           ]),
         );
       },
