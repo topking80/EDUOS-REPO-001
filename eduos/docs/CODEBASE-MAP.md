@@ -317,7 +317,9 @@ installs on a phone from `/app/`.
   cancel a waiting request; the principal, a vice principal the principal gave the right to, and the superintendent
   approve, decline with a note, mark fulfilled and link an approved request to their own waiting purchase request
   (`/api/school-supplies/*`). Only the principal gives or takes back a vice principal's right and sets the school's
-  supply report minimum. Nobody is offered a decision on their own request. Phone screens follow.
+  supply report minimum. Nobody is offered a decision on their own request. On the phone,
+  `mobile/flutter/lib/ui/screens/school_supplies_screen.dart` does the same from Staffing, Library desk and My teams;
+  delegations and the report minimum stay on the web.
 - **State associations (ATH-14 slice 1):** a State associations card on Data links, for the superintendent and
   district IT only, lists pending and active associations with their vouch count, vouches (after a plain
   confirmation) through `/api/district/associations/:id/vouch` and proposes one with its first administrator. The
