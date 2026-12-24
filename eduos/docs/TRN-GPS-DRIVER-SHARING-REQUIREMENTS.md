@@ -1,6 +1,6 @@
 # TRN-GPS driver location sharing on the phone: requirements (ENG-04)
 
-Status: **requirements drafted (24 December 2026), awaiting the owner's review; no code until answered.**
+Status: **owner answered all 8 questions on 24 December 2026 ("Use all 9", with one HSP-10 question); slice 1 is removing the family read of the bus position.** Each change to TRN-GPS still goes in its own reviewed pull request.
 
 The owner chose "a written plan first" on 24 December 2026, because `AGENTS.md`
 says any change to active-run bus-level GPS (TRN-GPS) must be separately
@@ -348,3 +348,14 @@ changes.
    Suggested: yes, two separate PRs after this one: the driver's preset picker
    (backlog row 0.8), and a manager field to type a stop's latitude and
    longitude by hand (no geocoding service), each with its own review.
+
+## Owner's answers (24 December 2026)
+
+The owner answered "Use all 9": all eight suggested answers above stand as written (the ninth was about HSP-10
+reminders). Build order, one reviewed pull request each:
+
+1. Remove the guardian's read of the live bus position (question 1), with a negative test, before any phone shares.
+2. The driver's phone shares during the active run (questions 2 to 7): the `geolocator` package, foreground only, the
+   screen kept on while sharing, start with the run, Stop and Resume, stop at Finish run, sign-out, any refusal or after
+   3 hours, at most every 15 seconds and 25 metres, rounded to about 11 metres, refused for substitute drivers.
+3. The driver's preset picker, then typed stop locations (question 8).
