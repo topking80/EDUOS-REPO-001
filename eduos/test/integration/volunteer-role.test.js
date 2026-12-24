@@ -230,6 +230,17 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     const roll = (who, id, marks) => who("PUT", `/api/activities/${id}/volunteer-roll`, { marks });
     const drop = (who, id, studentIds) => who("POST", `/api/activities/${id}/volunteer-drop-offs`, { studentIds });
     const rolled = async () => (await admin.query("SELECT student_id, status, marked_by FROM activity_day_roll WHERE activity_id=$1", [programId])).rows;
+    // Their own list: only live assignments, nothing for another volunteer or for staff.
+    const list = async who => (await who("GET", "/api/volunteers/my-activities")).body.data;
+    const meets = new Date(`${today}T12:00:00Z`).getUTCDay() || 7;
+    assert.deepEqual(await list(me), [{ activityId: programId, title: "After School Art", kind: "program", meetsToday: true }]);
+    const days = (await admin.query("SELECT days FROM school_program_schedules WHERE activity_id=$1", [programId])).rows[0].days;
+    await admin.query("UPDATE school_program_schedules SET days=$2 WHERE activity_id=$1", [programId, 1 << (meets % 7)]);
+    assert.equal((await list(me))[0].meetsToday, false, "it meets tomorrow only");
+    await admin.query("UPDATE school_program_schedules SET days=$2 WHERE activity_id=$1", [programId, days]);
+    assert.deepEqual(await list(vol2Session), [], "certified, not assigned");
+    for (const who of ["p1", "t1", "pa"]) assert.equal((await as(who)("GET", "/api/volunteers/my-activities")).status, 403, who);
+    await assert.rejects(asRole(T1, "SELECT * FROM eduos_volunteer_activities()"), e => e.code === "42501", "direct SQL as staff");
     assert.equal((await roll(me, programId, [{ studentId: ID.alice, status: "present" }])).status, 201);
     assert.deepEqual(await rolled(), [{ student_id: ID.alice, status: "present", marked_by: vol }]);
     assert.equal((await roll(me, programId, [{ studentId: ID.alice, status: "late" }])).status, 201, "corrected the same day");
@@ -269,5 +280,6 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     // A lapsed certification stops the writes.
     await admin.query("UPDATE volunteer_certifications SET expires_on = (now() AT TIME ZONE 'America/New_York')::date - 1 WHERE user_id=$1 AND ended_at IS NULL", [vol]);
     assert.equal((await roll(me, programId, [{ studentId: ID.bob, status: "present" }])).status, 404, "expired certification");
+    assert.deepEqual(await list(me), [], "an expired certification lists nothing");
   });
 });

@@ -1522,6 +1522,7 @@ REVOKE ALL ON FUNCTION eduos_access_review_guard(), eduos_access_review_apply(),
 
 -- 260 (OPS-11 slice 5b-1): the volunteer's limited roster. A definer; it checks the caller is an assigned, certified volunteer.
 GRANT EXECUTE ON FUNCTION eduos_volunteer_roster(uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_volunteer_activities() TO eduos_app;
 
 -- 262 (OPS-03): staff onboarding and offboarding checklists. Who and when come from the database; nothing is deleted.
 GRANT SELECT ON employee_checklists, employee_checklist_items TO eduos_app;

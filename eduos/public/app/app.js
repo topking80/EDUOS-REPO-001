@@ -188,6 +188,7 @@ function applyBranding(b) {
 
 // ---------------- role apps: tabs ----------------
 const ROLE_TABS = {
+  volunteer: [["volunteering", "Volunteering", "trophy"]],
   pupil: [["home", "Home", "home"], ["schedule", "Schedule", "calendar"], ["progress", "Grades", "check"], ["portfolio", "My history", "book"], ["capsules", "Time Capsules", "spark"], ["library", "My library", "book"], ["courses", "Courses", "book"], ["christie", "Christie", "spark"], ["path", "My path", "path"], ["activities", "Clubs & Sports", "trophy"], ["news", "News", "news"], ["help", "Help", "shield"], ["schoolnotices", "School notices", "calendar"]],
   teacher: [["dashboard", "Dashboard", "home"], ["classes", "Classes", "grid"], ["schoolday", "School day", "bus"], ["staffing", "Staffing", "people"], ["courses", "Courses", "book"], ["contributions", "History items", "book"], ["grading", "Grading", "check"], ["copilot", "Christie", "spark"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["schoolnotices", "School notices", "calendar"]],
   parent: [["children", "Children", "child"], ["mealaccounts", "Meal accounts", "utensils"], ["capsules", "Time Capsules", "spark"], ["library", "Library books", "book"], ["arrival", "Arrival", "bus"], ["pickup", "Pick-up", "car"], ["activities", "Clubs & Sports", "trophy"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -211,7 +212,7 @@ const ROLE_TABS = {
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
   it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"]]
 };
-const APP_NAME = { chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
+const APP_NAME = { volunteer: "Volunteer", chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
 const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null, purchaseId: null };
 let interventionsWriteBusy = false;
 const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"];
@@ -222,10 +223,13 @@ const onDismissalCrew = () => api.get("/api/dismissal-crew/me").then(r => r.data
 function renderTop() {
   const b = state.brand, me = state.me;
   const mascotSrc = b?.mascot ? (b.mascot["96"] || Object.values(b.mascot)[0]) : null;
+  const initials = () => h("span", { class: "mascot initials", "aria-hidden": "true" }, String(b?.school?.name || b?.districtName || "EduOS").replace(/\(.*?\)/g, "").split(/\s+/).filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join("") || "E");
   const top = document.getElementById("top");
   top.replaceChildren(
-    mascotSrc ? h("img", { class: "mascot", src: mascotSrc, alt: `${b.branding?.mascotName || "School"} mascot` })
-      : h("span", { class: "mascot initials", "aria-hidden": "true" }, String(b?.school?.name || b?.districtName || "EduOS").replace(/\(.*?\)/g, "").split(/\s+/).filter(w => /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join("") || "E"),
+    mascotSrc ? h("img", { class: "mascot", src: mascotSrc, alt: `${b.branding?.mascotName || "School"} mascot`,
+      // A role the server refuses branding files to (a volunteer) gets the initials, not a broken image.
+      onerror: e => e.target.replaceWith(initials()) })
+      : initials(),
     h("div", { class: "who" },
       (state.profiles || []).length > 1
         ? h("button", { class: "school switch", type: "button", "aria-haspopup": "dialog", "aria-label": `${b?.school?.name || b?.districtName || "EduOS"} · ${roleName()}. Switch profile`, onclick: openProfiles },
@@ -4026,6 +4030,43 @@ async function volunteersCard() {
       h("button", { class: "btn small primary", type: "submit" }, "Certify")) : null,
     h("div", {}, h("button", { class: "btn small", type: "button", onclick: reads }, "Who opened rosters")), log);
 }
+
+// OPS-11 the volunteer's own view (db/261): only assigned activities, names,
+// grade levels and which forms are on file. Today's roll and drop-offs only.
+async function volunteerRoster(activity, box) {
+  const path = `/api/activities/${activity.activityId}`;
+  let list;
+  try { list = actList((await api.get(`${path}/volunteer-roster`)).data); }
+  catch { toast("Couldn't open that list. Ask the school office."); return; }
+  const picks = list.map(k => [k, activity.meetsToday
+    ? h("select", { "aria-label": `${k.name}: today's mark` }, h("option", { value: "" }, "Not marked"), ROLL_MARKS.map(([v, l]) => h("option", { value: v }, l))) : null]);
+  const failed = e => toast(e?.body?.error === "child_not_on_activity_today" ? "Someone isn't on today's list." : e?.body?.error === "already_recorded" ? "That drop-off is already recorded." : "Couldn't save that.");
+  box.replaceChildren(...[
+    picks.length ? h("ul", { class: "list" }, picks.map(([k, select]) => h("li", { class: "stack" },
+      h("div", {}, h("b", {}, k.name), h("p", { class: "small muted" }, [k.gradeLevel ? `Grade ${k.gradeLevel}` : "",
+        activity.kind === "field_trip" ? (k.enrollment === "granted" ? "Permission given" : "No permission yet") : "",
+        k.physicalOnFile ? "Sports physical on file" : "No sports physical on file",
+        k.slips.total ? `${k.slips.granted} of ${k.slips.total} slips signed` : ""].filter(Boolean).join(" · "))),
+      select ? h("div", { class: "row wrap" }, h("span", { class: "grow" }, select),
+        h("button", { class: "btn small", type: "button", "aria-label": `Dropped off: ${k.name}`, onclick: async () => {
+          try { await api.post(`${path}/volunteer-drop-offs`, { studentIds: [k.studentId] }); toast("Drop-off recorded."); } catch (e) { failed(e); }
+        } }, "Dropped off")) : null))) : empty("Nobody is on this list yet."),
+    activity.meetsToday && picks.length ? h("button", { class: "btn small primary", type: "button", onclick: async () => {
+      const marks = picks.filter(([, select]) => select.value).map(([k, select]) => ({ studentId: k.studentId, status: select.value }));
+      if (!marks.length) return toast("Nothing to save.");
+      try { await api.put(`${path}/volunteer-roll`, { marks: marks.slice(0, 200) }); toast("Roll saved."); } catch (e) { failed(e); }
+    } }, "Save roll") : null].filter(Boolean));
+}
+
+VIEWS.volunteering = async () => {
+  const mine = actList((await safe(api.get("/api/volunteers/my-activities"), { data: [] }))?.data);
+  return [h("h2", {}, "Volunteering"), mine.length ? h("section", { class: "card" }, h("ul", { class: "list" }, mine.map(activity => {
+    const box = h("div", { class: "stack" });
+    return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, activity.title),
+      h("p", { class: "small muted" }, activity.meetsToday ? "Meets today" : "Not today")),
+      h("button", { class: "btn small", type: "button", "aria-label": `Open list: ${activity.title}`, onclick: () => volunteerRoster(activity, box) }, "Open list")), box);
+  }))) : empty("You aren't assigned to anything yet. The school office certifies and assigns volunteers.")];
+};
 
 async function activitiesLiveView() {
   const role = state.me.role, family = ["parent", "pupil"].includes(role);
