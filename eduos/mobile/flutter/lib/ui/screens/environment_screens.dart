@@ -103,6 +103,7 @@ class PrivateSchoolHomeScreen extends StatelessWidget {
               ])
             else ...[
               const Notice('School work for staff is in EduOS on the web.'),
+              PsNoticesEntry(role: str(me['role'])), // HSP-10 reminders
               EmployeeRecordsEntry(role: str(me['role'])), // HSP-10 slice 3
             ],
             if (const ['school_admin', 'registrar', 'campus_admin'].contains(str(me['role']))) const RemoveAccessEntry(family: false),
@@ -134,7 +135,7 @@ const _activityNouns = {
   'ps_payment': 'a payment', 'ps_refund': 'a refund', 'ps_billing_account': 'a billing account', 'ps_payment_provider': 'a payment provider',
   'ps_reconciliation': 'a reconciliation', 'receivables_aging': 'the unpaid balances report', 'ps_message_thread': 'a conversation', 'ps_message': 'a message',
   'employee_record': 'an employee record', 'employee_credential': 'a credential', 'employee_contract': 'a contract', 'employee_step': 'an onboarding step',
-  'hr_representative': 'an HR representative',
+  'hr_representative': 'an HR representative', 'ps_notice': 'a notice',
 };
 
 /// What each action did, before the record's name.

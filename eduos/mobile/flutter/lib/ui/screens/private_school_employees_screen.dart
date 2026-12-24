@@ -114,6 +114,91 @@ class EmployeeRecordsEntry extends StatelessWidget {
   }
 }
 
+/// HSP-10 reminders (db/397): your own in-app notices on a staff member's
+/// private-school Home, newest first, the same words as psNoticesCard() in the
+/// web app. A notice says only that something needs attention; Open Employee
+/// records goes to Staff records for a manager, else to My record. Hidden when
+/// there are none or the server refuses. Mark read is never queued offline.
+class PsNoticesEntry extends StatefulWidget {
+  const PsNoticesEntry({super.key, required this.role});
+
+  /// The person's role in this school (GET /api/private-school/me).
+  final String role;
+
+  @override
+  State<PsNoticesEntry> createState() => _PsNoticesEntryState();
+}
+
+class _PsNoticesEntryState extends State<PsNoticesEntry> {
+  static const _path = '/api/private-school/notices';
+  List<Json> _notices = const [];
+  bool _manager = false, _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started && widget.role != 'guardian') {
+      _started = true;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    final api = AppScope.read(context).api;
+    try {
+      final list = objs((await api.get(_path))['data']);
+      final manager = list.isNotEmpty && await _isManager(api, widget.role);
+      if (mounted) {
+        setState(() {
+          _notices = list;
+          _manager = manager;
+        });
+      }
+    } on ApiException {
+      if (mounted) setState(() => _notices = const []); // refused, missing or offline: no card
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.role == 'guardian' || _notices.isEmpty) return const SizedBox.shrink();
+    final api = AppScope.read(context).api;
+    return SectionCard(title: 'Notices', children: [
+      for (final n in _notices) ...[
+        Builder(builder: (context) {
+          final when = [fmtDate(n['createdAt']), fmtTime(date(n['createdAt']))].where((x) => x.isNotEmpty).join(' · ');
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.notifications_outlined),
+            title: Text(str(n['title'])),
+            subtitle: Text('${str(n['body'])}\n$when'),
+            trailing: n['readAt'] != null
+                ? const StatusChip('present', text: 'Read')
+                : TextButton(
+                    onPressed: () async {
+                      if (await _write(context, api.post('$_path/${_enc(n['id'])}/read'), (_) => 'Marked read.')) await _load();
+                    },
+                    child: Text('Mark read', semanticsLabel: 'Mark read: ${str(n['title'])}, $when'),
+                  ),
+          );
+        }),
+        if (str(n['refType']) == 'employee_credential')
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => _manager
+                  ? StaffRecordsScreen.open(context, admin: widget.role == 'school_admin')
+                  : MyRecordScreen.open(context, manager: false),
+              icon: const Icon(Icons.badge_outlined),
+              label: const Text('Open Employee records'),
+            ),
+          ),
+      ],
+    ]);
+  }
+}
+
 StatusChip _chip(Json c) {
   final status = str(c['status']), expires = _iso(c['expiresOn']), now = DateTime.now();
   if (status == 'submitted') return const StatusChip('submitted', text: 'Waiting for approval');

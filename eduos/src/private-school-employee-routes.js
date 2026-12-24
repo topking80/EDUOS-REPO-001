@@ -10,11 +10,13 @@
 //   POST /api/private-school/employees/:membershipId/contracts {kind, startsOn, endsOn?, signedOn?}   a manager
 //   POST /api/private-school/employees/:membershipId/steps {phase, step}                            a manager
 //   PUT  /api/private-school/employees/:membershipId/hr {on}                                        the school administrator
+//   GET  /api/private-school/notices                        your own in-app notices (db/397), newest first, at most 100
+//   POST /api/private-school/notices/:id/read               mark one of your own read
 //
 // Nothing is deleted. No pay, tax or immigration data, no document, no background-check result (only that one is on file).
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
-import { rows, one, validId, cleanText, keysOnly, HttpError } from "./role-app-util.js";
+import { rows, one, validId, cleanText, keysOnly, HttpError, sendError } from "./role-app-util.js";
 import { school, psAudit } from "./private-school-routes.js";
 import { isCalendarDate } from "./csv.js";
 
@@ -142,5 +144,19 @@ export function registerPrivateSchoolEmployeeRoutes(app) {
     if (!r) throw new HttpError(404, "not_found");
     await psAudit(c, req, req.body.on ? "name" : "remove", "hr_representative", id, null);
     return { membershipId: id, hrRepresentative: req.body.on };
+  }));
+
+  // HSP-10 reminders (db/397): row security returns only the notices addressed to this session's membership.
+  const N = "/api/private-school/notices";
+  const noticeOut = r => ({ id: r.id, title: r.title, body: r.body, refType: r.ref_type, refId: r.ref_id, createdAt: r.created_at, readAt: r.read_at });
+  app.get(N, requireSession, limiter, school(async c =>
+    (await rows(c, "SELECT id, title, body, ref_type, ref_id, created_at, read_at FROM ps_notices ORDER BY created_at DESC, id LIMIT 100")).map(noticeOut)));
+
+  const checkNotice = (req, res, next) => validId(req.params.id) && (req.body === undefined || keysOnly(req.body, [])) ? next() : sendError(res, next, new HttpError(400, "invalid_id"));
+  app.post(`${N}/:id/read`, requireSession, limiter, requireCsrf, checkNotice, school(async (c, req) => {
+    const r = await one(c, "UPDATE ps_notices SET read_at = coalesce(read_at, now()) WHERE id=$1 RETURNING id, title, body, ref_type, ref_id, created_at, read_at", [req.params.id]);
+    if (!r) throw new HttpError(404, "not_found");
+    await psAudit(c, req, "read", "ps_notice", r.id, null);
+    return noticeOut(r);
   }));
 }

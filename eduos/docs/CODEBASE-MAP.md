@@ -199,6 +199,10 @@ credentials, contracts and onboarding and offboarding steps for the school admin
 member's own record. In `public/app/app.js` (slice 2), `psEmployees()` adds the managers' Staff records card and every staff
 member's My record card to the private-school view; in the Flutter app (slice 3), `private_school_employees_screen.dart` adds
 the same Staff records and My record screens, reached from a staff member's private-school Home.
+`db/397_hsp10_private_school_notices.sql` adds the private school's in-app notices (`ps_notices`, each readable only by the
+membership it is addressed to, deleted after 90 days); `GET /api/private-school/notices` and `POST /api/private-school/notices/:id/read`
+are in `private-school-employee-routes.js`. The private-school Home shows them in a Notices card: `psNoticesCard()` in
+`public/app/app.js` and `PsNoticesEntry` in `private_school_employees_screen.dart`.
 Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
 `purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
 `321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a
@@ -232,6 +236,8 @@ Some work runs as jobs, not routes, started by `package.json` scripts: database 
 [load run](PERFORMANCE.md#load-many-sessions-at-once) (`test/integration/load.test.js`, skipped unless asked for), retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
 
+The API starts `src/ps-credential-reminders.js`, which sends those notices about private-school staff credentials that expire
+within 60 days or have expired (HSP-10, `PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS`).
 The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from
 `src/classroom-exchange-routes.js`. Migration 371 selects active recipients and records reminder delivery.
 

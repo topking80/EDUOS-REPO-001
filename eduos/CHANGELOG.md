@@ -18,6 +18,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- HSP-10 reminders, in the app only: when an approved private-school staff credential is 60 days or less from expiring, and again when it has expired, the person it belongs to and the school's administrators and HR representatives get a neutral notice (no kind, number or name) in a Notices card on the private-school Home, web and phone. Job `src/ps-credential-reminders.js` (`db/397`; `PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS`, default 3600, 0 turns it off); notices are deleted after 90 days. Tests: `private-school-notices.test.js`.
 - LRN-04 lets teachers save a reviewed Lesson Studio lesson as a curriculum draft for a course they manage. The draft keeps teacher answers and citations, lists what was left out, and opens in the existing web and Flutter review workflow. Saving does not publish or assign the lesson.
 
 - FIN-05 adds API support for partial purchase order deliveries, reversals with a reason and invoice match status. Payment controls are unchanged. Web and Flutter receiving screens remain.

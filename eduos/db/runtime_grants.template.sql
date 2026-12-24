@@ -1145,6 +1145,11 @@ GRANT SELECT, INSERT ON ps_employee_credentials, ps_employee_contracts, ps_emplo
 GRANT UPDATE (status, decided_by, decided_at) ON ps_employee_credentials TO eduos_app;
 REVOKE DELETE, TRUNCATE ON ps_employee_credentials, ps_employee_contracts, ps_employee_steps FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ps_employee_manager(), eduos_ps_employees() TO eduos_app;
+-- 397 (HSP-10 reminders): a person reads and marks read their own notices; only the job's definers write them or the stamps.
+GRANT SELECT ON ps_notices TO eduos_app;
+GRANT UPDATE (read_at) ON ps_notices TO eduos_app;
+REVOKE INSERT, DELETE, TRUNCATE ON ps_notices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_credential_reminders_due(timestamptz, integer), eduos_ps_credential_reminder_stage(uuid, text), eduos_ps_notices_expire() TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ps_contacts(uuid), eduos_ps_in_thread(uuid), eduos_ps_thread_open(uuid), eduos_ps_thread_opener(uuid), eduos_ps_thread_people(uuid) TO eduos_app;
 
 -- 168 (HSP-06 part 2): compliance profiles. Templates are published only by the platform (src/compliance-template.js).

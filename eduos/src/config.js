@@ -212,6 +212,8 @@ export const config = {
   missingChildIntervalSeconds: Number(process.env.MISSING_CHILD_INTERVAL_SECONDS ?? 60),
   // OPS-04: how often the API sends staff credential expiry reminders (0 = off, e.g. when cron runs it).
   credentialReminderIntervalSeconds: Number(process.env.CREDENTIAL_REMINDER_INTERVAL_SECONDS ?? 3600),
+  // HSP-10: the same for private-school staff credentials, as in-app notices (0 = off).
+  psCredentialReminderIntervalSeconds: Number(process.env.PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS ?? 3600),
   coxReminderIntervalSeconds: Number(process.env.COX_REMINDER_INTERVAL_SECONDS ?? 3600),
   contactCheckReminderIntervalSeconds: Number(process.env.CONTACT_CHECK_REMINDER_INTERVAL_SECONDS ?? 3600),
   photoMissingNoticeIntervalSeconds: Number(process.env.PHOTO_MISSING_NOTICE_INTERVAL_SECONDS ?? 21600),
@@ -433,6 +435,7 @@ intIn("COMMERCE_RECONCILE_INTERVAL_SECONDS", config.commerceReconcileIntervalSec
 intIn("COMMERCE_RECONCILE_STALE_SECONDS", config.commerceReconcileStaleSeconds, 10, 86400);
 intIn("MISSING_CHILD_INTERVAL_SECONDS", config.missingChildIntervalSeconds, 0, 3600);
 intIn("CREDENTIAL_REMINDER_INTERVAL_SECONDS", config.credentialReminderIntervalSeconds, 0, 86400);
+intIn("PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS", config.psCredentialReminderIntervalSeconds, 0, 86400);
 intIn("COX_REMINDER_INTERVAL_SECONDS", config.coxReminderIntervalSeconds, 0, 86400);
 intIn("CONTACT_CHECK_REMINDER_INTERVAL_SECONDS", config.contactCheckReminderIntervalSeconds, 0, 86400);
 intIn("PHOTO_MISSING_NOTICE_INTERVAL_SECONDS", config.photoMissingNoticeIntervalSeconds, 0, 86400);
