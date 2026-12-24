@@ -343,6 +343,14 @@ installs on a phone from `/app/`.
   write; only they, who see every school, can ask to move copies between two schools.
   On the phone, `mobile/flutter/lib/ui/screens/library_management_screens.dart` offers the same requests, borrowing
   rules and insights from Library desk and School day; catalogue import stays on the web.
+- **District safety leads (SAFE-06):** `safetyLeadsCard()` in `public/app/app.js` is the Safety leads card beside the
+  district alert controls on Safety, for the superintendent only: it lists the leads and the district's principals and
+  vice principals, names one (Name as lead) and removes one after a plain confirmation (`/api/district-alerts/leads`).
+  Not in Flutter.
+- **Today's releases (pick-up accountability):** `pickupReleasesCard()` is the Today's releases view on Pick-up for the
+  principal and a vice principal, who acts as the principal (their own school), and the superintendent (a school they
+  pick, read on Show): the day's totals and events from `GET /api/pickup/accountability`. It names learners and adults,
+  so it is read fresh, kept only in the card and never cached, notified or exported. Not in Flutter.
 - **State associations (ATH-14 slice 1):** a State associations card on Data links, for the superintendent and
   district IT only, lists pending and active associations with their vouch count, vouches (after a plain
   confirmation) through `/api/district/associations/:id/vouch` and proposes one with its first administrator. The

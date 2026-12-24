@@ -7961,9 +7961,41 @@ function districtAlertSendCard() {
       try { await api.post("/api/district-alerts", body); toast("District alert sent"); await checkSafety(); } catch (e) { toast(e?.status === 409 ? "That alert is already active." : "Couldn't send the alert."); }
     } }, "Send alert"));
 }
+// SAFE-06: the superintendent names principals and vice principals as district safety leads, who can then send and
+// clear district alerts (src/district-alert-routes.js). The server lists leads only to the superintendent, so only they get the card.
+async function safetyLeadsCard() {
+  if (state.me.role !== "superintendent") return null;
+  const card = h("section", { class: "card", "aria-label": "Safety leads" });
+  const ROLE = { principal: "Principal", vice_principal: "Vice principal" };
+  const draw = async () => {
+    const d = (await safe(api.get("/api/district-alerts/leads")))?.data;
+    if (!Array.isArray(d?.leads)) return card.replaceChildren(h("h2", {}, "Safety leads"), h("p", { role: "alert" }, "Couldn't load the safety leads. Try again later."));
+    const set = async (p, on) => {
+      try { await api.put(`/api/district-alerts/leads/${p.id}`, { on }); toast(on ? `${p.name} is now a safety lead.` : `${p.name} is no longer a safety lead.`); }
+      catch (e) { toast(e.body?.error === "not_eligible" ? "Only an active principal or vice principal can be a safety lead." : "Couldn't save. Try again."); }
+      await draw();
+    };
+    const leadIds = new Set(d.leads.map(l => l.userId)), seen = new Set();
+    // One person can be a principal at one school and a vice principal at another: list them once.
+    const others = (d.eligible || []).filter(p => !leadIds.has(p.id) && !seen.has(p.id) && seen.add(p.id));
+    card.replaceChildren(h("h2", {}, "Safety leads"),
+      h("p", { class: "small muted" }, "A safety lead can send and clear district alerts, as you can. Only a principal or vice principal can be one."),
+      d.leads.length ? h("ul", { class: "list" }, d.leads.map(l => h("li", { class: "row" },
+        h("div", { class: "grow" }, h("h3", {}, l.name), h("p", { class: "small muted" }, `Named ${fmtDay(l.namedAt)}`)),
+        h("button", { class: "btn small", type: "button", "aria-label": `Remove ${l.name} as a safety lead`, onclick: async () => {
+          if (await ask({ title: `Remove ${l.name} as a safety lead?`, text: "They can no longer send or clear district alerts.", confirm: "Remove", danger: true })) await set({ id: l.userId, name: l.name }, false);
+        } }, "Remove")))) : empty("No safety leads yet. Name a principal or vice principal below."),
+      h("h3", {}, "Principals and vice principals"),
+      others.length ? h("ul", { class: "list" }, others.map(p => h("li", { class: "row" },
+        h("span", { class: "grow" }, `${p.name} · ${ROLE[p.role] || p.role}`),
+        h("button", { class: "btn small", type: "button", "aria-label": `Name as lead: ${p.name}`, onclick: () => set(p, true) }, "Name as lead")))) : empty("No other principals or vice principals to name."));
+  };
+  await draw();
+  return card;
+}
 VIEWS.safety = async () => {
   const list = liveIncidents();
-  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
+  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), await safetyLeadsCard(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
   const role = state.me.role, out = [];
   for (const i of list) {
     out.push(sosBanner(i));
@@ -8550,8 +8582,9 @@ async function staffPickup() {
   const lead = ["principal", "superintendent"].includes(state.me.role);
   const view = lead ? (state.pickupView || "verify") : "verify";
   const out = [liveIncidents().length ? h("button", { class: "btn", type: "button", onclick: () => go("safety") }, "‹ Safety board") : null, h("h2", {}, "Pick-up")];
-  if (lead) out.push(seg([["verify", "Pick-up line"], ["admin", "Approvals"]], view, v => { state.pickupView = v; go("pickup", { push: false }); }));
+  if (lead) out.push(seg([["verify", "Pick-up line"], ["admin", "Approvals"], ["releases", "Today's releases"]], view, v => { state.pickupView = v; go("pickup", { push: false }); }));
   if (view === "admin") return out.concat(await pickupAdmin());
+  if (view === "releases") return out.concat(await pickupReleasesCard());
   if (state.me.role === "superintendent") return out.concat(h("p", { class: "notice" }, "Pick-up is verified by staff at each school."));
   const q = (await api.get("/api/pickup/queue")).data;
   const code = h("input", { id: "pass-code", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", inputmode: "text", maxlength: 16, placeholder: "e.g. 7KQ2M-X9PDA" });
@@ -8603,6 +8636,35 @@ function renderVerify(box, v, code) {
           catch (e) { toast(e.body?.error === "release_blocked" ? "Blocked. Do not release." : "Couldn't release."); }
         } }, "Release"),
         h("button", { class: "btn danger", type: "button", onclick: async () => { const reason = await ask({ title: "Refuse this release?", label: "Reason (e.g. ID didn't match)", confirm: "Refuse", danger: true }); if (reason) { await api.post("/api/pickup/deny", { code, reason }); toast("Refused and logged. The office was told."); go("pickup", { push: false }); } } }, "Refuse"))] : h("p", {}, "Nobody can be released with this pass.")));
+}
+// Release accountability (GET /api/pickup/accountability in src/pickup-routes.js): today's pick-ups at one school, read
+// only. A principal reads their own school; the superintendent picks one. It names children and adults, so it lives only
+// in this card: never in state, a cache, a notification or an export. Each read is audited, so the superintendent's
+// school is read on Show, not on every change of the picker.
+async function pickupReleasesCard() {
+  const sup = state.me.role === "superintendent";
+  const card = h("section", { class: "card", "aria-label": "Today's releases" }, h("h2", {}, "Today's releases"));
+  const body = h("div", { "aria-live": "polite" });
+  const EVENT = { released: "Released", verified: "Checked", denied: "Refused", blocked: "BLOCKED" };
+  const load = async schoolId => {
+    body.replaceChildren(h("p", { class: "small muted" }, "Loading…"));
+    let d;
+    try { d = (await api.get(`/api/pickup/accountability${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ""}`)).data; }
+    catch (e) { return body.replaceChildren(h("p", { role: "alert" }, e.status === 404 ? "That school wasn't found." : e.status === 403 ? "You can't see this school's releases." : "Couldn't load today's releases. Try again.")); }
+    const t = d.totals || {};
+    body.replaceChildren(h("p", { class: "small muted" }, `${d.school.name} · today`),
+      h("div", { class: "stats" }, stat(t.released, "released"), stat(t.learners_released, "learners released"), stat(t.verified, "passes checked"), stat(t.denied, "refused", true), stat(t.blocked, "blocked", true)),
+      d.events.length ? h("ol", { class: "timeline" }, d.events.map(e => h("li", {}, h("time", { datetime: e.at }, fmtTime(e.at)),
+        h("span", {}, `${EVENT[e.event] || e.event}: ${e.student_name}${e.adult_name ? ` → ${e.adult_name}${e.relationship ? ` (${e.relationship})` : ""}` : ""}${e.reason ? ` · ${REASON[e.reason] || e.reason}` : ""}${e.recorded_by ? ` · recorded by ${e.recorded_by}` : ""}`)))) : empty("No pick-ups yet today."),
+      d.events.length >= 100 ? h("p", { class: "small muted" }, "Showing the latest 100. The totals count the whole day.") : null);
+  };
+  if (!sup) { card.append(body); await load(null); return card; }
+  const schools = ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive");
+  if (!schools.length) { card.append(h("p", { role: "alert" }, "Couldn't load the district's schools. Try again later.")); return card; }
+  const pick = h("select", { id: "rel-school" }, schools.map(x => h("option", { value: x.id, selected: x.id === state.releasesSchool }, x.name)));
+  card.append(h("form", { onsubmit: async e => { e.preventDefault(); state.releasesSchool = pick.value; await load(pick.value); } },
+    h("label", { for: "rel-school" }, "School"), pick, h("button", { class: "btn", type: "submit" }, "Show releases")), body);
+  return card;
 }
 const REASON = { pass_expired: "Pass expired", pass_revoked: "Pass replaced or cancelled", adult_not_approved: "Adult not approved", safety_incident_live: "Paused: safety alert", do_not_release: "Do not release", guardian_link_ended: "Guardian's link to this learner has ended" };
 function pickupLearnerPicker(id, students) {
