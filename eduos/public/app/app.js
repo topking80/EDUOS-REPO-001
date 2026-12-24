@@ -7988,7 +7988,7 @@ async function safetyLeadsCard() {
       h("h3", {}, "Principals and vice principals"),
       others.length ? h("ul", { class: "list" }, others.map(p => h("li", { class: "row" },
         h("span", { class: "grow" }, `${p.name} · ${ROLE[p.role] || p.role}`),
-        h("button", { class: "btn small", type: "button", "aria-label": `Name ${p.name} as a safety lead`, onclick: () => set(p, true) }, "Name as lead")))) : empty("No other principals or vice principals to name."));
+        h("button", { class: "btn small", type: "button", "aria-label": `Name as lead: ${p.name}`, onclick: () => set(p, true) }, "Name as lead")))) : empty("No other principals or vice principals to name."));
   };
   await draw();
   return card;
