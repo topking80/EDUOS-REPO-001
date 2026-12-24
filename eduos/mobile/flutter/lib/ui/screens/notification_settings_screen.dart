@@ -20,7 +20,9 @@ const _bus = '/api/transport/arrival-alerts/preference';
 
 /// Roles that are assigned school operations work, or get its unassigned
 /// reminders: the command center's roles (src/unified-school-operations-routes.js).
-const schoolOperationsRoles = {'principal', 'vice_principal', 'superintendent', 'it_admin', 'maintenance', 'nurse', 'counselor', 'lunch_staff'};
+// Who can get a school operations reminder: the people work can be assigned to, and principals and vice principals, who get
+// unassigned work (src/school-operations-notification-routes.js). District roles are never sent one, so see no switches.
+const schoolOperationsRoles = {'principal', 'vice_principal', 'maintenance', 'nurse', 'counselor', 'lunch_staff'};
 
 final _e164 = RegExp(r'^\+[1-9]\d{7,14}$');
 final _codeShape = RegExp(r'^\d{4,10}$');

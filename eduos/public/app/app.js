@@ -14078,7 +14078,9 @@ async function reminderSettingsCard() {
 }
 // NTF-01: the person's own notification settings. Email and texts (texts need a phone verified by code), assigned school
 // operations reminders, and a parent's bus arrival notices. Turning email or texts on records consent at that moment (server).
-const OPS_REMINDER_ROLES = ["superintendent", "it_admin", "principal", "vice_principal", "maintenance", "nurse", "counselor", "lunch_staff"];
+// Who can get a school operations reminder: the people work can be assigned to, and principals and vice principals, who get
+// unassigned work (src/school-operations-notification-routes.js). District roles are never sent one, so see no switches.
+const OPS_REMINDER_ROLES = ["principal", "vice_principal", "maintenance", "nurse", "counselor", "lunch_staff"];
 const OPS_REMINDER_KEYS = [["in_app_enabled", "Reminders in EduOS"], ["due_soon_enabled", "A task is due within a day"], ["overdue_enabled", "A task is overdue"], ["escalation_enabled", "A task is escalated"]];
 const NTF_ERR = {
   phone_verification_unavailable: "Text messages aren't available in your district yet.",
