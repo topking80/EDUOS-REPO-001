@@ -1,6 +1,6 @@
 // A software passkey for tests (WATCH-01 slice 1b): makes the answers a
 // browser's navigator.credentials.create() and .get() return, with a real
-// P-256 or RSA key, so src/webauthn.js is checked against real signatures.
+// P-256, RSA or ML-DSA key, so src/webauthn.js is checked against real signatures.
 import crypto from "node:crypto";
 
 const b64 = buf => Buffer.from(buf).toString("base64url");
@@ -22,9 +22,10 @@ export function cbor(v) {
 }
 
 export function fakePasskey({ rpId, origin, kind = "ec" } = {}) {
-  const { privateKey, publicKey } = kind === "rsa" ? crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }) : crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const mlDsa = { "ml-dsa-65": -49, "ml-dsa-44": -48 }[kind];
+  const { privateKey, publicKey } = mlDsa ? crypto.generateKeyPairSync(kind) : kind === "rsa" ? crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }) : crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
   const jwk = publicKey.export({ format: "jwk" });
-  const cose = kind === "rsa"
+  const cose = mlDsa ? new Map([[1, 7], [3, mlDsa], [-1, Buffer.from(jwk.pub, "base64url")]]) : kind === "rsa"
     ? new Map([[1, 3], [3, -257], [-1, Buffer.from(jwk.n, "base64url")], [-2, Buffer.from(jwk.e, "base64url")]])
     : new Map([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, "base64url")], [-3, Buffer.from(jwk.y, "base64url")]]);
   const credentialId = crypto.randomBytes(32);
@@ -49,7 +50,7 @@ export function fakePasskey({ rpId, origin, kind = "ec" } = {}) {
       counter = count ?? counter + 1;
       const data = authData({ flags, count: counter, rp });
       const client = clientData("webauthn.get", challenge, o);
-      const signature = crypto.sign("sha256", Buffer.concat([data, sha256(client)]), kind === "rsa" ? privateKey : { key: privateKey, dsaEncoding: "der" });
+      const signature = crypto.sign(mlDsa ? null : "sha256", Buffer.concat([data, sha256(client)]), mlDsa || kind === "rsa" ? privateKey : { key: privateKey, dsaEncoding: "der" });
       return { id: b64(credentialId), rawId: b64(credentialId), type: "public-key",
         response: { clientDataJSON: b64(client), authenticatorData: b64(data), signature: b64(signature), ...(userHandle ? { userHandle } : {}) } };
     }

@@ -1,4 +1,5 @@
-// CLI approval boundary. Database owners remain privileged and can bypass CLI controls.
+// CLI approval boundary. SEC-09: approvals are signed offline with an ML-DSA-65 (quantum-safe) key;
+// `openssl genpkey -algorithm ML-DSA-65` (OpenSSL 3.5 or later) makes one. Database owners remain privileged and can bypass CLI controls.
 import {createHash,createPublicKey,verify} from "node:crypto";
 const sha=b=>createHash("sha256").update(b).digest("hex");
 const hex=/^[a-f0-9]{64}$/;
@@ -14,7 +15,7 @@ export function verifyImportApproval({approvalBytes,publicKey,databaseUrl,operat
   const payload=Buffer.from(envelope.payload,"base64");
   const signature=Buffer.from(envelope.signature,"base64");
   const key=createPublicKey(publicKey);
-  if(key.asymmetricKeyType!=="ed25519"||signature.length!==64||!verify(null,payload,key,signature))throw Error("Invalid import approval signature");
+  if(key.asymmetricKeyType!=="ml-dsa-65"||signature.length!==3309||!verify(null,payload,key,signature))throw Error("Invalid import approval signature");
   const p=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(payload));
   if(p.version!==1||p.purpose!=="eduos-nces-import"||p.operation!==operation||p.reportingYear!=="2024-2025"||p.sourceRelease!=="1a"||p.targetSha256!==targetFingerprint(databaseUrl)||p.inputSha256!==inputSha256||!hex.test(inputSha256)||p.directoryReleaseId!==directoryReleaseId)throw Error("Approval scope mismatch");
   if(!hex.test(p.validationSha256??"")||!hex.test(p.preflightSha256??"")||typeof p.changeId!=="string"||!p.changeId.trim())throw Error("Approval evidence references required");

@@ -1,6 +1,6 @@
 import {generateKeyPairSync,sign} from "node:crypto";
 import {targetFingerprint} from "../../scripts/nces-import-authorization.js";
-const {privateKey,publicKey}=generateKeyPairSync("ed25519");
+const {privateKey,publicKey}=generateKeyPairSync("ml-dsa-65");
 let sequence=0;
 export function testApproval(databaseUrl,operation,inputSha256,directoryReleaseId=null){
  const now=Date.now();
