@@ -349,6 +349,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         { id: "sp2", seq: 2, name: "Elm Ave", time: null, is_school: false, riders: [] }] }] } : null;
     }
   }
+  // A real server answers 404 for a bus eligibility path it has no answer for (not this account's, or TRN-06 not deployed), never an empty list.
+  if (pathname.startsWith("/api/transport/eligibility/")) return null;
   if (trn01) switch (pathname) {
     case "/api/substitute-coverage/shifts": return { data: ["s1", "s2"].map(schoolId => ({
       id: "shift-" + schoolId, schoolId, roleNeeded: "bus_driver", status: "assigned", shiftDate: "2026-12-22", shiftWindow: "full_day", substituteUserId: "u-driver"
