@@ -40,6 +40,10 @@ Every download, link and revocation is written to `audit_events`.
   (signature good, issuer no longer recognised).
 - Revocation is checked live: the verify page asks the issuing district whether
   the credential is still active.
+- The achievement, its type and its issue date are compared with the school's own
+  record (SEC-09), so a forged signature isn't enough (`record_mismatch`). The
+  name on the credential isn't compared: the holder chooses how it shows, and
+  the public endpoint doesn't handle the learner's name.
 
 ## Honest profile statement: this is a PARTIAL profile
 

@@ -195,6 +195,11 @@ and FIN-05's read-only accounts-payable aging report and CSV export (open vendor
 forced RLS to the caller's district and school).
 `private-school-finance-routes.js` reports tuition receivables by billing account for private-school finance
 and school administrators. Both aging reports share date checks, buckets and currency totals in `invoice-aging.js`.
+`private-school-employee-routes.js` and `db/329_hsp10_employee_records.sql` (HSP-10 slice 1) keep private-school employee
+credentials, contracts and onboarding and offboarding steps for the school administrator and HR representatives, and each staff
+member's own record. In `public/app/app.js` (slice 2), `psEmployees()` adds the managers' Staff records card and every staff
+member's My record card to the private-school view; in the Flutter app (slice 3), `private_school_employees_screen.dart` adds
+the same Staff records and My record screens, reached from a staff member's private-school Home.
 Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
 `purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
 `321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a
@@ -236,6 +241,9 @@ The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues com
 - **Substitute bus drivers (TRN-04).** `db/344_trn04_substitute_driver_handoff.sql` links an assigned coverage shift to a route. `src/transport-routes.js` serves the handoff, manifest and run endpoints.
 - **Bus eligibility (TRN-06 slice 1).** `db/386_trn06_eligibility_rules.sql` holds the district's rules and append-only decisions per learner and school year, behind definers; `src/transport-eligibility.js` checks the input and `src/transport-routes.js` serves `/api/transport/eligibility/*` and the warning or refusal at rider assignment.
 - **Bus eligibility home address (TRN-06 slice 2).** `db/388_trn06_home_addresses.sql` holds one closed home address per learner behind definers (the guardian, the school's principal or vice principal, the superintendent); `src/transport-eligibility.js` checks it and `src/transport-routes.js` serves `/api/transport/eligibility/students/:studentId/home-address`. A change of school or records deletion removes it; the records export leaves it out.
+- **Bus eligibility requests (TRN-06 slice 3).** `db/389_trn06_requests.sql` holds append-only guardian requests, second looks and the superintendent's answers behind definers; the request saves its address through slice 2's record and is answered by slice 1's decisions. `src/transport-eligibility.js` checks the input and words the answer; `src/transport-routes.js` serves `/api/transport/eligibility/students/:studentId/requests`, `/api/transport/eligibility/requests` and `/api/transport/eligibility/second-looks` and sends the neutral notices.
+- **Bus eligibility screens (TRN-06 slice 4).** In `public/app/app.js`, `busEligibilityPanel()` is the Transport eligibility card in the principal's and superintendent's Transport view (rules, waiting requests, second looks for the superintendent, the riding without current eligibility list, and one learner's decisions, home address, paper request and rider assignment through the TRN-03 routes); `familyBusCard()` adds each child's "Ask for the bus" and answer to the family's Arrival view.
+- **Bus eligibility on the phone (TRN-06 slice 5).** `mobile/flutter/lib/ui/screens/bus_eligibility_screens.dart`: `FamilyBusCard` adds each child's "Ask for the bus", answer and second look to the family's Arrival tab (`arrival_screen.dart`); `BusEligibilityEntry` in the Transport tab (`operations_screen.dart`) opens the principal's, vice principal's and superintendent's read-only view (requests waiting, riding without current eligibility, a learner's decisions).
 
 The database itself enforces who sees which rows, so a bug in a route can't leak another district's data.
 The migrations in `db/` run in number order, from `001_initial.sql` upward.
@@ -275,6 +283,12 @@ installs on a phone from `/app/`.
   messages.
 - **Styles:** `app.css` plus the design tokens in `eduos-tokens.css` and `eduos-visual-system.css`, following
   `DESIGN.md`.
+- **Notification settings (NTF-01):** on `VIEWS.me` (Account), `notificationsCard` turns a person's own email and
+  text messages on or off (`/api/me/notification-preferences`; texts need a phone verified by a texted code,
+  `/api/me/phone-verification/start` and `/check`), shows the roles that get assigned school operations work their
+  four in-app reminder switches, and shows parents the bus arrival notice switch. Homeschool and private-school
+  sessions don't show it.
+  On the phone, `mobile/flutter/lib/ui/screens/notification_settings_screen.dart` does the same from Account.
 - **Course groups and versions (LRN-06 slice 2):** on `VIEWS.course`, `courseGroupsCard` lets the course's teacher make,
   rename and archive groups and place enrolled learners by hand (principals and co-teachers read them), and
   `newAssignmentCard` makes classwork or a quiz through `POST /api/learning/assignments`; a draft gets a Publish
@@ -305,6 +319,31 @@ installs on a phone from `/app/`.
   `/api/finance/controls/:id/decision|execution|reconciliation`; the invoice read carries `approvedBy` and
   `executedBy`, so the recorder sees no approve and the recorder or approver no reconcile. These only record in
   EduOS: nothing here pays a vendor, moves money or calls a payment provider.
+- **Homeschool and private-school Activity (AUD-01):** `activityCard()` in `public/app/app.js` is the Activity card in
+  the homeschool family view (`renderHomeschool`) and the private-school view (`renderPrivateSchool`). It reads
+  `GET /api/homeschool/audit` or `GET /api/private-school/audit` (the latest 200 entries, newest first; row security
+  gives a family owner or a school administrator every entry and anyone else their own) and shows each in plain words
+  with its time, and a typed reason only where the entry is one, never ids or key=value details. A refused read hides the card.
+  On the phone, `ActivityEntry` in `mobile/flutter/lib/ui/screens/environment_screens.dart` shows the latest three on
+  each environment's Home, with See all activity for the rest.
+- **Supply requests (OPS-08):** `supplyRequestsCard()` in `public/app/app.js` is the Supply requests card on
+  Staffing (the Library desk for a librarian, My teams for a coach). Requesters ask for an item and quantity and
+  cancel a waiting request; the principal, a vice principal the principal gave the right to, and the superintendent
+  approve, decline with a note, mark fulfilled and link an approved request to their own waiting purchase request
+  (`/api/school-supplies/*`). Only the principal gives or takes back a vice principal's right and sets the school's
+  supply report minimum. Nobody is offered a decision on their own request. On the phone,
+  `mobile/flutter/lib/ui/screens/school_supplies_screen.dart` does the same from Staffing, Library desk and My teams;
+  delegations and the report minimum stay on the web.
+- **Library management (LIB-01):** cards on the Library tab, beside the desk, hold, reading-log and digital-resource
+  cards. The superintendent, IT admin and principal import a CSV catalogue (read and previewed in the browser; only
+  known columns are sent to `/api/library/catalogues/import`) and approve, decline, mark on the way, done or cancel
+  library requests (`/api/library/requests`). A teacher asks for books and follows their own requests from a Library
+  requests card on Staffing. Those three managers and the librarian set the school's borrowing rules
+  (`/api/library/policy`; the desk's checkout starts from its loan length) and read library insights and suggestions
+  (`/api/library/intelligence/*`), which only suggest: nothing moves stock. District roles choose a school for each
+  write; only they, who see every school, can ask to move copies between two schools.
+  On the phone, `mobile/flutter/lib/ui/screens/library_management_screens.dart` offers the same requests, borrowing
+  rules and insights from Library desk and School day; catalogue import stays on the web.
 - **State associations (ATH-14 slice 1):** a State associations card on Data links, for the superintendent and
   district IT only, lists pending and active associations with their vouch count, vouches (after a plain
   confirmation) through `/api/district/associations/:id/vouch` and proposes one with its first administrator. The
@@ -489,7 +528,7 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 | Check | Where | What it proves |
 | --- | --- | --- |
 | unit | `eduos/test/*.test.js` | Server logic, route inventory, limiter order, migration grants |
-| integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL |
+| integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL; CI runs the same test files across four parallel shards and keeps one aggregate required check |
 | e2e | `dev/browser-smoke.mjs`, `scripts/smoke.sh` | The whole stack in Docker, each role's screens in headless Chrome, accessibility (axe) and the security policy |
 | flutter-mobile | `mobile/flutter/test/`, `mobile/flutter/tool/` | `flutter analyze`, `flutter test`, that the app connects with quantum-safe key exchange, and the Android build |
 | edge, roku-channel | `edge-platform/`, `clients/roku/` | The school device OS (enrollment, update agents, container images) and the Roku channel |
@@ -523,7 +562,7 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/SRV-01-CODING-SERVER-DESIGN.md` | Approved design (with `SRV-01-BUILD-PLAN.md`) for the EdOS coding server installer |
 | `eduos/docs/SRV-02-MERGE-HELPER-DESIGN.md` | Proposed instructions for Dot to move pull requests to merge, with Claude and Codex as help; not switched on |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
-| `skills/` | Ten optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review |
+| `skills/` | Twelve optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification |
 | `docs/` (top level) | Federation architecture, the Time Capsule roadmap and its threat model |
 
 Many files in `eduos/docs/` are feature write-ups and release notes kept as history. The `RELEASE-*`,

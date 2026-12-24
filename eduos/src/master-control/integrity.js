@@ -27,7 +27,7 @@ export async function verifyIntegrity(db, { configuredKey = null } = {}) {
     const fp = b.bundle?.signature?.keyFingerprint, key = keyOf.get(fp);
     if (key) {
       // SEC-09: bundles issued before the ML-DSA-65 key have one signature; once a district's chain has two, it keeps two.
-      const v = verifyBundle(b.bundle, hasPq(b) || hasPq(prev) ? key : { ...key, pq: null });
+      const v = verifyBundle(b.bundle, hasPq(b) || hasPq(prev) ? key : { ...key, pq: null }, b.issued_at);
       if (!v.ok) problems.push({ ...where, problem: v.reason });
       else if (v.sha256 !== b.sha256) problems.push({ ...where, problem: "sha256_mismatch" });
     } else {

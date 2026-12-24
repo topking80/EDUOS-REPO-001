@@ -156,4 +156,17 @@ describe("HD-04 support queue", { skip, concurrency: false }, () => {
     assert.equal((await as("p1")("GET", "/api/support/queue?status=nope")).status, 400);
     assert.equal((await act("supt1", await make("supt1"), { escalate: true })).status, 403, "nothing above the district");
   });
+
+  it("HD-05: metrics count unanswered requests across districts, with no tenant detail", async () => {
+    await make("t1");
+    const fresh = (await admin.query("SELECT count(*)::int AS n FROM support_requests WHERE status='new'")).rows[0].n;
+    await admin.query("SET session_replication_role = replica");
+    await admin.query("UPDATE support_requests SET created_at = now() - interval '3 days' WHERE id=(SELECT id FROM support_requests WHERE status='new' LIMIT 1)");
+    await admin.query("SET session_replication_role = DEFAULT");
+    const rows = (await appDb.query("SELECT * FROM eduos_support_backlog()")).rows;
+    assert.deepEqual(rows.map(r => [r.queue, r.state, Number(r.jobs)]), [["support", "ready", fresh]]);
+    assert.ok(rows[0].oldest_seconds > 2 * 86400);
+    assert.deepEqual(Object.keys(rows[0]), ["queue", "state", "jobs", "oldest_seconds"]);
+    assert.equal((await appDb.query("SELECT count(*)::int AS n FROM support_requests")).rows[0].n, 0, "the role itself still sees no rows without a tenant");
+  });
 });

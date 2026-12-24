@@ -16,7 +16,7 @@ import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, HttpError } from "./role-app-util.js";
 import { wrap, created, need } from "./route-helpers.js";
 import { wallet } from "./wallet/config.js";
-import { deriveIssuerSeed, keyPairFromSeed, buildOpenBadge, signOpenBadge, verifyDataIntegrity, minimalView, credentialUuid } from "./wallet/vc.js";
+import { deriveIssuerSeed, keyPairFromSeed, buildOpenBadge, signOpenBadge, verifyDataIntegrity, minimalView, credentialUuid, matchesRecord } from "./wallet/vc.js";
 
 const ANON_USER = "00000000-0000-0000-0000-000000000000";
 const NAME_MODES = ["initials", "full", "none"];
@@ -139,7 +139,8 @@ export function registerWalletRoutes(app) {
         status = await withTenantTransaction({ districtId, userId: ANON_USER, role: "anonymous" }, async client =>
           (await client.query(`SELECT eduos_wallet_credential_status($1) AS j`, [id])).rows[0]?.j);
       }
-      const proof = checkProof(vc, status?.schoolId ? districtId : null, status?.schoolId || null);
+      let proof = checkProof(vc, status?.schoolId ? districtId : null, status?.schoolId || null);
+      if (proof.ok && status?.schoolId && !matchesRecord(vc, status)) proof = { ok: false, reason: "record_mismatch" };
       const result = !proof.ok ? "invalid" : status?.status === "revoked" ? "revoked" : status?.status === "active" ? "valid" : "signature_only";
       res.json({ data: { result, reason: proof.reason || null, view: minimalView(vc), school: status?.school || null, profile: PROFILE_NOTE } });
     } catch (e) { next(e); }

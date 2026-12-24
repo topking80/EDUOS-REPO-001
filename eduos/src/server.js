@@ -304,7 +304,7 @@ app.get("/health", async (_req,res)=> {
   catch { res.status(503).json({status:"unavailable"}); }
 });
 app.get("/metrics",metricsHandler({token:config.metricsToken,version:APP_VERSION,poolStats:()=>pool.stats(),
-  backlog:cachedBacklog(async()=>(await pool.query("SELECT queue,state,jobs,oldest_seconds FROM eduos_queue_backlog()")).rows),
+  backlog:cachedBacklog(async()=>(await pool.query("SELECT queue,state,jobs,oldest_seconds FROM eduos_queue_backlog() UNION ALL SELECT queue,state,jobs,oldest_seconds FROM eduos_support_backlog()")).rows),
   extra:federationMetrics((sql,params)=>pool.query(sql,params))}));
 app.get("/auth/login",loginLimiter,beginLogin);
 app.get("/auth/callback",loginLimiter,completeLogin);
@@ -1855,7 +1855,7 @@ const EXPORT_SHAPED=new Set(["attendance_events","assignment_submissions","stude
   "student_user_links","transport_rider_assignments","transport_checkins","christie_sessions","christie_turns","student_skill_mastery",
   "comms_threads","safety_rollcall_entries","pickup_adults","pickup_restrictions","pickup_early_dismissals","pickup_events","course_enrollments",
   "quiz_attempts","student_accommodations","mastery_evidence","standard_mastery","course_final_grades","credentials","edal_entries",
-  "reunification_records","transport_handoffs","transport_eligibility_decisions"]);
+  "reunification_records","transport_handoffs","transport_eligibility_decisions","transport_eligibility_requests","transport_eligibility_second_looks"]);
 // The district learner export skips private-school invoice lines, the billing
 // rows with a learner ID. It also skips clinical records, confidential counselor
 // notes, audit logs, redaction tokens, and staff continuing education completions.
@@ -1935,6 +1935,9 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
           FROM transport_handoffs WHERE student_id=$1 ORDER BY boarded_at`),
         // TRN-06 (db/386): bus eligibility decisions as school year, outcome and basis only (requirements section 9).
         transportEligibility:await q(`SELECT school_year,outcome,basis FROM eduos_trn_elig_history($1) ORDER BY decided_at,id`),
+        // TRN-06 (db/389): bus requests and second looks as school year, program and dates; no note or address.
+        transportBusRequests:await q(`SELECT school_year,program,entered_by_school,requested_at FROM eduos_trn_req_list($1) ORDER BY requested_at,id`),
+        transportSecondLooks:await q(`SELECT school_year,asked_at,answer_decision_id IS NOT NULL AS answered FROM eduos_trn_second_look_list($1) ORDER BY asked_at,id`),
         // 32.6.0: learning core (courses, quizzes, mastery evidence, final grades, credentials, EDAL records about the learner).
         courseEnrollments:await q(`SELECT e.course_id,c.title,e.status,e.enrolled_at FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1 ORDER BY e.enrolled_at`),
         quizAttempts:await q(`SELECT q.id,a.title,${workVersionSql("q")},q.attempt_no,q.status,q.started_at,q.submitted_at,q.late,q.total_points,q.possible_points,coalesce((SELECT json_agg(json_build_object('item',r.item_id,'response',r.response,'auto',r.auto_points,'teacher',r.teacher_points,'comment',r.teacher_comment)) FROM quiz_responses r WHERE r.attempt_id=q.id),'[]'::json) AS responses FROM quiz_attempts q JOIN assignments a ON a.id=q.assignment_id LEFT JOIN assignment_versions v ON v.id=q.assignment_version_id WHERE q.student_id=$1 ORDER BY q.started_at`),

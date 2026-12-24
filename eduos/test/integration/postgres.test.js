@@ -108,6 +108,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "ho_rtp_holds", "ho_rtp_steps", "ho_rtp_notes", // ATH-07D: return-to-play holds, definer-only.
       "transport_eligibility_rules", "transport_eligibility_decisions", // TRN-06 slice 1 (db/386): bus eligibility, definer-only.
       "transport_home_addresses", // TRN-06 slice 2 (db/388): the home address, a closed record, definer-only.
+      "transport_eligibility_requests", "transport_eligibility_second_looks", "transport_eligibility_second_look_answers", // TRN-06 slice 3 (db/389): requests and second looks, definer-only.
       "ho_settings", "ho_visits", "ho_visit_versions", "ho_read_log",
       // HO-02 (migration 193): care plans, definer-only like visits.
       "ho_care_plans", "ho_care_plan_versions",

@@ -23,7 +23,7 @@ import { queuedAt, idempotencyKey, claimReplay } from "./offline-replay.js";
 import { groupTransportEvents } from "./transport-rider-events.js";
 import { normalizeVehicleInspection } from "./transport-inspections.js";
 import { crewOr } from "./dismissal-crew-routes.js";
-import { normalizeEligibilityRules, normalizeEligibilityDecision, normalizeHomeAddress } from "./transport-eligibility.js";
+import { normalizeEligibilityRules, normalizeEligibilityDecision, normalizeHomeAddress, normalizeBusRequest, normalizeSecondLook, answerWords } from "./transport-eligibility.js";
 
 const EVENTS = ["boarded", "alighted", "not_riding"];
 
@@ -823,6 +823,10 @@ export function registerTransportRoutes(app) {
   const eligibilityLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `trn-elig:${req.actor.userId}` });
   const eligibilityRoles = (...roles) => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(404).json({ error: "not_found" });
   const RULE_REFUSALS = new Set(["invalid_school_year", "basis_not_listed", "courtesy_not_allowed", "no_limit_for_grade", "distance_within_limit"]);
+  // TRN-06 slice 3: notices say only that something changed; the answer stays in EduOS.
+  const requestUpdateNotice = (client, req, studentId, n) => n?.notify?.length ? enqueueNotifications(client, { districtId: req.actor.districtId,
+    schoolId: n.school_id, recipients: n.notify, kind: "transport", title: `There's an update on your bus request for ${n.first_name}. Open EduOS to see it.`,
+    body: null, refType: "transport_eligibility", refId: studentId }) : 0;
   const decisionOut = d => ({ id: d.id, schoolId: d.school_id, schoolYear: d.school_year, outcome: d.outcome, basis: d.basis, name: d.basis_name,
     distanceMiles: d.distance_miles === null ? null : Number(d.distance_miles), decidedBy: d.decided_by, decidedAt: d.decided_at });
 
@@ -879,6 +883,8 @@ export function registerTransportRoutes(app) {
         const row = await one(client, "SELECT eduos_trn_elig_decide($1,$2,$3,$4,$5,$6) AS id", [studentId, d.schoolYear, d.outcome, d.basis, d.name, d.distanceMiles]);
         if (!row?.id) throw new HttpError(404, "student_not_found");
         await audit(client, req, "create", "transport_eligibility_decision", row.id, `student=${studentId};year=${d.schoolYear}`);
+        // TRN-06 slice 3 (db/389): a decision answers the family's request for that year; they get a neutral notice.
+        await requestUpdateNotice(client, req, studentId, await one(client, "SELECT * FROM eduos_trn_req_notice($1)", [row.id]));
         return { id: row.id, ...d };
       });
       res.status(201).json({ data });
@@ -952,5 +958,145 @@ export function registerTransportRoutes(app) {
       if (e?.code === "23514") return res.status(400).json({ error: "invalid_address" }); // db/388's CHECKs, the same rules
       sendError(res, next, e);
     }
+  });
+
+  // ---- TRN-06 slice 3: guardian requests and the one second look (db/389) ----
+  // The guardian (linked, no custody restriction) asks per child and school year with the home address (saved
+  // through slice 2's closed record), the program if one applies and a note; the school's principal or vice
+  // principal, or the superintendent, may enter a paper request. The manager's decision (slice 1's route) answers
+  // it. The guardian asks one second look at a "not eligible" decision; the superintendent decides it. Nothing
+  // here adds or removes a rider. Everyone else gets 404. Audit rows carry IDs, the year and counts only.
+  const REQUEST_REFUSALS = new Set(["invalid_school_year", "program_not_listed", "not_eligible_only", "decision_replaced", "answer_stands",
+    "basis_not_listed", "courtesy_not_allowed", "no_limit_for_grade", "distance_within_limit"]);
+  const CONFLICTS = new Set(["request_open", "second_look_answered"]);
+  const refusal = (res, next, e) => {
+    if (e?.code === "22023" && CONFLICTS.has(e.message)) return res.status(409).json({ error: e.message });
+    if (e?.code === "22023" && REQUEST_REFUSALS.has(e.message)) return res.status(422).json({ error: e.message });
+    sendError(res, next, e);
+  };
+  const answerOut = (a, decisionId, schoolYear) => a.outcome == null ? null : { decisionId, outcome: a.outcome, basis: a.basis,
+    name: a.basis_name, distanceMiles: a.distance_miles === null ? null : Number(a.distance_miles), decidedAt: a.decided_at,
+    words: answerWords({ outcome: a.outcome, basis: a.basis, name: a.basis_name, limitMiles: a.limit_miles, schoolYear }) };
+
+  app.get("/api/transport/eligibility/students/:studentId/requests", requireSession, eligibilityLimiter, eligibilityRoles("parent", "principal", "superintendent"), async (req, res, next) => {
+    const studentId = req.params.studentId;
+    if (!validId(studentId)) return res.status(400).json({ error: "invalid_student_id" });
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        // The same access as the address (db/388); the lists below give an outsider no rows either.
+        if (!(await one(client, "SELECT eduos_trn_req_can($1) AS ok", [studentId]))?.ok) throw new HttpError(404, "student_not_found");
+        const requests = (await rows(client, "SELECT * FROM eduos_trn_req_list($1)", [studentId])).map(r => {
+          const answer = answerOut(r, r.decision_id, r.school_year);
+          return { id: r.id, schoolYear: r.school_year, program: r.program, note: r.note, enteredBySchool: r.entered_by_school, requestedAt: r.requested_at,
+            status: answer ? "answered" : "received", words: answer ? answer.words : "Received", answer, secondLookAllowed: r.second_look_allowed };
+        });
+        const secondLooks = (await rows(client, "SELECT * FROM eduos_trn_second_look_list($1)", [studentId])).map(x => {
+          const answer = answerOut(x, x.answer_decision_id, x.school_year);
+          return { id: x.id, decisionId: x.decision_id, schoolYear: x.school_year, note: x.note, askedAt: x.asked_at,
+            status: answer ? "answered" : "received", words: answer ? answer.words : "Received", answer };
+        });
+        await audit(client, req, "read", "transport_eligibility_requests", studentId, `requests=${requests.length};second_looks=${secondLooks.length}`);
+        return { studentId, requests, secondLooks };
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/transport/eligibility/students/:studentId/requests", requireSession, eligibilityLimiter, requireCsrf, eligibilityRoles("parent", "principal", "superintendent"), async (req, res, next) => {
+    const studentId = req.params.studentId;
+    if (!validId(studentId)) return res.status(400).json({ error: "invalid_student_id" });
+    const r = normalizeBusRequest(req.body);
+    if (r.error) return res.status(400).json({ error: r.error });
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const a = r.address;
+        const row = await one(client, "SELECT * FROM eduos_trn_req_file($1,$2,$3,$4,$5,$6,$7,$8)", [studentId, r.schoolYear, r.program, r.note, a.street, a.unit, a.city, a.postalCode]);
+        if (!row) throw new HttpError(404, "student_not_found");
+        await audit(client, req, "create", "transport_eligibility_request", row.id, `student=${studentId};year=${r.schoolYear}`);
+        await audit(client, req, row.replaced ? "update" : "create", "transport_home_address", studentId, `replaced=${row.replaced}`);
+        if (row.notify.length) await enqueueNotifications(client, { districtId: req.actor.districtId, schoolId: row.school_id,
+          recipients: row.notify, kind: "transport", title: "A new bus request is waiting.", body: null, refType: "transport_eligibility", refId: studentId });
+        return { id: row.id, studentId, schoolYear: r.schoolYear, program: r.program, note: r.note, status: "received", words: "Received" };
+      });
+      res.status(201).json({ data });
+    } catch (e) {
+      if (e?.code === "23514") return res.status(400).json({ error: "invalid_request" }); // db/388's and db/389's CHECKs, the same rules
+      refusal(res, next, e);
+    }
+  });
+
+  // Waiting requests: a principal's own school; the superintendent's district, or one school with ?schoolId=.
+  app.get("/api/transport/eligibility/requests", requireSession, eligibilityLimiter, eligibilityRoles("principal", "superintendent"), async (req, res, next) => {
+    const a = req.actor, asked = req.query.schoolId;
+    if (asked !== undefined && !validId(asked)) return res.status(400).json({ error: "invalid_school_id" });
+    if (a.role === "principal" && asked !== undefined && asked !== a.schoolId) return res.status(404).json({ error: "not_found" });
+    const schoolId = a.role === "principal" ? a.schoolId : asked ?? null;
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const data = await withTenantTransaction(a, async client => {
+        const list = await rows(client, `SELECT id, student_id AS "studentId", display_name AS name, grade_level AS grade, school_id AS "schoolId",
+            school_year AS "schoolYear", program, note, entered_by_school AS "enteredBySchool", requested_at AS "requestedAt" FROM eduos_trn_req_open($1)`, [schoolId]);
+        await audit(client, req, "read", "transport_eligibility_requests_waiting", schoolId, `count=${list.length}`);
+        return { schoolId, requests: list.map(x => ({ ...x, status: "received" })) };
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/transport/eligibility/students/:studentId/decisions/:decisionId/second-look", requireSession, eligibilityLimiter, requireCsrf, eligibilityRoles("parent"), async (req, res, next) => {
+    const { studentId, decisionId } = req.params;
+    if (!validId(studentId) || !validId(decisionId)) return res.status(400).json({ error: "invalid_id" });
+    const text = normalizeSecondLook(req.body);
+    if (!text) return res.status(400).json({ error: "invalid_note" });
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const row = await one(client, "SELECT * FROM eduos_trn_second_look_ask($1,$2,$3)", [studentId, decisionId, text]);
+        if (!row) throw new HttpError(404, "decision_not_found");
+        await audit(client, req, "create", "transport_eligibility_second_look", row.id, `student=${studentId};decision=${decisionId}`);
+        if (row.notify.length) await enqueueNotifications(client, { districtId: req.actor.districtId, schoolId: null, recipients: row.notify, kind: "transport",
+          title: "A bus decision is waiting for a second look.", body: null, refType: "transport_eligibility", refId: studentId });
+        return { id: row.id, studentId, decisionId, status: "received", words: "Received" };
+      });
+      res.status(201).json({ data });
+    } catch (e) {
+      if (e?.code === "23505") return res.status(409).json({ error: "second_look_taken" }); // one per decision
+      if (e?.code === "23514") return res.status(400).json({ error: "invalid_note" });
+      refusal(res, next, e);
+    }
+  });
+
+  app.get("/api/transport/eligibility/second-looks", requireSession, eligibilityLimiter, eligibilityRoles("superintendent"), async (req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const list = await rows(client, `SELECT id, student_id AS "studentId", display_name AS name, grade_level AS grade, school_id AS "schoolId",
+            school_name AS "schoolName", decision_id AS "decisionId", school_year AS "schoolYear", distance_miles AS "distanceMiles", note, asked_at AS "askedAt"
+            FROM eduos_trn_second_look_open()`);
+        await audit(client, req, "read", "transport_eligibility_second_looks_waiting", null, `count=${list.length}`);
+        return { secondLooks: list.map(x => ({ ...x, distanceMiles: x.distanceMiles === null ? null : Number(x.distanceMiles) })) };
+      });
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  // The superintendent's answer is a new decision for the same school year (slice 1's checks); it stands.
+  app.post("/api/transport/eligibility/second-looks/:secondLookId/answer", requireSession, eligibilityLimiter, requireCsrf, eligibilityRoles("superintendent"), async (req, res, next) => {
+    const id = req.params.secondLookId;
+    if (!validId(id)) return res.status(400).json({ error: "invalid_id" });
+    const d = normalizeEligibilityDecision(req.body);
+    if (d.error) return res.status(400).json({ error: d.error });
+    try {
+      const data = await withTenantTransaction(req.actor, async client => {
+        const row = await one(client, "SELECT * FROM eduos_trn_second_look_answer($1,$2,$3,$4,$5,$6)", [id, d.schoolYear, d.outcome, d.basis, d.name, d.distanceMiles]);
+        if (!row) throw new HttpError(404, "second_look_not_found");
+        await audit(client, req, "create", "transport_eligibility_decision", row.decision_id, `student=${row.student_id};year=${d.schoolYear}`);
+        await audit(client, req, "create", "transport_eligibility_second_look_answer", id, `decision=${row.decision_id}`);
+        await requestUpdateNotice(client, req, row.student_id, row);
+        return { secondLookId: id, decisionId: row.decision_id, ...d };
+      });
+      res.status(201).json({ data });
+    } catch (e) { refusal(res, next, e); }
   });
 }

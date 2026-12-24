@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_controller.dart';
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
+import '../../core/auth_service.dart' show SignInException;
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
@@ -42,6 +44,8 @@ class FamilyFormsScreen extends StatelessWidget {
       load: () async => Future.wait([
         data('/api/my/permission-slips'),
         if (parent) ...[
+          _trips(data),
+          _programs(data),
           data('/api/my/club-approvals'),
           data('/api/family/sports-sharing'),
           data('/api/family/association-consents'),
@@ -61,14 +65,17 @@ class FamilyFormsScreen extends StatelessWidget {
               // Keyed on the text's hash too: changed words always start a fresh, unticked form.
               _Slip(key: ValueKey('${str(s['id'])}/${str(s['studentId'])}/${str(s['bodySha256'])}'), slip: s, canSign: parent, onChanged: reload),
             if (parent) ...[
-              _ClubApprovals(rows: objs(d[1]), onChanged: reload),
-              _SportsSharing(kids: objs(d[2]), association: d[3] is Map ? obj(d[3]) : null, onChanged: reload),
-              if (d[4] is Map) _Wellbeing(data: obj(d[4]), onChanged: reload),
-              for (final x in objs(d[5]))
+              // OPS-11: trips to answer and before/after-school places.
+              for (final t in objs(d[1])) _Trip(trip: t, onChanged: reload),
+              _Programs(programs: objs(d[2]), onChanged: reload),
+              _ClubApprovals(rows: objs(d[3]), onChanged: reload),
+              _SportsSharing(kids: objs(d[4]), association: d[5] is Map ? obj(d[5]) : null, onChanged: reload),
+              if (d[6] is Map) _Wellbeing(data: obj(d[6]), onChanged: reload),
+              for (final x in objs(d[7]))
                 // Keyed on the statement's hash: a new version always starts a fresh, unticked form.
                 _SportsSlip(key: ValueKey('ss/${str(x['id'])}/${str(x['studentId'])}/${str(x['statementSha256'])}'), slip: x, onChanged: reload),
               // ATH-07 slice 5: each athlete's physical status and, while a hold is open, the plain step list.
-              for (final k in objs(d[2]).where((k) => k['teams'] is List && (k['teams'] as List).isNotEmpty))
+              for (final k in objs(d[4]).where((k) => k['teams'] is List && (k['teams'] as List).isNotEmpty))
                 SportsClearanceCard(key: ValueKey('sc/${str(k['studentId'])}'), studentId: str(k['studentId']), name: str(k['name'])),
             ],
           ]),
@@ -117,7 +124,10 @@ class _SlipState extends State<_Slip> {
     }
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).api.post('/api/permission-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+      final app = AppScope.read(context);
+      final proof = await _proof(context, app, 'permission_slip', {'slipId': str(s['id']), 'studentId': str(s['studentId']), 'decision': decision});
+      await app.api.post('/api/permission-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+        'verificationId': proof,
         'studentId': str(s['studentId']),
         'decision': decision,
         'signedName': _name.text.trim(),
@@ -127,6 +137,8 @@ class _SlipState extends State<_Slip> {
       if (!mounted) return;
       toast(context, decision == 'granted' ? 'Permission given.' : 'Declined.');
       await widget.onChanged();
+    } on _NotSigned {
+      // Already told.
     } on ApiException catch (e) {
       if (!mounted) return;
       toast(context, slipError(e));
@@ -174,12 +186,140 @@ class _SlipState extends State<_Slip> {
   }
 }
 
+typedef _Data = Future<Object?> Function(String path);
+
+/// OPS-11: one row per upcoming approved trip and child, with the child's answer.
+Future<List<Json>> _trips(_Data data) async {
+  final today = DateTime.now().toIso8601String().substring(0, 10);
+  final trips = objs(await data('/api/field-trips')).where((t) => str(t['status']) == 'approved' && str(t['trip_date']).compareTo(today) >= 0);
+  // shortcut: one request per trip; add a family list route if schools run dozens.
+  final rows = await Future.wait(trips.map((t) async =>
+      [for (final p in objs(await data('/api/field-trips/${Uri.encodeComponent(str(t['id']))}/permissions'))) <String, Object?>{'trip': t, 'permission': p}]));
+  return [for (final r in rows) ...r];
+}
+
+/// OPS-11: the published programs at the children's schools, with each family's requests.
+Future<List<Json>> _programs(_Data data) async {
+  final programs = objs(await data('/api/programs')).where((p) => str(p['status']) == 'published').toList();
+  if (programs.isEmpty) return const [];
+  final home = await data('/api/home');
+  final kids = objs(home is Map ? obj(home)['children'] : null);
+  return Future.wait(programs.map((p) async => <String, Object?>{
+        'program': p,
+        'kids': [for (final k in kids) if (k['school_id'] == null || k['school_id'] == p['school_id']) k],
+        'enrollments': objs(await data('/api/programs/${Uri.encodeComponent(str(p['id']))}/enrollments')),
+      }));
+}
+
+class _Trip extends StatelessWidget {
+  const _Trip({required this.trip, required this.onChanged});
+  final Json trip;
+  final Future<void> Function() onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = obj(trip['trip']), p = obj(trip['permission']), app = AppScope.read(context);
+    final status = str(p['status']);
+    Future<void> answer(String decision, String word) => _save(context, () async {
+          final proof = await _proof(context, app, 'trip_permission', {'permissionId': str(p['id']), 'decision': decision});
+          await app.api.post('/api/field-trips/permissions/${Uri.encodeComponent(str(p['id']))}/answer', {'answer': word, 'verificationId': proof});
+        }, decision == 'granted' ? 'Permission given.' : 'Declined.', onChanged);
+    final (tone, label) = _decisions[status == 'asked' ? 'pending' : status] ?? ('expected', status);
+    return SectionCard(title: 'Field trip: ${str(t['title'])}', children: [
+      Text('${str(p['display_name'])} · ${str(t['destination'])} · ${fmtDay(date(t['trip_date']))}, ${str(t['departs_at'])} to ${str(t['returns_at'])}'),
+      if (str(t['description']).isNotEmpty) Text(str(t['description'])),
+      const SizedBox(height: 8),
+      Align(alignment: Alignment.centerLeft, child: StatusChip(tone, text: label)),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, children: [
+        if (status != 'granted') FilledButton(onPressed: () => answer('granted', 'grant'), child: const Text('Give permission')),
+        if (status != 'declined') OutlinedButton(onPressed: () => answer('declined', 'decline'), child: const Text('Decline')),
+      ]),
+    ]);
+  }
+}
+
+const _programStatus = {'requested': ('expected', 'Waiting for the school'), 'active': ('present', 'Enrolled'), 'declined': ('absent', 'Declined'), 'withdrawn': ('none', 'Withdrawn')};
+const _dayNames = {'mon': 'Mon', 'tue': 'Tue', 'wed': 'Wed', 'thu': 'Thu', 'fri': 'Fri', 'sat': 'Sat', 'sun': 'Sun'};
+
+class _Programs extends StatelessWidget {
+  const _Programs({required this.programs, required this.onChanged});
+  final List<Json> programs;
+  final Future<void> Function() onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (programs.isEmpty) return const SizedBox.shrink();
+    final api = AppScope.read(context).api;
+    String why(ApiException e) => switch (e.error) {
+          'grade_eligibility_not_met' => 'This program isn\'t open to that grade.',
+          'enrollment_exists' => 'That child already has a request or a place.',
+          _ => 'Couldn\'t save your answer. Please try again.',
+        };
+    Widget child(Json program, Json kid, List<Json> enrollments) {
+      final mine = enrollments.where((e) => e['student_id'] == kid['id']).toList();
+      final current = mine.where((e) => e['status'] == 'active' || e['status'] == 'requested').firstOrNull;
+      final shown = current ?? mine.firstOrNull;
+      final name = str(kid['display_name']);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text(name),
+          if (shown != null) StatusChip(_programStatus[shown['status']]?.$1 ?? 'none', text: _programStatus[shown['status']]?.$2),
+          if (current != null)
+            OutlinedButton(
+                onPressed: () async {
+                  if (!await confirm(context, title: 'Withdraw $name from ${str(program['title'])}?', text: 'To come back you\'d have to ask again.', action: 'Withdraw', danger: true)) return;
+                  if (!context.mounted) return;
+                  await _save(context, () => api.post('/api/programs/enrollments/${Uri.encodeComponent(str(current['id']))}/withdraw', {}), 'Withdrawn.', onChanged, error: why);
+                },
+                child: const Text('Withdraw'))
+          else
+            FilledButton(
+                onPressed: () => _save(context, () => api.post('/api/programs/${Uri.encodeComponent(str(program['id']))}/enrollments', {'studentId': str(kid['id'])}),
+                    'Asked. The school will answer.', onChanged, error: why),
+                child: const Text('Ask for a place')),
+        ]),
+      );
+    }
+
+    return SectionCard(title: 'Before and after school', children: [
+      for (final row in programs) ...[
+        Text(str(obj(row['program'])['title']), style: Theme.of(context).textTheme.titleMedium),
+        Text(
+            '${[for (final d in (obj(row['program'])['days'] as List? ?? const [])) _dayNames[d] ?? str(d)].join(', ')} · ${str(obj(row['program'])['starts_at'])} to ${str(obj(row['program'])['ends_at'])}',
+            style: Theme.of(context).textTheme.bodySmall),
+        for (final kid in objs(row['kids'])) child(obj(row['program']), kid, objs(row['enrollments'])),
+      ],
+    ]);
+  }
+}
+
+/// The person didn't finish signing in; nothing is sent.
+class _NotSigned implements Exception {}
+
+/// SIGN-01: a signature needs a sign-in made for exactly these terms.
+Future<String> _proof(BuildContext context, AppController app, String kind, Json subject) async {
+  String? why;
+  try {
+    final proof = await app.signingProof(kind, subject);
+    if (proof != null) return proof;
+    why = 'Sign-in cancelled. Nothing was signed.';
+  } on SignInException catch (e) {
+    why = e.message;
+  }
+  if (context.mounted) toast(context, why);
+  throw _NotSigned();
+}
+
 /// Saves one answer and reloads, saying what happened. Never queued offline.
 Future<void> _save(BuildContext context, Future<void> Function() send, String done, Future<void> Function() reload,
     {String Function(ApiException)? error}) async {
   try {
     await send();
     if (context.mounted) toast(context, done);
+  } on _NotSigned {
+    // Already told; reload so a switch shows the saved answer.
   } on ApiException catch (e) {
     if (context.mounted) {
       toast(context, e.isOffline ? 'You\'re offline. Connect to save your answer.' : (error?.call(e) ?? 'Couldn\'t save your answer. Please try again.'));
@@ -241,7 +381,8 @@ class _SportsSharing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final api = AppScope.read(context).api;
+    final app = AppScope.read(context);
+    final api = app.api;
     bool onTeam(Json k) => k['teams'] is List && (k['teams'] as List).isNotEmpty;
     final athletes = kids.where(onTeam).toList();
     final agreements = objs(association?['agreements']);
@@ -261,7 +402,12 @@ class _SportsSharing extends StatelessWidget {
               title: Text('${str(k['name'])}: share with $name'),
               subtitle: Text(teams(k)),
               value: k[sv] != null,
-              onChanged: (on) => _save(context, () => api.put('/api/family/sports-sharing/${Uri.encodeComponent(str(k['studentId']))}', {sv: on}),
+              onChanged: (on) => _save(context, () async {
+                await api.put('/api/family/sports-sharing/${Uri.encodeComponent(str(k['studentId']))}', {
+                  sv: on,
+                  if (on) 'verifications': {sv: await _proof(context, app, 'athlete_sharing', {'studentId': str(k['studentId']), 'service': sv})},
+                });
+              },
                   on ? '${firstName(str(k['name']))} can be on $name rosters.' : '${firstName(str(k['name']))} won\'t be on $name rosters.', onChanged),
             ),
       ],
@@ -278,7 +424,13 @@ class _SportsSharing extends StatelessWidget {
               value: obj(k['consents'])[str(a['id'])] != null,
               onChanged: (on) => _save(
                   context,
-                  () => api.put('/api/family/association-consents/${Uri.encodeComponent(str(k['studentId']))}', {'agreementId': str(a['id']), 'share': on}),
+                  () async {
+                    await api.put('/api/family/association-consents/${Uri.encodeComponent(str(k['studentId']))}', {
+                      'agreementId': str(a['id']),
+                      'share': on,
+                      if (on) 'verificationId': await _proof(context, app, 'association_consent', {'studentId': str(k['studentId']), 'agreementId': str(a['id'])}),
+                    });
+                  },
                   on
                       ? 'The school can confirm ${firstName(str(k['name']))}\'s eligibility to ${str(a['associationName'])}.'
                       : '${firstName(str(k['name']))} won\'t be included for ${str(a['associationName'])}.',
@@ -301,12 +453,21 @@ class _Wellbeing extends StatelessWidget {
   Widget build(BuildContext context) {
     final kids = objs(data['children']);
     if (kids.isEmpty) return const SizedBox.shrink();
-    final api = AppScope.read(context).api;
+    final app = AppScope.read(context);
+    final api = app.api;
     String err(ApiException e) =>
         e.error == 'notice_changed_please_reread' ? 'The notice changed. Please read it again.' : 'Couldn\'t save your answer. Please try again.';
     Future<void> decide(Json k, String decision) => _save(
         context,
-        () => api.post('/api/wellbeing/consent', {'studentId': str(k['id']), 'decision': decision, 'noticeVersion': str(data['noticeVersion'])}),
+        () async {
+          await api.post('/api/wellbeing/consent', {
+            'studentId': str(k['id']),
+            'decision': decision,
+            'noticeVersion': str(data['noticeVersion']),
+            if (decision == 'opted_in')
+              'verificationId': await _proof(context, app, 'wellbeing_consent', {'studentId': str(k['id']), 'noticeVersion': str(data['noticeVersion'])}),
+          });
+        },
         decision == 'opted_in' ? '${firstName(str(k['name']))} is opted in.' : '${firstName(str(k['name']))} is opted out.',
         onChanged,
         error: err);
@@ -336,15 +497,10 @@ class _Wellbeing extends StatelessWidget {
   }
 }
 
-// shortcut: no native SIGN-01 return yet (docs/SIGN-01-SIGNING-VERIFICATION.md), so the phone sends only a no; add Sign when the native return is built.
-const sportsSlipSignOnWeb = 'To sign, open EduOS on the web. Signing needs a fresh sign-in, which this app can\'t do yet. You can decline here.';
-
 /// ATH-14 part C: the district's sports slip for the season, one per child.
 /// Signing lets the school send the child's action card to the host school of
 /// a game in another district. Needs the server; never queued offline.
-/// A yes is a signing (SIGN-01, db/372): the server takes it only with a fresh
-/// sign-in made for it, and this app can't make one yet, so the yes happens on
-/// the web. Declining never waits on a sign-in, so it works here.
+/// A yes is a signing (SIGN-01, db/372); a no never waits on a sign-in.
 class _SportsSlip extends StatefulWidget {
   const _SportsSlip({super.key, required this.slip, required this.onChanged});
   final Json slip;
@@ -364,24 +520,31 @@ class _SportsSlipState extends State<_SportsSlip> {
     super.dispose();
   }
 
-  Future<void> _decline() async {
+  Future<void> _answer(String decision) async {
     final s = widget.slip;
     if (_name.text.trim().length < 2 || !_read) {
-      toast(context, 'Type your full name and tick the box to decline.');
+      toast(context, 'Type your full name and tick the box to answer.');
       return;
     }
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).api.post('/api/family/sports-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+      final app = AppScope.read(context);
+      final proof = decision == 'granted'
+          ? await _proof(context, app, 'district_sports_slip', {'slipId': str(s['id']), 'studentId': str(s['studentId'])})
+          : null;
+      await app.api.post('/api/family/sports-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+        if (proof != null) 'verificationId': proof,
         'studentId': str(s['studentId']),
-        'decision': 'declined',
+        'decision': decision,
         'signedName': _name.text.trim(),
         'consent': true,
         'statementSha256': str(s['statementSha256']),
       });
       if (!mounted) return;
-      toast(context, 'Declined.');
+      toast(context, decision == 'granted' ? 'Signed.' : 'Declined.');
       await widget.onChanged();
+    } on _NotSigned {
+      // Already told.
     } on ApiException catch (e) {
       if (!mounted) return;
       toast(
@@ -415,7 +578,7 @@ class _SportsSlipState extends State<_SportsSlip> {
         maxLength: 120,
         autofillHints: const [AutofillHints.name],
         textCapitalization: TextCapitalization.words,
-        decoration: const InputDecoration(labelText: 'Type your full name to decline'),
+        decoration: const InputDecoration(labelText: 'Type your full name to answer'),
       ),
       CheckboxListTile(
         contentPadding: EdgeInsets.zero,
@@ -424,8 +587,10 @@ class _SportsSlipState extends State<_SportsSlip> {
         onChanged: (v) => setState(() => _read = v ?? false),
         title: const Text('I have read this and I am this learner\'s parent or guardian.'),
       ),
-      const Notice(sportsSlipSignOnWeb),
-      OutlinedButton(onPressed: _busy ? null : _decline, child: const Text('Decline')),
+      Wrap(spacing: 8, children: [
+        if (decision != 'granted') FilledButton(onPressed: _busy ? null : () => _answer('granted'), child: const Text('Sign')),
+        OutlinedButton(onPressed: _busy ? null : () => _answer('declined'), child: const Text('Decline')),
+      ]),
     ]);
   }
 }

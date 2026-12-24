@@ -16,7 +16,7 @@
 import { readFile, writeFile, mkdir, access, appendFile, chmod } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { generateIdentityKeys, issueCertificate, verifyCertificate, signBundle, encodeCert, certificateFingerprint, BUNDLE_KINDS } from "./crypto.js";
+import { generateIdentityKeys, issueCertificate, verifyCertificate, signBundle, encodeCert, certificateFingerprint, BUNDLE_KINDS, CERT_VERSION } from "./crypto.js";
 
 function args(argv) {
   const out = { _: [] };
@@ -31,10 +31,16 @@ const readJson = async p => JSON.parse(await readFile(p, "utf8"));
 async function writeSecret(p, obj) { await writeFile(p, JSON.stringify(obj, null, 2), { mode: 0o600 }); await chmod(p, 0o600); }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+async function readRoot(dir) {
+  const cert = await readJson(path.join(dir, "root.cert.json"));
+  if (cert.v !== CERT_VERSION) throw new Error(`${dir} holds a trust root in the older ${cert.v} format. Use a new, empty --dir and replace the EDEN_ROOT_CERT, EDEN_DISTRICT_CERT and EDEN_DISTRICT_KEY settings (docs/EDEN-32.7.0.md, section 1)`);
+  return cert;
+}
+
 export async function init(dir, name = "EduOS EDEN root") {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const certPath = path.join(dir, "root.cert.json"), keyPath = path.join(dir, "root.key.json");
-  if (await exists(certPath)) return { created: false, cert: await readJson(certPath) };
+  if (await exists(certPath)) return { created: false, cert: await readRoot(dir) };
   const keys = generateIdentityKeys({ box: false });
   const cert = issueCertificate({ kind: "root", id: "eden-root", name, signPublic: keys.signPublic, days: 3650, issuerPrivate: keys.signPrivate });
   await writeSecret(keyPath, { signPrivate: keys.signPrivate, signPublic: keys.signPublic });
@@ -43,7 +49,7 @@ export async function init(dir, name = "EduOS EDEN root") {
 }
 export async function issueDistrict(dir, districtId, name, days = 730) {
   if (!UUID.test(districtId)) throw new Error("--district-id must be a UUID");
-  const root = await readJson(path.join(dir, "root.cert.json"));
+  const root = await readRoot(dir);
   const rootKey = await readJson(path.join(dir, "root.key.json"));
   const keys = generateIdentityKeys();
   const cert = issueCertificate({ kind: "district", id: `district-${districtId}`, name, districtId, signPublic: keys.signPublic, boxPublic: keys.boxPublic,
@@ -53,7 +59,7 @@ export async function issueDistrict(dir, districtId, name, days = 730) {
   return cert;
 }
 export async function envLines(dir, districtId) {
-  const root = await readJson(path.join(dir, "root.cert.json"));
+  const root = await readRoot(dir);
   const cert = await readJson(path.join(dir, `district-${districtId}.cert.json`));
   const key = await readJson(path.join(dir, `district-${districtId}.key.json`));
   return [`EDEN_ROOT_CERT=${encodeCert(root)}`, `EDEN_DISTRICT_CERT=${encodeCert(cert)}`,
@@ -73,12 +79,12 @@ async function main() {
     for (const l of await envLines(dir, a["district-id"])) console.log(l);
   } else if (cmd === "sign-bundle") {
     if (!BUNDLE_KINDS.includes(a.kind)) throw new Error(`--kind must be one of ${BUNDLE_KINDS.join(", ")}`);
-    const root = await readJson(path.join(dir, "root.cert.json")), key = await readJson(path.join(dir, "root.key.json"));
+    const root = await readRoot(dir), key = await readJson(path.join(dir, "root.key.json"));
     const bundle = signBundle({ kind: a.kind, version: Number(a.version), payload: await readJson(a.payload), signerCert: root, signPrivate: key.signPrivate, scope: "root" });
     await writeFile(a.out, JSON.stringify(bundle, null, 2));
     console.log(`signed ${a.kind} v${bundle.version} -> ${a.out}`);
   } else if (cmd === "verify") {
-    const root = await readJson(path.join(dir, "root.cert.json"));
+    const root = await readRoot(dir);
     const chain = a.chain ? [await readJson(a.chain)] : [];
     const v = verifyCertificate(await readJson(a.cert), { root, chain });
     console.log(v.ok ? `OK ${v.subject.kind} ${v.subject.id}` : `FAIL ${v.reason}`);

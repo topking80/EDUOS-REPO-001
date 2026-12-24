@@ -2,14 +2,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { BUNDLE_FORMAT, bundleKeys, signBundle, verifyBundle, parsePublicKey } from "../src/federation/policy-bundle.js";
+import { BUNDLE_FORMAT, bundleKeys, signBundle, verifyBundle, parsePublicKey, OLDER_SIGNATURE_ENDS } from "../src/federation/policy-bundle.js";
 
 const secret = crypto.randomBytes(24).toString("hex");
 const body = { format: BUNDLE_FORMAT, bundle_id: "pb-1", release_id: "rel-1", kind: "release", version: 3, previous_sha256: null, issued_at: "2026-11-26",
   effective_from: "2026-12-01", district: { node_id: "dist-1", name: "Lakeside", tenant_ref: "tenant-1", jurisdiction_id: "US-TX" }, issuer: { node_id: "sea-tx", name: "TEA" },
   catalog_version: "0.4.0", policies: [{ id: "security.mfa.required_for_staff", value: true, source: "ps-1", locked_by: "ps-1", chain: [] }] };
 
-test("a signed bundle checks out against the public key, as base64 or PEM", () => {
+test("a signed bundle checks out against the public key, as base64 or PEM", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: OLDER_SIGNATURE_ENDS - 1 }); // while the older signature still counts
   const keys = bundleKeys(secret);
   assert.equal(bundleKeys(secret).fingerprint, keys.fingerprint, "the same secret gives the same key");
   const pkg = signBundle(body, keys);
@@ -47,7 +48,8 @@ test("SEC-09: one secret always gives the same two keys, so no new secret is nee
   assert.equal(bundleKeys(FIXED).fullFingerprint, "5210ad9c02a2311f581294a29fe7b9ef.2e4d36a763842b11ebcabd2ccf488118");
 });
 
-test("SEC-09: a file from before still opens with the old key, and what older versions read hasn't changed", () => {
+test("SEC-09: a file from before still opens with the old key, and what older versions read hasn't changed", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: OLDER_SIGNATURE_ENDS - 1 }); // while the older signature still counts
   const keys = bundleKeys(FIXED), oldKey = parsePublicKey(keys.public.split(".")[0]);
   assert.equal(verifyBundle(OLD_FILE, oldKey).ok, true);
   assert.equal(verifyBundle(OLD_FILE, parsePublicKey(keys.public)).reason, "missing_quantum_safe_signature");
@@ -89,4 +91,17 @@ test("missing signing keys and unsigned bundles are refused", () => {
   assert.deepEqual(verifyBundle(unsigned, parsePublicKey(keys.public)), { ok: false, reason: "malformed" });
   assert.deepEqual(verifyBundle(signed, null), { ok: false, reason: "wrong_key" });
   assert.equal(verifyBundle(unsigned, null).ok, false);
+});
+
+test("SEC-09: after 31 December 2027 a file with only the older signature is refused, and one with both still opens", t => {
+  const keys = bundleKeys(FIXED), oldKey = parsePublicKey(keys.public.split(".")[0]), trusted = parsePublicKey(keys.public);
+  const { signature: _s, ...old } = OLD_FILE, both = signBundle(old, keys);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-12-31T23:59:59-08:00") });
+  assert.equal(verifyBundle(OLD_FILE, oldKey).ok, true, "still the last day in California");
+  t.mock.timers.setTime(Date.parse("2028-01-01T12:00:00Z"));
+  assert.equal(verifyBundle(OLD_FILE, oldKey).reason, "older_signature_ended");
+  assert.equal(verifyBundle(both, oldKey).reason, "older_signature_ended", "the receiver needs the sender's two-part key too");
+  assert.equal(verifyBundle(both, trusted).ok, true);
+  assert.equal(verifyBundle({ ...OLD_FILE, version: 99 }, oldKey).reason, "altered", "a changed file still says so");
+  assert.equal(verifyBundle(OLD_FILE, oldKey, Date.parse("2026-12-01")).ok, true, "one accepted before the end still checks out in Master Control's records");
 });

@@ -810,6 +810,7 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
       await c.query("SET LOCAL session_replication_role = replica"); // past the append-only trigger, in this rolled-back transaction only
       const strip = b => c.query("UPDATE policy_bundles SET bundle = bundle #- '{signature,pq}' WHERE id=$1", [b.id]);
       await strip(chain[0]);
+      await c.query("UPDATE policy_bundles SET issued_at='2026-12-01' WHERE id=$1", [chain[0].id]); // before the older signature's last day
       assert.deepEqual(await problems(), [], "the first ones were issued before the second key");
       await c.query("UPDATE signing_keys SET public_key=$2 WHERE fingerprint=$1", [keys.fingerprint, keys.public.split(".")[0]]);
       assert.deepEqual(await registerSigningKey(c, keys), { rotated: false });

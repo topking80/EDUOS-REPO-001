@@ -6,7 +6,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
-import { verifyDataIntegrity, deriveIssuerSeed, keyPairFromSeed } from "../../src/wallet/vc.js";
+import { verifyDataIntegrity, deriveIssuerSeed, keyPairFromSeed, signOpenBadge } from "../../src/wallet/vc.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const SECRET = "wallet-test-secret-0123456789-abcdefghij";
@@ -101,6 +101,15 @@ describe("37.6.0 Credentials Wallet against real PostgreSQL", { skip }, () => {
     assert.equal((await check(exported)).body.data.result, "valid");
     const tampered = structuredClone(exported); tampered.credentialSubject.achievement.name = "Valedictorian";
     assert.equal((await check(tampered)).body.data.result, "invalid");
+    // SEC-09: signed with the school's own key, as someone who had broken Ed25519 could, but not what the school recorded.
+    const { proof, ...plain } = exported, seedKey = deriveIssuerSeed(SECRET, ID.d1, ID.s1);
+    const forge = change => { const b = structuredClone(plain); change(b); return signOpenBadge(b, seedKey); };
+    assert.equal((await check(forge(() => {}))).body.data.result, "valid", "the same content signed again");
+    for (const change of [b => { b.credentialSubject.achievement.name = "Valedictorian"; }, b => { b.name = "Valedictorian"; }, b => { b.credentialSubject.achievement.achievementType = "Course"; }, b => { b.validFrom = "2020-06-01T00:00:00Z"; }]) {
+      const v = await check(forge(change));
+      assert.deepEqual([v.body.data.result, v.body.data.reason], ["invalid", "record_mismatch"]);
+      assert.deepEqual(Object.keys(v.body.data).sort(), ["profile", "reason", "result", "school", "view"], "the school's own record isn't in the answer");
+    }
     assert.equal((await check("nope")).status, 400);
     const rv = await as("p1")("POST", `/api/learning/credentials/${credId}/revoke`, { reason: "Issued to the wrong learner by mistake" });
     assert.equal(rv.status, 200, JSON.stringify(rv.body));

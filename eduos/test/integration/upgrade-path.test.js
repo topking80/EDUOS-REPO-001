@@ -108,6 +108,9 @@ describe("upgrade from an older release on a populated database", { skip }, () =
     await q(`INSERT INTO notification_outbox(district_id,recipient_user_id,channel,kind,title)
       VALUES($1,$2,'in_app','announcement','In-app note')`, [ID.d1, t1]);
     ids.pending = pending.id; ids.skipped = skipped.id;
+    // A school node enrolled with the single keys used before SEC-09.
+    ids.node = (await q(`INSERT INTO eden_nodes(district_id,school_id,name,sign_public,box_public,cert,cert_serial,enrolled_by)
+      VALUES($1,$2,'old node',repeat('s',60),repeat('b',60),'{}',gen_random_uuid(),$3) RETURNING id`, [ID.d1, ID.s1, USERS.supt1[0]]))[0].id;
   });
   after(async () => { await server?.stop(); await owner?.end(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
@@ -129,6 +132,8 @@ describe("upgrade from an older release on a populated database", { skip }, () =
     assert.ok(s.last_attempt_at, "its attempt time is kept");
     const { rows: [p] } = await admin.query("SELECT status,lease_token FROM notification_outbox WHERE id=$1", [ids.pending]);
     assert.deepEqual(p, { status: "pending", lease_token: null });
+    const { rows: [n] } = await admin.query("SELECT status,length(sign_public) AS s,length(box_public) AS b FROM eden_nodes WHERE id=$1", [ids.node]);
+    assert.deepEqual(n, { status: "active", s: 60, b: 60 });
     // Students that existed before the redaction index (043) are in it, in
     // both districts, so their names are caught before text leaves for an AI provider.
     const indexed = (await admin.query("SELECT DISTINCT student_id FROM student_redact_tokens WHERE kind='name'")).rows.map(r => r.student_id);

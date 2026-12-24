@@ -12,7 +12,6 @@ import 'package:eduos_mobile_branding/app/app_controller.dart';
 import 'package:eduos_mobile_branding/app/app_scope.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
-import 'package:eduos_mobile_branding/ui/screens/family_forms_screen.dart' show sportsSlipSignOnWeb;
 import 'package:eduos_mobile_branding/ui/screens/travel_cards_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -167,10 +166,8 @@ void main() {
     await tester.scrollUntilVisible(decline, 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('District sports slip: Ava Lopez'), findsOneWidget);
     expect(find.text('Waiting for you'), findsOneWidget);
-    // The phone can't make the fresh sign-in a yes needs, so it offers no Sign and says where to sign.
-    expect(find.widgetWithText(FilledButton, 'Sign'), findsNothing);
-    expect(find.text(sportsSlipSignOnWeb), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Type your full name to decline'), 'Maria Lopez');
+    expect(find.widgetWithText(FilledButton, 'Sign'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Type your full name to answer'), 'Maria Lopez');
     await tester.tap(find.text('I have read this and I am this learner\'s parent or guardian.'));
     await tester.pumpAndSettle();
     await tester.tap(decline);

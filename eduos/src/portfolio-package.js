@@ -5,7 +5,7 @@
 // the two public keys, are kept joined by a dot. Any EduOS can check the hash
 // and the signatures; a district still reviews what it lets in.
 import { canonical, sha256 } from "./eden/crypto.js";
-import { signerKeys, signText, parsePublicKey, checkText } from "./federation/policy-bundle.js";
+import { signerKeys, signText, parsePublicKey, checkText, OLDER_SIGNATURE_ENDS } from "./federation/policy-bundle.js";
 
 export const FORMAT = "EDUOS-PORTFOLIO-1";
 
@@ -30,6 +30,9 @@ export function check(manifest, { sha256: hash, signature = null, publicKey = nu
   const key = parsePublicKey(publicKey), ok = Boolean(key) && checkText(text, signature, key);
   return { ok, signed: true, quantumSafe: ok && Boolean(key.pq) };
 }
+
+/** Whether a package from outside (check's answer) has only the older signature and that no longer counts. One already kept here stays usable. */
+export const olderSignatureEnded = v => v.signed && !v.quantumSafe && Date.now() >= OLDER_SIGNATURE_ENDS;
 
 /** A sealed package as it goes into a file: versions before SEC-09 read `signature` and `publicKey`, and ignore `pq`. */
 export function toFile({ manifest, sha256: hash, signature, publicKey }) {

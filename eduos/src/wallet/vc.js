@@ -149,6 +149,14 @@ export const OB_V3 = "https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json
 export const OB_SCHEMA = "https://purl.imsglobal.org/spec/ob/v3p0/schema/json/ob_v3p0_achievementcredential_schema.json";
 const KIND_LABEL = { course_completion: "Course completion", standard_mastery: "Standard mastery", award: "Award" };
 
+const achievementType = kind => kind === "award" ? "Award" : kind === "standard_mastery" ? "Competency" : "Course";
+const validFrom = issuedAt => new Date(issuedAt).toISOString().replace(/\.\d{3}Z$/, "Z");
+/** SEC-09: does a credential say what the school's own record {title, kind, issuedAt} says? Its signature alone could one day be forged. */
+export function matchesRecord(vc, record) {
+  const a = vc?.credentialSubject?.achievement;
+  return vc?.name === record.title && a?.name === record.title && a.achievementType === achievementType(record.kind) && vc.validFrom === validFrom(record.issuedAt);
+}
+
 /** Display name as the holder chose: initials ("Ava M."), full, or none. */
 export function displayName(fullName, mode) {
   const parts = String(fullName || "").trim().split(/\s+/).filter(Boolean);
@@ -174,7 +182,7 @@ export function buildOpenBadge({ credential, learner, school, nameDisplay = "ini
     achievement: {
       id: `urn:uuid:${credential.achievementId || credential.id}`,
       type: ["Achievement"],
-      achievementType: credential.kind === "award" ? "Award" : credential.kind === "standard_mastery" ? "Competency" : "Course",
+      achievementType: achievementType(credential.kind),
       name: credential.title,
       description: credential.description || `${KIND_LABEL[credential.kind] || "Achievement"} at ${school.name}`,
       criteria: { narrative: credential.criteria || `${KIND_LABEL[credential.kind] || "Achievement"} recorded by ${school.name} on its signed EduOS ledger (EDAL).` }
@@ -187,7 +195,7 @@ export function buildOpenBadge({ credential, learner, school, nameDisplay = "ini
     type: ["VerifiableCredential", "OpenBadgeCredential"],
     name: credential.title,
     issuer: { id: school.did, type: ["Profile"], name: school.name, ...(school.url ? { url: school.url } : {}) },
-    validFrom: new Date(credential.issuedAt).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    validFrom: validFrom(credential.issuedAt),
     credentialSubject: subject,
     credentialSchema: [{ id: OB_SCHEMA, type: "1EdTechJsonSchemaValidator2019" }],
     // Built on the EDAL ledger: the entry hash lets the issuer re-check the record.

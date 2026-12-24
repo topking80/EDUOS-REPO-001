@@ -166,6 +166,61 @@ let lrn13 = false, ceSent = [];
 let ops07 = false, purchaseSent = [];
 // TRN-01: when set, the school has an active route with three stops (one has a rider) and a retired route.
 let trn01 = false, routeEditSent = [];
+// TRN-06 slice 4: when set, the district warns (trn06Check "warn") or refuses ("require") a rider without a current decision; Alice A (st1)
+// has a waiting request and no decision, Bob B (st2) rides North with a "not eligible" one and a second look. trn06Trail lists each eligibility read.
+let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
+// OPS-08: when set, the school has supply requests (waiting, approved, declined; one at another school), one live and one
+// taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
+let ops08 = false, ops08Sent = [], ops08Trail = [];
+// LIB-01: when set, the library services answer as their routes do for each role: requests (two waiting, one approved move, one
+// declined; one at another school), the borrowing rules, intelligence and catalogue import. lib01Trail lists each request.
+let lib01 = false, lib01Sent = [], lib01Trail = [], lib01Policy = null;
+// HSP-10 slice 2: when set, the private-school session is hsp10Who (admin, hr, teacher or guardian) against the employee records
+// API in hsp10Data (reset with hsp10Reset). hsp10Sent lists every write, hsp10Trail every request, as "who METHOD path".
+let hsp10 = false, hsp10Who = "admin", hsp10Sent = [], hsp10Trail = [], hsp10Data = null;
+const HSP10 = { admin: { id: "pm1", role: "school_admin", name: "Smoke Test" }, hr: { id: "pm2", role: "registrar", name: "Rita Registrar" },
+  teacher: { id: "pm3", role: "teacher", name: "Terry Teacher" }, guardian: { id: "pm4", role: "guardian", name: "Gwen Lin" } };
+const hsp10Day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const hsp10Reset = () => {
+  const cred = (id, kind, status, by, x = {}) => ({ id, kind, issuer: null, reference: null, issuedOn: null, expiresOn: null, status, decidedAt: status === "submitted" ? null : "2026-12-01T15:00:00Z", by, ...x });
+  hsp10Data = { hr: false, n: 10,
+    staff: [{ membershipId: "pm1", name: "Smoke Test", role: "school_admin" }, { membershipId: "pm2", name: "Rita Registrar", role: "registrar" }, { membershipId: "pm3", name: "Terry Teacher", role: "teacher" }],
+    records: { pm1: { credentials: [], contracts: [], steps: [] },
+      pm2: { credentials: [cred("pc4", "cpr", "approved", "pm1", { expiresOn: hsp10Day(-5) }), cred("pc5", "first_aid", "submitted", "pm2", { expiresOn: hsp10Day(300) })], contracts: [], steps: [] },
+      pm3: { credentials: [cred("pc1", "teaching_license", "approved", "pm1", { issuer: "State Board", reference: "TL-4410", issuedOn: "2024-08-01", expiresOn: "2099-07-31" }),
+        cred("pc2", "first_aid", "submitted", "pm3", { issuer: "Red Cross", expiresOn: hsp10Day(400) }), cred("pc3", "cpr", "approved", "pm1", { expiresOn: hsp10Day(20) })],
+        contracts: [{ id: "pk1", kind: "employment", startsOn: "2024-08-01", endsOn: null, signedOn: "2024-07-20" }], steps: [{ phase: "onboarding", step: "contract_signed", doneAt: "2024-08-01T15:00:00Z" }] } } };
+};
+// AUD-01: when set, GET /api/homeschool/audit and /api/private-school/audit answer AUD01_TRAILS as the routes do (newest
+// first; in the private school, school administrators read every entry and anyone else only their own, by hsp10Who), or 403
+// when aud01Deny is set. Unset, both answer 404. aud01Trail lists each read as "role path".
+let aud01 = false, aud01Deny = false, aud01Trail = [];
+const AUD01_TRAILS = (() => {
+  const at = n => new Date(Date.UTC(2026, 11, 20, 15) - n * 3600_000).toISOString();
+  const e = (n, action, resourceType, detail, by, role) => ({ action, resourceType, resourceId: `rid-${n}`, detail, at: at(n), by, role });
+  return {
+    home: [e(0, "unrelate", "family_learner_relationship", "Tutoring ended in June", "Smoke Test", "owner"),
+      e(1, "delete", "family_learner", JSON.stringify({ reason: "Moved to a district school", tables: 4 }), "Smoke Test", "owner"),
+      e(2, "record", "family_attendance", "learner=l1;day=2026-12-18;minutes=240;kind=present", "Tutor Tess", "co_educator"),
+      e(3, "mystery_action", "family_widget", "secret=42", "Tutor Tess", "co_educator"),
+      e(4, "accept", "family_invitation", "learners=1", "Tutor Tess", "co_educator"),
+      e(5, "invite", "family_invitation", "role=co_educator;learners=1", "Smoke Test", "owner"),
+      ...Array.from({ length: 8 }, (_, i) => e(6 + i, "create", "family_event", "learner=l1", "Smoke Test", "owner"))],
+    school: [e(0, "link", "private_school_guardian_link", "learner=pl1", "Rita Registrar", "registrar"),
+      e(1, "withdraw", "private_school_learner", "Family moved away", "Smoke Test", "school_admin"),
+      e(2, "revoke", "private_school_membership", "links=1;sessions=2", "Smoke Test", "school_admin"),
+      e(3, "accept", "private_school_invitation", "learners=1", "Gwen Lin", "guardian"),
+      e(4, "register", "private_school", null, "Smoke Test", "school_admin")] };
+})();
+// NTF-01: when set, the notification settings answer from ntf01Data (reset with ntf01Reset) as the API does: texts need a verified
+// phone, 123456 is the right code, noTexts answers 503 as when verification isn't set up, and bus notices are a parent's only.
+// ntf01Sent lists every write, ntf01Trail every request, as "role METHOD path".
+let ntf01 = false, ntf01Sent = [], ntf01Trail = [], ntf01Data = null;
+const NTF01_PATHS = ["/api/me/notification-preferences", "/api/me/phone-verification/start", "/api/me/phone-verification/check",
+  "/api/school-operations/notification-preferences", "/api/transport/arrival-alerts/preference"];
+const ntf01Reset = () => { ntf01Data = { mine: { emailEnabled: false, emailConsentedAt: null, phoneE164: null, phoneVerifiedAt: null, smsEnabled: false, smsConsentedAt: null },
+  ops: { in_app_enabled: true, due_soon_enabled: true, overdue_enabled: true, escalation_enabled: true }, bus: true, noTexts: false }; };
+const TRN06_YEAR = (() => { const d = new Date(), y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${y + 1}`; })();
 // LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
 let lrn08 = false, pmSent = [];
 // LRN-10: when set, the district has a published and a draft program of study; the published one has an active concentrator and a withdrawn participant.
@@ -223,6 +278,10 @@ let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = 
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
   const now = new Date().toISOString();
+  // OPS-08: a real server answers 404 for a supply path it has no answer for (or before OPS-08 is deployed), never an empty list.
+  if (pathname.startsWith("/api/school-supplies")) return null;
+  // LIB-01: likewise for the library services the LIB-01 block answers.
+  if (/^\/api\/library\/(requests|policy|intelligence|catalogues)(\/|$)/.test(pathname)) return null;
   // TEACH-04: today's classes and one plan (any date).
   if (pathname === "/api/class-plans") return { data: [{ course_id: "k1", title: "Math 3", subject: "Math", grade_level: "3", plan_id: "pl1", status: "ready", version: 2, blocks: 4, minutes: 35 },
     { course_id: "k2", title: "Reading 3", subject: "Reading", grade_level: "3", plan_id: null, status: null, version: null, blocks: 0, minutes: 0 }] };
@@ -321,6 +380,33 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       case "/api/purchasing/vendors": return { data: [{ id: "v1", name: "Maple Supplies", status: "active" }, { id: "v2", name: "Old Vendor", status: "suspended" }] };
     }
   }
+  if (trn06) {
+    const manager = ["principal", "superintendent"].includes(role), family = role === "parent";
+    const received = { id: "rq1", schoolYear: TRN06_YEAR, program: null, note: "Our walk crosses the quarry road.", enteredBySchool: false, requestedAt: now, status: "received", words: "Received", answer: null, secondLookAllowed: false };
+    const no = { decisionId: "d9", outcome: "not_eligible", basis: null, name: null, distanceMiles: 0.4, decidedAt: now, words: "Not eligible for the bus." };
+    switch (pathname) {
+      case "/api/transport/eligibility/rules": return manager ? { data: { distanceLimits: { K: 1.5, 1: 1.5, 2: 1.5, 3: 1.5, 4: 1.5, 5: 1.5 }, hazards: ["Route 9"], programs: ["Career Center"],
+        courtesyAllowed: false, riderCheck: "warn", updatedAt: now } } : null;
+      case "/api/transport/eligibility/requests": return manager ? { data: { schoolId: role === "principal" ? "s1" : null, requests: [{ id: "rq1", studentId: "st1", name: "Alice A", grade: "3",
+        schoolId: "s1", schoolYear: TRN06_YEAR, program: null, note: "Our walk crosses the quarry road.", enteredBySchool: false, requestedAt: now, status: "received" }] } } : null;
+      case "/api/transport/eligibility/second-looks": return role === "superintendent" ? { data: { secondLooks: [{ id: "sl1", studentId: "st2", name: "Bob B", grade: "4", schoolId: "s1",
+        schoolName: "Maple", decisionId: "d2", schoolYear: TRN06_YEAR, distanceMiles: 0.4, note: "The road has no sidewalk.", askedAt: now }] } } : null;
+      case "/api/transport/eligibility/students/st1/decisions": return manager ? { data: { studentId: "st1", schoolId: "s1", schoolYear: TRN06_YEAR, current: null, eligibleNow: false, decisions: [] } } : null;
+      case "/api/transport/eligibility/students/st1/home-address": return manager ? { data: { studentId: "st1", address: { street: "12 Elm Street", unit: null, city: "Hilltop", postalCode: "05001", givenAt: now } } } : null;
+      case "/api/transport/eligibility/students/st1/requests": return manager ? { data: { studentId: "st1", requests: [received], secondLooks: [] } } : null;
+      // The guardian's own child: next year's request waits; this year's is answered "not eligible" and may have one second look.
+      // Ben A (c2) gets 404, as for a guardian under a custody restriction.
+      case "/api/transport/eligibility/students/c1/requests": return family ? { data: { studentId: "c1", requests: [{ ...received, id: "rq8", schoolYear: `${Number(TRN06_YEAR.slice(0, 4)) + 1}-${Number(TRN06_YEAR.slice(0, 4)) + 2}`, note: null },
+        { ...received, id: "rq9", note: null, status: "answered", words: no.words, answer: no, secondLookAllowed: true }], secondLooks: [] } } : null;
+      case "/api/transport/eligibility/students/c1/home-address": return family ? { data: { studentId: "c1", address: { street: "12 Elm Street", unit: "Apt 4", city: "Hilltop", postalCode: "05001", givenAt: now } } } : null;
+      case "/api/my/sports-clearance": return role === "pupil" ? { data: [{ status: "expiring", clearedOn: "2026-01-05", expiresOn: "2027-01-05" }] } : null;
+      case "/api/transport/routes": return manager ? { data: [{ id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", driver_user_id: null, driver_name: null, status: "active", stops: [
+        { id: "sp1", seq: 1, name: "Oak St", time: "07:10", is_school: false, riders: [{ studentId: "st2", name: "Bob B", grade: "4", status: "expected", at: null }] },
+        { id: "sp2", seq: 2, name: "Elm Ave", time: null, is_school: false, riders: [] }] }] } : null;
+    }
+  }
+  // A real server answers 404 for a bus eligibility path it has no answer for (not this account's, or TRN-06 not deployed), never an empty list.
+  if (pathname.startsWith("/api/transport/eligibility/")) return null;
   if (trn01) switch (pathname) {
     case "/api/substitute-coverage/shifts": return { data: ["s1", "s2"].map(schoolId => ({
       id: "shift-" + schoolId, schoolId, roleNeeded: "bus_driver", status: "assigned", shiftDate: "2026-12-22", shiftWindow: "full_day", substituteUserId: "u-driver"
@@ -556,13 +642,14 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/app-requests": return { data: [{ id: "r1", status: "pending" }] };
     case "/api/my/apps": return { data: [{ id: "a1", name: "Reading Room", category: "Reading", integrationType: "link" }, { id: "a2", name: "MathQuest", category: "Math", integrationType: "lti13" }] };
     case "/api/me": if (role === "private_school") return { userId: "u1", displayName: "Smoke Test", role: "private_school_member", membershipRole: "private_school_member", districtId: null, schoolId: null,
-        tenantKind: "private_school", privateSchoolId: "ps1", privateSchoolRole: "school_admin", privateSchoolStatus: "active" };
+        tenantKind: "private_school", privateSchoolId: "ps1", privateSchoolRole: hsp10 ? HSP10[hsp10Who].role : "school_admin", privateSchoolStatus: "active" };
       return role === "homeschool" ? { userId: "u1", displayName: "Smoke Test", role: "family_member", membershipRole: "family_member", districtId: null, schoolId: null,
         tenantKind: "homeschool_family", familyId: "f1", familyRole: "owner" }
       : { userId: "u1", displayName: "Smoke Test", role: role === "vice_principal" ? "principal" : role, membershipRole: role, districtId: "d1", schoolId: mockSchool, memberships: [] };
     // HSP-03: an independent private school (school administrator).
     case "/api/private-school/me": return { data: { school: { id: "ps1", legalName: "Hillside Academy, Inc.", displayName: "Hillside Academy", status: "active", timeZone: "America/Chicago",
-      websiteDomain: "hillside.example", domainVerified: true, branding: {} }, role: "school_admin", campus: null, displayName: "Smoke Test", learnersYouCanSee: 1, campuses: 1 } };
+      websiteDomain: "hillside.example", domainVerified: true, branding: {} }, role: hsp10 ? HSP10[hsp10Who].role : "school_admin", campus: null, displayName: hsp10 ? HSP10[hsp10Who].name : "Smoke Test",
+      learnersYouCanSee: 1, campuses: 1 } };
     case "/api/private-school/learners": return { data: [{ id: "pl1", campusId: "pc1", displayName: "Ava Lin", gradeLevel: "4", localNumber: "H-001", enrollmentStatus: "enrolled" }] };
     case "/api/private-school/campuses": return { data: [{ id: "pc1", name: "Main Campus", city: "Austin", status: "active" }] };
     case "/api/private-school/members": return { data: { members: [{ id: "pm1", role: "school_admin", name: "Smoke Test", you: true }, { id: "pm2", role: "registrar", name: "Rita Registrar", you: false }], invitations: [] } };
@@ -629,7 +716,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/homeschool/learners/l1/work": return { data: [{ id: "w1", courseId: "c1", title: "Unit 1 test", kind: "test", doneOn: "2026-11-24", score: 18, maxScore: 20, provenance: "parent_entered", voided: false }] };
     case "/api/homeschool/calendar": return { data: [{ id: "e1", learnerId: "l1", title: "Fractions", kind: "lesson", startsAt: now, endsAt: now, allDay: false, cancelled: false }] };
     case "/api/homeschool/members": return { data: { members: [{ id: "m1", role: "owner", name: "Smoke Test", you: true }, { id: "m2", role: "co_educator", name: "Tutor Tess", you: false }], invitations: [] } };
-    case "/api/session/contexts": return { data: { current: role === "homeschool" ? { kind: "homeschool_family", membershipId: "m1" } : { kind: "district" },
+    case "/api/session/contexts": return { data: { current: role === "homeschool" ? { kind: "homeschool_family", membershipId: "m1" }
+      : role === "private_school" && hsp10 ? { kind: "private_school", membershipId: HSP10[hsp10Who].id } : { kind: "district" },
       contexts: [{ kind: "district", membershipId: "dm1", label: "Lakeside ISD · Maple", role: "parent" }, { kind: "homeschool_family", membershipId: "m1", label: "Ortiz Homeschool", role: "owner" }] } };
     case "/api/session": return { csrfToken: "smoke" };
     case "/api/safety/status": return { data: { incidents: liveLockdown ? [{ id: "inc1", schoolId: "s1", schoolName: "Maple", kind: "lockdown", label: "Lockdown", isDrill: true, status: liveStatus,
@@ -813,6 +901,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/sports/physical-teams": return { data: [{ id: "a1", title: "Falcons Soccer" }] };
     case "/api/activities/a1/physicals": return { data: { students: [{ studentId: "s1", name: "Gia Hart", status: "missing" }], summary: { missing: 1 } } };
     case "/api/schools/s1/athletic-directors": return { data: { directors: [], candidates: [{ userId: "u9", name: "Tess Teacher", role: "teacher" }] } };
+    // OPS-11: the server's own field names, so the card can't drift from them.
+    case "/api/programs": return { data: [{ id: "pg1", school_id: "s1", title: "Homework club", days: ["mon", "wed"], starts_at: "15:00", ends_at: "16:30", capacity: 20, enrolled: 1, status: "published" },
+      { id: "pg2", school_id: "s1", title: "Early birds", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], starts_at: "07:00", ends_at: "08:00", capacity: 10, enrolled: 0, status: "published" }] };
+    case "/api/programs/pg1/enrollments": return { data: [{ id: "pe1", student_id: "c1", display_name: "Alice A", status: "requested" }] };
+    case "/api/activity-alerts": return { data: [{ id: "al1", studentName: "Alice A", activityTitle: "Homework club" }] };
+    case "/api/volunteers": return { data: [{ id: "vc1", userId: "vu1", name: "Val Helper", expiresOn: "2099-06-30", expired: false }] };
+    case "/api/volunteers/my-activities": return { data: [{ activityId: "pg1", title: "Homework club", kind: "program", meetsToday: true }] };
+    case "/api/field-trips": return { data: [{ id: "t1", school_id: "s1", title: "Museum day", destination: "City Museum", trip_date: "2099-03-04", departs_at: "09:00", returns_at: "14:00", status: "approved", granted: 0, asked: 1, declined: 0 }] };
+    case "/api/field-trips/t1/permissions": return { data: [{ id: "tp1", student_id: "c1", display_name: "Alice A", status: "asked" }] };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
     // Student app Phase D: a learner's own loans for the Today card.
     // APP-09 (1.2a, 1.2b): the desk's holds, overdue books and the notices sent.
@@ -1203,6 +1300,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/health/emergency-access": return { data: [{ id: "g1", studentId: "c1", student: "Alice A", openedBy: "Teacher S1", role: "teacher", reason: "Trouble breathing in class",
       openedAt: now, expiresAt: now, reviewedBy: null, reviewedAt: null, reviewNote: null, openerUses30d: 3 }] };
     case "/api/health/family/emergency-access": return { data: [{ openedBy: "Teacher S1", role: "teacher", reason: "Trouble breathing in class", openedAt: now, reviewed: true }] };
+    // NTF-01: a person's own notification settings: nothing on and no phone yet; reminder defaults; a parent's bus notices (the API refuses anyone else).
+    case "/api/me/notification-preferences": return { data: { emailEnabled: false, emailConsentedAt: null, phoneE164: null, phoneVerifiedAt: null, smsEnabled: false, smsConsentedAt: null } };
+    case "/api/school-operations/notification-preferences": return { data: { in_app_enabled: true, due_soon_enabled: true, overdue_enabled: true, escalation_enabled: true } };
+    case "/api/transport/arrival-alerts/preference": return role === "parent" ? { data: { enabled: true } } : null;
     case "/api/health/family/care-plans": return { data: [{ id: "cp1", planType: "allergy", status: "active", clinicalText: "Confirmed by her allergist.", conditionName: "Severe peanut allergy",
       whatToDo: "Use her EpiPen in the outer thigh, call 911, then the nurse.", medicineLocation: "Nurse's office", whoToCall: "911", reviewBy: null, sharedWithStaff: false, approvedBy: null, approvedAt: null, updatedAt: now }] };
     default:
@@ -1290,6 +1391,61 @@ function startServer() {
             return reply(200, { data: {} });
           });
         }
+      }
+      if (pathname === "/api/homeschool/audit" || pathname === "/api/private-school/audit") {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(body)); };
+        if (!aud01 || req.method !== "GET") return reply(404, { error: "not_found" });
+        aud01Trail.push(`${state.role} ${pathname}`);
+        if (aud01Deny) return reply(403, { error: "not_allowed" });
+        if (pathname === "/api/homeschool/audit") return reply(200, { data: AUD01_TRAILS.home });
+        const me = hsp10 ? HSP10[hsp10Who] : HSP10.admin;
+        return reply(200, { data: AUD01_TRAILS.school.filter(a => me.role === "school_admin" || a.by === me.name) });
+      }
+      // HSP-10 slice 2: the employee records API as src/private-school-employee-routes.js answers: 403 to a non-manager, and 404
+      // (never the { data: [] } fallback) for any path it doesn't have or when no test asked for it.
+      if (pathname.startsWith("/api/private-school/employees")) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(body)); };
+        if (!hsp10) return reply(404, { error: "not_found" });
+        const sub = pathname.slice("/api/private-school/employees".length) || "/", me = HSP10[hsp10Who], d = hsp10Data;
+        const manager = hsp10Who === "admin" || (hsp10Who === "hr" && d.hr), out = r => ({ ...r, credentials: r.credentials.map(({ by: _b, ...c }) => c) });
+        hsp10Trail.push(`${hsp10Who} ${req.method} ${sub}${searchParams.toString() ? `?${searchParams}` : ""}`);
+        const no = () => reply(403, { error: "not_allowed" }), [, id, what] = sub.split("/");
+        if (req.method === "GET") {
+          if (sub === "/") return manager ? reply(200, { data: d.staff.map(m => ({ ...m, hrRepresentative: m.membershipId === "pm2" && d.hr, status: "active", campusId: null })) }) : no();
+          if (sub === "/me") return reply(200, { data: out(d.records[me.id] || { credentials: [], contracts: [], steps: [] }) });
+          if (sub === "/expiring") return !manager ? no() : searchParams.get("days") !== "60" ? reply(400, { error: "invalid_days" })
+            : reply(200, { data: Object.entries(d.records).flatMap(([m, r]) => r.credentials.filter(c => c.status === "approved" && c.expiresOn && c.expiresOn <= hsp10Day(60))
+              .map(c => ({ id: c.id, membershipId: m, kind: c.kind, expiresOn: c.expiresOn, expired: c.expiresOn < hsp10Day(0) }))) });
+          if (!what && d.records[id]) return manager || id === me.id ? reply(200, { data: out(d.records[id]) }) : no();
+          return reply(404, { error: "not_found" });
+        }
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => {
+          const b = JSON.parse(raw || "{}"), rec = d.records[id];
+          hsp10Sent.push(`${hsp10Who} ${req.method} ${sub} ${JSON.stringify(b)}`);
+          if (req.method === "PUT" && what === "hr" && rec) { if (hsp10Who !== "admin") return no(); d.hr = b.on; return reply(200, { data: { membershipId: id, hrRepresentative: b.on } }); }
+          if (req.method !== "POST") return reply(404, { error: "not_found" });
+          if (id === "credentials" && sub.endsWith("/decision")) {
+            if (!manager) return no();
+            const c = Object.values(d.records).flatMap(r => r.credentials).find(x => x.id === what && x.status === "submitted" && x.by !== me.id);
+            if (!c) return reply(404, { error: "no_submitted_credential" });
+            c.status = b.decision === "approve" ? "approved" : "rejected"; c.decidedAt = new Date().toISOString();
+            return reply(200, { data: { id: c.id, status: c.status } });
+          }
+          if (!rec) return reply(404, { error: "not_found" });
+          if (what === "credentials") {
+            if (!manager && id !== me.id) return no();
+            if (rec.credentials.some(c => c.status !== "rejected" && c.kind === b.kind && c.issuedOn == b.issuedOn && c.expiresOn == b.expiresOn)) return reply(409, { error: "already_recorded" });
+            const c = { id: `pc${++d.n}`, kind: b.kind, issuer: b.issuer ?? null, reference: b.reference ?? null, issuedOn: b.issuedOn ?? null, expiresOn: b.expiresOn ?? null,
+              status: manager ? "approved" : "submitted", decidedAt: manager ? new Date().toISOString() : null, by: me.id };
+            rec.credentials.push(c);
+            return reply(201, { data: { id: c.id, status: c.status } });
+          }
+          if (!manager) return no();
+          if (what === "contracts") { rec.contracts.unshift({ id: `pk${++d.n}`, kind: b.kind, startsOn: b.startsOn, endsOn: b.endsOn ?? null, signedOn: b.signedOn ?? null }); return reply(201, { data: { id: `pk${d.n}` } }); }
+          if (what === "steps") { rec.steps.push({ phase: b.phase, step: b.step, doneAt: new Date().toISOString() }); return reply(201, { data: { id: `ps${++d.n}` } }); }
+          return reply(404, { error: "not_found" });
+        });
       }
       if (/^\/api\/safety\/(drills|plans)/.test(pathname)) safetyTrail.push({ role: state.role, method: req.method, path: pathname });
       if (/^\/api\/safety\/(drills|plans)/.test(pathname) && req.method === "POST") {
@@ -1401,6 +1557,139 @@ function startServer() {
           const refused = pathname.endsWith("/purchase-order");
           res.writeHead(refused ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "purchase_order_requires_budget_line" } : { data: { id: "pr9" } })); });
+      }
+      // LIB-01: the library services as library-routes.js, library-circulation-routes.js and library-intelligence-routes.js answer
+      // each role. Writes are kept in lib01Sent; each request in lib01Trail.
+      if (lib01 && (/^\/api\/library\/(requests|policy|intelligence|catalogues)(\/|$)/.test(pathname) || (pathname === "/api/schools" && ["superintendent", "it_admin"].includes(state.role)))) {
+        const role = state.role, now = new Date().toISOString(), district = ["superintendent", "it_admin"].includes(role);
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        const managers = ["superintendent", "it_admin", "principal"], desk = [...managers, "librarian"], staff = [...managers, "teacher"];
+        lib01Trail.push(`${role} ${req.method} ${pathname}${searchParams.toString() ? `?${searchParams}` : ""}`);
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
+        if (req.method !== "GET") {
+          let raw = ""; req.on("data", c => { raw += c; });
+          return req.on("end", () => { const body = JSON.parse(raw || "{}"); lib01Sent.push({ role, method: req.method, path: pathname, ...body });
+            if (pathname === "/api/library/catalogues/import") return !managers.includes(role) ? reply(403, { error: "library_manager_required" })
+              : reply(201, { data: { importId: "im1", accepted: body.records.filter(r => r.title).length, skipped: body.records.filter(r => !r.title).length, submitted: body.records.length } });
+            if (pathname === "/api/library/requests") return !staff.includes(role) ? reply(403, { error: "library_access_forbidden" })
+              : /Refused/.test(body.title || "") ? reply(400, { error: "invalid_library_request" }) : reply(201, { data: { id: "rq9", status: "open", ...body } });
+            if (pathname.startsWith("/api/library/requests/")) return managers.includes(role) ? reply(200, { data: { id: pathname.split("/")[4], status: body.status } }) : reply(403, { error: "library_manager_required" });
+            if (pathname === "/api/library/policy" && req.method === "PUT") { if (!desk.includes(role)) return reply(403, { error: "library_manager_required" });
+              lib01Policy = { school_id: body.schoolId || "s1", loan_days: body.loanDays, max_renewals: body.maxRenewals, renewal_days: body.renewalDays, overdue_grace_days: body.overdueGraceDays, updated_at: now };
+              return reply(200, { data: lib01Policy }); }
+            reply(404, { error: "not_found" }); });
+        }
+        const rq = (id, school_id, requested_by, request_type, title, quantity, status, extra = {}) => ({ id, district_id: "d1", school_id, school_name: school_id === "s1" ? "Maple" : "Oak", item_id: null,
+          request_type, title, quantity, status, from_school_id: null, to_school_id: null, from_school_name: null, to_school_name: null, note: null, requested_by, reviewed_by: null, created_at: now, updated_at: now, ...extra });
+        const all = [rq("rq1", "s1", "u2", "purchase", "Charlotte's Web", 3, "open", { note: "Class set for Room 12" }), rq("rq2", "s1", "u1", "repair", "Atlas", 1, "open"),
+          rq("rq3", "s1", "u3", "transfer", "Holes", 4, "approved", { from_school_id: "s2", to_school_id: "s1", from_school_name: "Oak", to_school_name: "Maple" }),
+          rq("rq4", "s1", "u1", "withdrawal", "Old encyclopedia", 1, "declined"), rq("rq5", "s2", "u4", "purchase", "Oak shelf book", 2, "open")];
+        switch (pathname) {
+          case "/api/library/requests": return !staff.includes(role) ? reply(403, { error: "library_access_forbidden" })
+            : reply(200, { data: district ? all : all.filter(r => [r.school_id, r.from_school_id, r.to_school_id].includes("s1")) });
+          case "/api/library/policy": { if (![...desk, "teacher"].includes(role)) return reply(403, { error: "library_access_forbidden" });
+            const school = district ? searchParams.get("schoolId") : "s1";
+            if (!school) return reply(400, { error: "school_id_required" });
+            return reply(200, { data: lib01Policy?.school_id === school ? lib01Policy : { school_id: school, loan_days: 14, max_renewals: 2, renewal_days: 14, overdue_grace_days: 0, defaults: true } }); }
+          case "/api/library/intelligence/overview": return !desk.includes(role) ? reply(403, { error: "library_access_forbidden" })
+            : reply(200, { data: { totals: { title_records: 120, physical_copies: 300, available_copies: 240, unavailable_copies: 60, out_of_stock_titles: 4, high_demand_titles: 7 },
+              overdue: { overdue_loans: 5 }, losses: { lost_loans: 2 }, schools: district ? [{ id: "s1", name: "Maple", title_records: 70, copies: 180, available_copies: 140 }, { id: "s2", name: "Oak", title_records: 50, copies: 120, available_copies: 100 }]
+                : [{ id: "s1", name: "Maple", title_records: 70, copies: 180, available_copies: 140 }] } });
+          case "/api/library/intelligence/recommendations": return !desk.includes(role) ? reply(403, { error: "library_access_forbidden" })
+            : reply(200, { data: { transferCandidates: [{ isbn: "9780440414803", title: "Holes", creator: "Louis Sachar", from_school_id: "s2", from_school: "Oak", available_copies: 3, to_school_id: "s1", to_school: "Maple", destination_copies: 2,
+              recommendation: "Review cross-school transfer; librarian approval required" }], collectionGaps: [{ school_id: "s1", subject: "Science", out_of_stock_titles: 3 }],
+              purchaseReview: [{ school_id: "s1", title: "Matilda", isbn: "9780142410370", subject: "Fiction", active_overdue_or_lost: 2, recommendation: "Review replacement or additional purchase; verify physical inventory first" }] } });
+        }
+        return reply(404, { error: "not_found" });
+      }
+      // NTF-01: the notification settings as src/notify-routes.js, school-operations-notification-routes.js and transport-routes.js answer.
+      if (ntf01 && NTF01_PATHS.includes(pathname)) {
+        ntf01Trail.push(`${state.role} ${req.method} ${pathname}`);
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => {
+          const b = JSON.parse(raw || "{}"), d = ntf01Data, parent = state.role === "parent";
+          const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+          if (req.method !== "GET") ntf01Sent.push({ role: state.role, method: req.method, path: pathname, ...b });
+          switch (`${req.method} ${pathname}`) {
+            case "GET /api/me/notification-preferences": return reply(200, { data: d.mine });
+            case "PUT /api/me/notification-preferences":
+              if (b.smsEnabled === true && !d.mine.phoneVerifiedAt) return reply(409, { error: "verified_phone_required" });
+              Object.assign(d.mine, b); return reply(200, { data: d.mine });
+            case "POST /api/me/phone-verification/start": return d.noTexts ? reply(503, { error: "phone_verification_unavailable" }) : reply(202, { data: { status: "pending" } });
+            case "POST /api/me/phone-verification/check":
+              if (d.noTexts) return reply(503, { error: "phone_verification_unavailable" });
+              if (b.code !== "123456") return reply(400, { error: "verification_not_approved" });
+              Object.assign(d.mine, { phoneE164: b.phoneE164, phoneVerifiedAt: new Date().toISOString(), smsEnabled: false });
+              return reply(200, { data: { phoneE164: d.mine.phoneE164, phoneVerifiedAt: d.mine.phoneVerifiedAt, smsEnabled: false } });
+            case "GET /api/school-operations/notification-preferences": return reply(200, { data: d.ops });
+            case "PUT /api/school-operations/notification-preferences": Object.assign(d.ops, b); return reply(200, { data: d.ops });
+            case "GET /api/transport/arrival-alerts/preference": return parent ? reply(200, { data: { enabled: d.bus } }) : reply(403, { error: "forbidden" });
+            case "PUT /api/transport/arrival-alerts/preference": if (!parent) return reply(403, { error: "forbidden" }); d.bus = b.enabled; return reply(200, { data: { enabled: d.bus } });
+          }
+          return reply(404, { error: "not_found" });
+        });
+      }
+      // OPS-08: supply requests as the API answers each role (a vice principal without the right reads as a requester).
+      // Writes are kept in ops08Sent; each read in ops08Trail.
+      if (ops08 && (pathname.startsWith("/api/school-supplies") || (pathname === "/api/access-reviews" && state.role === "principal")
+        || (pathname === "/api/purchasing/requests" && ["principal", "vice_principal", "superintendent"].includes(state.role))
+        || (pathname === "/api/schools" && state.role === "superintendent"))) {
+        const role = state.role, now = new Date().toISOString();
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        ops08Trail.push(`${role} ${req.method} ${pathname}`);
+        if (req.method !== "GET") {
+          let raw = ""; req.on("data", c => { raw += c; });
+          return req.on("end", () => { const body = JSON.parse(raw || "{}"); ops08Sent.push({ role, method: req.method, path: pathname, ...body });
+            // The database refuses a request that names a student of the school (db/270).
+            if (pathname === "/api/school-supplies" && /Alice/.test(body.item || "")) return reply(400, { error: "request_refused", message: "A request can't name a student." });
+            reply(req.method === "POST" && /\/(school-supplies|delegations|purchasing-link)$/.test(pathname) ? 201 : 200, { data: { id: "x8" } }); });
+        }
+        const sr = (id, requestedBy, item, quantity, status, extra = {}) => ({ id, schoolId: "s1", requestedBy, item, quantity, status, requestedAt: now, ...extra });
+        const all = [sr("sr1", "u2", "Whiteboard markers", 24, "requested", { reason: "Room 12 is out" }), sr("sr2", "u1", "Graph paper", 5, "requested"),
+          sr("sr3", "u3", "Glue sticks", 40, "approved", { decisionNote: "Order this week.", decidedAt: now }),
+          sr("sr4", "u1", "Chart paper", 2, "declined", { decisionNote: "Not in this term's budget.", decidedAt: now }), sr("sr5", "u4", "Paper towels", 10, "requested", { schoolId: "s2" })];
+        const asker = ["teacher", "counselor", "nurse", "librarian", "coach", "maintenance", "lunch_staff", "school_secretary", "principal", "vice_principal"].includes(role);
+        switch (pathname) {
+          // Row security: a requester reads their own, the principal the school's, the superintendent the district's (and asks for none).
+          case "/api/school-supplies": return asker || role === "superintendent" ? reply(200, { data: role === "superintendent" ? all.filter(r => r.requestedBy !== "u1")
+            : role === "principal" ? all.filter(r => r.schoolId === "s1") : all.filter(r => r.requestedBy === "u1") }) : reply(403, { error: "forbidden" });
+          case "/api/school-supplies/delegations": return role === "principal" ? reply(200, { data: [{ id: "dl1", vicePrincipalUserId: "u-vp2", grantedAt: now },
+            { id: "dl0", vicePrincipalUserId: "u-vp1", grantedAt: now, revokedAt: now }] }) : reply(403, { error: role === "vice_principal" ? "principal_only" : "forbidden" });
+          case "/api/school-supplies/settings": return ["principal", "vice_principal", "superintendent"].includes(role) ? reply(200, { data: [{ schoolId: "s1", minSupplyRequests: 8, setAt: now },
+            ...(role === "superintendent" ? [{ schoolId: "s2", minSupplyRequests: 5, setAt: now }] : [])] }) : reply(403, { error: "forbidden" });
+          case "/api/school-supplies/sr3/purchasing-link": return ops08Sent.some(x => x.path === pathname) && ["principal", "vice_principal", "superintendent"].includes(role)
+            ? reply(200, { data: { id: "ln1", supplyRequestId: "sr3", purchaseRequestId: "pr1", linkedBy: "u1", linkedAt: now } }) : reply(404, { error: "purchasing_link_not_found" });
+          case "/api/access-reviews": return reply(200, { data: { windows: [], staff: [
+            { membership_id: "m1", user_id: "u-teacher", display_name: "Teacher S1", role: "teacher", school_id: "s1", membership_status: "active" },
+            { membership_id: "m2", user_id: "u-vp1", display_name: "Vice Principal One", role: "vice_principal", school_id: "s1", membership_status: "active" },
+            { membership_id: "m3", user_id: "u-vp2", display_name: "Vice Principal Two", role: "vice_principal", school_id: "s1", membership_status: "active" },
+            { membership_id: "m4", user_id: "u-vp3", display_name: "Vice Principal Three", role: "vice_principal", school_id: "s1", membership_status: "disabled" }] } });
+          case "/api/purchasing/requests": return reply(200, { data: [
+            { id: "pr1", schoolId: "s1", requestedBy: "u1", title: "Art room glue", controlStatus: "submitted" }, { id: "pr2", schoolId: "s1", requestedBy: "u9", title: "Another leader's chairs", controlStatus: "submitted" },
+            { id: "pr3", schoolId: "s1", requestedBy: "u1", title: "Shelves", controlStatus: "approved" }, { id: "pr4", schoolId: "s2", requestedBy: "u1", title: "Oak paper", controlStatus: "submitted" }] });
+          case "/api/schools": return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
+        }
+        // A real server answers 404 for a supply path it has no answer for, never an empty list.
+        return reply(404, { error: "not_found" });
+      }
+      // TRN-06 slice 4: who asked for bus eligibility, and one school's list or the superintendent's counts (?schoolId= decides).
+      if (trn06 && pathname.startsWith("/api/transport/eligibility/") && req.method === "GET") {
+        trn06Trail.push(`${state.role} ${pathname.split("/").pop()}${searchParams.toString() ? `?${searchParams}` : ""}`);
+        if (pathname === "/api/transport/eligibility/riders-without-current") {
+          const manager = ["principal", "vice_principal", "superintendent"].includes(state.role);
+          const data = state.role === "superintendent" && !searchParams.get("schoolId") ? { counts: [{ schoolId: "s1", schoolName: "Maple", riders: 1 }, { schoolId: "s2", schoolName: "Oak Middle", riders: 0 }] }
+            : { schoolId: "s1", riders: [{ studentId: "st2", name: "Bob B", grade: "4", routeId: "rt1", routeName: "North", schoolYear: TRN06_YEAR, status: "not_eligible" }] };
+          res.writeHead(manager ? 200 : 404, { "content-type": "application/json", "cache-control": "no-store" });
+          return res.end(JSON.stringify(manager ? { data } : { error: "not_found" }));
+        }
+      }
+      if (trn06 && (pathname.startsWith("/api/transport/eligibility/") || /^\/api\/transport\/routes\/rt1\/riders(\/st2)?$/.test(pathname)) && ["POST", "PUT", "DELETE"].includes(req.method)) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { trn06Sent.push({ role: state.role, method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
+          // Putting a learner with no current decision on a bus: "warn" answers with the warning, "require" refuses (TRN-06 slice 1).
+          const rider = pathname.endsWith("/riders"), refused = rider && trn06Check === "require";
+          res.writeHead(refused ? 409 : req.method === "POST" ? 201 : 200, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify(refused ? { error: "eligibility_required" } : { data: rider ? { id: "ra1", warning: "no_current_eligibility" } : { id: "x16" } })); });
       }
       if (trn01 && (pathname.startsWith("/api/transport/routes") || pathname.startsWith("/api/transport/substitute-handoffs/")) && ["POST", "PATCH", "PUT"].includes(req.method)) {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -1649,6 +1938,16 @@ test("school calendar notices open by role with local dates, and stay separate f
   } finally { liveLockdown = false; }
 });
 
+// HSP-10 slice 2: the web app shows the route file's fixed lists in plain words, so every kind and step it offers is one the API takes.
+test("HSP-10: the employee record lists in the web app match the API's", () => {
+  const route = fs.readFileSync(new URL("../../src/private-school-employee-routes.js", import.meta.url), "utf8");
+  const words = src => [...src.matchAll(/"(\w+)"/g)].map(m => m[1]);
+  const keys = name => [...ui.slice(ui.indexOf(`const ${name} = `), ui.indexOf("};", ui.indexOf(`const ${name} = `))).matchAll(/(\w+): "/g)].map(m => m[1]);
+  assert.deepEqual(keys("PSE_CRED"), words(route.match(/CREDENTIAL_KINDS = \[([^\]]*)\]/)[1]));
+  assert.deepEqual(keys("PSE_CONTRACT"), words(route.match(/CONTRACT_KINDS = \[([^\]]*)\]/)[1]));
+  assert.deepEqual(keys("PSE_STEPS"), words(route.match(/STEPS = \{([^}]*)\}/)[1]).filter(w => !["onboarding", "offboarding"].includes(w)));
+});
+
 test("private-school billing supports three-person verification before issue or provider payment",
   { skip: !CHROME && !required && "Chrome not installed", timeout: 60000 }, async t => {
   const { server, state, port } = await startServer();
@@ -1795,6 +2094,21 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push("principal #/staffing: employee checklist workspace is missing");
         if (!problem && role === "principal" && tab === "activities" && !text.includes("Name athletic director"))
           failures.push("principal #/activities: athletic director picker is missing");
+        if (!problem && tab === "activities" && ["parent", "principal"].includes(role) && !(text.includes("City Museum") && text.includes("09:00 to 14:00") && (role !== "parent" || text.includes("Museum day · Alice A"))))
+          failures.push(`${role} #/activities: the field trip is missing or misread`);
+        if (!problem && tab === "activities" && ["parent", "principal"].includes(role) && !(text.includes("Homework club") && text.includes("Mon, Wed · 15:00 to 16:30") && (role !== "parent" || text.includes("Waiting for the school"))))
+          failures.push(`${role} #/activities: the program is missing or misread`);
+        if (!problem && role === "parent" && ["activities", "children"].includes(tab) && !text.includes("Alice A hasn't checked in at Homework club."))
+          failures.push(`parent #/${tab}: the missing-child alert is missing`);
+        if (!problem && role === "teacher" && tab === "activities" && !(text.includes("Today's rolls") && text.includes("Early birds")))
+          failures.push("teacher #/activities: today's roll list is missing");
+        if (!problem && role === "principal" && tab === "activities" && !text.includes("Val Helper"))
+          failures.push("principal #/activities: the certified volunteer is missing");
+        if (!problem && tab === "volunteering" && !text.includes("Homework club"))
+          failures.push("volunteer #/volunteering: the assignment is missing");
+        // A page-wide rule once stretched every "present" badge to the full screen height.
+        if (!problem && await page.eval(`[...document.querySelectorAll(".chip")].some(c => c.offsetHeight > 100)`))
+          failures.push(`${role} #/${tab}: a status badge is stretched`);
         const driverExpect = { "driver/route": ["Bus 12 · North", "as a substitute for this school day"],
           "principal/transport": ["Bus drivers", "Create handoff", "End handoff", "Revoke handoff", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
           "superintendent/transport": ["not riding", "Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];
@@ -4563,6 +4877,242 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (routeEditSent.length !== 11) failures.push(`routes and stops: ${routeEditSent.length} writes, expected 11`);
     } finally { page?.close(); trn01 = false; }
   }
+  // TRN-06 slice 4: a principal answers a family's request (three decisions, the address, a paper request), puts the learner
+  // on a bus (the district's "warn" answer, then "require"'s refusal) and takes a rider without a current decision off; the
+  // superintendent edits the district rules, opens one school's list and decides a second look; a guardian reads the answer in
+  // plain words, asks one second look and asks for the bus for the year without an open request, and sees nothing for the child
+  // the API refuses. A crew member on bus status sees no card and asks for nothing. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && trn06Sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const year = TRN06_YEAR, next = `${Number(year.slice(0, 4)) + 1}-${Number(year.slice(0, 4)) + 2}`, short = y => `${y.slice(0, 5)}${y.slice(7)}`;
+    let card = `document.querySelector('main section[aria-label="Transport eligibility"]')`;
+    // Mark the card, act, wait for the write, then for the card the refresh draws.
+    const act = async (js, n) => {
+      await page.eval(`${card}.dataset.stale = "1"`);
+      await page.eval(js);
+      await sentCount(n);
+      return waitFor(`!!${card} && !${card}.dataset.stale`);
+    };
+    const set = pairs => `for (const [id, v] of ${jsLiteral(pairs)}) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("change")); }`;
+    const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+    const click = label => `document.querySelector(${jsLiteral(`button[aria-label="${label}"]`)}).click()`;
+    const expectSent = (i, want, what) => { const { role: _r, ...got } = trn06Sent[i] || {}; if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`TRN-06 ${what}: ${JSON.stringify(trn06Sent[i])}`); };
+    const has = async (words, who) => { const t = await page.eval(`${card}?.innerText || ""`); for (const w of words) if (!t.includes(w)) failures.push(`${who}: "${w}" is missing`); return t; };
+    const home = { street: "12 Elm Street", city: "Hilltop", postalCode: "05001" };
+    trn06 = true; trn06Sent = []; trn06Trail = []; trn06Check = "warn";
+    try {
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/transport` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Answer Alice A\\'s request"]')`))) failures.push("principal: no Transport eligibility card with a waiting request");
+      else {
+        const t = await has(["Walking limits by grade: K to 5: 1.5 miles.", "Hazards on the walk: Route 9.", "Courtesy seats aren't allowed.", "Only the superintendent changes these.",
+          `for ${short(year)}`, "from the family", "Note: Our walk crosses the quarry road.", `North · not eligible for ${short(year)}`], "principal eligibility card");
+        if (/Second looks waiting|Save rules/.test(t) || (await page.eval(`!!document.getElementById("el-lim-K")`))) failures.push("principal: sees the superintendent's rules form or second looks");
+        await axeScan(page, "principal: transport eligibility", a11y);
+
+        await page.eval(click("Answer Alice A's request"));
+        if (!(await waitFor(`document.activeElement?.id === "el-learner"`))) failures.push("principal: the learner didn't open with focus on its heading");
+        else {
+          await has([`No decision for ${short(year)} yet.`, "12 Elm Street, Hilltop, 05001", "Received", "Not on a bus.", "doesn't measure, map or look up addresses"], "principal learner");
+          if (await page.eval(`!document.getElementById("el-dec-name").closest("label").hidden`)) failures.push("principal: a hazard or program list shows for “Lives too far to walk”");
+          await axeScan(page, "principal: a learner's bus", a11y);
+          const base = "/api/transport/eligibility/students/st1";
+          await act(`${set([["el-dec-miles", "2.1"]])} ${submit("el-dec-miles")}`, 1);
+          expectSent(0, { method: "POST", path: `${base}/decisions`, schoolYear: year, outcome: "eligible", basis: "distance", distanceMiles: 2.1 }, "distance decision");
+          await act(`${set([["el-dec-year", next], ["el-dec-basis", "hazard"]])} if (document.getElementById("el-dec-name").value !== "Route 9") throw Error("no hazard list"); ${submit("el-dec-miles")}`, 2);
+          expectSent(1, { method: "POST", path: `${base}/decisions`, schoolYear: next, outcome: "eligible", basis: "hazard", name: "Route 9" }, "hazard decision");
+          await act(`${set([["el-dec-outcome", "not_eligible"], ["el-dec-miles", "0.4"]])} if (!document.getElementById("el-dec-basis").closest("label").hidden) throw Error("why shows"); ${submit("el-dec-miles")}`, 3);
+          expectSent(2, { method: "POST", path: `${base}/decisions`, schoolYear: year, outcome: "not_eligible", distanceMiles: 0.4 }, "not eligible decision");
+          await act(`${set([["el-addr-street", " 14 Elm Street "]])} ${submit("el-addr-street")}`, 4);
+          expectSent(3, { method: "PUT", path: `${base}/home-address`, ...home, street: "14 Elm Street" }, "home address");
+          await act(`${set([["el-pr-program", "Career Center"], ["el-pr-note", "Asked at the front desk."]])} ${submit("el-pr-note")}`, 5);
+          expectSent(4, { method: "POST", path: `${base}/requests`, schoolYear: year, address: home, program: "Career Center", note: "Asked at the front desk." }, "paper request");
+          await act(`${set([["el-route", "rt1"], ["el-stop", "sp1"]])} ${submit("el-stop")}`, 6);
+          expectSent(5, { method: "POST", path: "/api/transport/routes/rt1/riders", studentId: "st1", stopId: "sp1" }, "put on the bus");
+          if (!(await waitFor(`(document.getElementById("el-rider-note")?.innerText || "").startsWith("Put on the bus, with a warning: Alice A has no current “eligible” decision for ${short(year)}")`)))
+            failures.push("principal: the district's warning isn't shown after putting a learner on the bus");
+          await axeScan(page, "principal: rider warning", a11y);
+          trn06Check = "require";
+          await act(submit("el-stop"), 7);
+          if (!(await waitFor(`(document.getElementById("el-rider-note")?.innerText || "").startsWith("Not put on the bus: the district needs a current “eligible” decision first.")`)))
+            failures.push("principal: the district's refusal isn't shown in plain words");
+          trn06Check = "warn";
+          await page.eval(click("Take off the bus: Bob B, North"));
+          if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("principal: no dialog before taking a rider off the bus");
+          else {
+            await axeScan(page, "principal: take off the bus dialog", a11y);
+            await act(`document.querySelector("dialog[open] button[type=submit]").click()`, 8);
+            expectSent(7, { method: "DELETE", path: "/api/transport/routes/rt1/riders/st2" }, "take off the bus");
+          }
+        }
+      }
+      if (page.errors.length) failures.push(`principal transport eligibility: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/transport` });
+      await page.mainText();
+      if (!(await waitFor(`document.getElementById("el-lim-K")?.value === "1.5"`))) failures.push("superintendent: no district rules form");
+      else {
+        await has(["Second looks waiting", "Bob B", `“not eligible” for ${short(year)}`, "walk measured at 0.4 miles", "The family's note: The road has no sidewalk.", "Maple: 1 rider", "Oak Middle: 0 riders"], "superintendent eligibility card");
+        if (await page.eval(`!!document.querySelector('button[aria-label="Show riders at Oak Middle"]')`)) failures.push("superintendent: a school with no riders offers a list");
+        await axeScan(page, "superintendent: transport eligibility", a11y);
+        await act(`${set([["el-lim-6", "2"], ["el-hazards", "Route 9\n Mill Creek \n"], ["el-check", "require"]])} document.getElementById("el-courtesy").checked = true; ${submit("el-check")}`, 9);
+        expectSent(8, { method: "PUT", path: "/api/transport/eligibility/rules", distanceLimits: { K: 1.5, 1: 1.5, 2: 1.5, 3: 1.5, 4: 1.5, 5: 1.5, 6: 2 },
+          hazards: ["Route 9", "Mill Creek"], programs: ["Career Center"], courtesyAllowed: true, riderCheck: "require" }, "save rules");
+        await act(click("Show riders at Maple"), 9);
+        if (!(await waitFor(`!!document.querySelector('button[aria-label="Take off the bus: Bob B, North"]')`)) || !trn06Trail.includes("superintendent riders-without-current?schoolId=s1"))
+          failures.push(`superintendent: one school's list didn't open (${trn06Trail.join(", ")})`);
+        await act(click("Decide Bob B's second look"), 9);
+        if (!(await waitFor(`!!document.getElementById("el-sl-sl1-outcome")`))) failures.push("superintendent: the second look's decision form didn't open");
+        else {
+          await has([`School year ${short(year)}`], "superintendent second look");
+          if (await page.eval(`!!document.getElementById("el-sl-sl1-year")`)) failures.push("superintendent: a second look's school year can be changed");
+          await axeScan(page, "superintendent: decide a second look", a11y);
+          await act(`${set([["el-sl-sl1-basis", "hazard"]])} ${submit("el-sl-sl1-miles")}`, 10);
+          expectSent(9, { method: "POST", path: "/api/transport/eligibility/second-looks/sl1/answer", schoolYear: year, outcome: "eligible", basis: "hazard", name: "Route 9" }, "decide second look");
+        }
+      }
+      if (page.errors.length) failures.push(`superintendent transport eligibility: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "parent"; page = await Page.open(chrome.port);
+      card = `document.querySelector('main section[aria-label="Bus for Alice A"]')`;
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/arrival` });
+      await page.mainText();
+      if (!(await waitFor(`!!${card}`))) failures.push("guardian: no bus card for Alice A");
+      else {
+        await has([`Request for ${short(next)}`, "Received", `Request for ${short(year)}`, "Not eligible for the bus.", "The school measured the walk at 0.4 miles.", "Ask for the bus",
+          "EduOS never uses your location"], "guardian bus card");
+        if (await page.eval(`!!document.querySelector('main section[aria-label="Bus for Ben A"]')`)) failures.push("guardian: a card for the child the API refused");
+        if (await page.eval(`[...document.getElementById("fb-c1-year").options].map(o => o.value).join() !== ${jsLiteral(year)}`)) failures.push("guardian: can ask again for the year with an open request");
+        if (await page.eval(`document.getElementById("fb-c1-street").autocomplete !== "address-line1"`)) failures.push("guardian: the address fields don't offer the family's own address");
+        await axeScan(page, "guardian: bus card", a11y);
+        await page.eval(click("Ask for a second look for Alice A"));
+        await act(confirmJs("Why should the district look again?", "The road has no sidewalk."), 11);
+        expectSent(10, { method: "POST", path: "/api/transport/eligibility/students/c1/decisions/d9/second-look", note: "The road has no sidewalk." }, "second look");
+        await act(`${set([["fb-c1-note", " Our walk crosses the quarry road. "]])} ${submit("fb-c1-note")}`, 12);
+        expectSent(11, { method: "POST", path: "/api/transport/eligibility/students/c1/requests", schoolYear: year, address: { street: "12 Elm Street", unit: "Apt 4", city: "Hilltop", postalCode: "05001" },
+          note: "Our walk crosses the quarry road." }, "ask for the bus");
+      }
+      if (page.errors.length) failures.push(`guardian bus card: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a named crew member opens bus status: no card, and no eligibility read at all.
+      state.role = "sro"; page = await Page.open(chrome.port); trn06Trail = [];
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/crew` });
+      await page.mainText();
+      if (!(await waitFor(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Open bus status")`))) failures.push("sro: no Open bus status");
+      else {
+        await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Open bus status").click()`);
+        if (!(await waitFor(`document.querySelector("main h2")?.textContent === "Transport status"`))) failures.push("sro: bus status didn't open");
+        else if (await page.eval(`!!document.querySelector('main section[aria-label="Transport eligibility"]')`) || trn06Trail.length) failures.push(`sro: sees bus eligibility (${trn06Trail.join(", ")})`);
+      }
+      if (page.errors.length) failures.push(`sro bus status: ${page.errors[0].split("\n")[0]}`);
+      if (trn06Sent.length !== 12) failures.push(`transport eligibility: ${trn06Sent.length} writes, expected 12`);
+    } finally { page?.close(); trn06 = false; trn06Check = "warn"; }
+  }
+  // NTF-01: on Account, a parent turns email on, verifies a phone (a wrong code first) and turns texts on by keyboard, and turns bus
+  // notices off; a teacher sees email and texts only, never asks for reminder or bus settings, and reads that texts aren't set up
+  // in plain words; a maintenance worker turns overdue reminders off. Every switch is labelled with a 44px target. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && ntf01Sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Notifications"]')`;
+    const text = () => page.eval(`${card}?.innerText || ""`);
+    const set = (id, v) => `(() => { const el = document.getElementById(${jsLiteral(id)}); el.value = ${jsLiteral(v)}; el.dispatchEvent(new Event("input")); })()`;
+    const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+    const tick = id => `document.getElementById(${jsLiteral(id)}).click()`;
+    const expectSent = (i, want, what) => { const { role: _r, ...got } = ntf01Sent[i] || {}; if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`NTF-01 ${what}: ${JSON.stringify(ntf01Sent[i])}`); };
+    // Each switch and field: one label whose text starts the accessible name, and a 44px target.
+    const labelled = async (ids, who) => {
+      const bad = await page.eval(`${jsLiteral(ids)}.filter(id => { const el = document.getElementById(id); if (!el || el.labels.length !== 1) return true;
+        const target = el.type === "checkbox" ? el.labels[0] : el; return !el.labels[0].textContent.trim() || target.getBoundingClientRect().height < 44; })`);
+      if (bad.length) failures.push(`${who}: not labelled or under 44px: ${bad.join(", ")}`);
+    };
+    const open = async role => {
+      ntf01Reset(); state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/me` });
+      await page.mainText();
+      return waitFor(`!!${card}`);
+    };
+    const phone = "/api/me/phone-verification";
+    ntf01 = true; ntf01Sent = []; ntf01Trail = [];
+    try {
+      if (!(await open("parent"))) failures.push("parent: no Notifications card on Account");
+      else {
+        const t = await text();
+        for (const w of ["Email", "EduOS will send you messages by email.", "Text messages", "add your mobile number", "Bus arrival notices"]) if (!t.includes(w)) failures.push(`parent notifications: "${w}" is missing`);
+        if (t.includes("School operations reminders")) failures.push("parent: sees school operations reminders");
+        await labelled(["ntf-email", "ntf-phone", "ntf-bus"], "parent notifications");
+        if (await page.eval(`document.getElementById("ntf-email").getAttribute("aria-describedby") !== "ntf-email-hint" || !document.getElementById("ntf-code").form.hidden`))
+          failures.push("parent: the email line isn't tied to its switch, or the code field shows before a code is sent");
+        await axeScan(page, "parent: notifications", a11y);
+        await page.eval(tick("ntf-email")); await sentCount(1);
+        expectSent(0, { method: "PUT", path: "/api/me/notification-preferences", emailEnabled: true }, "email on");
+        await page.eval(`${set("ntf-phone", "+1 (555) 555-0123")}; ${submit("ntf-phone")}`); await sentCount(2);
+        expectSent(1, { method: "POST", path: `${phone}/start`, phoneE164: "+15555550123" }, "send a code");
+        if (!(await waitFor(`document.activeElement?.id === "ntf-code" && !document.getElementById("ntf-code").form.hidden`))) failures.push("parent: the code field didn't open with focus");
+        else {
+          if (await page.eval(`(c => c.autocomplete !== "one-time-code" || c.inputMode !== "numeric")(document.getElementById("ntf-code"))`)) failures.push("parent: the code field isn't a one-time code field");
+          await labelled(["ntf-code"], "parent code");
+          await axeScan(page, "parent: phone code", a11y);
+          await page.eval(`${set("ntf-code", "000000")}; ${submit("ntf-code")}`); await sentCount(3);
+          expectSent(2, { method: "POST", path: `${phone}/check`, phoneE164: "+15555550123", code: "000000" }, "wrong code");
+          if (!(await waitFor(`${card}.innerText.includes("That code didn't work. Check it, or send a new code.")`))) failures.push("parent: a wrong code isn't explained");
+          await page.eval(`${set("ntf-code", "123456")}; ${submit("ntf-code")}`); await sentCount(4);
+          expectSent(3, { method: "POST", path: `${phone}/check`, phoneE164: "+15555550123", code: "123456" }, "right code");
+          if (!(await waitFor(`document.activeElement?.id === "ntf-sms"`))) failures.push("parent: texts didn't offer themselves once the phone was verified");
+          else {
+            for (const w of ["Your phone: +15555550123", "Message and data rates may apply.", "Phone verified."]) if (!(await text()).includes(w)) failures.push(`parent verified: "${w}" is missing`);
+            for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32, text: type === "keyDown" ? " " : "" });
+            await sentCount(5);
+            expectSent(4, { method: "PUT", path: "/api/me/notification-preferences", smsEnabled: true }, "texts on by keyboard");
+          }
+        }
+        await page.eval(tick("ntf-bus")); await sentCount(6);
+        expectSent(5, { method: "PUT", path: "/api/transport/arrival-alerts/preference", enabled: false }, "bus notices off");
+        await labelled(["ntf-email", "ntf-sms", "ntf-bus"], "parent notifications set");
+        await axeScan(page, "parent: notifications set", a11y);
+      }
+      if (page.errors.length) failures.push(`parent notifications: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      if (!(await open("teacher"))) failures.push("teacher: no Notifications card on Account");
+      else {
+        const t = await text();
+        if (!t.includes("Email") || !t.includes("Text messages") || /School operations reminders|Bus arrival notices/.test(t)) failures.push(`teacher notifications: wrong parts: ${t.slice(0, 200)}`);
+        if (ntf01Trail.some(x => x.startsWith("teacher") && !x.includes("/api/me/"))) failures.push(`teacher: asked for reminder or bus settings (${ntf01Trail.join(", ")})`);
+        ntf01Data.noTexts = true;
+        await page.eval(`${set("ntf-phone", "+15555550199")}; ${submit("ntf-phone")}`); await sentCount(7);
+        expectSent(6, { method: "POST", path: `${phone}/start`, phoneE164: "+15555550199" }, "teacher send a code");
+        if (!(await waitFor(`${card}.innerText.includes("Text messages aren't available in your district yet.")`)) || !(await page.eval(`document.getElementById("ntf-code").form.hidden`)))
+          failures.push("teacher: texts not set up isn't said plainly, or a code field opened");
+        await axeScan(page, "teacher: notifications", a11y);
+      }
+      if (page.errors.length) failures.push(`teacher notifications: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      if (!(await open("maintenance"))) failures.push("maintenance: no Notifications card on Account");
+      else {
+        const t = await text();
+        for (const w of ["School operations reminders", "Reminders in EduOS", "A task is due within a day", "A task is overdue", "A task is escalated"]) if (!t.includes(w)) failures.push(`maintenance notifications: "${w}" is missing`);
+        if (t.includes("Bus arrival notices")) failures.push("maintenance: sees bus arrival notices");
+        const ops = ["ntf-ops-in", "ntf-ops-due", "ntf-ops-overdue", "ntf-ops-escalation"];
+        await labelled(ops, "maintenance reminders");
+        if (!(await page.eval(`${jsLiteral(ops)}.every(id => document.getElementById(id).checked)`))) failures.push("maintenance: reminders don't start on");
+        await page.eval(tick("ntf-ops-overdue")); await sentCount(8);
+        expectSent(7, { method: "PUT", path: "/api/school-operations/notification-preferences", in_app_enabled: true, due_soon_enabled: true, overdue_enabled: false, escalation_enabled: true }, "overdue reminders off");
+        await axeScan(page, "maintenance: notifications", a11y);
+      }
+      if (page.errors.length) failures.push(`maintenance notifications: ${page.errors[0].split("\n")[0]}`);
+      if (ntf01Sent.length !== 8) failures.push(`notifications: ${ntf01Sent.length} writes, expected 8`);
+    } finally { page?.close(); ntf01 = false; }
+  }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
     let page;
@@ -5403,6 +5953,179 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`private school workspace: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
   }
+  // HSP-10 slice 2: the school administrator names an HR representative, opens a teacher's record, approves the teacher's
+  // submitted credential, records a credential (a repeat is refused in plain words), a contract and a step; the HR
+  // representative manages records with no HR switch and can't decide their own submission; a teacher reads their own
+  // record and submits a credential that waits for approval, and sees no staff list; a guardian sees neither card and asks
+  // for nothing. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const card = label => `document.querySelector('main section[aria-label="${label}"]')`;
+    // textContent, not innerText: the record forms sit in closed <details>.
+    const text = async label => page.eval(`${card(label)}?.textContent || ""`);
+    const has = async (label, words, who) => { const t = await text(label); for (const w of words) if (!t.includes(w)) failures.push(`${who}: "${w}" is missing`); return t; };
+    const click = label => `document.querySelector(${jsLiteral(`main button[aria-label="${label}"]`)}).click()`;
+    const set = pairs => `for (const [id, v] of ${jsLiteral(pairs)}) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("change")); }`;
+    const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+    // Mark the card's heading, act, wait for the write, then for the heading the redraw puts back.
+    const act = async (title, js, n) => {
+      await page.eval(`document.getElementById(${jsLiteral(title)}).dataset.stale = "1"`);
+      await page.eval(js);
+      for (let i = 0; i < 50 && hsp10Sent.length < n; i++) await new Promise(r => setTimeout(r, 100));
+      return waitFor(`!!document.getElementById(${jsLiteral(title)}) && !document.getElementById(${jsLiteral(title)}).dataset.stale`);
+    };
+    const toastSays = t => waitFor(`document.getElementById("toast").textContent === ${jsLiteral(t)}`);
+    const expectSent = (i, want) => { if (hsp10Sent[i] !== want) failures.push(`HSP-10 write ${i + 1}: ${hsp10Sent[i]} (expected ${want})`); };
+    const openAs = async who => {
+      hsp10Who = who; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/` });
+      await page.mainText();
+      return waitFor(`(document.querySelector("main")?.innerText || "").includes("Export the school's records") || !!${card("Calendar")}`);
+    };
+    hsp10 = true; hsp10Sent = []; hsp10Trail = []; hsp10Reset(); state.role = "private_school";
+    try {
+      await openAs("admin");
+      if (!(await waitFor(`!!${card("Staff records")} && !!${card("My record")}`))) failures.push("admin: no Staff records or My record card");
+      else {
+        await has("Staff records", ["Rita Registrar", "Registrar", "Terry Teacher", "Teacher", "Expiring in the next 60 days, or expired", "Rita Registrar · CPR · expired", "Terry Teacher · CPR · expires", "Expired", "Expires soon"], "admin staff list");
+        if (await page.eval(`!!document.querySelector('main button[aria-label$=": Terry Teacher"]') || !!document.querySelector('main button[aria-label$=": Smoke Test"]')`))
+          failures.push("admin: an HR switch on a teacher or the administrator");
+        await has("My record", ["No credentials yet.", "No contracts yet.", "Contract signed", "Not done", "Add a credential"], "admin own record");
+        await axeScan(page, "private school: staff records", a11y);
+        await act("pse-title", click("Make HR representative: Rita Registrar"), 1);
+        expectSent(0, 'admin PUT /pm2/hr {"on":true}');
+        if (!(await page.eval(`!!document.querySelector('main button[aria-label="Remove as HR representative: Rita Registrar"]')`))) failures.push("admin: Rita isn't shown as an HR representative");
+        await page.eval(click("Open Terry Teacher's record"));
+        if (!(await waitFor(`document.activeElement?.id === "pse-who"`))) failures.push("admin: Terry's record didn't open with focus on its heading");
+        else {
+          await has("Staff records", ["Terry Teacher's record", "Teaching license", "State Board", "ref. TL-4410", "Approved", "First aid", "Red Cross", "Waiting for approval",
+            "Employment · from", "signed", "Contract signed", "Done", "Mark done", "Exit conversation held", "Reference (optional, not the full number)"], "admin: Terry's record");
+          await axeScan(page, "private school: a staff member's record", a11y);
+          await act("pse-who", click("Approve: First aid"), 2);
+          expectSent(1, 'admin POST /credentials/pc2/decision {"decision":"approve"}');
+          if ((await text("Staff records")).includes("Waiting for approval")) failures.push("admin: the approved credential still waits");
+          await act("pse-who", `${set([["pse-c-kind", "child_safety_training"], ["pse-c-issuer", " Safe Schools "], ["pse-c-ref", "CS-12"], ["pse-c-expires", "2028-06-30"]])} ${submit("pse-c-kind")}`, 3);
+          expectSent(2, 'admin POST /pm3/credentials {"kind":"child_safety_training","issuer":"Safe Schools","reference":"CS-12","expiresOn":"2028-06-30"}');
+          await has("Staff records", ["Child safety training", "Safe Schools", "ref. CS-12"], "admin: recorded credential");
+          await page.eval(`${set([["pse-c-kind", "child_safety_training"], ["pse-c-issuer", "Safe Schools"], ["pse-c-ref", "CS-12"], ["pse-c-expires", "2028-06-30"]])} ${submit("pse-c-kind")}`);
+          if (!(await toastSays("That's already recorded."))) failures.push("admin: a repeated credential isn't refused in plain words");
+          await act("pse-who", `${set([["pse-k-kind", "fixed_term"], ["pse-k-start", "2027-01-04"], ["pse-k-end", "2027-06-30"]])} ${submit("pse-k-start")}`, 5);
+          expectSent(4, 'admin POST /pm3/contracts {"kind":"fixed_term","startsOn":"2027-01-04","endsOn":"2027-06-30"}');
+          await has("Staff records", ["Fixed term · from", "no signed date"], "admin: recorded contract");
+          await act("pse-who", click("Mark done: Handbook acknowledged"), 6);
+          expectSent(5, 'admin POST /pm3/steps {"phase":"onboarding","step":"handbook_acknowledged"}');
+          if (await page.eval(`!!document.querySelector('main button[aria-label="Mark done: Handbook acknowledged"]')`)) failures.push("admin: the step still offers Mark done");
+          await axeScan(page, "private school: a record after changes", a11y);
+          await page.eval(`[...${card("Staff records")}.querySelectorAll("button")].find(b => b.textContent === "Close record").click()`);
+          if (!(await waitFor(`!document.getElementById("pse-who") && document.activeElement?.id === "pse-title"`))) failures.push("admin: closing the record didn't return focus to the card");
+        }
+      }
+      if (page.errors.length) failures.push(`admin staff records: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // The HR representative (Rita, a registrar) manages records but has no HR switch, and can't decide their own submission.
+      await openAs("hr");
+      if (!(await waitFor(`!!${card("Staff records")}`))) failures.push("HR representative: no Staff records card");
+      else {
+        if (await page.eval(`[...${card("Staff records")}.querySelectorAll("button")].some(b => /HR representative/.test(b.textContent))`)) failures.push("HR representative: sees the HR switch");
+        await page.eval(click("Open Rita Registrar's record"));
+        if (!(await waitFor(`!!document.querySelector('main button[aria-label="Approve: First aid"]')`))) failures.push("HR representative: own record didn't open");
+        else {
+          await page.eval(click("Approve: First aid"));
+          if (!(await toastSays("That credential was already decided, or you submitted it yourself. Another manager has to decide it."))) failures.push("HR representative: deciding their own submission isn't refused in plain words");
+          expectSent(6, 'hr POST /credentials/pc5/decision {"decision":"approve"}');
+        }
+        await axeScan(page, "private school: HR representative", a11y);
+      }
+      if (page.errors.length) failures.push(`HR representative staff records: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a teacher has no staff list, reads only their own record and submits a credential for approval.
+      await openAs("teacher");
+      if (!(await waitFor(`!!${card("My record")}`))) failures.push("teacher: no My record card");
+      else {
+        if (await page.eval(`!!${card("Staff records")}`)) failures.push("teacher: sees Staff records");
+        const t = await has("My record", ["Teaching license", "State Board", "First aid", "Approved", "Child safety training", "Fixed term · from", "Handbook acknowledged", "Not done", "Add a credential", "Submit for approval"], "teacher own record");
+        if (/Mark done|Reject|Record a contract|Record credential/.test(t) || (await page.eval(`!!document.querySelector('main button[aria-label^="Mark done"], main button[aria-label^="Approve"]')`)))
+          failures.push("teacher: own record offers a manager's controls");
+        await axeScan(page, "private school: my record", a11y);
+        await act("psm-title", `${set([["psm-c-kind", "background_check_on_file"]])} ${submit("psm-c-kind")}`, 8);
+        expectSent(7, 'teacher POST /pm3/credentials {"kind":"background_check_on_file"}');
+        if (!(await has("My record", ["Background check on file", "Waiting for approval"], "teacher submitted credential")).includes("Waiting for approval")) failures.push("teacher: the submission doesn't show as waiting");
+      }
+      // A teacher can't be an HR representative (db/329), so the app asks only for their own record and posts only their own credential.
+      if (hsp10Trail.filter(x => x.startsWith("teacher")).join() !== "teacher GET /me,teacher POST /pm3/credentials,teacher GET /me")
+        failures.push(`teacher: unexpected employee requests (${hsp10Trail.filter(x => x.startsWith("teacher")).join(", ")})`);
+      if (page.errors.length) failures.push(`teacher my record: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a guardian sees neither card and never asks the employee API.
+      await openAs("guardian");
+      if (await page.eval(`!!${card("Staff records")} || !!${card("My record")}`)) failures.push("guardian: sees an employee card");
+      if (hsp10Trail.some(x => x.startsWith("guardian"))) failures.push("guardian: asked for employee records");
+      if (page.errors.length) failures.push(`guardian private school: ${page.errors[0].split("\n")[0]}`);
+      if (hsp10Sent.length !== 8) failures.push(`employee records: ${hsp10Sent.length} writes, expected 8 (${hsp10Sent.join("; ")})`);
+    } finally { page?.close(); hsp10 = false; hsp10Who = "admin"; }
+  }
+  // AUD-01: a family owner and a school administrator read the Activity card in plain words, newest first, with a typed
+  // reason where the entry is one and never an id or a key=value detail; an unknown entry reads "changed a record". A
+  // guardian reads only their own entry, and a refused read hides the card. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const card = `document.querySelector('main section[aria-label="Activity"]')`;
+    const open = async (role, done) => {
+      state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/` });
+      await page.mainText();
+      return waitFor(done);
+    };
+    const lines = () => page.eval(`[...${card}?.querySelectorAll("li") || []].map(li => li.textContent)`);
+    const noIds = (who, t) => { for (const bad of ["rid-", "=", "learner=", "{", "tables", "secret", "pl1"]) if (t.includes(bad)) failures.push(`${who} activity: shows "${bad}"`); };
+    aud01 = true; aud01Deny = false; aud01Trail = [];
+    try {
+      await open("homeschool", `!!${card}`);
+      const home = await lines();
+      const want = ["You removed someone's access to a learner: “Tutoring ended in June”", "You deleted a learner's records: “Moved to a district school”",
+        "Tutor Tess recorded attendance", "Tutor Tess changed a record", "Tutor Tess accepted an invitation", "You sent an invitation"];
+      want.forEach((w, i) => { if (!(home[i] || "").startsWith(w)) failures.push(`homeschool activity ${i + 1}: "${home[i]}" (expected "${w} · …")`); });
+      if (home.length !== 14) failures.push(`homeschool activity: ${home.length} entries, expected 14`);
+      if (!(await page.eval(`${card}.textContent.includes("Show 4 older") && ${card}.querySelectorAll("details li").length === 4 && !!${card}.querySelector("li time[datetime]")`)))
+        failures.push("homeschool activity: the older entries aren't behind Show 4 older, or an entry has no time");
+      noIds("homeschool", await page.eval(`${card}.textContent`));
+      await axeScan(page, "homeschool: activity", a11y);
+      if (page.errors.length) failures.push(`homeschool activity: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a refused read hides the card and breaks nothing else.
+      aud01Deny = true;
+      await open("homeschool", `(document.querySelector("main")?.innerText || "").includes("Add a learner")`);
+      if (await page.eval(`!!${card}`)) failures.push("homeschool activity: shown after a 403");
+      if (page.errors.length) failures.push(`homeschool activity (403): ${page.errors[0].split("\n")[0]}`);
+      page.close(); aud01Deny = false;
+
+      await open("private_school", `!!${card}`);
+      const school = await lines();
+      ["Rita Registrar linked a guardian", "You withdrew a learner: “Family moved away”", "You removed a member's access", "Gwen Lin accepted an invitation", "You registered the school"]
+        .forEach((w, i) => { if (!(school[i] || "").startsWith(w)) failures.push(`private school activity ${i + 1}: "${school[i]}" (expected "${w} · …")`); });
+      if (await page.eval(`!!${card}.querySelector("details")`)) failures.push("private school activity: five entries put behind Show older");
+      noIds("private school", await page.eval(`${card}.textContent`));
+      await axeScan(page, "private school: activity", a11y);
+      if (page.errors.length) failures.push(`private school activity: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a guardian reads only their own entry, none of the administrators' changes or reasons.
+      hsp10 = true; hsp10Who = "guardian"; hsp10Reset();
+      await open("private_school", `!!${card}`);
+      const mine = await lines();
+      if (mine.length !== 1 || !mine[0].startsWith("You accepted an invitation")) failures.push(`guardian activity: ${JSON.stringify(mine)}`);
+      if (await page.eval(`/Family moved away|Rita Registrar|removed a member/.test(${card}.textContent)`)) failures.push("guardian activity: shows another person's entry");
+      if (page.errors.length) failures.push(`guardian activity: ${page.errors[0].split("\n")[0]}`);
+      if (aud01Trail.join() !== "homeschool /api/homeschool/audit,homeschool /api/homeschool/audit,private_school /api/private-school/audit,private_school /api/private-school/audit")
+        failures.push(`activity: unexpected audit reads (${aud01Trail.join(", ")})`);
+    } finally { page?.close(); aud01 = false; aud01Deny = false; hsp10 = false; hsp10Who = "admin"; }
+  }
   // Failed queue requests must be visibly different from genuinely empty queues.
   state.role = "superintendent";
   state.failWebhookLoads = true;
@@ -5753,6 +6476,301 @@ test("OPS-16: operations counts open for school and district leaders only, as th
     assert.equal(await page.eval(`!!document.querySelector('[aria-label="Operations counts"]')`), false, role);
     assert.equal(await asked(page), false, role);
   }
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// OPS-08: staff ask for supplies and cancel a waiting request; the database's refusal of a request that names a student shows in
+// plain words. The principal approves, declines with a note, marks fulfilled and links an approved request to their own waiting
+// purchase request, gives and takes back a vice principal's right to decide, and sets the school's report minimum; their own
+// request offers no decision. A vice principal without the right sees only their own; the superintendent decides across the
+// district; a librarian and a coach can ask. District IT and a family see no card and ask for nothing. Passes axe.
+test("OPS-08: supply requests open by role and send only what the API takes", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); ops08 = false; mockSchool = "s1"; });
+  const chrome = await startChrome(t);
+  ops08 = true; ops08Sent = []; ops08Trail = [];
+  const a11y = [];
+  let page;
+  const card = `document.querySelector('main section[aria-label="Supply requests"]')`;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async (role, tab = "staffing") => {
+    state.role = role; mockSchool = role === "superintendent" ? null : "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText();
+    return waitFor(`!!${card}`);
+  };
+  // The card redraws its own contents after a write: mark its heading, act, wait for the write, then for the new heading.
+  const act = async (js, n) => {
+    await page.eval(`${card}.querySelector("h2").dataset.stale = "1"`);
+    await page.eval(js);
+    for (let i = 0; i < 50 && ops08Sent.length < n; i++) await new Promise(r => setTimeout(r, 100));
+    return waitFor(`!!${card}?.querySelector("h2") && !${card}.querySelector("h2").dataset.stale`);
+  };
+  const click = label => `document.querySelector(${jsLiteral(`main button[aria-label="${label}"]`)}).click()`;
+  const set = (id, v) => `{ const el = document.getElementById(${jsLiteral(id)}); el.value = ${jsLiteral(v)}; el.dispatchEvent(new Event("input")); }`;
+  const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+  const has = async (words, who) => { const text = await page.eval(`${card}?.innerText || ""`); for (const w of words) assert.ok(text.includes(w), `${who}: "${w}" is missing`); return text; };
+  const no = async (js, what) => assert.equal(await page.eval(`!!(${js})`), false, what);
+  const sent = (i, want, what) => assert.deepEqual(ops08Sent[i], want, what);
+  const settle = () => new Promise(r => setTimeout(r, 400));
+
+  // A teacher asks and cancels; reads only their own.
+  assert.ok(await open("teacher"), "teacher: no Supply requests card on Staffing");
+  await has(["Ask for supplies", "Graph paper · 5", "Waiting for a decision", "Chart paper · 2", "Declined", "Note: Not in this term's budget."], "teacher");
+  await no(`document.querySelector('main button[aria-label^="Approve"], #sup-vp, #sup-min')`, "teacher: sees a leader's controls");
+  await axeScan(page, "teacher: supply requests", a11y);
+  await page.eval(`${set("sup-item", "Alice A's folder")} ${set("sup-qty", "3")} ${submit("sup-item")}`);
+  assert.ok(await waitFor(`(${card}.querySelector("[role=alert]")?.innerText || "").startsWith("A request can't name a student.")`), "teacher: the refusal isn't shown in plain words");
+  sent(0, { role: "teacher", method: "POST", path: "/api/school-supplies", item: "Alice A's folder", quantity: 3 }, "refused request");
+  await page.eval(`${set("sup-item", "Pencils")} ${set("sup-qty", "0")} ${submit("sup-item")}`);
+  await settle();
+  assert.equal(ops08Sent.length, 1, "teacher: a quantity of 0 was sent");
+  assert.ok(await act(`${set("sup-item", " Pencils ")} ${set("sup-qty", "12")} ${set("sup-why", "  ")} ${submit("sup-item")}`, 2), "teacher: the card didn't redraw after asking");
+  sent(1, { role: "teacher", method: "POST", path: "/api/school-supplies", item: "Pencils", quantity: 12 }, "ask, no empty reason");
+  assert.ok(await act(click("Cancel request: Graph paper"), 3), "teacher: the card didn't redraw after cancelling");
+  sent(2, { role: "teacher", method: "POST", path: "/api/school-supplies/sr2/cancel" }, "cancel");
+  assert.deepEqual(page.errors, [], "teacher");
+
+  // The principal decides, fulfils, links, delegates and sets the minimum.
+  assert.ok(await open("principal"), "principal: no Supply requests card on Staffing");
+  await has(["Waiting for a decision", "Whiteboard markers · 24", "Why: Room 12 is out", "You asked for this, so someone else must decide it.", "Approved, waiting to be fulfilled",
+    "Glue sticks · 40", "Note: Order this week.", "Who else decides", "Vice Principal Two", "Supply report privacy"], "principal");
+  await no(`document.querySelector('main button[aria-label="Approve: Graph paper"]')`, "principal: offered a decision on their own request");
+  assert.deepEqual(await page.eval(`[...document.getElementById("sup-link-sr3").options].map(o => o.value)`), ["", "pr1"], "principal: only their own waiting purchase request at the school can be linked");
+  assert.deepEqual(await page.eval(`[...document.getElementById("sup-vp").options].map(o => o.value)`), ["", "u-vp1"], "principal: only active vice principals without the right are offered");
+  assert.equal(await page.eval(`document.getElementById("sup-min").value`), "8");
+  await axeScan(page, "principal: supply requests", a11y);
+  await layoutScan(page, "principal: supply requests", a11y);
+  assert.ok(await act(click("Approve: Whiteboard markers"), 4));
+  sent(3, { role: "principal", method: "POST", path: "/api/school-supplies/sr1/decide", decision: "approved" }, "approve");
+  await page.eval(click("Decline: Whiteboard markers"));
+  assert.ok(await waitFor(`document.activeElement?.getAttribute("aria-label") === "Why decline? The person who asked sees this note."`), "principal: the decline note didn't open with focus");
+  await axeScan(page, "principal: decline note", a11y);
+  assert.ok(await act(confirmJs("Why decline? The person who asked sees this note.", "Not in this term's budget."), 5));
+  sent(4, { role: "principal", method: "POST", path: "/api/school-supplies/sr1/decide", decision: "declined", note: "Not in this term's budget." }, "decline with a note");
+  assert.ok(await act(click("Mark fulfilled: Glue sticks"), 6));
+  sent(5, { role: "principal", method: "POST", path: "/api/school-supplies/sr3/fulfill" }, "fulfil");
+  assert.ok(await act(`${set("sup-link-sr3", "pr1")} ${submit("sup-link-sr3")}`, 7));
+  sent(6, { role: "principal", method: "POST", path: "/api/school-supplies/sr3/purchasing-link", purchaseRequestId: "pr1" }, "link");
+  await has(["Linked to purchase request: Art room glue"], "principal after linking");
+  await no(`document.getElementById("sup-link-sr3")`, "principal: a linked request still offers a link");
+  assert.ok(await act(`${set("sup-vp", "u-vp1")} ${submit("sup-vp")}`, 8));
+  sent(7, { role: "principal", method: "POST", path: "/api/school-supplies/delegations", vicePrincipalUserId: "u-vp1" }, "give the right");
+  assert.ok(await act(click("Take back the right to decide from Vice Principal Two"), 9));
+  sent(8, { role: "principal", method: "POST", path: "/api/school-supplies/delegations/dl1/revoke" }, "take the right back");
+  await page.eval(`${set("sup-min", "4")} ${submit("sup-min")}`);
+  await settle();
+  assert.equal(ops08Sent.length, 9, "principal: a minimum below 5 was sent");
+  assert.ok(await act(`${set("sup-min", "12")} ${submit("sup-min")}`, 10));
+  sent(9, { role: "principal", method: "PUT", path: "/api/school-supplies/settings", minSupplyRequests: 12 }, "minimum");
+  assert.deepEqual(page.errors, [], "principal");
+
+  // A vice principal without the right sees their own requests only, and nothing of who decides or the minimum.
+  assert.ok(await open("vice_principal"), "vice principal: no Supply requests card on Staffing");
+  await has(["Graph paper · 5", "once the principal gives you the right to decide them"], "vice principal");
+  await no(`document.querySelector('main button[aria-label^="Approve"], #sup-vp, #sup-min')`, "vice principal: sees the principal's controls");
+  assert.deepEqual(ops08Trail.filter(x => /^vice_principal .*(delegations|settings)$/.test(x)), [], "vice principal: asked for the principal's lists");
+  await axeScan(page, "vice principal: supply requests", a11y);
+  assert.deepEqual(page.errors, [], "vice principal");
+
+  // The superintendent decides across the district and asks for nothing.
+  assert.ok(await open("superintendent"), "superintendent: no Supply requests card on Staffing");
+  await has(["Waiting across the district", "Paper towels · 10", "Oak", "Whiteboard markers · 24", "Maple"], "superintendent");
+  await no(`document.querySelector("#sup-item, #sup-vp, #sup-min")`, "superintendent: offered asking, delegations or the minimum");
+  await axeScan(page, "superintendent: supply requests", a11y);
+  assert.ok(await act(click("Approve: Paper towels"), 11));
+  sent(10, { role: "superintendent", method: "POST", path: "/api/school-supplies/sr5/decide", decision: "approved" }, "superintendent approves");
+  assert.deepEqual(page.errors, [], "superintendent");
+
+  // Requesters whose working screen isn't Staffing.
+  for (const [role, tab] of [["librarian", "library"], ["coach", "teams"]]) {
+    assert.ok(await open(role, tab), `${role}: no Supply requests card on #/${tab}`);
+    assert.equal(await page.eval(`!!document.getElementById("sup-item")`), true, `${role}: can't ask`);
+    await axeScan(page, `${role}: supply requests`, a11y);
+    assert.deepEqual(page.errors, [], role);
+  }
+
+  // Negative: roles the API refuses see no card and never ask.
+  for (const [role, tab] of [["it_admin", "staffing"], ["parent", "children"]]) {
+    state.role = role; mockSchool = "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText(); await settle();
+    await no(card, `${role}: sees the Supply requests card`);
+    assert.deepEqual(ops08Trail.filter(x => x.startsWith(`${role} `)), [], `${role}: asked for supply requests`);
+  }
+  assert.equal(ops08Sent.length, 11, "writes");
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// LIB-01: the library services with no screen until now. The principal reads the insights and suggestions, approves, declines
+// (after a plain confirmation) and moves requests along, asks for books, imports a CSV catalogue after a preview (only known
+// columns leave the device; a file with no Title column sends nothing) and sets the borrowing rules, which the desk's checkout
+// then starts from. A teacher asks from Staffing and sees only their own requests, with no decisions. A librarian gets the
+// insights and the rules, and never asks for requests or imports. The superintendent chooses a school for each write and can
+// ask to move copies between two schools. A family and a pupil see none of it and ask for nothing. Passes axe.
+test("LIB-01: library management cards open by role and send only what the API takes", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); lib01 = false; lib01Policy = null; mockSchool = "s1"; });
+  const chrome = await startChrome(t);
+  lib01 = true; lib01Sent = []; lib01Trail = []; lib01Policy = null;
+  const a11y = [];
+  let page;
+  const card = label => `document.querySelector(${jsLiteral(`main section[aria-label="${label}"]`)})`;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async (role, tab, want) => {
+    state.role = role; mockSchool = ["superintendent", "it_admin"].includes(role) ? null : "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText();
+    return waitFor(`!!${card(want)}`);
+  };
+  const writes = async n => { for (let i = 0; i < 50 && lib01Sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); return lib01Sent.length; };
+  // The requests card redraws after a write: mark its heading, act, wait for the write, then for the new heading.
+  const act = async (js, n) => {
+    await page.eval(`${card("Library requests")}.querySelector("h3").dataset.stale = "1"`);
+    await page.eval(js);
+    await writes(n);
+    return waitFor(`!!${card("Library requests")}?.querySelector("h3") && !${card("Library requests")}.querySelector("h3").dataset.stale`);
+  };
+  const click = label => `document.querySelector(${jsLiteral(`main button[aria-label="${label}"]`)}).click()`;
+  const set = (id, v) => `{ const el = document.getElementById(${jsLiteral(id)}); el.value = ${jsLiteral(v)}; el.dispatchEvent(new Event("input")); el.dispatchEvent(new Event("change")); }`;
+  const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+  const upload = (name, text) => `{ const dt = new DataTransfer(); dt.items.add(new File([${jsLiteral(text)}], ${jsLiteral(name)}, { type: "text/csv" }));
+    const el = document.getElementById("lib-imp-file"); el.files = dt.files; el.dispatchEvent(new Event("change")); }`;
+  const has = async (label, words, who) => { const text = await page.eval(`${card(label)}?.innerText || ""`); for (const w of words) assert.ok(text.includes(w), `${who}: "${w}" is missing from ${label}`); return text; };
+  const no = async (js, what) => assert.equal(await page.eval(`!!(${js})`), false, what);
+  const sent = (i, want, what) => assert.deepEqual(lib01Sent[i], want, what);
+  const settle = () => new Promise(r => setTimeout(r, 400));
+  const dueIn = days => page.eval(`(() => { const d = new Date(); d.setDate(d.getDate() + ${days}); return document.querySelector('main input[aria-label="Due date"]').value === d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); })()`);
+
+  // The principal: insights, requests, import and the borrowing rules.
+  assert.ok(await open("principal", "library", "Library requests"), "principal: no Library requests card on Library");
+  for (const label of ["Library insights", "Import a catalogue", "Borrowing rules"]) assert.ok(await waitFor(`!!${card(label)}`), `principal: no ${label} card`);
+  await has("Library insights", ["Counts for your school's library.", "120", "Titles", "Overdue loans", "A suggestion to review. Nothing moves until a librarian approves.",
+    "Copies another school could share (1)", "Subjects with titles out of stock (1)", "Books to check for replacing (1)"], "principal");
+  await no(`${card("Library insights")}.querySelector("table")`, "principal: a one-school district table");
+  await has("Library requests", ["Waiting for a decision", "Charlotte's Web · 3", "Note: Class set for Room 12", "Atlas · 1", "You asked", "Approved, still open",
+    "Holes · 4", "From Oak to Maple", "Closed requests (1)"], "principal");
+  assert.deepEqual(await page.eval(`[...document.getElementById("lib-req-type").options].map(o => o.value)`), ["purchase", "repair", "withdrawal", "review"], "principal: offered a move they can't name the schools for");
+  await has("Borrowing rules", ["Not set for this school yet", "Loan length in days (1 to 120)"], "principal");
+  assert.equal(await dueIn(14), true, "principal: the checkout doesn't start at the 14-day default");
+  await page.eval(`document.querySelectorAll('main details').forEach(d => d.open = true)`);
+  await axeScan(page, "principal: library management", a11y);
+  await layoutScan(page, "principal: library management", a11y);
+
+  assert.ok(await act(click("Approve: Charlotte's Web"), 1), "principal: no redraw after approving");
+  sent(0, { role: "principal", method: "POST", path: "/api/library/requests/rq1/status", status: "approved" }, "approve");
+  await page.eval(click("Decline: Atlas"));
+  assert.ok(await waitFor(`!!document.querySelector("dialog[open]")`), "principal: no confirmation before declining");
+  await axeScan(page, "principal: decline confirmation", a11y);
+  assert.ok(await act(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Decline").click()`, 2), "principal: no redraw after declining");
+  sent(1, { role: "principal", method: "POST", path: "/api/library/requests/rq2/status", status: "declined" }, "decline");
+  assert.ok(await act(click("Mark on the way: Holes"), 3), "principal: no redraw after marking on the way");
+  sent(2, { role: "principal", method: "POST", path: "/api/library/requests/rq3/status", status: "in_transit" }, "on the way");
+  await page.eval(`${set("lib-req-title", "Wonder")} ${set("lib-req-qty", "0")} ${submit("lib-req-title")}`);
+  assert.ok(await waitFor(`(${card("Library requests")}.querySelector("[role=alert]")?.innerText || "").startsWith("The quantity must be")`), "principal: a quantity of 0 isn't explained");
+  await settle();
+  assert.equal(lib01Sent.length, 3, "principal: a quantity of 0 was sent");
+  await page.eval(`${set("lib-req-title", "Refused book")} ${set("lib-req-qty", "1")} ${submit("lib-req-title")}`);
+  assert.ok(await waitFor(`(${card("Library requests")}.querySelector("[role=alert]")?.innerText || "").startsWith("Say what's needed")`), "principal: the API's refusal isn't in plain words");
+  sent(3, { role: "principal", method: "POST", path: "/api/library/requests", requestType: "purchase", title: "Refused book", quantity: 1 }, "refused request");
+  assert.ok(await act(`${set("lib-req-type", "repair")} ${set("lib-req-title", " Wonder ")} ${set("lib-req-qty", "2")} ${set("lib-req-note", "  ")} ${submit("lib-req-title")}`, 5), "principal: no redraw after asking");
+  sent(4, { role: "principal", method: "POST", path: "/api/library/requests", requestType: "repair", title: "Wonder", quantity: 2 }, "ask, no empty note");
+
+  // Import: a file with no Title column sends nothing; a good one previews, then sends only the known columns.
+  await page.eval(upload("bad.csv", "Name,Author\nHoles,Louis Sachar\n"));
+  assert.ok(await waitFor(`(${card("Import a catalogue")}.querySelector("[role=alert]")?.innerText || "").includes("Title column")`), "principal: a file with no Title column isn't explained");
+  await page.eval(submit("lib-imp-file")); await settle();
+  assert.equal(lib01Sent.length, 5, "principal: a file with no Title column was sent");
+  await page.eval(upload("maple-shelf.csv", 'Title,Author,ISBN,Barcode,Copies,Borrower notes\r\n"Holes, Deluxe",Louis Sachar,9780440414803,39001,2,"Alice ""A"" has it"\r\n,No title,,,1,x\r\nWonder,R. J. Palacio,,39002,,\r\n'));
+  assert.ok(await waitFor(`!!${card("Import a catalogue")}.querySelector("table")`), "principal: no preview");
+  await has("Import a catalogue", ["3 books in the file. 1 without a usable title will be skipped.", "Holes, Deluxe", "No title: skipped", "Import 3 books"], "principal preview");
+  assert.equal(await page.eval(`document.getElementById("lib-imp-source").value`), "maple-shelf", "principal: the source isn't named after the file");
+  assert.deepEqual(await page.eval(`[...${card("Import a catalogue")}.querySelectorAll("thead th")].map(x => x.scope + ":" + x.textContent)`), ["col:Title", "col:Author", "col:ISBN", "col:Barcode", "col:Copies"], "principal: preview headers");
+  await axeScan(page, "principal: catalogue preview", a11y);
+  await page.eval(submit("lib-imp-file"));
+  assert.ok(await waitFor(`(${card("Import a catalogue")}.querySelector("[role=status]")?.innerText || "").startsWith("Imported from maple-shelf: 2 books added or updated, 1 skipped")`), "principal: no import result");
+  sent(5, { role: "principal", method: "POST", path: "/api/library/catalogues/import", sourceName: "maple-shelf", sourceType: "csv", records: [
+    { title: "Holes, Deluxe", creator: "Louis Sachar", isbn: "9780440414803", barcode: "39001", copyCount: "2" }, { creator: "No title", copyCount: "1" },
+    { title: "Wonder", creator: "R. J. Palacio", barcode: "39002" }] }, "import sends known columns only");
+
+  // The borrowing rules: out of range is explained and not sent; a save is, and the checkout then starts from it.
+  await page.eval(`${set("lib-pol-loanDays", "0")} ${submit("lib-pol-loanDays")}`);
+  assert.ok(await waitFor(`(${card("Borrowing rules")}.querySelector("[role=alert]")?.innerText || "").startsWith("Loan length in days must be a whole number from 1 to 120.")`), "principal: a loan of 0 days isn't explained");
+  await settle();
+  assert.equal(lib01Sent.length, 6, "principal: a loan of 0 days was sent");
+  await page.eval(`${set("lib-pol-loanDays", "21")} ${submit("lib-pol-loanDays")}`);
+  await writes(7);
+  sent(6, { role: "principal", method: "PUT", path: "/api/library/policy", loanDays: 21, maxRenewals: 2, renewalDays: 14, overdueGraceDays: 0 }, "rules");
+  assert.ok(await waitFor(`!(${card("Borrowing rules")}.innerText.includes("Not set for this school yet"))`), "principal: the saved rules aren't shown");
+  assert.deepEqual(page.errors, [], "principal");
+  assert.ok(await open("principal", "library", "Borrowing rules"));
+  assert.ok(await waitFor(`!!document.querySelector('main input[aria-label="Due date"]')`));
+  assert.equal(await dueIn(21), true, "principal: the checkout doesn't start from the school's loan length");
+  lib01Policy = null;
+
+  // A teacher asks from Staffing and sees only their own requests; no decisions, import or rules.
+  assert.ok(await open("teacher", "staffing", "Library requests"), "teacher: no Library requests card on Staffing");
+  await has("Library requests", ["Your requests", "Atlas · 1", "Waiting for a decision", "Old encyclopedia · 1", "Declined"], "teacher");
+  const tText = await page.eval(`${card("Library requests")}.innerText`);
+  assert.doesNotMatch(tText, /Charlotte's Web|Holes/, "teacher: sees other people's requests");
+  await no(`document.querySelector('main button[aria-label^="Approve"], main button[aria-label^="Decline"], main button[aria-label^="Mark"], #lib-imp-file, #lib-pol-loanDays')`, "teacher: sees a manager's controls");
+  await axeScan(page, "teacher: library requests", a11y);
+  assert.ok(await act(`${set("lib-req-type", "purchase")} ${set("lib-req-title", "Holes")} ${set("lib-req-qty", "25")} ${set("lib-req-note", "For the class read")} ${submit("lib-req-title")}`, 8), "teacher: no redraw after asking");
+  sent(7, { role: "teacher", method: "POST", path: "/api/library/requests", requestType: "purchase", title: "Holes", quantity: 25, note: "For the class read" }, "teacher asks");
+  assert.deepEqual(lib01Trail.filter(x => x.startsWith("teacher ") && !/ \/api\/library\/requests$/.test(x)), [], "teacher: asked for intelligence, rules or import");
+  assert.deepEqual(page.errors, [], "teacher");
+
+  // A librarian: insights and rules only.
+  assert.ok(await open("librarian", "library", "Library insights"), "librarian: no Library insights card");
+  assert.ok(await waitFor(`!!${card("Borrowing rules")}`), "librarian: no Borrowing rules card");
+  await no(`${card("Library requests")} || ${card("Import a catalogue")}`, "librarian: sees requests or import");
+  assert.deepEqual(lib01Trail.filter(x => /^librarian .*(requests|catalogues)/.test(x)), [], "librarian: asked for requests or import");
+  await axeScan(page, "librarian: library management", a11y);
+  assert.deepEqual(page.errors, [], "librarian");
+
+  // The superintendent chooses a school for each write and can ask to move copies between two schools.
+  assert.ok(await open("superintendent", "library", "Library requests"), "superintendent: no Library requests card");
+  await has("Library requests", ["Waiting across the district", "Oak shelf book · 2", "Oak"], "superintendent");
+  await has("Library insights", ["Counts across the district's libraries."], "superintendent");
+  assert.deepEqual(await page.eval(`[...${card("Library insights")}.querySelectorAll("thead th")].map(x => x.textContent)`), ["School", "Titles", "Copies", "On the shelf"], "superintendent: school table headers");
+  await has("Borrowing rules", ["Choose a school to see and set its borrowing rules."], "superintendent");
+  await page.eval(set("lib-pol-school", "s2"));
+  assert.ok(await waitFor(`!!document.getElementById("lib-pol-loanDays")`), "superintendent: the chosen school's rules didn't load");
+  assert.ok(lib01Trail.includes("superintendent GET /api/library/policy?schoolId=s2"), "superintendent: the rules weren't read for the chosen school");
+  await page.eval(`${set("lib-pol-maxRenewals", "3")} ${submit("lib-pol-loanDays")}`);
+  await writes(9);
+  sent(8, { role: "superintendent", method: "PUT", path: "/api/library/policy", loanDays: 14, maxRenewals: 3, renewalDays: 14, overdueGraceDays: 0, schoolId: "s2" }, "district rules");
+  await page.eval(`${set("lib-req-type", "transfer")} ${set("lib-req-title", "Holes")} ${set("lib-req-qty", "2")} ${set("lib-req-from", "s1")} ${set("lib-req-to", "s1")} ${submit("lib-req-title")}`);
+  assert.ok(await waitFor(`(${card("Library requests")}.querySelector("[role=alert]")?.innerText || "").startsWith("Choose two different schools")`), "superintendent: a move within one school isn't explained");
+  await settle();
+  assert.equal(lib01Sent.length, 9, "superintendent: a move within one school was sent");
+  await axeScan(page, "superintendent: library management", a11y);
+  assert.ok(await act(`${set("lib-req-from", "s2")} ${submit("lib-req-title")}`, 10), "superintendent: no redraw after asking for a move");
+  sent(9, { role: "superintendent", method: "POST", path: "/api/library/requests", requestType: "transfer", title: "Holes", quantity: 2, schoolId: "s1", fromSchoolId: "s2", toSchoolId: "s1" }, "move");
+  await page.eval(upload("oak.csv", "Title\nOak tales\n"));
+  assert.ok(await waitFor(`!!${card("Import a catalogue")}.querySelector("table")`), "superintendent: no preview");
+  await page.eval(submit("lib-imp-file"));
+  assert.ok(await waitFor(`(${card("Import a catalogue")}.querySelector("[role=alert]")?.innerText || "").startsWith("Choose the school")`), "superintendent: no school chosen isn't explained");
+  await settle();
+  assert.equal(lib01Sent.length, 10, "superintendent: an import with no school was sent");
+  await page.eval(`${set("lib-imp-school", "s2")} ${submit("lib-imp-file")}`);
+  await writes(11);
+  sent(10, { role: "superintendent", method: "POST", path: "/api/library/catalogues/import", sourceName: "oak", sourceType: "csv", records: [{ title: "Oak tales" }], schoolId: "s2" }, "district import");
+  assert.deepEqual(page.errors, [], "superintendent");
+
+  // Negative: a family and a pupil see none of it and ask for nothing.
+  for (const role of ["parent", "pupil"]) {
+    state.role = role; mockSchool = "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/library` });
+    await page.mainText(); await settle();
+    await no(`${card("Library requests")} || ${card("Library insights")} || ${card("Import a catalogue")} || ${card("Borrowing rules")}`, `${role}: sees a library management card`);
+    assert.deepEqual(lib01Trail.filter(x => x.startsWith(`${role} `)), [], `${role}: asked for library management`);
+  }
+  assert.equal(lib01Sent.length, 11, "writes");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
@@ -6538,6 +7556,20 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
     if (mode === "missing") await page.eval('helpPanel.querySelector("button").remove()');
     await enter();
     const progress = () => page.eval('helpPanel.querySelector("[aria-live=polite]").textContent');
+    // The preview comes first: the registered steps, nothing highlighted, nothing running.
+    const preview = 'helpPanel.querySelector("[aria-label=\\"Preview steps\\"]")';
+    assert.equal(await page.eval(`document.activeElement === ${preview}`), true);
+    assert.equal(await page.eval(`${preview}.querySelectorAll("ol li").length`), 2);
+    assert.equal(await progress(), "");
+    assert.equal(await page.eval('!!helpPanel.querySelector(".guide-target") || !!document.querySelector(".guide-controls button")'), false);
+    await axeScan(page, mode + " preview", violations);
+    await key("Escape", 27);
+    assert.equal(await page.eval(`${preview}.hidden`), true);
+    assert.equal(await page.eval("document.activeElement.textContent"), "Find accessibility settings");
+    await enter();
+    await tab();
+    assert.equal(await page.eval("document.activeElement.textContent"), "Start");
+    await enter();
     assert.match(await progress(), /Step 1 of 2/);
     assert.equal(await page.eval('document.activeElement.textContent'), mode === "missing" ? "Stop" : "Help");
     const fallback = mode === "missing" || mode === "reduce";

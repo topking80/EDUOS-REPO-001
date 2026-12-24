@@ -1522,6 +1522,7 @@ REVOKE ALL ON FUNCTION eduos_access_review_guard(), eduos_access_review_apply(),
 
 -- 260 (OPS-11 slice 5b-1): the volunteer's limited roster. A definer; it checks the caller is an assigned, certified volunteer.
 GRANT EXECUTE ON FUNCTION eduos_volunteer_roster(uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_volunteer_activities() TO eduos_app;
 
 -- 262 (OPS-03): staff onboarding and offboarding checklists. Who and when come from the database; nothing is deleted.
 GRANT SELECT ON employee_checklists, employee_checklist_items TO eduos_app;
@@ -2205,3 +2206,13 @@ REVOKE ALL ON FUNCTION eduos_trn_valid_limits(jsonb), eduos_trn_elig_guard(), ed
 -- 388 (TRN-06 slice 2): the learner's home address, a closed record. The table has no grants; these definers are the only way in.
 GRANT EXECUTE ON FUNCTION eduos_trn_addr_get(uuid), eduos_trn_addr_set(uuid,text,text,text,text) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_trn_addr_school(uuid), eduos_trn_addr_on_leave() FROM eduos_app;
+
+-- 389 (TRN-06 slice 3): guardian requests and the one second look. The tables have no grants; these definers are the only way in.
+GRANT EXECUTE ON FUNCTION eduos_trn_req_file(uuid,text,text,text,text,text,text,text), eduos_trn_req_can(uuid), eduos_trn_req_list(uuid), eduos_trn_req_open(uuid),
+  eduos_trn_req_notice(uuid), eduos_trn_second_look_ask(uuid,uuid,text), eduos_trn_second_look_list(uuid), eduos_trn_second_look_open(),
+  eduos_trn_second_look_answer(uuid,text,text,text,text,numeric) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_trn_req_answer(uuid,uuid,uuid,text,timestamptz), eduos_trn_req_guardians(uuid), eduos_trn_req_staff(uuid),
+  eduos_retention_feature_trn_requests(jsonb) FROM eduos_app;
+
+-- 394 (HD-05): totals only, for /metrics.
+GRANT EXECUTE ON FUNCTION eduos_support_backlog() TO eduos_app;

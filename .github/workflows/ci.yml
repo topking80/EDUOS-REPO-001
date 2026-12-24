@@ -139,8 +139,13 @@ jobs:
           EDUOS_REQUIRE_AXE: "1"
           EDUOS_AXE_PATH: ${{ runner.temp }}/a11y/node_modules/axe-core/axe.min.js
 
-  integration:
+  integration-shards:
+    name: integration-shards (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:16-alpine
@@ -161,10 +166,23 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24, cache: npm, cache-dependency-path: eduos/package-lock.json }
       - run: npm ci
-      - run: npm run test:integration
+      - run: node --test --test-shard=${{ matrix.shard }}/4 test/integration/*.test.js
         env:
           EDUOS_TEST_PG_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/postgres
           EDUOS_TEST_RESTORE_PG_URL: postgres://postgres:ci-restore-only-password@127.0.0.1:5433/postgres
+
+  integration:
+    if: always()
+    needs: integration-shards
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Require every integration shard to pass
+        env:
+          SHARDS_RESULT: ${{ needs.integration-shards.result }}
+        run: test "$SHARDS_RESULT" = success
 
   edge:
     runs-on: ubuntu-24.04

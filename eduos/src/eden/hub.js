@@ -12,7 +12,7 @@ import { withTenantTransaction } from "../db.js";
 import { requireSession, requireCsrf } from "../auth.js";
 import { requirePermission } from "../policy.js";
 import { verifyReleased, GateError } from "./aggregation-gate.js";
-import { issueCertificate, verifyRequestSignature, checkProofOfPossession, signBundle, verifyBundle, canonical, sha256, BUNDLE_KINDS, verifyCertificate } from "./crypto.js";
+import { issueCertificate, verifyRequestSignature, checkProofOfPossession, signBundle, verifyBundle, canonical, sha256, BUNDLE_KINDS, SEAL_VERSION, verifyCertificate } from "./crypto.js";
 import { districtIdentity, withSystem, SYSTEM_USER } from "./runtime.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,7 +29,7 @@ async function failoverEvent(client, id, event, actor, detail = {}) {
 
 export function registerEdenHub(app) {
   const id = districtIdentity();
-  const status = { enabled: Boolean(id), reason: id ? null : "EDEN_ROOT_CERT / EDEN_DISTRICT_CERT / EDEN_DISTRICT_KEY missing or invalid" };
+  const status = { enabled: Boolean(id), reason: id ? null : "EDEN_ROOT_CERT / EDEN_DISTRICT_CERT / EDEN_DISTRICT_KEY missing, invalid or from before EDEN-CERT-2 (docs/EDEN-32.7.0.md, section 1)" };
   if (!id) console.warn(`EDEN hub disabled: ${status.reason}`);
   const D = id?.districtId;
   const sys = fn => withSystem("eden_hub", D, null, fn);
@@ -192,7 +192,7 @@ export function registerEdenHub(app) {
   // ---- DECN: sealed continuity package (node -> partner, via the hub) ----------
   app.put("/api/eden/v1/continuity", ready, nodeAuth, async (req, res, next) => {
     const { partnerNodeId, envelope, counts } = req.body || {};
-    if (!UUID.test(String(partnerNodeId)) || envelope?.v !== "EDEN-SEAL-1" || envelope.from !== req.node.id || envelope.to !== partnerNodeId || envelope.purpose !== "decn_continuity")
+    if (!UUID.test(String(partnerNodeId)) || envelope?.v !== SEAL_VERSION || envelope.from !== req.node.id || envelope.to !== partnerNodeId || envelope.purpose !== "decn_continuity")
       return err(res, 400, "invalid_continuity_package");
     if (partnerNodeId !== req.node.partner_node_id) return err(res, 409, "partner_not_assigned");
     try {
@@ -234,7 +234,7 @@ export function registerEdenHub(app) {
   });
   app.put("/api/eden/v1/failovers/:id/return", ready, nodeAuth, async (req, res, next) => {
     const { envelope, counts } = req.body || {};
-    if (!UUID.test(req.params.id) || envelope?.v !== "EDEN-SEAL-1" || envelope.from !== req.node.id || envelope.purpose !== "decn_return") return err(res, 400, "invalid_return_package");
+    if (!UUID.test(req.params.id) || envelope?.v !== SEAL_VERSION || envelope.from !== req.node.id || envelope.purpose !== "decn_return") return err(res, 400, "invalid_return_package");
     try {
       const ok = await sys(async c => {
         const f = await partnerOf(c, req.params.id, req.node);

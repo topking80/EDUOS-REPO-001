@@ -91,6 +91,16 @@ deployment. Never publish `/metrics` to the public internet.
 - Keep raw URLs, student identifiers, request bodies and notification content
   out of telemetry and alert labels.
 
+### Help request not picked up
+
+- `eduos_queue_jobs{queue="support",state="ready"}` counts help requests still marked new, across the whole
+  installation. The metric names no district, school or person, by design.
+- Remind the schools' principals and vice principals, and the district's superintendent and IT admin, to work
+  **Account → Support queue**. Each sees only their own queue.
+- Check that the schools have an active principal or vice principal: a school without one has nobody to answer.
+- Operators don't read or change requests, in the app or the database.
+- The two-day threshold is a starting point, not a promised response time; it counts weekends and holidays.
+
 ## Recovery and closure
 
 1. Record the alert, affected service, start time and sanitized evidence.

@@ -50,7 +50,7 @@ Walkthroughs are instructional. They must not initiate financial approvals, chan
 
 ## HD-01 follow-up: preview a walkthrough before starting
 
-**Status:** Planned; one bounded follow-up to [#861](https://github.com/topking80/EDUOS-REPO-001/pull/861), the merged synthetic accessibility-settings walkthrough. That prototype is not production-enabled and does not establish Flutter parity.
+**Status:** Built in the web prototype (synthetic only; `test/help-guide.test.js` and the HD-01 browser journey); a follow-up to [#861](https://github.com/topking80/EDUOS-REPO-001/pull/861), the merged synthetic accessibility-settings walkthrough. That prototype is not production-enabled and does not establish Flutter parity.
 
 **Reference:** [Freefall](https://github.com/walidboulanouar/freefall#safety), reviewed 22 December 2026. Adapt its preview-before-action, visible guidance and immediate stop pattern, not its desktop controller. The upstream app can capture and send screen/audio/accessibility data to model providers; it is not an approved dependency, installer or provider for EduOS.
 
@@ -94,7 +94,9 @@ has the same queue (`SupportQueueScreen`).
 
 In-app (and any configured external) notices of kind `support`: staff hear of a new request, a requester's answer or reopen (the assignee if one can still work it, else everyone who can), an assignment and an escalation; the requester hears of a staff reply and of `waiting_on_requester`, `resolved`, `closed` or a staff reopen. Titles are fixed and carry no request text, and nobody is told of their own action. `GET /api/support/queue/summary` gives counts by status and category of the caller's own queue, nothing else.
 
-Still to do in HD-05: retention and legal holds (needs the owner's retention period), monitoring and a runbook.
+Monitoring: `/metrics` reports requests still marked new (`eduos_queue_jobs{queue="support"}` and the oldest's age, `db/394`), `monitoring/eduos-alerts.yml` warns after two days, and `docs/OPERATIONS-QUEUE-ALERTS.md` says what to do.
+
+Still to do in HD-05: retention and legal holds (needs the owner's retention period).
 
 Left for later slices: screens, including sending anyone who reports immediate danger to the emergency process (HD-03); retention and legal holds (HD-05).
 

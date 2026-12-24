@@ -108,7 +108,7 @@ on approval of the architecture and a licence review (`docs/PROJECT-NOMAD-CAPABI
   and again at the hub, with leak tests. Consent-gated record transfers are
   off by default.
 - **EDEN:** root → district → school under one trust root. Node identity is
-  signed (Ed25519 certificates, signed and replay-proof requests); it is not
+  signed (Ed25519 and ML-DSA-65 certificates, signed and replay-proof requests); it is not
   mTLS. Versioned, signed bundles go down and gated aggregates go up.
 - **DECN:** a partner school holds a sealed minimum continuity package. The
   superintendent authorizes a time-limited failover, handback is automatic,

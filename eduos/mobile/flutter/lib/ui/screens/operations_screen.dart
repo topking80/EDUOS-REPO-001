@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'association_memberships_screen.dart';
+import 'bus_eligibility_screens.dart';
 import 'bus_incident_screens.dart';
 import 'championships_screen.dart';
 import 'competition_placements_screen.dart';
@@ -379,6 +380,7 @@ class TransportScreen extends StatelessWidget {
         Semantics(header: true, child: Text('Transport status', style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 8),
         const RouteStopsEntry(),
+        const BusEligibilityEntry(), // TRN-06 slice 5: read only for the school's transport managers
         if (const {'principal', 'superintendent'}.contains(app.me?.role))
           SectionCard(title: 'Bus drivers', children: [
             const Text('Choose who drives each route, and propose or approve weekly driver plans.'),

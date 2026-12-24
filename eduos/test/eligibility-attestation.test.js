@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { exchangeKeys } from "../src/federation/exchange.js";
-import { parsePublicKey } from "../src/federation/policy-bundle.js";
+import { parsePublicKey, OLDER_SIGNATURE_ENDS } from "../src/federation/policy-bundle.js";
 import { buildAttestation, signAttestation, verifyAttestation, athleteRef, ruleVersion, statusOf } from "../src/federation/eligibility.js";
 
 const secret = crypto.randomBytes(24).toString("hex"), keys = exchangeKeys(secret), key = parsePublicKey(keys.public);
@@ -36,7 +36,8 @@ test("athlete references are stable per agreement and differ between agreements"
   assert.notEqual(ruleVersion(policy), ruleVersion({ ...policy, minCoursePercent: 70 }));
 });
 
-test("the association verifies the signature and the dates", () => {
+test("the association verifies the signature and the dates", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: OLDER_SIGNATURE_ENDS - 1 }); // while the older signature still counts
   const env = signAttestation(build(), keys);
   assert.equal(verifyAttestation(env, key, "2026-11-26").ok, true);
   assert.equal(verifyAttestation(env, key, "2026-12-11").reason, "expired");

@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const LABEL = {
   valid: ["Valid", "valid", "The school's signature checks out and the credential has not been revoked."],
   revoked: ["Revoked", "revoked", "The school has revoked this credential."],
-  invalid: ["Not valid", "invalid", "The signature does not match. The credential may have been changed."],
+  invalid: ["Not valid", "invalid", "The credential does not match the school's signature or its record. It may have been changed."],
   signature_only: ["Signature OK", "other", "The signature is correct, but this server could not confirm the credential's current status."],
   share_revoked: ["Link turned off", "other", "The learner turned this link off."],
   share_expired: ["Link expired", "other", "This share link has expired. Ask the learner for a new one."],

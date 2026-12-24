@@ -12,6 +12,11 @@ const PKCS8_ED25519 = Buffer.from("302e020100300506032b657004220420", "hex");
 const PKCS8_ML_DSA_65 = Buffer.from("3034020100300b060960864801650304031204228020", "hex"); // seed-only form, RFC 9881
 const PQ_ALG = "ML-DSA-65";
 const LABEL = "eduos-master-control-policy-signing-v1";
+/**
+ * SEC-09: files with only an Ed25519 signature are accepted until 31 December 2027
+ * has ended everywhere. Once it has, delete the single-key paths and their tests.
+ */
+export const OLDER_SIGNATURE_ENDS = Date.UTC(2028, 0, 1, 12);
 
 export function canonical(v) {
   if (v === null || typeof v !== "object") {
@@ -68,10 +73,11 @@ export function signBody(body, keys) {
 /**
  * Check a signed body against a trusted key (parsePublicKey). Returns {ok, body, sha256}
  * or {ok:false, reason}: malformed, altered, wrong_key, bad_signature,
- * missing_quantum_safe_signature. When the signer's ML-DSA-65 key is known both
- * signatures must pass, so removing the second one never helps a forger.
+ * missing_quantum_safe_signature, older_signature_ended. When the signer's ML-DSA-65
+ * key is known both signatures must pass, so removing the second one never helps a
+ * forger. `at` is when the file was accepted: now, unless it is one already kept.
  */
-export function checkBody(pkg, trusted) {
+export function checkBody(pkg, trusted, at = Date.now()) {
   const { signature, ...body } = pkg;
   if (!signature || signature.alg !== "Ed25519" || typeof signature.value !== "string" || typeof signature.sha256 !== "string") return { ok: false, reason: "malformed" };
   let text; try { text = canonical(body); } catch { return { ok: false, reason: "malformed" }; }
@@ -85,7 +91,7 @@ export function checkBody(pkg, trusted) {
     if (pq.alg !== PQ_ALG || typeof pq.value !== "string") return { ok: false, reason: "malformed" };
     if (pq.keyFingerprint !== trusted.pq.fingerprint) return { ok: false, reason: "wrong_key" };
     if (!good(trusted.pq.key, pq.value)) return { ok: false, reason: "bad_signature" };
-  }
+  } else if (at >= OLDER_SIGNATURE_ENDS) return { ok: false, reason: "older_signature_ended" };
   return { ok: true, body, sha256: signature.sha256 };
 }
 
@@ -123,9 +129,9 @@ export function parsePublicKey(text) {
  * Check a bundle against the trusted public key. Returns {ok, body} or
  * {ok:false, reason}: not_a_policy_bundle, or checkBody's.
  */
-export function verifyBundle(pkg, trusted) {
+export function verifyBundle(pkg, trusted, at) {
   if (!pkg || typeof pkg !== "object" || pkg.format !== BUNDLE_FORMAT) return { ok: false, reason: "not_a_policy_bundle" };
-  const v = checkBody(pkg, trusted);
+  const v = checkBody(pkg, trusted, at);
   if (!v.ok) return v;
   const { body } = v;
   const ok = Number.isInteger(body.version) && body.version >= 1 && typeof body.bundle_id === "string" && body.district && typeof body.district.tenant_ref === "string"

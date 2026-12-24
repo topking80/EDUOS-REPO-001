@@ -19,7 +19,7 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
-import { check, signingKeys, toFile, fromFile } from "./portfolio-package.js";
+import { check, olderSignatureEnded, signingKeys, toFile, fromFile } from "./portfolio-package.js";
 import { newDeviceKeys, formatCode, keyFingerprint, isPair, encryptForDevice, decryptWithCode } from "./portfolio-file.js";
 
 const KINDS = ["usb_drive", "external_drive", "laptop", "other"];
@@ -132,6 +132,7 @@ export function registerStorageRoutes(app) {
     if (existing) return { packageId: existing.id, fromOutside: false, signed: v.signed, signer, items: payload.manifest.items.length };
     // SEC-09: this EduOS knows its own two keys, so a file it didn't keep and that has only its older signature isn't trusted.
     if (v.signed && !v.quantumSafe && ours?.split(".")[0] === payload.publicKey) throw new HttpError(422, "missing_quantum_safe_signature");
+    if (olderSignatureEnded(v)) throw new HttpError(422, "older_signature_ended");
     const issuer = `${String(payload.manifest.issuedBy?.district || "Another district").slice(0, 150)} (another EduOS)`;
     const p = await one(c, `INSERT INTO portfolio_packages(owner_user_id,issued_by_district_id,external_issuer,manifest,manifest_sha256,signature,signer_public_key,item_count)
         VALUES($1,NULL,$2,$3,$4,$5,$6,$7) RETURNING id`, [req.actor.userId, issuer, payload.manifest, payload.sha256, payload.signature, payload.publicKey, payload.manifest.items.length]);

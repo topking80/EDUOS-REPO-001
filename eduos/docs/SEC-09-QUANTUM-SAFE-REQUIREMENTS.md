@@ -1,6 +1,6 @@
 # SEC-09: quantum-safe cryptography requirements and plan
 
-ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1, 2 and 4 to 7 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
+ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). All nine slices are built. Slice 3 merged on the owner's own OK ("No nodes, merge it", 23 December 2026), and slice 9 merges only on it.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
 
 ## 1. The problem
 
@@ -143,7 +143,7 @@ Node 22 support ends on 30 April 2027 whatever happens here. Node 24 runs to 30 
 
 **Teacher drive files (slice 6).** The unlock code stays 52 characters. EduOS derives both private keys from it, so nobody types a longer code. A drive approved before the change keeps opening its old files with its old code, and needs approving once more to get a quantum-safe one.
 
-**Wallet (slice 8).** The verify page already asks the school's database whether a credential is active. It will also compare the achievement, type and issue date with that record. A forged file then fails even if its signature passes.
+**Wallet (slice 8).** The verify page already asks the school's database whether a credential is active. It will also compare the achievement, type and issue date with that record. A forged file then fails even if its signature passes. The holder's name isn't compared, so someone who could forge a signature could still put another name on a real credential they have a copy of. Comparing it means letting the public verify endpoint read the learner's name, which is a separate decision.
 
 ## 6. Old signatures and stored data
 
@@ -151,7 +151,7 @@ Node 22 support ends on 30 April 2027 whatever happens here. Node 24 runs to 30 
 - **Nothing old is re-signed or rewritten.** A new signature today can't prove what was true then. Accepted imports already record when they were checked and by whom.
 - **Sending again:** a district that wants a stronger copy of a history file can make the transfer again. The old copy can't be recalled.
 - **Stored continuity packages** are replaced by the next hourly send. Database backups made before then still hold the old kind until the operator's own backup retention removes them.
-- **Cut-off:** question 4 sets the day EduOS stops accepting Ed25519-only files.
+- **Cut-off:** 31 December 2027 (question 4) is the last day EduOS accepts Ed25519-only files, counted until it has ended everywhere. After it, a server that still knows only Master Control's older key refuses new policy files until its operator adds the two-part key. Files accepted before then, and Master Control's own records, stay as they are. A code change moves the date (`OLDER_SIGNATURE_ENDS`).
 
 ## 7. Slices
 
@@ -161,13 +161,13 @@ One PR each, from `main`, in this order. Migration numbers are taken when each P
 |---|---|---|---|---|
 | 1. Node 24 (**built**) | Server, Master Control, nodes and CI run Node 24. `Dockerfile` digests, `package.json` engines, seven workflow entries, `AGENTS.md` and the docs that name Node 22. No crypto change | Nothing | None | Previous image |
 | 2. Flutter upgrade (**built**) | Phone, tablet and Windows apps use quantum-safe key exchange. A CI step connects the app's own HTTP client to a server that accepts nothing else | Independent | None | Previous version pin |
-| 3. School nodes | Items 1 and 12 | 1 | Wider key columns on `eden_nodes` | Nodes enrol again on the old version |
+| 3. School nodes (**built**) | Items 1 and 12 | 1 | Wider key columns on `eden_nodes` | Nodes enrol again on the old version |
 | 4. Master Control signing (**built**) | Items 2, 3 and 4, and the shared functions | 1 | Wider `signing_keys.public_key` in Master Control | Older versions ignore the new field |
 | 5. District signing (**built**) | Items 5, 6 and 7 | 4 | None found | Same as 4 |
 | 6. History and teacher files (**built**) | Items 8, 9 and 13. May split in two if the diff is large | 4 | Wider columns on `portfolio_packages` and `storage_devices` | Same as 4; new drive files need the new version |
 | 7. Passkeys and import approvals (**built**) | ML-DSA passkeys accepted; item 10 | 1 | `db/337` algorithm and key-type checks | Viewers fall back to an older passkey or provider sign-in |
-| 8. Wallet record check | Item 11 | Independent | One function returns three more fields | Previous function |
-| 9. Cut-off | Ed25519-only files refused | 3 to 6, and the date in question 4 | None | Revert the PR |
+| 8. Wallet record check (**built**) | Item 11 | Independent | One function returns three more fields | Previous function |
+| 9. Cut-off (**built**) | Ed25519-only files refused | 3 to 6, and the date in question 4 | None | Revert the PR |
 
 Slices 1 and 2 are toolchain moves and carry the most regression risk, so each lands alone. A merge isn't a rollout: Master Control's operator still has to publish the new key pair and districts still have to add it, using the FED-08 rotation steps that already exist.
 
@@ -184,7 +184,7 @@ The roadmap row goes in with slice 1.
 | Only the partner node can open a package | Existing `test/integration/eden-decn.test.js` cases, plus a third node with a valid certificate |
 | Revoked and unknown keys are refused | `key-ring.test.js` and `key-rotation.test.js`, repeated with pairs |
 | No role gains access | Existing row-level security, grants, route and role tests run unchanged; new columns need no new grants |
-| Upgrade keeps data | `upgrade-path.test.js` with filled `eden_nodes`, `portfolio_packages` and `storage_devices` |
+| Upgrade keeps data | `upgrade-path.test.js` with an `eden_nodes` row from before. The columns on `portfolio_packages` and `storage_devices` are newer than that test's starting release, and their migration only raises a length limit |
 | Phones use quantum-safe key exchange | The slice 2 CI connection |
 | Screens | Wording only: "signed with the older method". Browser smoke with axe, and Flutter tests |
 

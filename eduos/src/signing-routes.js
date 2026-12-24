@@ -5,14 +5,16 @@
 // that proof's id with the signature, and the database refuses a signature
 // without it.
 //
-//   POST /api/signing/verifications   {kind, subject, next?}  -> {authorizeUrl, expiresAt}
+//   POST /api/signing/verifications   {kind, subject, next?, appRedirect?}  -> {authorizeUrl, expiresAt}
 //     kind permission_slip: subject {slipId, studentId, decision: granted | declined}
 //     kind district_sports_slip: subject {slipId, studentId} (a yes; declining needs none)
 //   The person's browser then goes to authorizeUrl, signs in again, and comes
-//   back to `next` ("/" or "/app/") with ?verification=<id>.
+//   back to `next` ("/" or "/app/") with ?verification=<id>. The phone app sends
+//   next "native" and its appRedirect, which must be in NATIVE_APP_REDIRECT_URIS.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf, beginSigningVerification } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
+import { config } from "./config.js";
 import { audit, one, validId, HttpError, sendError } from "./role-app-util.js";
 import { SERVICES } from "./sports-sharing.js";
 import { MAX_VALID_DAYS } from "./federation/eligibility.js";
@@ -101,8 +103,9 @@ export function registerSigningRoutes(app) {
   app.post("/api/signing/verifications", requireSession, limit, requireCsrf, async (req, res, next) => {
     const a = req.actor, b = req.body || {};
     if (!a.districtId || !a.sessionId) return res.status(403).json({ error: "district_session_required" });
-    if (typeof b.kind !== "string" || !handlerFor(b.kind) || (b.next !== undefined && !["/", "/app/"].includes(b.next))
-      || Object.keys(b).some(k => !["kind", "subject", "next"].includes(k))) return res.status(400).json({ error: "invalid_signing_request" });
+    if (typeof b.kind !== "string" || !handlerFor(b.kind) || (b.next !== undefined && !["/", "/app/", "native"].includes(b.next))
+      || (b.next === "native" ? !config.nativeAppRedirectUris.includes(b.appRedirect) : b.appRedirect !== undefined)
+      || Object.keys(b).some(k => !["kind", "subject", "next", "appRedirect"].includes(k))) return res.status(400).json({ error: "invalid_signing_request" });
     try {
       const sha = await withTenantTransaction(a, async c => {
         const h = await handlerFor(b.kind)(c, a, b.subject);
@@ -110,7 +113,7 @@ export function registerSigningRoutes(app) {
         await audit(c, req, "verify_request", "signing_verification", null, `kind=${b.kind}`);
         return h;
       });
-      const data = await beginSigningVerification(a, b.kind, sha, b.next);
+      const data = await beginSigningVerification(a, b.kind, sha, b.next, b.appRedirect);
       res.setHeader("Cache-Control", "no-store");
       res.status(201).json({ data: { authorizeUrl: data.url, expiresAt: data.expiresAt } });
     } catch (e) { sendError(res, next, e); }
