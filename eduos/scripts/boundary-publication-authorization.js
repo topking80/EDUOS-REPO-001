@@ -12,7 +12,7 @@ export function verifyBoundaryPublication({approvalBytes,publicKey,databaseUrl,e
  if(typeof envelope.payload!=="string"||typeof envelope.signature!=="string")throw Error("Invalid envelope");
  const payload=Buffer.from(envelope.payload,"base64"),signature=Buffer.from(envelope.signature,"base64");
  const key=createPublicKey(publicKey);
- if(key.asymmetricKeyType!=="ed25519"||signature.length!==64||!verify(null,payload,key,signature))throw Error("Invalid signature");
+ if(key.asymmetricKeyType!=="ml-dsa-65"||signature.length!==3309||!verify(null,payload,key,signature))throw Error("Invalid signature");
  const p=decode(payload);
  if(p.version!==1||p.purpose!=="eduos-boundary-publication"||p.targetSha256!==targetFingerprint(databaseUrl))throw Error("Approval scope mismatch");
  for(const k of ["boundaryReleaseId","directoryReleaseId"]){
