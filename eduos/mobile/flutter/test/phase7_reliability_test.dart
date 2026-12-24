@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:eduos_mobile_branding/app/role_tabs.dart';
+import 'package:eduos_mobile_branding/ui/screens/media_center_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/activity_rolls_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/cafeteria_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/alerts_screen.dart';
@@ -103,6 +104,7 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'guidance' when role == 'counselor' => StudentSupportScreen,
       'operations' || 'guidance' || 'healthoffice' || 'facilities' => OperationsScreen,
       'meals' => CafeteriaScreen,
+      'mediacenter' => MediaCenterScreen,
       'attendance' => AttendanceTodayScreen,
       'transport' => TransportScreen,
       'budgets' => BudgetsScreen,
