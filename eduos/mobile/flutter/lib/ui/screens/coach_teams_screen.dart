@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../arbiter_links.dart';
 import '../widgets.dart';
+import 'coach_plans_screen.dart';
 import 'activity_ops_screens.dart';
 import 'school_supplies_screen.dart';
 import 'state_associations_screen.dart';
@@ -59,6 +60,8 @@ class CoachTeamsScreen extends StatelessWidget {
           // ATH-13: a suspension the state association recorded naming this coach, read only.
           if (teams.isNotEmpty) const AssociationNoticesEntry(),
           for (final t in teams) _team(context, t),
+          // COACH-02: plans belong to the person, team or not.
+          const CoachPlansEntry(),
           if (teams.isNotEmpty) const ArbiterLinksCard(),
           // OPS-08: the coach has no Staffing tab, so supply requests open from My teams.
           const SchoolSuppliesEntry(),

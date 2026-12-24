@@ -1991,7 +1991,8 @@ async function supplyRequestsCard() {
     const others = leads ? list.filter(r => r.requestedBy !== me.userId) : [];
     const approved = leads ? list.filter(r => r.status === "approved") : [];
     const school = r => role === "superintendent" ? staffSchools.list.find(x => x.id === r.schoolId)?.name : null;
-    const line = r => [r.reason ? `Why: ${r.reason}` : null, school(r), `Asked ${fmtDay(r.requestedAt)}`].filter(Boolean).join(" · ");
+    const asker = r => r.requestedBy === me.userId ? "You asked" : r.requesterName ? `${r.requesterName} asked` : "Asked";
+    const line = r => [r.reason ? `Why: ${r.reason}` : null, school(r), `${asker(r)} ${fmtDay(r.requestedAt)}`].filter(Boolean).join(" · ");
     const step = async (r, action, body, done) => {
       try { await api.post(`${SUPPLY_BASE}/${encodeURIComponent(r.id)}/${action}`, body); await draw(done); }
       catch (e) { toast(supplyErr(e, "Couldn't save. Try again.")); }
@@ -2067,7 +2068,7 @@ async function supplyRequestsCard() {
             } }, h("label", { for: linkId }, `Purchase request for ${r.item}`), pick, h("button", { class: "btn small", type: "submit" }, "Link"))
             : h("p", { class: "small muted" }, "To link a purchase request, ask for one on the Purchasing tab first. It must be yours, at this school, and still waiting for approval.");
           return h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, `${r.item} · ${r.quantity}`), supplyChip(r.status)),
-            h("p", { class: "small muted" }, [r.requestedBy === me.userId ? "You asked" : null, line(r)].filter(Boolean).join(" · ")),
+            h("p", { class: "small muted" }, line(r)),
             r.decisionNote ? h("p", { class: "small" }, `Note: ${r.decisionNote}`) : null,
             h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Mark fulfilled: ${r.item}`, onclick: () => step(r, "fulfill", {}, "Marked fulfilled.") }, "Mark fulfilled")),
             linkForm);
@@ -7961,9 +7962,41 @@ function districtAlertSendCard() {
       try { await api.post("/api/district-alerts", body); toast("District alert sent"); await checkSafety(); } catch (e) { toast(e?.status === 409 ? "That alert is already active." : "Couldn't send the alert."); }
     } }, "Send alert"));
 }
+// SAFE-06: the superintendent names principals and vice principals as district safety leads, who can then send and
+// clear district alerts (src/district-alert-routes.js). The server lists leads only to the superintendent, so only they get the card.
+async function safetyLeadsCard() {
+  if (state.me.role !== "superintendent") return null;
+  const card = h("section", { class: "card", "aria-label": "Safety leads" });
+  const ROLE = { principal: "Principal", vice_principal: "Vice principal" };
+  const draw = async () => {
+    const d = (await safe(api.get("/api/district-alerts/leads")))?.data;
+    if (!Array.isArray(d?.leads)) return card.replaceChildren(h("h2", {}, "Safety leads"), h("p", { role: "alert" }, "Couldn't load the safety leads. Try again later."));
+    const set = async (p, on) => {
+      try { await api.put(`/api/district-alerts/leads/${p.id}`, { on }); toast(on ? `${p.name} is now a safety lead.` : `${p.name} is no longer a safety lead.`); }
+      catch (e) { toast(e.body?.error === "not_eligible" ? "Only an active principal or vice principal can be a safety lead." : "Couldn't save. Try again."); }
+      await draw();
+    };
+    const leadIds = new Set(d.leads.map(l => l.userId)), seen = new Set();
+    // One person can be a principal at one school and a vice principal at another: list them once.
+    const others = (d.eligible || []).filter(p => !leadIds.has(p.id) && !seen.has(p.id) && seen.add(p.id));
+    card.replaceChildren(h("h2", {}, "Safety leads"),
+      h("p", { class: "small muted" }, "A safety lead can send and clear district alerts, as you can. Only a principal or vice principal can be one."),
+      d.leads.length ? h("ul", { class: "list" }, d.leads.map(l => h("li", { class: "row" },
+        h("div", { class: "grow" }, h("h3", {}, l.name), h("p", { class: "small muted" }, `Named ${fmtDay(l.namedAt)}`)),
+        h("button", { class: "btn small", type: "button", "aria-label": `Remove ${l.name} as a safety lead`, onclick: async () => {
+          if (await ask({ title: `Remove ${l.name} as a safety lead?`, text: "They can no longer send or clear district alerts.", confirm: "Remove", danger: true })) await set({ id: l.userId, name: l.name }, false);
+        } }, "Remove")))) : empty("No safety leads yet. Name a principal or vice principal below."),
+      h("h3", {}, "Principals and vice principals"),
+      others.length ? h("ul", { class: "list" }, others.map(p => h("li", { class: "row" },
+        h("span", { class: "grow" }, `${p.name} · ${ROLE[p.role] || p.role}`),
+        h("button", { class: "btn small", type: "button", "aria-label": `Name as lead: ${p.name}`, onclick: () => set(p, true) }, "Name as lead")))) : empty("No other principals or vice principals to name."));
+  };
+  await draw();
+  return card;
+}
 VIEWS.safety = async () => {
   const list = liveIncidents();
-  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
+  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), await safetyLeadsCard(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
   const role = state.me.role, out = [];
   for (const i of list) {
     out.push(sosBanner(i));
@@ -8550,8 +8583,9 @@ async function staffPickup() {
   const lead = ["principal", "superintendent"].includes(state.me.role);
   const view = lead ? (state.pickupView || "verify") : "verify";
   const out = [liveIncidents().length ? h("button", { class: "btn", type: "button", onclick: () => go("safety") }, "‹ Safety board") : null, h("h2", {}, "Pick-up")];
-  if (lead) out.push(seg([["verify", "Pick-up line"], ["admin", "Approvals"]], view, v => { state.pickupView = v; go("pickup", { push: false }); }));
+  if (lead) out.push(seg([["verify", "Pick-up line"], ["admin", "Approvals"], ["releases", "Today's releases"]], view, v => { state.pickupView = v; go("pickup", { push: false }); }));
   if (view === "admin") return out.concat(await pickupAdmin());
+  if (view === "releases") return out.concat(await pickupReleasesCard());
   if (state.me.role === "superintendent") return out.concat(h("p", { class: "notice" }, "Pick-up is verified by staff at each school."));
   const q = (await api.get("/api/pickup/queue")).data;
   const code = h("input", { id: "pass-code", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", inputmode: "text", maxlength: 16, placeholder: "e.g. 7KQ2M-X9PDA" });
@@ -8603,6 +8637,35 @@ function renderVerify(box, v, code) {
           catch (e) { toast(e.body?.error === "release_blocked" ? "Blocked. Do not release." : "Couldn't release."); }
         } }, "Release"),
         h("button", { class: "btn danger", type: "button", onclick: async () => { const reason = await ask({ title: "Refuse this release?", label: "Reason (e.g. ID didn't match)", confirm: "Refuse", danger: true }); if (reason) { await api.post("/api/pickup/deny", { code, reason }); toast("Refused and logged. The office was told."); go("pickup", { push: false }); } } }, "Refuse"))] : h("p", {}, "Nobody can be released with this pass.")));
+}
+// Release accountability (GET /api/pickup/accountability in src/pickup-routes.js): today's pick-ups at one school, read
+// only. A principal reads their own school; the superintendent picks one. It names children and adults, so it lives only
+// in this card: never in state, a cache, a notification or an export. Each read is audited, so the superintendent's
+// school is read on Show, not on every change of the picker.
+async function pickupReleasesCard() {
+  const sup = state.me.role === "superintendent";
+  const card = h("section", { class: "card", "aria-label": "Today's releases" }, h("h2", {}, "Today's releases"));
+  const body = h("div", { "aria-live": "polite" });
+  const EVENT = { released: "Released", verified: "Checked", denied: "Refused", blocked: "BLOCKED" };
+  const load = async schoolId => {
+    body.replaceChildren(h("p", { class: "small muted" }, "Loading…"));
+    let d;
+    try { d = (await api.get(`/api/pickup/accountability${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ""}`)).data; }
+    catch (e) { return body.replaceChildren(h("p", { role: "alert" }, e.status === 404 ? "That school wasn't found." : e.status === 403 ? "You can't see this school's releases." : "Couldn't load today's releases. Try again.")); }
+    const t = d.totals || {};
+    body.replaceChildren(h("p", { class: "small muted" }, `${d.school.name} · today`),
+      h("div", { class: "stats" }, stat(t.released, "released"), stat(t.learners_released, "learners released"), stat(t.verified, "passes checked"), stat(t.denied, "refused", true), stat(t.blocked, "blocked", true)),
+      d.events.length ? h("ol", { class: "timeline" }, d.events.map(e => h("li", {}, h("time", { datetime: e.at }, fmtTime(e.at)),
+        h("span", {}, `${EVENT[e.event] || e.event}: ${e.student_name}${e.adult_name ? ` → ${e.adult_name}${e.relationship ? ` (${e.relationship})` : ""}` : ""}${e.reason ? ` · ${REASON[e.reason] || e.reason}` : ""}${e.recorded_by ? ` · recorded by ${e.recorded_by}` : ""}`)))) : empty("No pick-ups yet today."),
+      d.events.length >= 100 ? h("p", { class: "small muted" }, "Showing the latest 100. The totals count the whole day.") : null);
+  };
+  if (!sup) { card.append(body); await load(null); return card; }
+  const schools = ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive");
+  if (!schools.length) { card.append(h("p", { role: "alert" }, "Couldn't load the district's schools. Try again later.")); return card; }
+  const pick = h("select", { id: "rel-school" }, schools.map(x => h("option", { value: x.id, selected: x.id === state.releasesSchool }, x.name)));
+  card.append(h("form", { onsubmit: async e => { e.preventDefault(); state.releasesSchool = pick.value; await load(pick.value); } },
+    h("label", { for: "rel-school" }, "School"), pick, h("button", { class: "btn", type: "submit" }, "Show releases")), body);
+  return card;
 }
 const REASON = { pass_expired: "Pass expired", pass_revoked: "Pass replaced or cancelled", adult_not_approved: "Adult not approved", safety_incident_live: "Paused: safety alert", do_not_release: "Do not release", guardian_link_ended: "Guardian's link to this learner has ended" };
 function pickupLearnerPicker(id, students) {
@@ -13395,19 +13458,20 @@ async function familyReadingCards() {
   return Promise.all(list.map(s => readingLogCard(s, pupil ? { title: "Books I've read", canRecord: true, canRemove: r => r.recorded_by === state.me.userId }
     : { title: `Books ${s.display_name} has read` })));
 }
-// LIB-01: the library services that had an API and no screen. Catalogue import and request decisions are for the
-// managers in library-routes.js (superintendent, IT admin, principal); a teacher asks and follows their own requests;
+// LIB-01: the library services that had an API and no screen. Catalogue import is for the managers in library-routes.js
+// (superintendent, IT admin, principal); those three and the school's librarian decide requests, never their own;
+// a teacher asks and follows their own requests, and a manager can ask to move copies from a suggestion;
 // the borrowing rules are set by library-circulation-routes.js's managers (those three and the librarian), who also
 // read library intelligence. A card stays away when its read fails, so a role the route refuses sees nothing.
 // The forms check their own fields (novalidate), so each refusal is said in words and a hidden field never blocks a send.
 const LIB_MANAGERS = ["superintendent", "it_admin", "principal"], LIB_DESK = [...LIB_MANAGERS, "librarian"];
 const LIB_ERRORS = { invalid_catalogue_import: "The file couldn't be imported. Check it has a Title column and 5,000 books or fewer.",
   school_outside_district: "That school isn't in your district.", library_manager_required: "Only the principal or the district can do this.",
-  library_access_forbidden: "Your role can't do this.", invalid_library_request: "Say what's needed and a quantity from 1 to 10,000.",
+  library_access_forbidden: "Your role can't do this.", own_request: "Someone else decides your own request.", invalid_library_request: "Say what's needed and a quantity from 1 to 10,000.",
   school_scope_denied: "That's another school's. You can work only on your own school's.", invalid_transfer_schools: "Choose two different schools to move copies between.",
   transfer_school_outside_district: "Both schools must be in your district.", invalid_request_status: "That change isn't possible.",
   library_request_not_found: "That request is gone. The list is up to date now.", invalid_library_policy: "Each number must be a whole number in the range shown.",
-  school_id_required: "Choose a school first.", too_big: "The file is too big to send at once. Split it into files of about 1,000 books and import each one." };
+  school_id_required: "Choose a school first.", too_big: "The file is too big to send at once. Split it into smaller files and import each one." };
 const libErr = (e, fallback) => e?.status === 413 ? LIB_ERRORS.too_big : LIB_ERRORS[e?.body?.error] || fallback;
 // District roles have no school of their own: they choose one for each write, as on Staffing.
 const libSchools = async () => staffDistrict() ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : null;
@@ -13420,9 +13484,8 @@ const libSelect = (id, label, schools) => {
 const LIB_CSV = { title: "title", author: "creator", creator: "creator", isbn: "isbn", barcode: "barcode", publisher: "publisher", subject: "subject",
   callnumber: "callNumber", year: "publicationYear", publicationyear: "publicationYear", copies: "copyCount", copycount: "copyCount",
   available: "availableCount", availablecount: "availableCount", recordid: "recordId" };
-// shortcut: the route reads the API's default 256 KB JSON body (JSON_BODY_LIMIT), about 1,500 books, under its own 5,000;
-// a bigger file is refused here in plain words. Move the route to the bulk parser when districts need bigger files.
-const LIB_IMPORT_MAX = 5000, LIB_IMPORT_BYTES = 250000;
+// The route takes up to 5,000 books in a body of up to 8 MB (LIBRARY_IMPORT_BYTES in library-routes.js); a bigger file is refused here in plain words.
+const LIB_IMPORT_MAX = 5000, LIB_IMPORT_BYTES = 8 * 1024 * 1024;
 function libCsv(text) {
   const out = []; let row = [], cell = "", quoted = false;
   for (let i = 0; i < text.length; i++) {
@@ -13491,12 +13554,12 @@ function libraryImportCard(schools) {
     } }, pick?.node, h("label", { for: "lib-imp-file" }, "Catalogue file (CSV)"), file, h("label", { for: "lib-imp-source" }, "Where it came from"), source, err, preview, send),
     result);
 }
-// Library requests: buy, repair, withdraw, review, or (for the district, who can see every school) move copies between schools.
+// Library requests: buy, repair, withdraw, review, or (for the district, who can see every school, or from a suggestion) move copies between schools.
 const LIB_REQ_TYPE = { purchase: "Buy copies", repair: "Repair", withdrawal: "Withdraw from the collection", review: "Review", transfer: "Move copies between schools" };
 const LIB_REQ_STATUS = { open: ["expected", "Waiting for a decision"], approved: ["present", "Approved"], in_transit: ["expected", "On the way"],
   completed: ["present", "Done"], declined: ["absent", "Declined"], cancelled: ["absent", "Cancelled"] };
 async function libraryRequestsCard(schools) {
-  const me = state.me, decides = LIB_MANAGERS.includes(me.role);
+  const me = state.me, decides = LIB_DESK.includes(me.role), asks = me.role !== "librarian";
   if (!decides && me.role !== "teacher") return null;
   const card = h("section", { class: "card", "aria-label": "Library requests" });
   const chipOf = s => { const [tone, label] = LIB_REQ_STATUS[s] || ["expected", s]; return chip(tone, label); };
@@ -13510,7 +13573,8 @@ async function libraryRequestsCard(schools) {
   const go1 = (r, status, label, done, primary) => h("button", { class: `btn small${primary ? " primary" : ""}`, type: "button", "aria-label": `${label}: ${r.title}`, onclick: () => step(r, status, done) }, label);
   const sure = (r, status, label, text, done) => h("button", { class: "btn small secondary", type: "button", "aria-label": `${label}: ${r.title}`, onclick: async () => {
     if (await ask({ title: `${label}: ${r.title}?`, text, confirm: label, cancel: "Keep it", danger: true })) await step(r, status, done); } }, label);
-  const actions = r => (r.status === "open" ? [go1(r, "approved", "Approve", "Request approved.", true), sure(r, "declined", "Decline", "The person who asked sees it as declined.", "Request declined.")]
+  // Nobody approves or declines their own request (the API refuses it).
+  const actions = r => (r.status === "open" ? (r.requested_by === me.userId ? [] : [go1(r, "approved", "Approve", "Request approved.", true), sure(r, "declined", "Decline", "The person who asked sees it as declined.", "Request declined.")])
     : r.status === "approved" ? [r.request_type === "transfer" ? go1(r, "in_transit", "Mark on the way", "Marked on the way.") : null, go1(r, "completed", "Mark done", "Marked done."),
       sure(r, "cancelled", "Cancel", "It stays on the list as cancelled.", "Request cancelled.")]
     : r.status === "in_transit" ? [go1(r, "completed", "Mark done", "Marked done.")] : []).filter(Boolean);
@@ -13550,7 +13614,8 @@ async function libraryRequestsCard(schools) {
         h("label", { for: "lib-req-qty" }, "Quantity"), qty, school?.node, moving, h("label", { for: "lib-req-note" }, "Note (optional)"), note, err, send)];
   };
   const build = all => {
-    const nodes = [h("h3", { tabindex: -1 }, "Library requests"), ...form()];
+    // A librarian decides requests and doesn't make them (the API's STAFF).
+    const nodes = [h("h3", { tabindex: -1 }, "Library requests"), ...(asks ? form() : [])];
     if (!decides) return [...nodes, h("h4", {}, "Your requests"), list(all.filter(r => r.requested_by === me.userId), false, "You haven't asked the library for anything yet. Use the form above.")];
     const closed = all.filter(r => ["completed", "declined", "cancelled"].includes(r.status));
     return [...nodes, h("h4", {}, schools ? "Waiting across the district" : "Waiting for a decision"), list(all.filter(r => r.status === "open"), true, "No requests are waiting."),
@@ -13608,7 +13673,14 @@ async function libraryInsightCard() {
   const t = o.totals, schools = o.schools || [], many = schools.length > 1, nameOf = id => schools.find(s => s.id === id)?.name || "A school";
   const group = (label, items, row) => h("details", {}, h("summary", { class: "tap" }, `${label} (${items.length})`),
     items.length ? h("ul", { class: "list" }, items.map(row)) : empty("None right now."));
-  const item = (title, ...lines) => h("li", { class: "item" }, h("strong", {}, title), ...lines.filter(Boolean).map(x => h("p", { class: "small muted" }, x)));
+  const item = (title, ...lines) => h("li", { class: "item" }, h("strong", {}, title), ...lines.filter(Boolean).map(x => typeof x === "string" ? h("p", { class: "small muted" }, x) : x));
+  // A manager asks for the move as a library request; a librarian or leader at either school decides it.
+  // shortcut: asks for one copy, the fewest that fills the empty shelf; add a quantity field if schools ask.
+  const askMove = x => h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Ask to move a copy: ${x.title}`, onclick: async () => {
+    if (!await ask({ title: `Ask to move a copy of ${x.title}?`, text: `From ${x.from_school} to ${x.to_school}. A librarian or school leader at either school decides.`, confirm: "Send request", cancel: "Not now" })) return;
+    try { await api.post("/api/library/requests", { requestType: "transfer", title: x.title, quantity: 1, schoolId: x.to_school_id, fromSchoolId: x.from_school_id, toSchoolId: x.to_school_id });
+      toast("Request sent."); go("library", { push: false }); }
+    catch (e) { toast(libErr(e, "Couldn't send the request. Try again.")); } } }, "Ask to move a copy"));
   return h("section", { class: "card", "aria-label": "Library insights" }, h("h3", {}, "Library insights"),
     h("p", { class: "muted small" }, ["superintendent", "it_admin"].includes(state.me.role) ? "Counts across the district's libraries." : "Counts for your school's library."),
     h("div", { class: "stats" }, stat(t.title_records, "Titles"), stat(t.physical_copies, "Copies"), stat(t.available_copies, "On the shelf"), stat(t.unavailable_copies, "Out now"),
@@ -13620,7 +13692,7 @@ async function libraryInsightCard() {
         h("tbody", {}, schools.map(s => h("tr", {}, h("th", { scope: "row" }, s.name), h("td", {}, String(s.title_records)), h("td", {}, String(s.copies)), h("td", {}, String(s.available_copies))))))) : null,
     r ? [h("h4", {}, "Suggestions"), h("p", { class: "notice" }, "A suggestion to review. Nothing moves until a librarian approves."),
       group("Copies another school could share", r.transferCandidates || [], x => item(x.title, [x.creator, x.isbn && `ISBN ${x.isbn}`].filter(Boolean).join(" · "),
-        `${x.from_school} has ${x.available_copies} on the shelf. ${x.to_school} has none of its ${x.destination_copies} on the shelf.`)),
+        `${x.from_school} has ${x.available_copies} on the shelf. ${x.to_school} has none of its ${x.destination_copies} on the shelf.`, LIB_MANAGERS.includes(state.me.role) ? askMove(x) : null)),
       group("Subjects with titles out of stock", r.collectionGaps || [], x => item(x.subject, [many ? nameOf(x.school_id) : null, `${x.out_of_stock_titles} ${x.out_of_stock_titles === 1 ? "title" : "titles"} with none on the shelf`].filter(Boolean).join(" · "))),
       group("Books to check for replacing", r.purchaseReview || [], x => item(x.title, [many ? nameOf(x.school_id) : null, x.isbn && `ISBN ${x.isbn}`, `${x.active_overdue_or_lost} overdue or lost`].filter(Boolean).join(" · "),
         "Check the shelf first, then decide whether to replace it or buy more."))]
