@@ -307,6 +307,12 @@ installs on a phone from `/app/`.
   `/api/finance/controls/:id/decision|execution|reconciliation`; the invoice read carries `approvedBy` and
   `executedBy`, so the recorder sees no approve and the recorder or approver no reconcile. These only record in
   EduOS: nothing here pays a vendor, moves money or calls a payment provider.
+- **Supply requests (OPS-08):** `supplyRequestsCard()` in `public/app/app.js` is the Supply requests card on
+  Staffing (the Library desk for a librarian, My teams for a coach). Requesters ask for an item and quantity and
+  cancel a waiting request; the principal, a vice principal the principal gave the right to, and the superintendent
+  approve, decline with a note, mark fulfilled and link an approved request to their own waiting purchase request
+  (`/api/school-supplies/*`). Only the principal gives or takes back a vice principal's right and sets the school's
+  supply report minimum. Nobody is offered a decision on their own request. Phone screens follow.
 - **State associations (ATH-14 slice 1):** a State associations card on Data links, for the superintendent and
   district IT only, lists pending and active associations with their vouch count, vouches (after a plain
   confirmation) through `/api/district/associations/:id/vouch` and proposes one with its first administrator. The

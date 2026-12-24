@@ -169,6 +169,9 @@ let trn01 = false, routeEditSent = [];
 // TRN-06 slice 4: when set, the district warns (trn06Check "warn") or refuses ("require") a rider without a current decision; Alice A (st1)
 // has a waiting request and no decision, Bob B (st2) rides North with a "not eligible" one and a second look. trn06Trail lists each eligibility read.
 let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
+// OPS-08: when set, the school has supply requests (waiting, approved, declined; one at another school), one live and one
+// taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
+let ops08 = false, ops08Sent = [], ops08Trail = [];
 const TRN06_YEAR = (() => { const d = new Date(), y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${y + 1}`; })();
 // LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
 let lrn08 = false, pmSent = [];
@@ -227,6 +230,8 @@ let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = 
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
   const now = new Date().toISOString();
+  // OPS-08: a real server answers 404 for a supply path it has no answer for (or before OPS-08 is deployed), never an empty list.
+  if (pathname.startsWith("/api/school-supplies")) return null;
   // TEACH-04: today's classes and one plan (any date).
   if (pathname === "/api/class-plans") return { data: [{ course_id: "k1", title: "Math 3", subject: "Math", grade_level: "3", plan_id: "pl1", status: "ready", version: 2, blocks: 4, minutes: 35 },
     { course_id: "k2", title: "Reading 3", subject: "Reading", grade_level: "3", plan_id: null, status: null, version: null, blocks: 0, minutes: 0 }] };
@@ -1438,6 +1443,49 @@ function startServer() {
           const refused = pathname.endsWith("/purchase-order");
           res.writeHead(refused ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "purchase_order_requires_budget_line" } : { data: { id: "pr9" } })); });
+      }
+      // OPS-08: supply requests as the API answers each role (a vice principal without the right reads as a requester).
+      // Writes are kept in ops08Sent; each read in ops08Trail.
+      if (ops08 && (pathname.startsWith("/api/school-supplies") || (pathname === "/api/access-reviews" && state.role === "principal")
+        || (pathname === "/api/purchasing/requests" && ["principal", "vice_principal", "superintendent"].includes(state.role))
+        || (pathname === "/api/schools" && state.role === "superintendent"))) {
+        const role = state.role, now = new Date().toISOString();
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        ops08Trail.push(`${role} ${req.method} ${pathname}`);
+        if (req.method !== "GET") {
+          let raw = ""; req.on("data", c => { raw += c; });
+          return req.on("end", () => { const body = JSON.parse(raw || "{}"); ops08Sent.push({ role, method: req.method, path: pathname, ...body });
+            // The database refuses a request that names a student of the school (db/270).
+            if (pathname === "/api/school-supplies" && /Alice/.test(body.item || "")) return reply(400, { error: "request_refused", message: "A request can't name a student." });
+            reply(req.method === "POST" && /\/(school-supplies|delegations|purchasing-link)$/.test(pathname) ? 201 : 200, { data: { id: "x8" } }); });
+        }
+        const sr = (id, requestedBy, item, quantity, status, extra = {}) => ({ id, schoolId: "s1", requestedBy, item, quantity, status, requestedAt: now, ...extra });
+        const all = [sr("sr1", "u2", "Whiteboard markers", 24, "requested", { reason: "Room 12 is out" }), sr("sr2", "u1", "Graph paper", 5, "requested"),
+          sr("sr3", "u3", "Glue sticks", 40, "approved", { decisionNote: "Order this week.", decidedAt: now }),
+          sr("sr4", "u1", "Chart paper", 2, "declined", { decisionNote: "Not in this term's budget.", decidedAt: now }), sr("sr5", "u4", "Paper towels", 10, "requested", { schoolId: "s2" })];
+        const asker = ["teacher", "counselor", "nurse", "librarian", "coach", "maintenance", "lunch_staff", "school_secretary", "principal", "vice_principal"].includes(role);
+        switch (pathname) {
+          // Row security: a requester reads their own, the principal the school's, the superintendent the district's (and asks for none).
+          case "/api/school-supplies": return asker || role === "superintendent" ? reply(200, { data: role === "superintendent" ? all.filter(r => r.requestedBy !== "u1")
+            : role === "principal" ? all.filter(r => r.schoolId === "s1") : all.filter(r => r.requestedBy === "u1") }) : reply(403, { error: "forbidden" });
+          case "/api/school-supplies/delegations": return role === "principal" ? reply(200, { data: [{ id: "dl1", vicePrincipalUserId: "u-vp2", grantedAt: now },
+            { id: "dl0", vicePrincipalUserId: "u-vp1", grantedAt: now, revokedAt: now }] }) : reply(403, { error: role === "vice_principal" ? "principal_only" : "forbidden" });
+          case "/api/school-supplies/settings": return ["principal", "vice_principal", "superintendent"].includes(role) ? reply(200, { data: [{ schoolId: "s1", minSupplyRequests: 8, setAt: now },
+            ...(role === "superintendent" ? [{ schoolId: "s2", minSupplyRequests: 5, setAt: now }] : [])] }) : reply(403, { error: "forbidden" });
+          case "/api/school-supplies/sr3/purchasing-link": return ops08Sent.some(x => x.path === pathname) && ["principal", "vice_principal", "superintendent"].includes(role)
+            ? reply(200, { data: { id: "ln1", supplyRequestId: "sr3", purchaseRequestId: "pr1", linkedBy: "u1", linkedAt: now } }) : reply(404, { error: "purchasing_link_not_found" });
+          case "/api/access-reviews": return reply(200, { data: { windows: [], staff: [
+            { membership_id: "m1", user_id: "u-teacher", display_name: "Teacher S1", role: "teacher", school_id: "s1", membership_status: "active" },
+            { membership_id: "m2", user_id: "u-vp1", display_name: "Vice Principal One", role: "vice_principal", school_id: "s1", membership_status: "active" },
+            { membership_id: "m3", user_id: "u-vp2", display_name: "Vice Principal Two", role: "vice_principal", school_id: "s1", membership_status: "active" },
+            { membership_id: "m4", user_id: "u-vp3", display_name: "Vice Principal Three", role: "vice_principal", school_id: "s1", membership_status: "disabled" }] } });
+          case "/api/purchasing/requests": return reply(200, { data: [
+            { id: "pr1", schoolId: "s1", requestedBy: "u1", title: "Art room glue", controlStatus: "submitted" }, { id: "pr2", schoolId: "s1", requestedBy: "u9", title: "Another leader's chairs", controlStatus: "submitted" },
+            { id: "pr3", schoolId: "s1", requestedBy: "u1", title: "Shelves", controlStatus: "approved" }, { id: "pr4", schoolId: "s2", requestedBy: "u1", title: "Oak paper", controlStatus: "submitted" }] });
+          case "/api/schools": return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
+        }
+        // A real server answers 404 for a supply path it has no answer for, never an empty list.
+        return reply(404, { error: "not_found" });
       }
       // TRN-06 slice 4: who asked for bus eligibility, and one school's list or the superintendent's counts (?schoolId= decides).
       if (trn06 && pathname.startsWith("/api/transport/eligibility/") && req.method === "GET") {
@@ -5955,6 +6003,131 @@ test("OPS-16: operations counts open for school and district leaders only, as th
     assert.equal(await page.eval(`!!document.querySelector('[aria-label="Operations counts"]')`), false, role);
     assert.equal(await asked(page), false, role);
   }
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// OPS-08: staff ask for supplies and cancel a waiting request; the database's refusal of a request that names a student shows in
+// plain words. The principal approves, declines with a note, marks fulfilled and links an approved request to their own waiting
+// purchase request, gives and takes back a vice principal's right to decide, and sets the school's report minimum; their own
+// request offers no decision. A vice principal without the right sees only their own; the superintendent decides across the
+// district; a librarian and a coach can ask. District IT and a family see no card and ask for nothing. Passes axe.
+test("OPS-08: supply requests open by role and send only what the API takes", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); ops08 = false; mockSchool = "s1"; });
+  const chrome = await startChrome(t);
+  ops08 = true; ops08Sent = []; ops08Trail = [];
+  const a11y = [];
+  let page;
+  const card = `document.querySelector('main section[aria-label="Supply requests"]')`;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async (role, tab = "staffing") => {
+    state.role = role; mockSchool = role === "superintendent" ? null : "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText();
+    return waitFor(`!!${card}`);
+  };
+  // The card redraws its own contents after a write: mark its heading, act, wait for the write, then for the new heading.
+  const act = async (js, n) => {
+    await page.eval(`${card}.querySelector("h2").dataset.stale = "1"`);
+    await page.eval(js);
+    for (let i = 0; i < 50 && ops08Sent.length < n; i++) await new Promise(r => setTimeout(r, 100));
+    return waitFor(`!!${card}?.querySelector("h2") && !${card}.querySelector("h2").dataset.stale`);
+  };
+  const click = label => `document.querySelector(${jsLiteral(`main button[aria-label="${label}"]`)}).click()`;
+  const set = (id, v) => `{ const el = document.getElementById(${jsLiteral(id)}); el.value = ${jsLiteral(v)}; el.dispatchEvent(new Event("input")); }`;
+  const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+  const has = async (words, who) => { const text = await page.eval(`${card}?.innerText || ""`); for (const w of words) assert.ok(text.includes(w), `${who}: "${w}" is missing`); return text; };
+  const no = async (js, what) => assert.equal(await page.eval(`!!(${js})`), false, what);
+  const sent = (i, want, what) => assert.deepEqual(ops08Sent[i], want, what);
+  const settle = () => new Promise(r => setTimeout(r, 400));
+
+  // A teacher asks and cancels; reads only their own.
+  assert.ok(await open("teacher"), "teacher: no Supply requests card on Staffing");
+  await has(["Ask for supplies", "Graph paper · 5", "Waiting for a decision", "Chart paper · 2", "Declined", "Note: Not in this term's budget."], "teacher");
+  await no(`document.querySelector('main button[aria-label^="Approve"], #sup-vp, #sup-min')`, "teacher: sees a leader's controls");
+  await axeScan(page, "teacher: supply requests", a11y);
+  await page.eval(`${set("sup-item", "Alice A's folder")} ${set("sup-qty", "3")} ${submit("sup-item")}`);
+  assert.ok(await waitFor(`(${card}.querySelector("[role=alert]")?.innerText || "").startsWith("A request can't name a student.")`), "teacher: the refusal isn't shown in plain words");
+  sent(0, { role: "teacher", method: "POST", path: "/api/school-supplies", item: "Alice A's folder", quantity: 3 }, "refused request");
+  await page.eval(`${set("sup-item", "Pencils")} ${set("sup-qty", "0")} ${submit("sup-item")}`);
+  await settle();
+  assert.equal(ops08Sent.length, 1, "teacher: a quantity of 0 was sent");
+  assert.ok(await act(`${set("sup-item", " Pencils ")} ${set("sup-qty", "12")} ${set("sup-why", "  ")} ${submit("sup-item")}`, 2), "teacher: the card didn't redraw after asking");
+  sent(1, { role: "teacher", method: "POST", path: "/api/school-supplies", item: "Pencils", quantity: 12 }, "ask, no empty reason");
+  assert.ok(await act(click("Cancel request: Graph paper"), 3), "teacher: the card didn't redraw after cancelling");
+  sent(2, { role: "teacher", method: "POST", path: "/api/school-supplies/sr2/cancel" }, "cancel");
+  assert.deepEqual(page.errors, [], "teacher");
+
+  // The principal decides, fulfils, links, delegates and sets the minimum.
+  assert.ok(await open("principal"), "principal: no Supply requests card on Staffing");
+  await has(["Waiting for a decision", "Whiteboard markers · 24", "Why: Room 12 is out", "You asked for this, so someone else must decide it.", "Approved, waiting to be fulfilled",
+    "Glue sticks · 40", "Note: Order this week.", "Who else decides", "Vice Principal Two", "Supply report privacy"], "principal");
+  await no(`document.querySelector('main button[aria-label="Approve: Graph paper"]')`, "principal: offered a decision on their own request");
+  assert.deepEqual(await page.eval(`[...document.getElementById("sup-link-sr3").options].map(o => o.value)`), ["", "pr1"], "principal: only their own waiting purchase request at the school can be linked");
+  assert.deepEqual(await page.eval(`[...document.getElementById("sup-vp").options].map(o => o.value)`), ["", "u-vp1"], "principal: only active vice principals without the right are offered");
+  assert.equal(await page.eval(`document.getElementById("sup-min").value`), "8");
+  await axeScan(page, "principal: supply requests", a11y);
+  await layoutScan(page, "principal: supply requests", a11y);
+  assert.ok(await act(click("Approve: Whiteboard markers"), 4));
+  sent(3, { role: "principal", method: "POST", path: "/api/school-supplies/sr1/decide", decision: "approved" }, "approve");
+  await page.eval(click("Decline: Whiteboard markers"));
+  assert.ok(await waitFor(`document.activeElement?.getAttribute("aria-label") === "Why decline? The person who asked sees this note."`), "principal: the decline note didn't open with focus");
+  await axeScan(page, "principal: decline note", a11y);
+  assert.ok(await act(confirmJs("Why decline? The person who asked sees this note.", "Not in this term's budget."), 5));
+  sent(4, { role: "principal", method: "POST", path: "/api/school-supplies/sr1/decide", decision: "declined", note: "Not in this term's budget." }, "decline with a note");
+  assert.ok(await act(click("Mark fulfilled: Glue sticks"), 6));
+  sent(5, { role: "principal", method: "POST", path: "/api/school-supplies/sr3/fulfill" }, "fulfil");
+  assert.ok(await act(`${set("sup-link-sr3", "pr1")} ${submit("sup-link-sr3")}`, 7));
+  sent(6, { role: "principal", method: "POST", path: "/api/school-supplies/sr3/purchasing-link", purchaseRequestId: "pr1" }, "link");
+  await has(["Linked to purchase request: Art room glue"], "principal after linking");
+  await no(`document.getElementById("sup-link-sr3")`, "principal: a linked request still offers a link");
+  assert.ok(await act(`${set("sup-vp", "u-vp1")} ${submit("sup-vp")}`, 8));
+  sent(7, { role: "principal", method: "POST", path: "/api/school-supplies/delegations", vicePrincipalUserId: "u-vp1" }, "give the right");
+  assert.ok(await act(click("Take back the right to decide from Vice Principal Two"), 9));
+  sent(8, { role: "principal", method: "POST", path: "/api/school-supplies/delegations/dl1/revoke" }, "take the right back");
+  await page.eval(`${set("sup-min", "4")} ${submit("sup-min")}`);
+  await settle();
+  assert.equal(ops08Sent.length, 9, "principal: a minimum below 5 was sent");
+  assert.ok(await act(`${set("sup-min", "12")} ${submit("sup-min")}`, 10));
+  sent(9, { role: "principal", method: "PUT", path: "/api/school-supplies/settings", minSupplyRequests: 12 }, "minimum");
+  assert.deepEqual(page.errors, [], "principal");
+
+  // A vice principal without the right sees their own requests only, and nothing of who decides or the minimum.
+  assert.ok(await open("vice_principal"), "vice principal: no Supply requests card on Staffing");
+  await has(["Graph paper · 5", "once the principal gives you the right to decide them"], "vice principal");
+  await no(`document.querySelector('main button[aria-label^="Approve"], #sup-vp, #sup-min')`, "vice principal: sees the principal's controls");
+  assert.deepEqual(ops08Trail.filter(x => /^vice_principal .*(delegations|settings)$/.test(x)), [], "vice principal: asked for the principal's lists");
+  await axeScan(page, "vice principal: supply requests", a11y);
+  assert.deepEqual(page.errors, [], "vice principal");
+
+  // The superintendent decides across the district and asks for nothing.
+  assert.ok(await open("superintendent"), "superintendent: no Supply requests card on Staffing");
+  await has(["Waiting across the district", "Paper towels · 10", "Oak", "Whiteboard markers · 24", "Maple"], "superintendent");
+  await no(`document.querySelector("#sup-item, #sup-vp, #sup-min")`, "superintendent: offered asking, delegations or the minimum");
+  await axeScan(page, "superintendent: supply requests", a11y);
+  assert.ok(await act(click("Approve: Paper towels"), 11));
+  sent(10, { role: "superintendent", method: "POST", path: "/api/school-supplies/sr5/decide", decision: "approved" }, "superintendent approves");
+  assert.deepEqual(page.errors, [], "superintendent");
+
+  // Requesters whose working screen isn't Staffing.
+  for (const [role, tab] of [["librarian", "library"], ["coach", "teams"]]) {
+    assert.ok(await open(role, tab), `${role}: no Supply requests card on #/${tab}`);
+    assert.equal(await page.eval(`!!document.getElementById("sup-item")`), true, `${role}: can't ask`);
+    await axeScan(page, `${role}: supply requests`, a11y);
+    assert.deepEqual(page.errors, [], role);
+  }
+
+  // Negative: roles the API refuses see no card and never ask.
+  for (const [role, tab] of [["it_admin", "staffing"], ["parent", "children"]]) {
+    state.role = role; mockSchool = "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText(); await settle();
+    await no(card, `${role}: sees the Supply requests card`);
+    assert.deepEqual(ops08Trail.filter(x => x.startsWith(`${role} `)), [], `${role}: asked for supply requests`);
+  }
+  assert.equal(ops08Sent.length, 11, "writes");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 

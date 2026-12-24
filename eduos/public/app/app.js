@@ -1735,6 +1735,7 @@ VIEWS.staffing = async () => {
   const credentialPanel = await staffCredentialPanel();
   const cePanels = await continuingEducationPanels();
   const facilityPanels = ["principal", "superintendent", "it_admin"].includes(state.me?.role) ? [...await facilityPlanningPanels(), ...await facilityPartsPanels()] : [];
+  const supplyCard = await supplyRequestsCard();
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
   const reason = h("select", {}, ...[["personal","Personal"],["professional_development","Professional development"],["other","Other"]].map(([v,l]) => h("option", { value:v }, l)));
@@ -1771,6 +1772,7 @@ VIEWS.staffing = async () => {
       coverageItems.length ? h("ul", {class:"list"}, coverageItems) : empty("No coverage requests.")),
     h("section", {class:"card"}, h("h2", {}, "Upcoming shifts"),
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
+    supplyCard,
     checklistPanel,
     credentialPanel,
     ...cePanels,
@@ -1787,6 +1789,190 @@ VIEWS.staffing = async () => {
       h("button", { class: "btn", type: "button", onclick: () => go("reunification") }, "Open handoff workspace"))
   ];
 };
+// OPS-08: school supply requests (src/school-supply-routes.js). Staff ask for an item and a
+// quantity; the principal, a vice principal the principal gave the right to, or the
+// superintendent decides and marks it fulfilled. Nobody decides their own request: the API
+// refuses it, and so does the database. Shown on Staffing, the Library desk and My teams.
+const SUPPLY_BASE = "/api/school-supplies";
+const SUPPLY_ASKERS = ["teacher", "counselor", "nurse", "librarian", "coach", "maintenance", "lunch_staff", "school_secretary", "principal"];
+const SUPPLY_STATUS = { requested: ["pending", "Waiting for a decision"], approved: ["present", "Approved"], declined: ["absent", "Declined"],
+  cancelled: ["none", "Cancelled"], fulfilled: ["present", "Fulfilled"] };
+const SUPPLY_ERR = {
+  invalid_request: "Enter an item and a whole-number quantity from 1 to 10000.",
+  request_refused: "A request can't name a student. Take the name out and send it again.",
+  own_request: "You asked for this, so someone else must decide it.",
+  not_allowed: "You can't do that for this request.",
+  wrong_status: "This request has already changed. Reload to see where it stands.",
+  request_not_found: "This request couldn't be found. It may have moved out of your view.",
+  invalid_step: "A decline needs a note.",
+  step_refused: "This couldn't be saved. A note can't name a student, and nobody decides their own request.",
+  already_delegated: "This vice principal already has the right to decide.",
+  invalid_delegation: "Pick an active vice principal at your school.",
+  delegation_not_found: "That right was already taken back. Reload to see where it stands.",
+  principal_only: "Only the principal can do this.",
+  invalid_setting: "Enter a whole number from 5 to 50.",
+  setting_refused: "Only the principal can change this.",
+  purchase_request_not_found: "That purchase request couldn't be found.",
+  supply_request_not_found: "This request couldn't be found.",
+  supply_request_not_approved: "Only an approved request can be linked.",
+  purchasing_request_scope_mismatch: "Pick a purchase request you asked for at this request's school.",
+  purchasing_request_not_submitted: "Pick a purchase request that is still waiting for approval.",
+  supply_request_already_linked: "This request is already linked to another purchase request.",
+  purchasing_link_conflict: "This request is already linked to another purchase request.",
+  purchasing_link_forbidden: "You can't link this request."
+};
+const supplyErr = (e, fallback) => SUPPLY_ERR[e?.body?.error] || fallback;
+const supplyChip = s => { const [tone, label] = SUPPLY_STATUS[s] || ["expected", s]; return chip(tone, label); };
+const supplyRead = path => api.get(path).then(r => r.data, e => { if (e.status === 404) return null; throw e; });
+
+async function supplyRequestsCard() {
+  const me = state.me, role = me?.role, vp = isVP(), principal = role === "principal" && !vp;
+  const asks = SUPPLY_ASKERS.includes(role), leads = role === "principal" || role === "superintendent";
+  if (!asks && !leads) return null;
+  const card = h("section", { class: "card", "aria-label": "Supply requests" });
+
+  const build = async list => {
+    const mine = list.filter(r => r.requestedBy === me.userId);
+    const others = leads ? list.filter(r => r.requestedBy !== me.userId) : [];
+    const approved = leads ? list.filter(r => r.status === "approved") : [];
+    const school = r => role === "superintendent" ? staffSchools.list.find(x => x.id === r.schoolId)?.name : null;
+    const line = r => [r.reason ? `Why: ${r.reason}` : null, school(r), `Asked ${fmtDay(r.requestedAt)}`].filter(Boolean).join(" · ");
+    const step = async (r, action, body, done) => {
+      try { await api.post(`${SUPPLY_BASE}/${encodeURIComponent(r.id)}/${action}`, body); await draw(done); }
+      catch (e) { toast(supplyErr(e, "Couldn't save. Try again.")); }
+    };
+    const [delegations, staff, settings, purchases] = await Promise.all([
+      principal ? safe(api.get(`${SUPPLY_BASE}/delegations`)) : null,
+      principal ? safe(api.get("/api/access-reviews")) : null,
+      principal ? safe(api.get(`${SUPPLY_BASE}/settings`)) : null,
+      approved.length ? safe(api.get("/api/purchasing/requests")) : null
+    ]);
+    // shortcut: one link read per approved request (at most 200, the list's own limit); add the link to the list response if that grows slow.
+    const links = new Map(await Promise.all(approved.map(async r => [r.id, await safe(supplyRead(`${SUPPLY_BASE}/${encodeURIComponent(r.id)}/purchasing-link`))])));
+
+    const nodes = [h("h2", { tabindex: -1 }, "Supply requests")];
+    if (asks) {
+      const err = h("p", { class: "notice", role: "alert", hidden: true });
+      const item = h("input", { id: "sup-item", required: true, maxlength: 200, autocomplete: "off" });
+      const qty = h("input", { id: "sup-qty", type: "number", required: true, min: 1, max: 10000, step: 1, inputmode: "numeric", value: "1" });
+      const why = h("textarea", { id: "sup-why", maxlength: 500, rows: 2 });
+      const send = h("button", { class: "btn primary", type: "submit" }, "Ask for it");
+      nodes.push(h("h3", {}, "Ask for supplies"),
+        h("p", { class: "small muted" }, "Don't name a student: this is a supply list, not a record."),
+        h("form", { class: "stack", onsubmit: async e => {
+          e.preventDefault();
+          if (send.disabled) return;
+          const quantity = Number(qty.value), body = { item: item.value.trim(), quantity, ...(why.value.trim() ? { reason: why.value.trim() } : {}) };
+          err.hidden = true;
+          if (!body.item || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000) { err.hidden = false; err.textContent = SUPPLY_ERR.invalid_request; return item.focus(); }
+          send.disabled = true;
+          try { await api.post(SUPPLY_BASE, body); await draw("Request sent."); }
+          catch (ex) { err.hidden = false; err.textContent = supplyErr(ex, "Couldn't send the request. Try again."); }
+          finally { send.disabled = false; }
+        } },
+          h("label", { for: "sup-item" }, "Item"), item,
+          h("label", { for: "sup-qty" }, "Quantity"), qty,
+          h("label", { for: "sup-why" }, "Why it's needed (optional)"), why, err, send),
+        h("h3", {}, "Your requests"),
+        mine.length ? h("ul", { class: "list" }, mine.map(r => h("li", { class: "item" },
+          h("div", { class: "row" }, h("strong", { class: "grow" }, `${r.item} · ${r.quantity}`), supplyChip(r.status)),
+          h("p", { class: "small muted" }, line(r)),
+          r.decisionNote ? h("p", { class: "small" }, `Note: ${r.decisionNote}`) : null,
+          r.status === "requested" && leads ? h("p", { class: "small muted" }, "You asked for this, so someone else must decide it.") : null,
+          r.status === "requested" ? h("div", { class: "btns" },
+            h("button", { class: "btn small", type: "button", "aria-label": `Cancel request: ${r.item}`, onclick: () => step(r, "cancel", {}, "Request cancelled.") }, "Cancel request")) : null)))
+          : empty("You haven't asked for supplies yet. Use the form above."));
+    }
+    if (leads) {
+      const waiting = others.filter(r => r.status === "requested");
+      const closed = list.filter(r => ["declined", "cancelled", "fulfilled"].includes(r.status) && r.requestedBy !== me.userId);
+      const ownPurchases = (purchases?.data || []).filter(p => p.requestedBy === me.userId && p.controlStatus === "submitted");
+      const titleOf = id => (purchases?.data || []).find(p => p.id === id)?.title;
+      nodes.push(h("h3", {}, role === "superintendent" ? "Waiting across the district" : "Waiting for a decision"),
+        waiting.length ? h("ul", { class: "list" }, waiting.map(r => {
+          const slot = h("div", { class: "btns" },
+            h("button", { class: "btn primary small", type: "button", "aria-label": `Approve: ${r.item}`, onclick: () => step(r, "decide", { decision: "approved" }, "Request approved.") }, "Approve"),
+            h("button", { class: "btn small", type: "button", "aria-label": `Decline: ${r.item}`, onclick: e => reasonForm(slot, "Why decline? The person who asked sees this note.",
+              note => step(r, "decide", { decision: "declined", note }, "Request declined."), 500, e.currentTarget) }, "Decline"));
+          return h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, `${r.item} · ${r.quantity}`), supplyChip(r.status)),
+            h("p", { class: "small muted" }, line(r)), slot);
+        }))
+          : empty(vp ? "Requests from your school's staff show here once the principal gives you the right to decide them." : "No requests are waiting."),
+        h("h3", {}, "Approved, waiting to be fulfilled"),
+        approved.length ? h("ul", { class: "list" }, approved.map(r => {
+          const link = links.get(r.id), linkId = `sup-link-${r.id}`;
+          const pick = h("select", { id: linkId, required: true }, h("option", { value: "" }, "Choose a purchase request"),
+            ownPurchases.filter(p => p.schoolId === r.schoolId).map(p => h("option", { value: p.id }, p.title)));
+          const linkForm = link ? h("p", { class: "small" }, `Linked to purchase request: ${titleOf(link.purchaseRequestId) || "one you can't see here"}`)
+            : pick.options.length > 1 ? h("form", { class: "row wrap", onsubmit: async e => {
+              e.preventDefault();
+              if (!pick.value) return toast("Choose a purchase request.");
+              try { await api.post(`${SUPPLY_BASE}/${encodeURIComponent(r.id)}/purchasing-link`, { purchaseRequestId: pick.value }); await draw("Linked to the purchase request."); }
+              catch (ex) { toast(supplyErr(ex, "Couldn't link the purchase request.")); }
+            } }, h("label", { for: linkId }, `Purchase request for ${r.item}`), pick, h("button", { class: "btn small", type: "submit" }, "Link"))
+            : h("p", { class: "small muted" }, "To link a purchase request, ask for one on the Purchasing tab first. It must be yours, at this school, and still waiting for approval.");
+          return h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, `${r.item} · ${r.quantity}`), supplyChip(r.status)),
+            h("p", { class: "small muted" }, [r.requestedBy === me.userId ? "You asked" : null, line(r)].filter(Boolean).join(" · ")),
+            r.decisionNote ? h("p", { class: "small" }, `Note: ${r.decisionNote}`) : null,
+            h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Mark fulfilled: ${r.item}`, onclick: () => step(r, "fulfill", {}, "Marked fulfilled.") }, "Mark fulfilled")),
+            linkForm);
+        })) : empty("No approved requests are waiting to be fulfilled."),
+        closed.length ? h("details", {}, h("summary", { class: "tap" }, `Closed requests (${closed.length})`),
+          h("ul", { class: "list" }, closed.map(r => h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, `${r.item} · ${r.quantity}`), supplyChip(r.status)),
+            h("p", { class: "small muted" }, line(r)), r.decisionNote ? h("p", { class: "small" }, `Note: ${r.decisionNote}`) : null)))) : null);
+    }
+    if (principal) {
+      // Names come from the principal's own staff list (APP-14); a delegation carries only the vice principal's id.
+      const vps = [...new Map((staff?.data?.staff || []).filter(p => p.role === "vice_principal" && p.membership_status === "active" && p.school_id === me.schoolId)
+        .map(p => [p.user_id, p])).values()];
+      const nameOf = id => vps.find(p => p.user_id === id)?.display_name || "A vice principal";
+      const given = (delegations?.data || []).filter(d => !d.revokedAt);
+      const free = vps.filter(p => !given.some(d => d.vicePrincipalUserId === p.user_id));
+      const vpPick = h("select", { id: "sup-vp", required: true }, h("option", { value: "" }, "Choose a vice principal"), free.map(p => h("option", { value: p.user_id }, p.display_name || "Vice principal")));
+      const row = (settings?.data || []).find(s => s.schoolId === me.schoolId);
+      const min = h("input", { id: "sup-min", type: "number", required: true, min: 5, max: 50, step: 1, inputmode: "numeric", value: String(row?.minSupplyRequests ?? 5) });
+      nodes.push(h("h3", {}, "Who else decides"),
+        h("p", { class: "small muted" }, "A vice principal decides your school's supply requests only while you give them the right. You can always decide yourself."),
+        delegations ? [given.length ? h("ul", { class: "list" }, given.map(d => h("li", { class: "row wrap" },
+          h("span", { class: "grow" }, `${nameOf(d.vicePrincipalUserId)} · since ${fmtDay(d.grantedAt)}`),
+          h("button", { class: "btn small", type: "button", "aria-label": `Take back the right to decide from ${nameOf(d.vicePrincipalUserId)}`, onclick: async () => {
+            try { await api.post(`${SUPPLY_BASE}/delegations/${encodeURIComponent(d.id)}/revoke`, {}); await draw("Right to decide taken back."); }
+            catch (e) { toast(supplyErr(e, "Couldn't take the right back.")); }
+          } }, "Take back"))))
+          : empty("No vice principal decides supply requests now."),
+        free.length ? h("form", { class: "stack", onsubmit: async e => {
+          e.preventDefault();
+          if (!vpPick.value) return toast("Choose a vice principal.");
+          try { await api.post(`${SUPPLY_BASE}/delegations`, { vicePrincipalUserId: vpPick.value }); await draw("Right to decide given."); }
+          catch (ex) { toast(supplyErr(ex, "Couldn't give the right to decide.")); }
+        } }, h("label", { for: "sup-vp" }, "Vice principal"), vpPick, h("button", { class: "btn", type: "submit" }, "Give the right to decide"))
+          : h("p", { class: "small muted" }, vps.length ? "Every active vice principal at your school already has the right." : "Your school has no active vice principal.")]
+          : h("p", { class: "notice" }, "Who decides couldn't be loaded. Reload Staffing to try again."),
+        h("h3", {}, "Supply report privacy"),
+        settings ? h("form", { class: "stack", onsubmit: async e => {
+          e.preventDefault();
+          const n = Number(min.value);
+          if (!Number.isInteger(n) || n < 5 || n > 50) { toast(SUPPLY_ERR.invalid_setting); return min.focus(); }
+          try { await api.put(`${SUPPLY_BASE}/settings`, { minSupplyRequests: n }); await draw("Minimum saved."); }
+          catch (ex) { toast(supplyErr(ex, "Couldn't save the minimum.")); }
+        } }, h("label", { for: "sup-min" }, "Fewest requests a supply report counts"), min,
+          h("p", { class: "small muted" }, "Supply reports show a count only when it covers at least this many requests, from 5 to 50, so a small school's numbers don't point at one person."),
+          h("button", { class: "btn", type: "submit" }, "Save minimum"))
+          : h("p", { class: "notice" }, "The minimum couldn't be loaded. Reload Staffing to try again."));
+    }
+    return nodes;
+  };
+  // Returns false when the list can't be read (not deployed here, or refused): the card then stays away.
+  const draw = async msg => {
+    const list = (await safe(api.get(SUPPLY_BASE)))?.data;
+    if (!Array.isArray(list)) { if (msg) toast(msg); return false; }
+    card.replaceChildren(...(await build(list)).flat(Infinity).filter(n => n !== null && n !== undefined && n !== false));
+    // The toast is the status region that announces it; focus goes back to the card's heading.
+    if (msg) { toast(msg); card.querySelector("h2")?.focus(); }
+    return true;
+  };
+  return (await draw()) ? card : null;
+}
 
 const reunificationStaff = ["superintendent", "principal", "vice_principal", "teacher", "nurse", "counselor", "sro"];
 const reunificationLeads = ["superintendent", "principal", "vice_principal"];
@@ -3620,7 +3806,8 @@ VIEWS.teams = async () => {
     h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: () => openView("coachplan", { coachPlanId: null, coachPlanEdit: null }) }, "New plan"),
       h("button", { class: "btn", type: "button", onclick: () => go("coachlib") }, "Coaching library")));
   const notices = d.teams.length ? await associationNoticesCard({ mine: true }) : null;
-  return [isTab ? null : back("activities", "Clubs & Sports"), h("h2", {}, "My teams"), notices, planCard,
+  const supplyCard = state.me.role === "coach" ? await supplyRequestsCard() : null;
+  return [isTab ? null : back("activities", "Clubs & Sports"), h("h2", {}, "My teams"), notices, planCard, supplyCard,
     d.teams.length ? null : h("section", { class: "card" }, empty(d.elsewhere.length ? "You don't coach a team at this school." : "You aren't a coach or advisor yet. A principal assigns coaches.")),
     elsewhere.length ? h("div", { class: "stack" }, elsewhere) : null,
     d.teams.map(t => h("section", { class: "card", "aria-label": t.title },
@@ -12970,6 +13157,7 @@ VIEWS.library = async () => {
   out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out")))):empty("No active loans.")));
   out.push(...await libraryHoldCards(canCirculate, inventory, refresh), ...await libraryReadingCards(inventory));
   out.push(h("section",{class:"card"},h("h3",{},"Scanner compatibility"),h("ul",{class:"list"},h("li",{},"USB wired HID keyboard-wedge scanners"),h("li",{},"Bluetooth HID scanners paired as keyboards"),h("li",{},"Wireless 2.4 GHz USB-dongle scanners"),h("li",{},"Scanners configured to append Enter/Return")),h("p",{class:"muted small"},"No vendor-specific driver or SDK is required for keyboard-wedge mode. Configure scanners to send the barcode followed by Enter; focus the scan field before scanning.")));
+  if (state.me.role === "librarian") out.push(await supplyRequestsCard());
   setTimeout(()=>scanInput?.focus(),0);
   return out;
 };
