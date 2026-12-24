@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:eduos_mobile_branding/app/role_tabs.dart';
+import 'package:eduos_mobile_branding/ui/screens/activity_rolls_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/cafeteria_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/alerts_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/arrival_screen.dart';
@@ -60,6 +61,7 @@ import 'operations_screens_test.dart' show FakeServer, launch, openTab, now;
 
 /// What each tab must show, per role (the spec; lib/ui/shell.dart implements it).
 Type expectedScreen(String role, String tab) => switch (tab) {
+      'volunteering' => VolunteeringScreen,
       'children' => ChildrenScreen,
       'activities' => ClubsSportsScreen,
       'teams' => CoachTeamsScreen,

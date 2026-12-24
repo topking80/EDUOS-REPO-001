@@ -282,6 +282,12 @@ installs on a phone from `/app/`.
   messages.
 - **Styles:** `app.css` plus the design tokens in `eduos-tokens.css` and `eduos-visual-system.css`, following
   `DESIGN.md`.
+- **Notification settings (NTF-01):** on `VIEWS.me` (Account), `notificationsCard` turns a person's own email and
+  text messages on or off (`/api/me/notification-preferences`; texts need a phone verified by a texted code,
+  `/api/me/phone-verification/start` and `/check`), shows the roles that get assigned school operations work their
+  four in-app reminder switches, and shows parents the bus arrival notice switch. Homeschool and private-school
+  sessions don't show it.
+  On the phone, `mobile/flutter/lib/ui/screens/notification_settings_screen.dart` does the same from Account.
 - **Course groups and versions (LRN-06 slice 2):** on `VIEWS.course`, `courseGroupsCard` lets the course's teacher make,
   rename and archive groups and place enrolled learners by hand (principals and co-teachers read them), and
   `newAssignmentCard` makes classwork or a quiz through `POST /api/learning/assignments`; a draft gets a Publish
@@ -325,6 +331,16 @@ installs on a phone from `/app/`.
   supply report minimum. Nobody is offered a decision on their own request. On the phone,
   `mobile/flutter/lib/ui/screens/school_supplies_screen.dart` does the same from Staffing, Library desk and My teams;
   delegations and the report minimum stay on the web.
+- **Library management (LIB-01):** cards on the Library tab, beside the desk, hold, reading-log and digital-resource
+  cards. The superintendent, IT admin and principal import a CSV catalogue (read and previewed in the browser; only
+  known columns are sent to `/api/library/catalogues/import`) and approve, decline, mark on the way, done or cancel
+  library requests (`/api/library/requests`). A teacher asks for books and follows their own requests from a Library
+  requests card on Staffing. Those three managers and the librarian set the school's borrowing rules
+  (`/api/library/policy`; the desk's checkout starts from its loan length) and read library insights and suggestions
+  (`/api/library/intelligence/*`), which only suggest: nothing moves stock. District roles choose a school for each
+  write; only they, who see every school, can ask to move copies between two schools.
+  On the phone, `mobile/flutter/lib/ui/screens/library_management_screens.dart` offers the same requests, borrowing
+  rules and insights from Library desk and School day; catalogue import stays on the web.
 - **State associations (ATH-14 slice 1):** a State associations card on Data links, for the superintendent and
   district IT only, lists pending and active associations with their vouch count, vouches (after a plain
   confirmation) through `/api/district/associations/:id/vouch` and proposes one with its first administrator. The
