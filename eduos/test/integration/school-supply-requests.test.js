@@ -59,6 +59,8 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     assert.equal((await as("t1")("GET", "/api/school-supplies")).body.data.length, 2);
     assert.equal((await as("tb")("GET", "/api/school-supplies")).body.data.length, 0, "another teacher sees none");
     for (const who of ["p1", "supt1"]) assert.equal((await as(who)("GET", "/api/school-supplies?status=requested")).body.data.length, 2, who);
+    const t1Name = (await admin.query("SELECT display_name FROM users WHERE id=$1", [USERS.t1[0]])).rows[0].display_name;
+    for (const who of ["t1", "p1", "supt1"]) assert.ok((await as(who)("GET", "/api/school-supplies")).body.data.every(x => x.requesterName === t1Name), `${who}: names who asked`);
     assert.equal((await as("vp1")("GET", "/api/school-supplies?status=requested")).body.data.length, 0, "un-delegated vice principal sees no requests");
     assert.equal((await as("p2")("GET", "/api/school-supplies")).body.data.length, 0, "another school's principal sees none");
     const id = r.body.data.id;
