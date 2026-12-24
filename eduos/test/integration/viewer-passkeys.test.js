@@ -89,6 +89,17 @@ describe("WATCH-01 viewer passkeys", { skip }, () => {
       ["sign_up:google", "sign_in:google", "passkey_added:passkey", "sign_in:passkey"]);
   });
 
+  it("SEC-09: offers quantum-safe passkeys first, and one registers and signs in", async () => {
+    const v = await googleViewer("pk-quantum");
+    const opts = await call("POST", "/api/viewer/passkeys/options", { ...v, body: {} });
+    assert.deepEqual(opts.body.data.pubKeyCredParams.map(p => p.alg), [-49, -48, -7, -257]);
+    const pk = fakePasskey({ ...RP, kind: "ml-dsa-65" });
+    const added = await call("POST", "/api/viewer/passkeys", { ...v, body: { name: "Password manager", credential: pk.create(opts.body.data.challenge) } });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    assert.equal((await passkeySignIn(pk)).status, 200);
+    assert.deepEqual((await admin.query("SELECT alg, public_key->>'kty' AS kty FROM viewer_passkeys WHERE credential_id=$1", [pk.id])).rows, [{ alg: -49, kty: "AKP" }]);
+  });
+
   it("refuses a replayed answer, a copied key's counter, another origin and a wrong user handle", async () => {
     const v = await googleViewer("pk-replay");
     const pk = fakePasskey(RP);

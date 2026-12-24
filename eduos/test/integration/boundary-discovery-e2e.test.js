@@ -42,7 +42,7 @@ async function publish(owner,boundaryReleaseId,inputs){
   inventoryEvidence:{...verified,archiveSha256:archive,exportSha256:exportHash},
   sourceCompletenessVerified:false,sourceAuthenticityVerified:false,productionAuthorized:false}));
  const scope=publicationExpectation(await preflightBoundaryRelease(owner,boundaryReleaseId),stageBytes);
- const {privateKey,publicKey}=generateKeyPairSync("ed25519");
+ const {privateKey,publicKey}=generateKeyPairSync("ml-dsa-65");
  const now=Date.now();
  const payload=Buffer.from(JSON.stringify({version:1,purpose:"eduos-boundary-publication",targetSha256:targetFingerprint(databaseUrl),
   changeId:"fixture-change",issuedAt:now-1000,expiresAt:now+3600000,...scope}));
