@@ -13534,6 +13534,87 @@ async function reminderSettingsCard() {
       h("p", { class: "small muted" }, "In quiet hours, at each school's own time, nothing goes to email, text or push; students see it in the app."),
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
+// NTF-01: the person's own notification settings. Email and texts (texts need a phone verified by code), assigned school
+// operations reminders, and a parent's bus arrival notices. Turning email or texts on records consent at that moment (server).
+const OPS_REMINDER_ROLES = ["superintendent", "it_admin", "principal", "vice_principal", "maintenance", "nurse", "counselor", "lunch_staff"];
+const OPS_REMINDER_KEYS = [["in_app_enabled", "Reminders in EduOS"], ["due_soon_enabled", "A task is due within a day"], ["overdue_enabled", "A task is overdue"], ["escalation_enabled", "A task is escalated"]];
+const NTF_ERR = {
+  phone_verification_unavailable: "Text messages aren't available in your district yet.",
+  verified_phone_required: "Verify your phone number before you turn on text messages.",
+  verification_rate_limited: "Too many tries. Wait a while, then try again.",
+  verification_not_approved: "That code didn't work. Check it, or send a new code.",
+  phone_must_be_e164: "Check the number. Start with + and the country code, like +1 555 555 0123.",
+  invalid_verification_input: "Enter the code from the text message, numbers only.",
+  verification_unavailable: "Couldn't send a code to that number. Check it and try again." };
+const ntfError = (e, fallback) => NTF_ERR[e?.body?.error] || (e?.status === 429 ? NTF_ERR.verification_rate_limited : fallback);
+async function notificationsCard() {
+  if (state.me.tenantKind && state.me.tenantKind !== "district") return null;
+  const ops = OPS_REMINDER_ROLES.includes(state.me.role), parent = state.me.role === "parent";
+  const [mine, opsRes, bus] = await Promise.all([safe(api.get("/api/me/notification-preferences")),
+    ops ? safe(api.get("/api/school-operations/notification-preferences")) : null, parent ? safe(api.get("/api/transport/arrival-alerts/preference")) : null]);
+  const p = mine?.data && typeof mine.data === "object" && !Array.isArray(mine.data) ? { ...mine.data } : null;
+  const status = h("p", { class: "small", role: "status", "aria-live": "polite" });
+  const say = text => { status.textContent = text; };
+  // One checkbox with its plain line; `save` answers whether the change stuck, and a refusal puts the box back.
+  const toggle = (id, label, checked, hint, save) => {
+    const box = h("input", { type: "checkbox", id, checked, "aria-describedby": hint ? `${id}-hint` : null });
+    box.addEventListener("change", async () => { if (!(await save(box.checked))) box.checked = !box.checked; });
+    return [h("label", { class: "inline", for: id }, box, ` ${label}`), hint ? h("p", { class: "small muted", id: `${id}-hint` }, hint) : null];
+  };
+  const putMine = async (body, done) => {
+    try { Object.assign(p, (await api.put("/api/me/notification-preferences", body)).data); toast(done); return true; }
+    catch (e) { toast(ntfError(e, "Couldn't save. Try again.")); return false; }
+  };
+  const texts = h("div", { class: "stack" });
+  const drawTexts = () => {
+    const verified = Boolean(p.phoneE164 && p.phoneVerifiedAt);
+    const phone = h("input", { id: "ntf-phone", type: "tel", autocomplete: "tel", inputmode: "tel", maxlength: 20, required: true, value: verified ? p.phoneE164 : "", "aria-describedby": "ntf-phone-hint" });
+    const code = h("input", { id: "ntf-code", autocomplete: "one-time-code", inputmode: "numeric", pattern: "[0-9]{4,10}", maxlength: 10, required: true });
+    const step2 = h("form", { class: "stack", hidden: true, onsubmit: async e => {
+      e.preventDefault();
+      const digits = code.value.trim();
+      if (!/^\d{4,10}$/.test(digits)) return say(NTF_ERR.invalid_verification_input);
+      try {
+        Object.assign(p, (await api.post("/api/me/phone-verification/check", { phoneE164: step2.dataset.phone, code: digits })).data);
+        drawTexts(); say("Phone verified. You can turn on text messages."); document.getElementById("ntf-sms")?.focus();
+      } catch (err) { say(ntfError(err, "Couldn't check the code. Try again later.")); }
+    } }, h("label", { for: code.id }, "Code from the text message"), code, h("button", { class: "btn primary", type: "submit" }, "Verify"));
+    const step1 = h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      const number = phone.value.replace(/[\s().-]/g, "");
+      if (!/^\+[1-9]\d{7,14}$/.test(number)) return say(NTF_ERR.phone_must_be_e164);
+      try {
+        await api.post("/api/me/phone-verification/start", { phoneE164: number });
+        step2.dataset.phone = number; step2.hidden = false; code.value = ""; code.focus(); say(`Code sent to ${number}. It can take a minute to arrive.`);
+      } catch (err) { say(ntfError(err, "Couldn't send a code right now. Try again later.")); }
+    } }, h("label", { for: phone.id }, verified ? "New phone number" : "Mobile phone number"), phone,
+      h("p", { class: "small muted", id: "ntf-phone-hint" }, "Start with + and the country code, like +1 555 555 0123. We'll text you a code to check it's yours."),
+      h("button", { class: "btn", type: "submit" }, "Send code"));
+    texts.replaceChildren(...[verified
+      ? [h("p", {}, `Your phone: ${p.phoneE164}`), ...toggle("ntf-sms", "Text messages", p.smsEnabled, "EduOS will send you messages by text. Message and data rates may apply.",
+          on => putMine({ smsEnabled: on }, on ? "Text messages on." : "Text messages off."))]
+      : [h("p", { class: "small" }, "To get text messages, add your mobile number and enter the code we text you.")],
+      verified ? h("details", {}, h("summary", { class: "btn" }, "Change phone number"), step1, step2) : [step1, step2]].flat(Infinity).filter(Boolean));
+  };
+  if (p) drawTexts();
+  const opsData = opsRes?.data && typeof opsRes.data.in_app_enabled === "boolean" ? { ...opsRes.data } : null;
+  const busOn = typeof bus?.data?.enabled === "boolean" ? bus.data.enabled : null;
+  return h("section", { class: "card", "aria-label": "Notifications" }, h("h3", {}, "Notifications"),
+    p ? [h("p", { class: "small muted" }, "Emails and texts say only that you have a new EduOS notification. The details stay in EduOS."),
+      h("fieldset", {}, h("legend", {}, "Email"), toggle("ntf-email", "Email", p.emailEnabled, "EduOS will send you messages by email.",
+        on => putMine({ emailEnabled: on }, on ? "Email on." : "Email off."))),
+      h("fieldset", {}, h("legend", {}, "Text messages"), texts, status)]
+      : h("p", { class: "small" }, "Couldn't load your email and text settings. Reload to try again."),
+    opsData ? h("fieldset", {}, h("legend", {}, "School operations reminders"),
+      h("p", { class: "small muted" }, "For school operations tasks assigned to you. These stay in EduOS; they never go to email or text."),
+      OPS_REMINDER_KEYS.map(([k, label]) => toggle(`ntf-ops-${k.split("_")[0]}`, label, opsData[k], null, async on => {
+        try { Object.assign(opsData, (await api.put("/api/school-operations/notification-preferences", { ...opsData, [k]: on })).data); toast("Saved."); return true; }
+        catch { toast("Couldn't save. Try again."); return false; }
+      }))) : null,
+    busOn === null ? null : h("fieldset", {}, h("legend", {}, "Bus"), toggle("ntf-bus", "Bus arrival notices", busOn, "A notice when your child's bus is a few minutes from their stop. The driver chooses when it's sent.",
+      async on => { try { await api.put("/api/transport/arrival-alerts/preference", { enabled: on }); toast(on ? "Bus arrival notices on." : "Bus arrival notices off."); return true; }
+        catch { toast("Couldn't save. Try again."); return false; } })));
+}
 function displaySettings() {
   const p = state.brand?.preferences || {};
   const size = ["standard", "large", "larger"].map(v => h("input", { type: "radio", name: "pref-size", id: `pref-size-${v}`, value: v, checked: (p.textSize || "standard") === v }));
@@ -14168,6 +14249,7 @@ VIEWS.me = async () => {
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
     await districtPlaceCard(),
     await languageCard(),
+    await notificationsCard(),
     await reminderSettingsCard(),
     await cosMineCard(),
     await classShareSettingsCard(),

@@ -185,6 +185,14 @@ const hsp10Reset = () => {
         cred("pc2", "first_aid", "submitted", "pm3", { issuer: "Red Cross", expiresOn: hsp10Day(400) }), cred("pc3", "cpr", "approved", "pm1", { expiresOn: hsp10Day(20) })],
         contracts: [{ id: "pk1", kind: "employment", startsOn: "2024-08-01", endsOn: null, signedOn: "2024-07-20" }], steps: [{ phase: "onboarding", step: "contract_signed", doneAt: "2024-08-01T15:00:00Z" }] } } };
 };
+// NTF-01: when set, the notification settings answer from ntf01Data (reset with ntf01Reset) as the API does: texts need a verified
+// phone, 123456 is the right code, noTexts answers 503 as when verification isn't set up, and bus notices are a parent's only.
+// ntf01Sent lists every write, ntf01Trail every request, as "role METHOD path".
+let ntf01 = false, ntf01Sent = [], ntf01Trail = [], ntf01Data = null;
+const NTF01_PATHS = ["/api/me/notification-preferences", "/api/me/phone-verification/start", "/api/me/phone-verification/check",
+  "/api/school-operations/notification-preferences", "/api/transport/arrival-alerts/preference"];
+const ntf01Reset = () => { ntf01Data = { mine: { emailEnabled: false, emailConsentedAt: null, phoneE164: null, phoneVerifiedAt: null, smsEnabled: false, smsConsentedAt: null },
+  ops: { in_app_enabled: true, due_soon_enabled: true, overdue_enabled: true, escalation_enabled: true }, bus: true, noTexts: false }; };
 const TRN06_YEAR = (() => { const d = new Date(), y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${y + 1}`; })();
 // LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
 let lrn08 = false, pmSent = [];
@@ -1259,6 +1267,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/health/emergency-access": return { data: [{ id: "g1", studentId: "c1", student: "Alice A", openedBy: "Teacher S1", role: "teacher", reason: "Trouble breathing in class",
       openedAt: now, expiresAt: now, reviewedBy: null, reviewedAt: null, reviewNote: null, openerUses30d: 3 }] };
     case "/api/health/family/emergency-access": return { data: [{ openedBy: "Teacher S1", role: "teacher", reason: "Trouble breathing in class", openedAt: now, reviewed: true }] };
+    // NTF-01: a person's own notification settings: nothing on and no phone yet; reminder defaults; a parent's bus notices (the API refuses anyone else).
+    case "/api/me/notification-preferences": return { data: { emailEnabled: false, emailConsentedAt: null, phoneE164: null, phoneVerifiedAt: null, smsEnabled: false, smsConsentedAt: null } };
+    case "/api/school-operations/notification-preferences": return { data: { in_app_enabled: true, due_soon_enabled: true, overdue_enabled: true, escalation_enabled: true } };
+    case "/api/transport/arrival-alerts/preference": return role === "parent" ? { data: { enabled: true } } : null;
     case "/api/health/family/care-plans": return { data: [{ id: "cp1", planType: "allergy", status: "active", clinicalText: "Confirmed by her allergist.", conditionName: "Severe peanut allergy",
       whatToDo: "Use her EpiPen in the outer thigh, call 911, then the nurse.", medicineLocation: "Nurse's office", whoToCall: "911", reviewBy: null, sharedWithStaff: false, approvedBy: null, approvedAt: null, updatedAt: now }] };
     default:
@@ -1503,6 +1515,33 @@ function startServer() {
           const refused = pathname.endsWith("/purchase-order");
           res.writeHead(refused ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "purchase_order_requires_budget_line" } : { data: { id: "pr9" } })); });
+      }
+      // NTF-01: the notification settings as src/notify-routes.js, school-operations-notification-routes.js and transport-routes.js answer.
+      if (ntf01 && NTF01_PATHS.includes(pathname)) {
+        ntf01Trail.push(`${state.role} ${req.method} ${pathname}`);
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => {
+          const b = JSON.parse(raw || "{}"), d = ntf01Data, parent = state.role === "parent";
+          const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+          if (req.method !== "GET") ntf01Sent.push({ role: state.role, method: req.method, path: pathname, ...b });
+          switch (`${req.method} ${pathname}`) {
+            case "GET /api/me/notification-preferences": return reply(200, { data: d.mine });
+            case "PUT /api/me/notification-preferences":
+              if (b.smsEnabled === true && !d.mine.phoneVerifiedAt) return reply(409, { error: "verified_phone_required" });
+              Object.assign(d.mine, b); return reply(200, { data: d.mine });
+            case "POST /api/me/phone-verification/start": return d.noTexts ? reply(503, { error: "phone_verification_unavailable" }) : reply(202, { data: { status: "pending" } });
+            case "POST /api/me/phone-verification/check":
+              if (d.noTexts) return reply(503, { error: "phone_verification_unavailable" });
+              if (b.code !== "123456") return reply(400, { error: "verification_not_approved" });
+              Object.assign(d.mine, { phoneE164: b.phoneE164, phoneVerifiedAt: new Date().toISOString(), smsEnabled: false });
+              return reply(200, { data: { phoneE164: d.mine.phoneE164, phoneVerifiedAt: d.mine.phoneVerifiedAt, smsEnabled: false } });
+            case "GET /api/school-operations/notification-preferences": return reply(200, { data: d.ops });
+            case "PUT /api/school-operations/notification-preferences": Object.assign(d.ops, b); return reply(200, { data: d.ops });
+            case "GET /api/transport/arrival-alerts/preference": return parent ? reply(200, { data: { enabled: d.bus } }) : reply(403, { error: "forbidden" });
+            case "PUT /api/transport/arrival-alerts/preference": if (!parent) return reply(403, { error: "forbidden" }); d.bus = b.enabled; return reply(200, { data: { enabled: d.bus } });
+          }
+          return reply(404, { error: "not_found" });
+        });
       }
       // TRN-06 slice 4: who asked for bus eligibility, and one school's list or the superintendent's counts (?schoolId= decides).
       if (trn06 && pathname.startsWith("/api/transport/eligibility/") && req.method === "GET") {
@@ -4844,6 +4883,104 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`sro bus status: ${page.errors[0].split("\n")[0]}`);
       if (trn06Sent.length !== 12) failures.push(`transport eligibility: ${trn06Sent.length} writes, expected 12`);
     } finally { page?.close(); trn06 = false; trn06Check = "warn"; }
+  }
+  // NTF-01: on Account, a parent turns email on, verifies a phone (a wrong code first) and turns texts on by keyboard, and turns bus
+  // notices off; a teacher sees email and texts only, never asks for reminder or bus settings, and reads that texts aren't set up
+  // in plain words; a maintenance worker turns overdue reminders off. Every switch is labelled with a 44px target. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && ntf01Sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Notifications"]')`;
+    const text = () => page.eval(`${card}?.innerText || ""`);
+    const set = (id, v) => `(() => { const el = document.getElementById(${jsLiteral(id)}); el.value = ${jsLiteral(v)}; el.dispatchEvent(new Event("input")); })()`;
+    const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+    const tick = id => `document.getElementById(${jsLiteral(id)}).click()`;
+    const expectSent = (i, want, what) => { const { role: _r, ...got } = ntf01Sent[i] || {}; if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`NTF-01 ${what}: ${JSON.stringify(ntf01Sent[i])}`); };
+    // Each switch and field: one label whose text starts the accessible name, and a 44px target.
+    const labelled = async (ids, who) => {
+      const bad = await page.eval(`${jsLiteral(ids)}.filter(id => { const el = document.getElementById(id); if (!el || el.labels.length !== 1) return true;
+        const target = el.type === "checkbox" ? el.labels[0] : el; return !el.labels[0].textContent.trim() || target.getBoundingClientRect().height < 44; })`);
+      if (bad.length) failures.push(`${who}: not labelled or under 44px: ${bad.join(", ")}`);
+    };
+    const open = async role => {
+      ntf01Reset(); state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/me` });
+      await page.mainText();
+      return waitFor(`!!${card}`);
+    };
+    const phone = "/api/me/phone-verification";
+    ntf01 = true; ntf01Sent = []; ntf01Trail = [];
+    try {
+      if (!(await open("parent"))) failures.push("parent: no Notifications card on Account");
+      else {
+        const t = await text();
+        for (const w of ["Email", "EduOS will send you messages by email.", "Text messages", "add your mobile number", "Bus arrival notices"]) if (!t.includes(w)) failures.push(`parent notifications: "${w}" is missing`);
+        if (t.includes("School operations reminders")) failures.push("parent: sees school operations reminders");
+        await labelled(["ntf-email", "ntf-phone", "ntf-bus"], "parent notifications");
+        if (await page.eval(`document.getElementById("ntf-email").getAttribute("aria-describedby") !== "ntf-email-hint" || !document.getElementById("ntf-code").form.hidden`))
+          failures.push("parent: the email line isn't tied to its switch, or the code field shows before a code is sent");
+        await axeScan(page, "parent: notifications", a11y);
+        await page.eval(tick("ntf-email")); await sentCount(1);
+        expectSent(0, { method: "PUT", path: "/api/me/notification-preferences", emailEnabled: true }, "email on");
+        await page.eval(`${set("ntf-phone", "+1 (555) 555-0123")}; ${submit("ntf-phone")}`); await sentCount(2);
+        expectSent(1, { method: "POST", path: `${phone}/start`, phoneE164: "+15555550123" }, "send a code");
+        if (!(await waitFor(`document.activeElement?.id === "ntf-code" && !document.getElementById("ntf-code").form.hidden`))) failures.push("parent: the code field didn't open with focus");
+        else {
+          if (await page.eval(`(c => c.autocomplete !== "one-time-code" || c.inputMode !== "numeric")(document.getElementById("ntf-code"))`)) failures.push("parent: the code field isn't a one-time code field");
+          await labelled(["ntf-code"], "parent code");
+          await axeScan(page, "parent: phone code", a11y);
+          await page.eval(`${set("ntf-code", "000000")}; ${submit("ntf-code")}`); await sentCount(3);
+          expectSent(2, { method: "POST", path: `${phone}/check`, phoneE164: "+15555550123", code: "000000" }, "wrong code");
+          if (!(await waitFor(`${card}.innerText.includes("That code didn't work. Check it, or send a new code.")`))) failures.push("parent: a wrong code isn't explained");
+          await page.eval(`${set("ntf-code", "123456")}; ${submit("ntf-code")}`); await sentCount(4);
+          expectSent(3, { method: "POST", path: `${phone}/check`, phoneE164: "+15555550123", code: "123456" }, "right code");
+          if (!(await waitFor(`document.activeElement?.id === "ntf-sms"`))) failures.push("parent: texts didn't offer themselves once the phone was verified");
+          else {
+            for (const w of ["Your phone: +15555550123", "Message and data rates may apply.", "Phone verified."]) if (!(await text()).includes(w)) failures.push(`parent verified: "${w}" is missing`);
+            for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32, text: type === "keyDown" ? " " : "" });
+            await sentCount(5);
+            expectSent(4, { method: "PUT", path: "/api/me/notification-preferences", smsEnabled: true }, "texts on by keyboard");
+          }
+        }
+        await page.eval(tick("ntf-bus")); await sentCount(6);
+        expectSent(5, { method: "PUT", path: "/api/transport/arrival-alerts/preference", enabled: false }, "bus notices off");
+        await labelled(["ntf-email", "ntf-sms", "ntf-bus"], "parent notifications set");
+        await axeScan(page, "parent: notifications set", a11y);
+      }
+      if (page.errors.length) failures.push(`parent notifications: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      if (!(await open("teacher"))) failures.push("teacher: no Notifications card on Account");
+      else {
+        const t = await text();
+        if (!t.includes("Email") || !t.includes("Text messages") || /School operations reminders|Bus arrival notices/.test(t)) failures.push(`teacher notifications: wrong parts: ${t.slice(0, 200)}`);
+        if (ntf01Trail.some(x => x.startsWith("teacher") && !x.includes("/api/me/"))) failures.push(`teacher: asked for reminder or bus settings (${ntf01Trail.join(", ")})`);
+        ntf01Data.noTexts = true;
+        await page.eval(`${set("ntf-phone", "+15555550199")}; ${submit("ntf-phone")}`); await sentCount(7);
+        expectSent(6, { method: "POST", path: `${phone}/start`, phoneE164: "+15555550199" }, "teacher send a code");
+        if (!(await waitFor(`${card}.innerText.includes("Text messages aren't available in your district yet.")`)) || !(await page.eval(`document.getElementById("ntf-code").form.hidden`)))
+          failures.push("teacher: texts not set up isn't said plainly, or a code field opened");
+        await axeScan(page, "teacher: notifications", a11y);
+      }
+      if (page.errors.length) failures.push(`teacher notifications: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      if (!(await open("maintenance"))) failures.push("maintenance: no Notifications card on Account");
+      else {
+        const t = await text();
+        for (const w of ["School operations reminders", "Reminders in EduOS", "A task is due within a day", "A task is overdue", "A task is escalated"]) if (!t.includes(w)) failures.push(`maintenance notifications: "${w}" is missing`);
+        if (t.includes("Bus arrival notices")) failures.push("maintenance: sees bus arrival notices");
+        const ops = ["ntf-ops-in", "ntf-ops-due", "ntf-ops-overdue", "ntf-ops-escalation"];
+        await labelled(ops, "maintenance reminders");
+        if (!(await page.eval(`${jsLiteral(ops)}.every(id => document.getElementById(id).checked)`))) failures.push("maintenance: reminders don't start on");
+        await page.eval(tick("ntf-ops-overdue")); await sentCount(8);
+        expectSent(7, { method: "PUT", path: "/api/school-operations/notification-preferences", in_app_enabled: true, due_soon_enabled: true, overdue_enabled: false, escalation_enabled: true }, "overdue reminders off");
+        await axeScan(page, "maintenance: notifications", a11y);
+      }
+      if (page.errors.length) failures.push(`maintenance notifications: ${page.errors[0].split("\n")[0]}`);
+      if (ntf01Sent.length !== 8) failures.push(`notifications: ${ntf01Sent.length} writes, expected 8`);
+    } finally { page?.close(); ntf01 = false; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
