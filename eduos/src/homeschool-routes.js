@@ -16,6 +16,7 @@
 //   PATCH /api/homeschool/learners/:id            owner
 //   POST /api/homeschool/learners/:id/archive     owner
 //   POST /api/homeschool/learners/:id/relationships   owner: {membershipId, relationship, authority}
+//   GET  /api/homeschool/relationships            open relationships (owner: all; others: their own), for Remove access
 //   POST /api/homeschool/relationships/:id/revoke     owner: {reason}
 //   GET/POST /api/homeschool/calendar             events (family-wide or per learner)
 //   PATCH /api/homeschool/calendar/:id, POST /api/homeschool/calendar/:id/cancel
@@ -244,6 +245,13 @@ export function registerHomeschoolRoutes(app) {
     return { id: r.id };
   }, 201));
 
+  // AUD-01: the open relationships, for the owner's Remove access list. Row security (db/160) gives the owner
+  // every one and anyone else only their own.
+  app.get("/api/homeschool/relationships", requireSession, family(async c =>
+    (await rows(c, `SELECT r.id, r.relationship, r.authority, r.effective_from, u.display_name AS adult, l.display_name AS learner FROM family_learner_relationships r
+        JOIN users u ON u.id=r.user_id JOIN family_learners l ON l.id=r.learner_id WHERE r.revoked_at IS NULL ORDER BY l.display_name, u.display_name, r.id`))
+      .map(r => ({ id: r.id, adultName: r.adult, learnerName: r.learner, relationship: r.relationship, authority: r.authority, since: r.effective_from }))));
+
   app.post("/api/homeschool/relationships/:id/revoke", requireSession, limiter, requireCsrf, family(async (c, req) => {
     ownerOnly(req);
     const reason = req.body?.reason;
@@ -302,6 +310,7 @@ export function registerHomeschoolRoutes(app) {
   }));
 
   app.get("/api/homeschool/audit", requireSession, family(async c =>
-    (await rows(c, `SELECT a.action, a.resource_type, a.resource_id, a.detail, a.occurred_at, a.actor_role, u.display_name FROM family_audit_events a JOIN users u ON u.id=a.actor_user_id
-        ORDER BY a.occurred_at DESC, a.id DESC LIMIT 200`)).map(a => ({ action: a.action, resourceType: a.resource_type, resourceId: a.resource_id, detail: a.detail, at: a.occurred_at, by: a.display_name, role: a.actor_role }))));
+    (await rows(c, `SELECT a.action, a.resource_type, a.resource_id, a.detail, a.occurred_at, a.actor_role, a.actor_user_id, u.display_name FROM family_audit_events a JOIN users u ON u.id=a.actor_user_id
+        ORDER BY a.occurred_at DESC, a.id DESC LIMIT 200`)).map(a => ({ action: a.action, resourceType: a.resource_type, resourceId: a.resource_id, detail: a.detail, at: a.occurred_at,
+      by: a.display_name, byUserId: a.actor_user_id, role: a.actor_role }))));
 }

@@ -54,6 +54,7 @@ admin can call. They are enforced when the matching record is created.
 | `FLOW_EVENT_RATE_LIMIT_PER_MIN` | 120 | Stops a client from flooding feeds and webhooks |
 | `WEBHOOK_ADMIN_RATE_LIMIT_PER_15M` | 200 | Limits automated probing of webhook URLs (SSRF) |
 | `JSON_BODY_LIMIT` | 256kb | Prevents oversized bodies on ordinary API calls from exhausting memory |
+| Library catalogue import body | 8 MB (fixed) | Fits 5,000 books with every known column at its longest (about 7.1 MB). Parsed only after the session, CSRF token and role are checked. |
 | `SIS_IMPORT_MAX_MB` | 50 (allowed range 1–1024) | Bounds the memory one import can use. Only an authorized importer can send a body this large. |
 | `PAGE_SIZE_MAX` | 1000 | Bounds the memory and time one request can use. Callers page through larger lists. |
 | `SESSION_MAX_PER_USER` | 5 (allowed range 1–1000) | Limits how many sessions one stolen account can keep open. Raise it for shared devices. |

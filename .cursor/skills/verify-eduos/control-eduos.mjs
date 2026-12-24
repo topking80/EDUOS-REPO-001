@@ -59,6 +59,7 @@ const baseEnv = extra => ({
   TIME_SERVER: 'off',
   MISSING_CHILD_INTERVAL_SECONDS: '0',
   CREDENTIAL_REMINDER_INTERVAL_SECONDS: '0',
+  PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS: '0',
   ...extra
 });
 async function freePort() {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_scope.dart';
 import '../app/role_tabs.dart';
 import 'profile_switcher.dart';
+import 'screens/media_center_screen.dart';
 import 'screens/activity_rolls_screen.dart';
 import 'screens/account_screen.dart';
 import 'screens/cafeteria_screen.dart';
@@ -149,6 +150,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'safety' => const SafetyScreen(),
       'operations' => const OperationsScreen(),
       'meals' => const CafeteriaScreen(),
+      'mediacenter' => const MediaCenterScreen(),
       // HO-01: the nurse's Health office has visits; others keep the operations queue.
       'healthoffice' when role == 'nurse' => HealthOfficeScreen(key: ValueKey(tab.id)),
       'guidance' when role == 'counselor' => const StudentSupportScreen(),
@@ -161,9 +163,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'purchasing' => const PurchasingScreen(),
       'library' => const LibraryDeskScreen(),
       'nodes' => const NodesScreen(),
-      'apps' when role == 'it_admin' => const ItAppsScreen(),
+      'apps' when role == 'it_admin' || role == 'superintendent' => const ItAppsScreen(),
       'devices' when role == 'it_admin' => const ClassroomDevicesScreen(),
-      'integrations' when role == 'it_admin' => const DataLinksScreen(),
+      'integrations' when role == 'it_admin' || role == 'superintendent' => const DataLinksScreen(),
       'messages' => const MessagesScreen(),
       'alerts' => const AlertsScreen(),
       'school-notices' => const SchoolNoticesScreen(),
