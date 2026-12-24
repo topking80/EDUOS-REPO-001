@@ -104,16 +104,20 @@ describe("TRN-GPS bus location", { skip }, () => {
     assert.ok(audits.every(x => !String(x.detail).includes("40.2") && !String(x.detail).includes("-73.3")));
     assert.equal((await as("driver")("POST", path, { lat: 40, lng: -73 })).status, 403);
   });
-  it("returns only the bus location to guardians and authorized school and district leaders", async () => {
+  it("returns only the bus location to the run's driver and authorized school and district leaders, never to a family", async () => {
     const path = `/api/transport/runs/${runId}/bus-location`;
-    for (const who of ["pa", "supt1", "p1"]) {
+    for (const who of ["supt1", "p1"]) {
       const response = await as(who)("GET", path); assert.equal(response.status, 200, who);
       assert.equal(response.body.data.lat, 40.2); assert.equal(response.body.data.lng, -73.3);
       assert.ok(!JSON.stringify(response.body).includes("Bob")); assert.ok(!JSON.stringify(response.body).includes(ID.bob));
       assert.ok(!JSON.stringify(response.body).includes(ID.alice)); assert.ok(!JSON.stringify(response.body).includes("riders"));
     }
     assert.equal((await driverApi("GET", path)).status, 200);
-    assert.equal((await as("pb")("GET", path)).status, 200, "Bob's guardian is authorized for this run too");
+    // TRN-GPS (owner, 24 December 2026): a guardian whose child rides this run gets only the preset arrival notices.
+    for (const who of ["pa", "pb"]) {
+      const family = await as(who)("GET", path); assert.deepEqual([family.status, family.body.error], [403, "bus_location_denied"], who);
+      assert.ok(!JSON.stringify(family.body).includes("40.2"), who);
+    }
     assert.equal((await as("unrelated")("GET", path)).status, 404, "RLS hides a run no linked child rides");
     assert.equal((await as("supt2")("GET", path)).status, 404);
     assert.equal((await as("t1")("GET", path)).status, 403);
@@ -159,8 +163,7 @@ describe("TRN-GPS bus location", { skip }, () => {
     const read = await driverApi2("GET", `/api/transport/runs/${oldId}/bus-location`); assert.equal(read.status, 200); assert.equal(read.body.data, null);
   });
   it("restricts direct runtime-role reads and deletes, and clears the fix on completion", async () => {
-    assert.equal((await asRole(ID.d1, "parent", USERS.pa[0], ID.s1, "SELECT run_id FROM transport_bus_positions WHERE run_id=$1", [runId])).length, 1);
-    for (const [role, user, school, district] of [["parent", OTHER_PARENT, ID.s1, ID.d1], ["teacher", USERS.t1[0], ID.s1, ID.d1], ["pupil", USERS.pu[0], ID.s1, ID.d1], ["chief_of_staff", "a0000000-0000-4000-8000-000000000001", ID.s1, ID.d1], ["superintendent", USERS.supt2[0], ID.sd2, ID.d2]])
+    for (const [role, user, school, district] of [["parent", USERS.pa[0], ID.s1, ID.d1], ["parent", OTHER_PARENT, ID.s1, ID.d1], ["teacher", USERS.t1[0], ID.s1, ID.d1], ["pupil", USERS.pu[0], ID.s1, ID.d1], ["chief_of_staff", "a0000000-0000-4000-8000-000000000001", ID.s1, ID.d1], ["superintendent", USERS.supt2[0], ID.sd2, ID.d2]])
       assert.equal((await asRole(district, role, user, school, "SELECT run_id FROM transport_bus_positions WHERE run_id=$1", [runId])).length, 0, role);
     await appDb.query("BEGIN");
     try {
@@ -169,7 +172,7 @@ describe("TRN-GPS bus location", { skip }, () => {
     } finally { await appDb.query("ROLLBACK"); }
     assert.equal((await driverApi("POST", `/api/transport/runs/${runId}/complete`, { confirmRidersOnBoard: true })).status, 200);
     assert.equal(Number((await admin.query("SELECT count(*) FROM transport_bus_positions WHERE run_id=$1", [runId])).rows[0].count), 0);
-    assert.equal((await as("pa")("GET", `/api/transport/runs/${runId}/bus-location`)).body.data, null);
+    assert.equal((await as("p1")("GET", `/api/transport/runs/${runId}/bus-location`)).body.data, null);
     const completed = await driverApi("POST", `/api/transport/runs/${runId}/bus-location`, { lat: 1, lng: 1 });
     assert.deepEqual([completed.status, completed.body.error], [409, "run_not_in_progress"]);
   });
@@ -199,9 +202,10 @@ describe("TRN-GPS bus location", { skip }, () => {
       await admin.query("COMMIT");
     } catch (e) { await admin.query("ROLLBACK"); throw e; }
   });
-  it("stops a guardian's access once their child's rider assignment is revoked", async () => {
+  it("never shows a guardian the position, before or after their child's rider assignment is revoked", async () => {
     const path = `/api/transport/runs/${runId2}/bus-location`;
-    assert.equal((await as("unrelated2")("GET", path)).status, 200);
+    const riding = await as("unrelated2")("GET", path);
+    assert.deepEqual([riding.status, riding.body.error], [403, "bus_location_denied"]);
     assert.equal((await as("p1")("DELETE", `/api/transport/routes/${route2.id}/riders/${STUDENT2}`)).status, 200);
     const revoked = await as("unrelated2")("GET", path);
     assert.deepEqual([revoked.status, revoked.body.error], [404, "run_not_found"]);
