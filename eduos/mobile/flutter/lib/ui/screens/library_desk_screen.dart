@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'library_management_screens.dart';
 import 'reading_log_card.dart';
+import 'school_supplies_screen.dart';
 
 const _circulators = {'principal', 'superintendent', 'it_admin', 'librarian'};
 final _uuid = RegExp(r'^[0-9a-f-]{36}$', caseSensitive: false);
@@ -486,6 +487,8 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
             FilledButton.tonal(onPressed: () => _setGrade(d), child: const Text('Save grade level')),
           ]),
         const LibraryManagementEntry(), // LIB-01: requests, the circulation policy and the collection overview
+        // OPS-08: the librarian has no Staffing tab, so supply requests open from the desk.
+        if (app.me?.role == 'librarian') const SchoolSuppliesEntry(),
       ]),
     );
   }

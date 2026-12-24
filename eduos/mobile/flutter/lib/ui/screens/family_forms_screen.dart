@@ -44,6 +44,8 @@ class FamilyFormsScreen extends StatelessWidget {
       load: () async => Future.wait([
         data('/api/my/permission-slips'),
         if (parent) ...[
+          _trips(data),
+          _programs(data),
           data('/api/my/club-approvals'),
           data('/api/family/sports-sharing'),
           data('/api/family/association-consents'),
@@ -63,14 +65,17 @@ class FamilyFormsScreen extends StatelessWidget {
               // Keyed on the text's hash too: changed words always start a fresh, unticked form.
               _Slip(key: ValueKey('${str(s['id'])}/${str(s['studentId'])}/${str(s['bodySha256'])}'), slip: s, canSign: parent, onChanged: reload),
             if (parent) ...[
-              _ClubApprovals(rows: objs(d[1]), onChanged: reload),
-              _SportsSharing(kids: objs(d[2]), association: d[3] is Map ? obj(d[3]) : null, onChanged: reload),
-              if (d[4] is Map) _Wellbeing(data: obj(d[4]), onChanged: reload),
-              for (final x in objs(d[5]))
+              // OPS-11: trips to answer and before/after-school places.
+              for (final t in objs(d[1])) _Trip(trip: t, onChanged: reload),
+              _Programs(programs: objs(d[2]), onChanged: reload),
+              _ClubApprovals(rows: objs(d[3]), onChanged: reload),
+              _SportsSharing(kids: objs(d[4]), association: d[5] is Map ? obj(d[5]) : null, onChanged: reload),
+              if (d[6] is Map) _Wellbeing(data: obj(d[6]), onChanged: reload),
+              for (final x in objs(d[7]))
                 // Keyed on the statement's hash: a new version always starts a fresh, unticked form.
                 _SportsSlip(key: ValueKey('ss/${str(x['id'])}/${str(x['studentId'])}/${str(x['statementSha256'])}'), slip: x, onChanged: reload),
               // ATH-07 slice 5: each athlete's physical status and, while a hold is open, the plain step list.
-              for (final k in objs(d[2]).where((k) => k['teams'] is List && (k['teams'] as List).isNotEmpty))
+              for (final k in objs(d[4]).where((k) => k['teams'] is List && (k['teams'] as List).isNotEmpty))
                 SportsClearanceCard(key: ValueKey('sc/${str(k['studentId'])}'), studentId: str(k['studentId']), name: str(k['name'])),
             ],
           ]),
@@ -176,6 +181,115 @@ class _SlipState extends State<_Slip> {
           FilledButton(onPressed: _busy ? null : () => _sign('granted'), child: Text(decision == 'pending' ? 'Give permission' : 'Change to give permission')),
           OutlinedButton(onPressed: _busy ? null : () => _sign('declined'), child: Text(decision == 'pending' ? 'Decline' : 'Change to decline')),
         ]),
+      ],
+    ]);
+  }
+}
+
+typedef _Data = Future<Object?> Function(String path);
+
+/// OPS-11: one row per upcoming approved trip and child, with the child's answer.
+Future<List<Json>> _trips(_Data data) async {
+  final today = DateTime.now().toIso8601String().substring(0, 10);
+  final trips = objs(await data('/api/field-trips')).where((t) => str(t['status']) == 'approved' && str(t['trip_date']).compareTo(today) >= 0);
+  // shortcut: one request per trip; add a family list route if schools run dozens.
+  final rows = await Future.wait(trips.map((t) async =>
+      [for (final p in objs(await data('/api/field-trips/${Uri.encodeComponent(str(t['id']))}/permissions'))) <String, Object?>{'trip': t, 'permission': p}]));
+  return [for (final r in rows) ...r];
+}
+
+/// OPS-11: the published programs at the children's schools, with each family's requests.
+Future<List<Json>> _programs(_Data data) async {
+  final programs = objs(await data('/api/programs')).where((p) => str(p['status']) == 'published').toList();
+  if (programs.isEmpty) return const [];
+  final home = await data('/api/home');
+  final kids = objs(home is Map ? obj(home)['children'] : null);
+  return Future.wait(programs.map((p) async => <String, Object?>{
+        'program': p,
+        'kids': [for (final k in kids) if (k['school_id'] == null || k['school_id'] == p['school_id']) k],
+        'enrollments': objs(await data('/api/programs/${Uri.encodeComponent(str(p['id']))}/enrollments')),
+      }));
+}
+
+class _Trip extends StatelessWidget {
+  const _Trip({required this.trip, required this.onChanged});
+  final Json trip;
+  final Future<void> Function() onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = obj(trip['trip']), p = obj(trip['permission']), app = AppScope.read(context);
+    final status = str(p['status']);
+    Future<void> answer(String decision, String word) => _save(context, () async {
+          final proof = await _proof(context, app, 'trip_permission', {'permissionId': str(p['id']), 'decision': decision});
+          await app.api.post('/api/field-trips/permissions/${Uri.encodeComponent(str(p['id']))}/answer', {'answer': word, 'verificationId': proof});
+        }, decision == 'granted' ? 'Permission given.' : 'Declined.', onChanged);
+    final (tone, label) = _decisions[status == 'asked' ? 'pending' : status] ?? ('expected', status);
+    return SectionCard(title: 'Field trip: ${str(t['title'])}', children: [
+      Text('${str(p['display_name'])} · ${str(t['destination'])} · ${fmtDay(date(t['trip_date']))}, ${str(t['departs_at'])} to ${str(t['returns_at'])}'),
+      if (str(t['description']).isNotEmpty) Text(str(t['description'])),
+      const SizedBox(height: 8),
+      Align(alignment: Alignment.centerLeft, child: StatusChip(tone, text: label)),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, children: [
+        if (status != 'granted') FilledButton(onPressed: () => answer('granted', 'grant'), child: const Text('Give permission')),
+        if (status != 'declined') OutlinedButton(onPressed: () => answer('declined', 'decline'), child: const Text('Decline')),
+      ]),
+    ]);
+  }
+}
+
+const _programStatus = {'requested': ('expected', 'Waiting for the school'), 'active': ('present', 'Enrolled'), 'declined': ('absent', 'Declined'), 'withdrawn': ('none', 'Withdrawn')};
+const _dayNames = {'mon': 'Mon', 'tue': 'Tue', 'wed': 'Wed', 'thu': 'Thu', 'fri': 'Fri', 'sat': 'Sat', 'sun': 'Sun'};
+
+class _Programs extends StatelessWidget {
+  const _Programs({required this.programs, required this.onChanged});
+  final List<Json> programs;
+  final Future<void> Function() onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (programs.isEmpty) return const SizedBox.shrink();
+    final api = AppScope.read(context).api;
+    String why(ApiException e) => switch (e.error) {
+          'grade_eligibility_not_met' => 'This program isn\'t open to that grade.',
+          'enrollment_exists' => 'That child already has a request or a place.',
+          _ => 'Couldn\'t save your answer. Please try again.',
+        };
+    Widget child(Json program, Json kid, List<Json> enrollments) {
+      final mine = enrollments.where((e) => e['student_id'] == kid['id']).toList();
+      final current = mine.where((e) => e['status'] == 'active' || e['status'] == 'requested').firstOrNull;
+      final shown = current ?? mine.firstOrNull;
+      final name = str(kid['display_name']);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text(name),
+          if (shown != null) StatusChip(_programStatus[shown['status']]?.$1 ?? 'none', text: _programStatus[shown['status']]?.$2),
+          if (current != null)
+            OutlinedButton(
+                onPressed: () async {
+                  if (!await confirm(context, title: 'Withdraw $name from ${str(program['title'])}?', text: 'To come back you\'d have to ask again.', action: 'Withdraw', danger: true)) return;
+                  if (!context.mounted) return;
+                  await _save(context, () => api.post('/api/programs/enrollments/${Uri.encodeComponent(str(current['id']))}/withdraw', {}), 'Withdrawn.', onChanged, error: why);
+                },
+                child: const Text('Withdraw'))
+          else
+            FilledButton(
+                onPressed: () => _save(context, () => api.post('/api/programs/${Uri.encodeComponent(str(program['id']))}/enrollments', {'studentId': str(kid['id'])}),
+                    'Asked. The school will answer.', onChanged, error: why),
+                child: const Text('Ask for a place')),
+        ]),
+      );
+    }
+
+    return SectionCard(title: 'Before and after school', children: [
+      for (final row in programs) ...[
+        Text(str(obj(row['program'])['title']), style: Theme.of(context).textTheme.titleMedium),
+        Text(
+            '${[for (final d in (obj(row['program'])['days'] as List? ?? const [])) _dayNames[d] ?? str(d)].join(', ')} · ${str(obj(row['program'])['starts_at'])} to ${str(obj(row['program'])['ends_at'])}',
+            style: Theme.of(context).textTheme.bodySmall),
+        for (final kid in objs(row['kids'])) child(obj(row['program']), kid, objs(row['enrollments'])),
       ],
     ]);
   }
