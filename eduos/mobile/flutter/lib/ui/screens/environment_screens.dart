@@ -5,6 +5,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../profile_switcher.dart';
 import '../widgets.dart';
+import 'homeschool_learner_screen.dart';
 import 'private_school_employees_screen.dart';
 
 /// PARENT-08 (P8-1): the first native screens in a homeschool family or a
@@ -42,6 +43,9 @@ class HomeschoolHomeScreen extends StatelessWidget {
                       if (l['authority'] != null) _authority[str(l['authority'])] ?? str(l['authority']),
                       '${integer(l['upcomingThisWeek'])} this week',
                     ].join(' · ')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => HomeschoolLearnerScreen(id: str(l['id']), name: str(l['displayName'])))),
                   ),
               ]),
             ]),
