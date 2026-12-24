@@ -322,9 +322,15 @@ installs on a phone from `/app/`.
   the homeschool family view (`renderHomeschool`) and the private-school view (`renderPrivateSchool`). It reads
   `GET /api/homeschool/audit` or `GET /api/private-school/audit` (the latest 200 entries, newest first; row security
   gives a family owner or a school administrator every entry and anyone else their own) and shows each in plain words
-  with its time, and a typed reason only where the entry is one, never ids or key=value details. A refused read hides the card.
-  On the phone, `ActivityEntry` in `mobile/flutter/lib/ui/screens/environment_screens.dart` shows the latest three on
-  each environment's Home, with See all activity for the rest.
+  with its time, and a typed reason only where the entry is one, never ids or key=value details. Each entry carries the
+  actor's user id (`byUserId`, never shown), so "You" goes by id and a namesake keeps their name. A refused read hides the card.
+  `accessCard()` is Remove access beside the members list, for a family owner and for a school administrator, registrar or
+  campus administrator: `GET /api/homeschool/relationships` or `GET /api/private-school/guardian-links` (open rows only, as
+  names and since when, no ids but the row's own; row security gives others only their own) as sentences ("Gwen can see
+  Alice"), and Remove asks first (a typed reason for a family relationship, a confirmation for a guardian link), then
+  calls the existing revoke route and reloads. On the phone, `ActivityEntry` in
+  `mobile/flutter/lib/ui/screens/environment_screens.dart` shows the latest three on each environment's Home, with See all
+  activity for the rest, and `RemoveAccessEntry` gives the same people the same Remove access list.
 - **Supply requests (OPS-08):** `supplyRequestsCard()` in `public/app/app.js` is the Supply requests card on
   Staffing (the Library desk for a librarian, My teams for a coach). Requesters ask for an item and quantity and
   cancel a waiting request; the principal, a vice principal the principal gave the right to, and the superintendent
