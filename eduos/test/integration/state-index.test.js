@@ -192,4 +192,27 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     const list = ok(await as("supt1")("GET", "/api/licenses?expiringWithin=90"));
     assert.deepEqual(list.map(l => [l.number, l.daysLeft]), [["TX-0", 0], ["TX-90", 90]]);
   });
+
+  it("pages all matching staff licenses with stable ties and district isolation", async () => {
+    await admin.query(`INSERT INTO educator_licenses(district_id,user_id,state_code,license_number,license_type,expires_on)
+      SELECT $1,$2,'TX','PAGING-' || n,'Teaching',(now() AT TIME ZONE 'UTC')::date + 5
+      FROM generate_series(1,1001) n`, [ID.d2, USERS.supt2[0]]);
+    const expected = (await admin.query("SELECT id FROM educator_licenses WHERE district_id=$1 ORDER BY id", [ID.d2])).rows.map(r => r.id);
+    assert.equal(expected.length, 1001);
+    for (const filter of ["", "status=self_reported", "expiringWithin=90"]) {
+      const join = filter ? filter + "&" : "";
+      const first = await as("supt2")("GET", `/api/licenses?${join}page=1`);
+      const second = await as("supt2")("GET", `/api/licenses?${join}page=2`);
+      assert.equal(ok(first).length, 1000);
+      assert.deepEqual(first.body.pagination, { page: 1, hasMore: true });
+      assert.equal(ok(second).length, 1);
+      assert.deepEqual(second.body.pagination, { page: 2, hasMore: false });
+      assert.deepEqual([...first.body.data, ...second.body.data].map(l => l.id), expected);
+    }
+    const invalid = await as("supt2")("GET", "/api/licenses?page=0");
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.body.error, "invalid_page");
+    assert.equal((await as("t1")("GET", "/api/licenses?page=2")).status, 403);
+    assert.ok(ok(await as("supt1")("GET", "/api/licenses?page=2")).every(l => !expected.includes(l.id)));
+  });
 });
