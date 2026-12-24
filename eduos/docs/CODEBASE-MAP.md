@@ -334,6 +334,8 @@ installs on a phone from `/app/`.
   (`/api/library/policy`; the desk's checkout starts from its loan length) and read library insights and suggestions
   (`/api/library/intelligence/*`), which only suggest: nothing moves stock. District roles choose a school for each
   write; only they, who see every school, can ask to move copies between two schools.
+  On the phone, `mobile/flutter/lib/ui/screens/library_management_screens.dart` offers the same requests, borrowing
+  rules and insights from Library desk and School day; catalogue import stays on the web.
 - **State associations (ATH-14 slice 1):** a State associations card on Data links, for the superintendent and
   district IT only, lists pending and active associations with their vouch count, vouches (after a plain
   confirmation) through `/api/district/associations/:id/vouch` and proposes one with its first administrator. The
