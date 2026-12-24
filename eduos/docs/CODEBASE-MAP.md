@@ -348,8 +348,8 @@ installs on a phone from `/app/`.
   vice principals, names one (Name as lead) and removes one after a plain confirmation (`/api/district-alerts/leads`).
   Not in Flutter.
 - **Today's releases (pick-up accountability):** `pickupReleasesCard()` is the Today's releases view on Pick-up for the
-  principal (their own school) and the superintendent (a school they pick, read on Show): the day's totals and events
-  from `GET /api/pickup/accountability`. It names learners and adults, so it is read fresh, kept only in the card and
+  principal and a vice principal, who acts as the principal (their own school), and the superintendent (a school they
+  pick, read on Show): the day's totals and events from `GET /api/pickup/accountability`. It names learners and adults, so it is read fresh, kept only in the card and
   never cached, notified or exported. Not in Flutter.
 - **State associations (ATH-14 slice 1):** a State associations card on Data links, for the superintendent and
   district IT only, lists pending and active associations with their vouch count, vouches (after a plain
