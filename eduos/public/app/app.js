@@ -11899,7 +11899,7 @@ async function federalDistrictsCard(s) {
   const list = h("ul", { class: "list", "aria-live": "polite" });
   const more = h("button", { class: "btn small", type: "button" }, "Show more");
   const q = h("input", { id: "fd-q", type: "search", maxlength: 120, autocomplete: "off" });
-  let query = "", next = null;
+  let query = "", next = null, generation = 0, loading = false;
   const row = x => h("li", { class: "row wrap" }, h("div", { class: "grow" },
       x.website ? h("a", { href: x.website, target: "_blank", rel: "noopener noreferrer" }, x.name) : h("b", {}, x.name),
       h("p", { class: "small muted" }, [x.city, x.website ? pageHost(x.website) : "No secure website listed"].filter(Boolean).join(" · "))));
@@ -11910,15 +11910,35 @@ async function federalDistrictsCard(s) {
     next = d.nextOffset; more.hidden = next == null;
   };
   const load = async append => {
-    const d = (await safe(api.get(`/api/directory/districts?state=${s.code}&offset=${append ? next : 0}${query ? `&q=${encodeURIComponent(query)}` : ""}`)))?.data;
-    if (!d) return toast("Couldn't load districts. Try again.");
-    show(d, append);
+    if (append && (loading || next == null)) return;
+    const request = ++generation;
+    // A new search owns the list, even if an older search or page arrives last.
+    const current = () => request === generation && list.isConnected;
+    if (!append) {
+      query = q.value.trim(); next = null; more.hidden = true;
+      list.replaceChildren(h("li", { class: "muted" }, "Loading…"));
+    }
+    loading = true; more.disabled = true; list.setAttribute("aria-busy", "true");
+    try {
+      const d = (await safe(api.get(`/api/directory/districts?state=${s.code}&offset=${append ? next : 0}${query ? `&q=${encodeURIComponent(query)}` : ""}`)))?.data;
+      if (!current()) return;
+      if (!d) {
+        if (!append) list.replaceChildren(h("li", { class: "muted" }, "Couldn't load districts. Search again."));
+        else toast("Couldn't load districts. Try again.");
+        return;
+      }
+      show(d, append);
+    } catch (err) {
+      if (current()) throw err;
+    } finally {
+      if (current()) { loading = false; more.disabled = false; list.removeAttribute("aria-busy"); }
+    }
   };
   more.onclick = () => load(true);
   show(first, false);
   return h("section", { class: "card", "aria-label": `All districts in ${s.name}` }, h("h3", {}, `All districts in ${s.name}`),
     h("p", { class: "small muted" }, `From the federal NCES list, ${first.release.reportingYear}. Websites open in a new tab; EduOS sends these sites nothing.`),
-    h("form", { class: "row wrap", role: "search", onsubmit: e => { e.preventDefault(); query = q.value.trim(); load(false); } },
+    h("form", { class: "row wrap", role: "search", onsubmit: e => { e.preventDefault(); return load(false); } },
       h("div", { class: "grow" }, h("label", { for: "fd-q" }, "Search districts"), q), h("button", { class: "btn", type: "submit" }, "Search")),
     list, more);
 }
