@@ -177,7 +177,7 @@ class StatePickerScreen extends StatelessWidget {
         ]),
         SectionCard(title: 'More', children: [
           _NavTile(
-            title: 'All states and territories index',
+            title: 'State index (50 states and D.C.)',
             subtitle: 'Closest real destination (opens web)',
             icon: Icons.open_in_new,
             onTap: () => openWebApp(context, path: '/app/#/states'),
@@ -205,7 +205,7 @@ class TerritoryHomeScreen extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),
           _NavTile(
-            title: 'States and territories index',
+            title: 'State index (50 states and D.C.)',
             subtitle: 'Official links and records rules (closest real page, opens web)',
             icon: Icons.open_in_new,
             onTap: () => openWebApp(context, path: '/app/#/states'),
@@ -356,17 +356,21 @@ class _DistrictPickerScreenState extends State<DistrictPickerScreen> {
               );
             },
           ),
-          Text('District names on the artwork are pictures only. Real districts and their official links are listed here and in the state index.',
+          Text('District names on the artwork are pictures only. Real districts and their official links appear below when the district directory is imported.',
               style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),
+          if (!territoryPickCodes.contains(s.code))
+            _NavTile(
+              title: '${s.name} in state index',
+              subtitle: 'Opens web',
+              icon: Icons.open_in_new,
+              onTap: () => openWebApp(context, path: '/app/#/stateinfo/${s.code}'),
+            )
+          else
+            Text('The state index does not yet cover this territory. District directory entries appear here when a directory is imported.',
+                style: Theme.of(context).textTheme.bodySmall),
           _NavTile(
-            title: '${s.name} in state index',
-            subtitle: 'Closest real destination (opens web)',
-            icon: Icons.open_in_new,
-            onTap: () => openWebApp(context, path: '/app/#/stateinfo/${s.code}'),
-          ),
-          _NavTile(
-            title: 'All states and territories index',
+            title: 'State index (50 states and D.C.)',
             subtitle: 'Opens web',
             icon: Icons.open_in_new,
             onTap: () => openWebApp(context, path: '/app/#/states'),
