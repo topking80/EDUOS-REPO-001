@@ -27,7 +27,7 @@ describe("TRN-07 bus work orders", { skip }, () => {
     admin = new pg.Client(db.adminUrl); await admin.connect();
     appDb = new pg.Client(db.appUrl); await appDb.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["supt1", "supt2", "p1", "p2", "t1", "pa"]) sessions[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of ["supt1", "supt2", "p1", "p2", "vp1", "t1", "pa"]) sessions[name] = await login(server.base, idp, name, { email_verified: true });
     const mk = async (who, name, bus) => {
       const r = await as(who)("POST", "/api/transport/routes", { name, busLabel: bus, direction: "am", stops: [{ name: "Oak Stop" }] });
       assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -42,7 +42,8 @@ describe("TRN-07 bus work orders", { skip }, () => {
     const made = await open("p1", { routeId: route, title: "Replace left mirror", detail: "Cracked" });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const id = made.body.data.id;
-    for (const name of ["p1", "supt1"]) {
+    // The vice principal acts with the principal's access, as for routes and inspections (db/046).
+    for (const name of ["p1", "vp1", "supt1"]) {
       const g = await list(name);
       assert.deepEqual([g.status, g.body.data.map(w => [w.bus_label, w.status])], [200, [["Bus 7", "open"]]], name);
     }

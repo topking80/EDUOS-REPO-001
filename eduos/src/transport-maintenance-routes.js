@@ -4,7 +4,7 @@
 //   POST /api/transport/work-orders             { routeId, title, detail?, inspectionId? }
 //   POST /api/transport/work-orders/:id/close   { status: done|cancelled, resolution }
 //
-// The school's principal and the superintendent; RLS holds the same line.
+// The school's principal (and vice principal) and the superintendent; RLS holds the same line.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { requirePermission } from "./policy.js";

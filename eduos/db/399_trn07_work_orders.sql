@@ -54,6 +54,8 @@ SELECT eduos_close_to_chief_of_staff('transport_work_orders');
 CREATE POLICY tenant_isolation ON transport_work_orders
   USING (district_id=nullif(current_setting('app.district_id',true),'')::uuid)
   WITH CHECK (district_id=nullif(current_setting('app.district_id',true),'')::uuid);
+-- eduos_transport_manager: the school's principal (a vice principal acts as
+-- one, db/046) and the superintendent.
 CREATE POLICY work_order_read ON transport_work_orders AS RESTRICTIVE FOR SELECT
   USING (eduos_transport_manager(school_id));
 CREATE POLICY work_order_insert ON transport_work_orders AS RESTRICTIVE FOR INSERT
