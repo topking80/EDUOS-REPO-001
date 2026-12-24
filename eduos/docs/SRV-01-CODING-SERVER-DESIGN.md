@@ -67,10 +67,24 @@ iOS builds still need a Mac and Windows MSIX builds still need Windows.
 | SRV-01b | ISO build script and autoinstall file | A virtual machine installs from the ISO; password SSH is refused; only the SSH port is open; no secret is in the image |
 | SRV-01c | Install on the Dell | Disk, network and iDRAC work; the same checks pass; results recorded |
 
+## Checked in virtual machines (2026-12-24)
+
+Fully emulated processor of the Dell's generation, four cores.
+
+- **The real image** starts in BIOS and UEFI modes, shows the disk, network, user and SSH screens, and asks before
+  erasing, with "No" preselected. The test stopped there; nothing had been written to the disk.
+- **An automatic test copy** (same setup script, test answers) installed fully. Only the SSH port was open and
+  password sign-in was refused.
+- **Setup at 6 GB:** succeeded with 5.0 GB still available at the lowest point and no swap used. Two copies started
+  together both succeeded; the second waited.
+- **Unit tests (at 8 GB):** 1,782 passed, 3 skipped, 1 failed. **Flutter tests (at 6 GB):** 572 passed, 2 failed, at
+  least 4.1 GB available. All three failures are time limits; the same tests pass on a faster machine.
+- **Not run there:** the integration tests, Android builds and browser tests.
+
 ## Not verified
 
 - The server, as the owner reported on 2026-12-24: Dell PowerEdge (R520 by its chassis type), one Xeon E5-2407 (four
   cores, no AVX2), 6 GB of memory, a PERC H710 Mini with six 1 TB drives in RAID 5. The array stays as it is. Drive
   health and what is on the drives are not known.
 - Installation needs a wired internet connection.
-- Virtual machine testing needs hardware virtualization, which the cloud session that wrote this does not have.
+- The real image has not been taken past the erase confirmation, and nothing has run on the Dell.

@@ -36,13 +36,13 @@ boot. No custom installer screens.
 **Produces:** `setup.sh`, run as root, no arguments, exit 0 only when every tool is installed.
 It reads the admin user as UID 1000 and installs what design step 4 and 5 list.
 
-- [ ] Test `setup.sh checks every download and turns off SSH passwords only with a key`: `bash -n` passes; each
+- [x] Test `setup.sh checks every download and turns off SSH passwords only with a key`: `bash -n` passes; each
   `curl` download has a matching `sha256sum -c` or apt signing key; `PasswordAuthentication no` sits inside a
   check for a non-empty `authorized_keys`.
-- [ ] Run `node --test test/coding-server.test.js`: fails (no script).
-- [ ] Write the script. Run the test: passes.
-- [ ] On a clean Ubuntu 24.04: run it twice (both exit 0), then the unit tests and `flutter test`.
-- [ ] Commit.
+- [x] Run `node --test test/coding-server.test.js`: fails (no script).
+- [x] Write the script. Run the test: passes.
+- [ ] On a clean Ubuntu 24.04: run it twice (both exit 0), then the unit tests and `flutter test`. (Partly done: see "Checked in virtual machines" in the design.)
+- [x] Commit.
 
 ## Task 2: installer image (SRV-01b)
 
@@ -51,17 +51,17 @@ extend the test and README.
 
 **Consumes:** `setup.sh`. **Produces:** `build-iso.sh <output.iso>`.
 
-- [ ] Test `autoinstall keeps disk, network, user and SSH screens interactive and holds no secret`:
+- [x] Test `autoinstall keeps disk, network, user and SSH screens interactive and holds no secret`:
   `interactive-sections` is exactly `[storage, network, identity, ssh]`; `ssh.allow-pw` is `false`; there is no
   `identity`, `password` or `authorized-keys` value.
-- [ ] Test `a bad checksum leaves no ISO`: run `build-iso.sh` against a local fixture whose checksum is wrong;
+- [x] Test `a bad checksum leaves no ISO`: run `build-iso.sh` against a local fixture whose checksum is wrong;
   it exits non-zero and the output path does not exist.
-- [ ] Run both: fail.
-- [ ] Write the files. `late-commands` copies `/cdrom/edos/` into the target and enables the service; the
+- [x] Run both: fail.
+- [x] Write the files. `late-commands` copies `/cdrom/edos/` into the target and enables the service; the
   service runs `setup.sh` until it has succeeded once. `xorriso ... -boot_image any replay` keeps UEFI boot.
-- [ ] Run the tests: pass.
-- [ ] Build the real ISO and install it in a VM (design SRV-01b proof). Without that run, say "not booted".
-- [ ] Commit. The owner writes the ISO to USB with Rufus or balenaEtcher, or mounts it in iDRAC.
+- [x] Run the tests: pass.
+- [ ] Build the real ISO and install it in a VM (design SRV-01b proof). Without that run, say "not booted". (Partly done: see "Checked in virtual machines" in the design.)
+- [x] Commit. The owner writes the ISO to USB with Rufus or balenaEtcher, or mounts it in iDRAC.
 
 ## Not in this plan
 
