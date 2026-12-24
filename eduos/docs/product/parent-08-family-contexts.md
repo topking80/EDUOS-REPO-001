@@ -30,6 +30,8 @@ District routes answer `403 district_context_required` in the other environments
 | **P8-6 Pay tuition in the app** | A guardian pays an issued invoice through the school's **approved** provider, using the district checkout pattern: the provider's page opens in the browser, the app stores nothing, and EduOS records the payment only when the provider confirms it. **Needs server work first:** today only finance staff record payments (HSP-05), and the design stores no card or bank details, which stays true. This slice starts with its own design (provider checkout for invoices, webhook to recorded payment, separation of duties kept) | P8-3, a design |
 | **P8-7 Homeschool learner sign-in** | A homeschool learner gets their own sign-in, created only by the family's owner, and sees only their own learning. **Needs server work first:** HSP-01 gives learners no sign-in, and invitations allow co-educators and viewers only. This slice starts with its own design: owner-initiated only; rules for young learners, including parental consent where the law requires it; what a learner sees and may do; revocation; no merging with any district identity | P8-4, a design |
 
+**P8-4 built (24 December):** tapping a learner on the phone's homeschool home opens their courses, goals, attendance, work and reading (the last 90 days for attendance and work), read only.
+
 **Out of scope:** creating a family or a private school, inviting or revoking members, transfers between environments (HSP-06), compliance exports, co-op administration, private-school staff tools and finance-office tools. Those stay on the web, where an owner or administrator does them.
 
 ## 4. Authority
