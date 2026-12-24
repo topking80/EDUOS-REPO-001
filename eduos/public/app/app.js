@@ -3740,6 +3740,80 @@ async function leadTripsCard() {
       h("button", { class: "btn primary", type: "submit" }, "Plan trip")) : null);
 }
 
+// OPS-11 before- and after-school programs: a parent asks for their own child,
+// the school's leads approve. The server checks grade, school and capacity.
+const PROGRAM_DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
+const PROGRAM_STATUS = { requested: ["expected", "Waiting for the school"], active: ["present", "Enrolled"], declined: ["absent", "Declined"], withdrawn: ["none", "Withdrawn"] };
+const PROGRAM_ERRORS = { invalid_program: "Check the days, times, grades and number of places.", program_full: "The program is full.", enrollment_exists: "That child already has a request or a place.",
+  enrollment_already_decided: "This was already answered.", grade_eligibility_not_met: "This program isn't open to that grade.", student_not_found_in_school: "That child doesn't attend this school." };
+const programWhen = p => `${(p.days || []).map(d => (PROGRAM_DAYS.find(x => x[0] === d)?.[1] || d).slice(0, 3)).join(", ")} · ${p.starts_at} to ${p.ends_at}`;
+const programFail = e => toast(PROGRAM_ERRORS[e?.body?.error] || "Couldn't save that. Please try again.");
+const programSend = async (path, body, done) => { try { await api.post(path, body); toast(done); go("activities", { push: false }); } catch (e) { programFail(e); } };
+const programEnrollments = async p => actList((await safe(api.get(`/api/programs/${p.id}/enrollments`), { data: [] }))?.data);
+
+async function familyProgramsCard() {
+  const programs = actList((await safe(api.get("/api/programs"), { data: [] }))?.data).filter(p => p.status === "published");
+  // shortcut: one request per program; add a family list route if schools run dozens.
+  const all = await Promise.all(programs.map(programEnrollments));
+  return h("section", { class: "card", "aria-label": "Before and after school" }, h("h3", {}, "Before and after school"),
+    programs.length ? h("ul", { class: "list" }, programs.map((p, i) => h("li", { class: "stack" },
+      h("div", {}, h("b", {}, p.title), h("p", { class: "small muted" }, `${programWhen(p)} · ${Math.max(0, p.capacity - p.enrolled)} of ${p.capacity} places left`)),
+      p.description ? h("p", {}, p.description) : null,
+      (state.family?.kids || []).filter(k => !k.school_id || k.school_id === p.school_id).map(k => {
+        const mine = all[i].filter(e => e.student_id === k.id);
+        const current = mine.find(e => e.status === "active" || e.status === "requested");
+        const shown = current || mine[0];
+        return h("div", { class: "row wrap" }, h("span", { class: "grow" }, k.display_name), shown ? chip(...(PROGRAM_STATUS[shown.status] || ["none", shown.status])) : null,
+          current ? h("button", { class: "btn small", type: "button", "aria-label": `Withdraw ${k.display_name} from ${p.title}`, onclick: async () => {
+            if (await ask({ title: `Withdraw from ${p.title}?`, text: "To come back you'd have to ask again.", confirm: "Withdraw", cancel: "Keep it", danger: true }))
+              programSend(`/api/programs/enrollments/${current.id}/withdraw`, {}, "Withdrawn.");
+          } }, "Withdraw")
+            : h("button", { class: "btn small primary", type: "button", "aria-label": `Ask for a place in ${p.title} for ${k.display_name}`,
+              onclick: () => programSend(`/api/programs/${p.id}/enrollments`, { studentId: k.id }, "Asked. The school will answer.") }, "Ask for a place"));
+      })))) : empty("No before- or after-school programs right now."));
+}
+
+async function leadProgramsCard() {
+  const programs = actList((await safe(api.get("/api/programs"), { data: [] }))?.data);
+  const panel = async (p, box) => {
+    const list = await programEnrollments(p);
+    const answer = (e, word, path, body, done) => h("button", { class: "btn small", type: "button", "aria-label": `${word} ${e.display_name} in ${p.title}`, onclick: () => programSend(path, body, done) }, word);
+    box.replaceChildren(list.length ? h("ul", { class: "list small" }, list.map(e => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, e.display_name), chip(...(PROGRAM_STATUS[e.status] || ["none", e.status])),
+      e.status === "requested" ? [answer(e, "Approve", `/api/programs/enrollments/${e.id}/decision`, { decision: "approve" }, "Approved."),
+        answer(e, "Decline", `/api/programs/enrollments/${e.id}/decision`, { decision: "decline" }, "Declined.")] : null,
+      e.status === "active" ? answer(e, "Withdraw", `/api/programs/enrollments/${e.id}/withdraw`, {}, "Withdrawn.") : null))) : empty("Nobody has asked yet."));
+  };
+  const field = (id, label, attrs) => { const input = h(attrs.rows ? "textarea" : "input", { id, ...attrs }); return [input, h("label", { for: id }, label)]; };
+  const [title, titleLabel] = field("program-title", "Program name", { required: true, minlength: 2, maxlength: 160 });
+  const [starts, startsLabel] = field("program-starts", "Starts at", { type: "time", required: true });
+  const [ends, endsLabel] = field("program-ends", "Ends at", { type: "time", required: true });
+  const [places, placesLabel] = field("program-places", "Places", { type: "number", required: true, min: 1, max: 1000 });
+  const [low, lowLabel] = field("program-low", "Lowest grade, 0 is kindergarten (optional)", { type: "number", min: 0, max: 12 });
+  const [high, highLabel] = field("program-high", "Highest grade (optional)", { type: "number", min: 0, max: 12 });
+  const [note, noteLabel] = field("program-note", "What families should know (optional)", { rows: 3, maxlength: 4000 });
+  const days = PROGRAM_DAYS.map(([value, label]) => [value, h("input", { type: "checkbox" }), label]);
+  return h("section", { class: "card stack", "aria-label": "Before and after school" }, h("h3", {}, "Before and after school"),
+    programs.length ? h("ul", { class: "list" }, programs.map(p => {
+      const box = h("div", { class: "stack" });
+      return h("li", { class: "stack" },
+        h("div", {}, h("b", {}, p.title), h("p", { class: "small muted" }, `${programWhen(p)} · ${p.enrolled} of ${p.capacity} places taken`)),
+        h("div", { class: "row wrap" }, h("button", { class: "btn small", type: "button", "aria-label": `Enrollments: ${p.title}`, onclick: () => panel(p, box) }, "Enrollments")),
+        box);
+    })) : empty("No programs yet."),
+    state.me.schoolId ? h("form", { class: "stack", "aria-label": "Start a program", onsubmit: e => {
+      e.preventDefault();
+      const chosen = days.filter(([, input]) => input.checked).map(([value]) => value);
+      if (!chosen.length) return toast("Choose at least one day.");
+      programSend("/api/programs", { title: title.value, days: chosen, startsAt: starts.value, endsAt: ends.value, capacity: Number(places.value), publish: true,
+        ...(low.value === "" ? {} : { gradeMin: Number(low.value) }), ...(high.value === "" ? {} : { gradeMax: Number(high.value) }),
+        ...(note.value.trim() ? { description: note.value.trim() } : {}) }, "Program started. Families can ask for places.");
+    } }, h("h4", {}, "Start a program"), titleLabel, title,
+      h("fieldset", { class: "stack" }, h("legend", {}, "Days"), ...days.map(([, input, label]) => h("label", { class: "row" }, input, h("span", {}, label)))),
+      startsLabel, starts, endsLabel, ends, placesLabel, places, lowLabel, low, highLabel, high, noteLabel, note,
+      h("button", { class: "btn primary", type: "submit" }, "Start program")) : null);
+}
+
 async function activitiesLiveView() {
   const role = state.me.role, family = ["parent", "pupil"].includes(role);
   const staff = ["teacher", "principal", "vice_principal", "superintendent", "it_admin"].includes(role);
@@ -3776,7 +3850,9 @@ async function activitiesLiveView() {
     ["principal", "teacher"].includes(role) && state.me.schoolId ? await associationNoticesCard({ mine: role === "teacher" && !my.athleticDirector }) : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
     role === "parent" ? await familyTripsCard() : null,
+    role === "parent" ? await familyProgramsCard() : null,
     ["principal", "vice_principal", "superintendent"].includes(role) ? await leadTripsCard() : null,
+    ["principal", "vice_principal", "superintendent"].includes(role) ? await leadProgramsCard() : null,
     role === "parent" ? await Promise.all((state.family?.kids || []).map(async k => h("section", { class: "card" },
       h("h3", {}, `Sports physical · ${k.display_name}`), await familyClearance(k), physicalUpload(k.id, k.display_name)))) : null,
     role === "parent" ? await familySportsSlipCard() : null,
