@@ -287,6 +287,7 @@ installs on a phone from `/app/`.
   `/api/me/phone-verification/start` and `/check`), shows the roles that get assigned school operations work their
   four in-app reminder switches, and shows parents the bus arrival notice switch. Homeschool and private-school
   sessions don't show it.
+  On the phone, `mobile/flutter/lib/ui/screens/notification_settings_screen.dart` does the same from Account.
 - **Course groups and versions (LRN-06 slice 2):** on `VIEWS.course`, `courseGroupsCard` lets the course's teacher make,
   rename and archive groups and place enrolled learners by hand (principals and co-teachers read them), and
   `newAssignmentCard` makes classwork or a quiz through `POST /api/learning/assignments`; a draft gets a Publish
@@ -317,6 +318,13 @@ installs on a phone from `/app/`.
   `/api/finance/controls/:id/decision|execution|reconciliation`; the invoice read carries `approvedBy` and
   `executedBy`, so the recorder sees no approve and the recorder or approver no reconcile. These only record in
   EduOS: nothing here pays a vendor, moves money or calls a payment provider.
+- **Homeschool and private-school Activity (AUD-01):** `activityCard()` in `public/app/app.js` is the Activity card in
+  the homeschool family view (`renderHomeschool`) and the private-school view (`renderPrivateSchool`). It reads
+  `GET /api/homeschool/audit` or `GET /api/private-school/audit` (the latest 200 entries, newest first; row security
+  gives a family owner or a school administrator every entry and anyone else their own) and shows each in plain words
+  with its time, and a typed reason only where the entry is one, never ids or key=value details. A refused read hides the card.
+  On the phone, `ActivityEntry` in `mobile/flutter/lib/ui/screens/environment_screens.dart` shows the latest three on
+  each environment's Home, with See all activity for the rest.
 - **Supply requests (OPS-08):** `supplyRequestsCard()` in `public/app/app.js` is the Supply requests card on
   Staffing (the Library desk for a librarian, My teams for a coach). Requesters ask for an item and quantity and
   cancel a waiting request; the principal, a vice principal the principal gave the right to, and the superintendent
@@ -325,6 +333,16 @@ installs on a phone from `/app/`.
   supply report minimum. Nobody is offered a decision on their own request. On the phone,
   `mobile/flutter/lib/ui/screens/school_supplies_screen.dart` does the same from Staffing, Library desk and My teams;
   delegations and the report minimum stay on the web.
+- **Library management (LIB-01):** cards on the Library tab, beside the desk, hold, reading-log and digital-resource
+  cards. The superintendent, IT admin and principal import a CSV catalogue (read and previewed in the browser; only
+  known columns are sent to `/api/library/catalogues/import`) and approve, decline, mark on the way, done or cancel
+  library requests (`/api/library/requests`). A teacher asks for books and follows their own requests from a Library
+  requests card on Staffing. Those three managers and the librarian set the school's borrowing rules
+  (`/api/library/policy`; the desk's checkout starts from its loan length) and read library insights and suggestions
+  (`/api/library/intelligence/*`), which only suggest: nothing moves stock. District roles choose a school for each
+  write; only they, who see every school, can ask to move copies between two schools.
+  On the phone, `mobile/flutter/lib/ui/screens/library_management_screens.dart` offers the same requests, borrowing
+  rules and insights from Library desk and School day; catalogue import stays on the web.
 - **District safety leads (SAFE-06):** `safetyLeadsCard()` in `public/app/app.js` is the Safety leads card beside the
   district alert controls on Safety, for the superintendent only: it lists the leads and the district's principals and
   vice principals, names one (Name as lead) and removes one after a plain confirmation (`/api/district-alerts/leads`).

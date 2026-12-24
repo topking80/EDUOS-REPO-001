@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/app_scope.dart';
 import '../app/role_tabs.dart';
 import 'profile_switcher.dart';
+import 'screens/activity_rolls_screen.dart';
 import 'screens/account_screen.dart';
 import 'screens/cafeteria_screen.dart';
 import 'screens/alerts_screen.dart';
@@ -103,6 +104,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Widget _screen(RoleTab tab, String role) {
     if (!tab.native) return WebFallbackScreen(tab: tab);
     return switch (tab.id) {
+      'volunteering' => const VolunteeringScreen(),
       'children' => ChildrenScreen(onOpenArrival: () => _go('arrival'), onOpenTab: _go),
       'teams' => const CoachTeamsScreen(),
       'travel' when role == 'athletic_trainer' => const TravelCardsScreen(), // ATH-14 part C
@@ -275,7 +277,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         ],
       ),
-      body: _withRail(context, wide && !safetyLock, tabs, index, Column(children: [
+      body: _withRail(context, wide && !safetyLock && tabs.length > 1, tabs, index, Column(children: [
         if (app.queued > 0)
           MaterialBanner(
             content: Text('${app.queued} change${app.queued == 1 ? '' : 's'} saved on this phone. ${app.queued == 1 ? 'It sends' : 'They send'} when you\'re back online.'),
@@ -295,7 +297,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               : _tabs(current, role),
         ),
       ])),
-      bottomNavigationBar: safetyLock || wide
+      // One tab needs no bar (and NavigationBar requires two).
+      bottomNavigationBar: safetyLock || wide || tabs.length < 2
           ? null
           : NavigationBar(
               selectedIndex: navIndex,
