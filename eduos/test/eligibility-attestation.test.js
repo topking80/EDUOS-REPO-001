@@ -44,5 +44,8 @@ test("the association verifies the signature and the dates", () => {
   const changed = structuredClone(env); changed.athletes[0].status = "eligible";
   assert.equal(verifyAttestation(changed, key, "2026-11-26").reason, "altered");
   assert.equal(verifyAttestation(env, parsePublicKey(exchangeKeys(crypto.randomBytes(24).toString("hex")).public), "2026-11-26").reason, "wrong_key");
+  const oneSignature = structuredClone(env); delete oneSignature.signature.pq;
+  assert.equal(verifyAttestation(oneSignature, key, "2026-11-26").reason, "missing_quantum_safe_signature");
+  assert.equal(verifyAttestation(oneSignature, parsePublicKey(keys.public.split(".")[0]), "2026-11-26").ok, true, "one issued before SEC-09");
   assert.equal(verifyAttestation({ format: "x" }, key).reason, "not_an_attestation");
 });

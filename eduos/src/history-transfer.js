@@ -5,45 +5,49 @@
 // makes a package of the student's eligible history and sends it through its
 // usual records channel; the new district's records office checks and accepts
 // it (TC-06b). The package is canonical JSON signed with this deployment's
-// Ed25519 transfer key, derived from HISTORY_TRANSFER_SIGNING_SECRET (or
-// PORTFOLIO_SIGNING_SECRET); no private key is stored. The receiving side
-// shows the key's fingerprint so it can be confirmed with the sending district
-// before anything is accepted.
-import crypto from "node:crypto";
-import { canonical, sha256, signBytes, verifyBytes, publicKeyFingerprint } from "./eden/crypto.js";
+// Ed25519 and (SEC-09) ML-DSA-65 transfer keys, derived from
+// HISTORY_TRANSFER_SIGNING_SECRET (or PORTFOLIO_SIGNING_SECRET); no private key
+// is stored. The receiving side shows one fingerprint of both keys, so it can
+// be confirmed with the sending district before anything is accepted.
+import { signerKeys, signBody, checkBody, parsePublicKey, sha256 } from "./federation/policy-bundle.js";
 
 export const TRANSFER_FORMAT = "eduos-history-transfer-1";
-const PKCS8_ED25519 = Buffer.from("302e020100300506032b657004220420", "hex");
+
+/** One 32-character number for a signer, short enough to read over the phone. For a pair it covers both keys. */
+const oneFingerprint = key => key.pq ? sha256(Buffer.concat(key.spki.split(".").map(p => Buffer.from(p, "base64")))).slice(0, 32) : key.fingerprint;
 
 /** The deployment's transfer signing keys, or null when no secret is set (transfers then stay off). */
 export function transferKeys(secret = process.env.HISTORY_TRANSFER_SIGNING_SECRET || process.env.PORTFOLIO_SIGNING_SECRET || "") {
   if (!secret) return null;
   if (secret.length < 32) throw new Error("HISTORY_TRANSFER_SIGNING_SECRET must be at least 32 characters");
-  const seed = crypto.createHmac("sha256", secret).update("eduos-history-transfer-signing-v1").digest();
-  const priv = crypto.createPrivateKey({ key: Buffer.concat([PKCS8_ED25519, seed]), format: "der", type: "pkcs8" });
-  const pub = crypto.createPublicKey(priv).export({ type: "spki", format: "der" }).toString("base64");
-  return { private: priv.export({ type: "pkcs8", format: "der" }).toString("base64"), public: pub, fingerprint: publicKeyFingerprint(pub) };
+  const signer = signerKeys(secret, "eduos-history-transfer-signing-v1");
+  // An EduOS from before SEC-09 shows the Ed25519 key's own fingerprint.
+  return { signer, fingerprint: oneFingerprint(parsePublicKey(signer.public)), olderFingerprint: signer.fingerprint };
 }
 
 /** Sign a package body. */
 export function signTransfer(body, keys) {
   if (body?.format !== TRANSFER_FORMAT) throw new TypeError("not a transfer package");
   if (!keys) throw new Error("transfer_signing_not_configured");
-  const text = canonical(body);
-  return { ...body, signature: { alg: "Ed25519", publicKey: keys.public, keyFingerprint: keys.fingerprint, sha256: sha256(text), value: signBytes(keys.private, text) } };
+  const signed = signBody(body, keys.signer), [publicKey, pqPublicKey] = keys.signer.public.split(".");
+  return { ...signed, signature: { ...signed.signature, publicKey, pq: { ...signed.signature.pq, publicKey: pqPublicKey } } };
 }
 
-/** Check a package: format, hash and signature. Returns the body and the signer's fingerprint. */
+/**
+ * Check a package: format, hash and signatures, against the keys it carries.
+ * Returns the body and the signer's fingerprint, which a person still has to
+ * confirm. `quantumSafe` is false for a file signed before SEC-09; `keyId`
+ * names the signer's Ed25519 key, the same in both kinds.
+ */
 export function verifyTransfer(pkg) {
   if (!pkg || typeof pkg !== "object" || pkg.format !== TRANSFER_FORMAT || !pkg.signature) return { ok: false, reason: "not_a_transfer_package" };
-  const { signature, ...body } = pkg;
-  let text; try { text = canonical(body); } catch { return { ok: false, reason: "malformed" }; }
-  if (signature.alg !== "Ed25519" || typeof signature.publicKey !== "string" || typeof signature.value !== "string") return { ok: false, reason: "malformed" };
-  if (sha256(text) !== signature.sha256) return { ok: false, reason: "altered" };
-  let fp; try { fp = publicKeyFingerprint(signature.publicKey); } catch { return { ok: false, reason: "malformed" }; }
-  if (fp !== signature.keyFingerprint) return { ok: false, reason: "altered" };
-  let valid = false; try { valid = verifyBytes(signature.publicKey, text, signature.value); } catch { valid = false; }
-  return valid ? { ok: true, body, fingerprint: fp } : { ok: false, reason: "bad_signature" };
+  const { publicKey, pq } = pkg.signature;
+  if (typeof publicKey !== "string" || publicKey.includes(".")) return { ok: false, reason: "malformed" };
+  const key = parsePublicKey(pq ? `${publicKey}.${pq.publicKey}` : publicKey);
+  if (!key) return { ok: false, reason: "malformed" };
+  const v = checkBody(pkg, key);
+  if (!v.ok) return { ok: false, reason: v.reason === "wrong_key" ? "altered" : v.reason };
+  return { ok: true, body: v.body, fingerprint: oneFingerprint(key), keyId: key.fingerprint, quantumSafe: Boolean(key.pq) };
 }
 
 /** Which kinds go on the records office's authority, and which need the family's agreement. */

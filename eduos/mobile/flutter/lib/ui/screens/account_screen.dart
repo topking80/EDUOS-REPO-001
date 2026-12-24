@@ -95,6 +95,15 @@ class AccountScreen extends StatelessWidget {
                 subtitle: const Text('Ask for help with EduOS and follow the answer'),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SupportScreen())),
               ),
+              // HD-04: the school's leads and the district answer them.
+              if (isSupportStaff(me))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.inbox_outlined),
+                  title: const Text('Support queue'),
+                  subtitle: const Text('Requests waiting for your answer'),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SupportQueueScreen())),
+                ),
             ]),
           SectionCard(title: 'State and territory artwork', children: [
             ListTile(

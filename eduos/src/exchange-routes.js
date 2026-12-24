@@ -45,7 +45,7 @@ export function registerExchangeRoutes(app) {
   app.get("/api/district/exchange", requireSession, superintendent, (req, res) => {
     const k = keys();
     res.setHeader("Cache-Control", "no-store");
-    res.json({ data: { configured: !!k, termsKeyConfigured: mcRing().configured, publicKey: k?.public || null, fingerprint: k?.fingerprint || null, datasets: DATASETS, purposes: PURPOSES, minCellFloor: MIN_CELL_FLOOR, defaultMinCell: DEFAULT_MIN_CELL } });
+    res.json({ data: { configured: !!k, termsKeyConfigured: mcRing().configured, publicKey: k?.public || null, fingerprint: k?.fullFingerprint || null, datasets: DATASETS, purposes: PURPOSES, minCellFloor: MIN_CELL_FLOOR, defaultMinCell: DEFAULT_MIN_CELL } });
   });
 
   app.post("/api/district/exchange/reports", requireSession, limiter, requireCsrf, superintendent, async (req, res, next) => {
