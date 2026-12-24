@@ -36,6 +36,9 @@ Ubuntu 24.04 matches the `ubuntu-24.04` runners in CI.
 4. **Tools.** Git and `gh`, Node 24, Docker Engine with Compose (PostgreSQL 16 runs from the repository's compose
    files), Flutter 3.47.9 with the Android SDK, the Playwright browser, and Claude Code. Versions match CI;
    direct downloads are checked against published checksums.
+   Claude Code also gets the [Impeccable](https://github.com/pbakaus/impeccable) design skill (Apache 2.0) for UI work,
+   pinned to commit `3c761b6` (skill 4.13.20) without its automatic hooks. Its launcher downloads and runs a prebuilt
+   program, checked against checksums in that repository. [`DESIGN.md`](../../DESIGN.md) still governs EduOS screens.
 5. **Access.** SSH keys only; password sign-in off; firewall allows SSH only; automatic security updates.
    Web dashboard: Ubuntu's Cockpit, reached through an SSH tunnel. iDRAC stays on a private network.
 6. **Sign-ins.** GitHub and Claude are signed in by the owner after install, with access to this repository only.
