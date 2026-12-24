@@ -597,7 +597,7 @@ Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exce
 | INF-16 | Deployment rollback | Partial: procedure and schema-compatibility rehearsal; not yet exercised on a real deployment | `docs/ROLLBACK.md`, `test/integration/rollback.test.js` (`npm run rollback:rehearsal`) |
 | INF-17 | Production monitoring and service-level objectives | Partial | `eduos/monitoring/` |
 | INF-18 | Read-only source inspection and feature reconstruction tooling | Partial | Slices A–D: `eduos/tools/software-inspector/` (read-only inventory, import map, route and SQL map, feature report), `eduos/test/software-inspector.test.js`. Slice E not built. Scope: `eduos/docs/EDUOS-SOFTWARE-INSPECTOR.md` |
-| SEC-09 | Quantum-safe signatures and key exchange | Partial: slices 1 (Node 24), 2 (Flutter 3.47.9, quantum-safe app connection), 4 (Master Control signs with ML-DSA-65 beside Ed25519) and 5 (so do district reports, eligibility attestations and athletics messages) | [Plan](SEC-09-QUANTUM-SAFE-REQUIREMENTS.md), `eduos/Dockerfile` |
+| SEC-09 | Quantum-safe signatures and key exchange | Partial: slices 1 (Node 24), 2 (Flutter 3.47.9, quantum-safe app connection), 4 (Master Control signs with ML-DSA-65 beside Ed25519), 5 (so do district reports, eligibility attestations and athletics messages) and 6 (so do student history files and teacher packages; drive files use ML-KEM-768 beside X25519) | [Plan](SEC-09-QUANTUM-SAFE-REQUIREMENTS.md), `eduos/Dockerfile` |
 
 ### Definition of finished
 
@@ -798,7 +798,7 @@ fresh per-ID source or acceptance audit. A merge is not production rollout evide
 |---|---|---|---|
 | HD-00 | Role-aware Help Desk, searchable approved articles, guided walkthroughs and phased support workflow | **Open requirements PR #573** | Documentation-only; preserve the existing pupil Help safety guidance. Merge and then build HD-01. |
 | HD-01 | Help home, article catalogue/search and walkthrough player (web + Flutter) | Planned | Requires HD-00; preserve age-appropriate pupil help and approved resource boundaries. |
-| HD-02–HD-05 | Ticket API/persistence, requester clients, school/district queues, notifications and operational controls | Partial: HD-03 web and Flutter requester screens (Account → Help requests); HD-04 web staff queue; HD-02 and HD-04 server (`db/375`, `db/380`, `test/integration/support-*.test.js`), HD-05 notices and counts (`db/381`); no screens, retention or holds | Separate bounded PRs with forced RLS, tenant negatives, privacy-safe notifications and retention evidence. |
+| HD-02–HD-05 | Ticket API/persistence, requester clients, school/district queues, notifications and operational controls | Partial: HD-03 web and Flutter requester screens (Account → Help requests); HD-04 web and Flutter staff queue; HD-02 and HD-04 server (`db/375`, `db/380`, `test/integration/support-*.test.js`), HD-05 notices and counts (`db/381`); no screens, retention or holds | Separate bounded PRs with forced RLS, tenant negatives, privacy-safe notifications and retention evidence. |
 | HD-06 | Dedicated Help Desk Agent, separate from Christie AI | **Open specification PR #574** | Plan-only. Distinct identity, tools, UI and audit; no consequential writes or unrestricted student-data access. |
 | HD-06A–F | Threat/data-flow review, read-only knowledge gateway, web/Flutter agent UI, ticket escalation and controlled rollout | Planned / gated | No model-provider integration until security, privacy, residency, retention and data-flow approvals are explicit. |
 

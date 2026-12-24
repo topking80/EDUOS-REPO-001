@@ -105,4 +105,57 @@ void main() {
     expect(find.text('Help requests'), findsNothing);
     expect(fake.sent('GET', _path), isEmpty);
   });
+
+  testWidgets('a principal triages, then sends a request to the district', (tester) async {
+    const queue = '/api/support/queue';
+    Object? escalatedAt;
+    var status = 'new';
+    Map<String, Object?> queued() => {...request(status), 'requesterName': 'Jordan', 'priority': null, 'assigneeUserId': null,
+          'escalatedAt': escalatedAt, 'assignees': [{'userId': 'u2', 'name': 'Pat'}]};
+    final fake = FakeServer({
+      _profiles: (_) => {'data': <Object?>[]},
+      'GET $queue': (_) => {'data': [queued()]},
+      'GET $queue/r1': (_) => {'data': queued()},
+      'POST $queue/r1': (r) {
+        if ((jsonDecode(r.body) as Map).containsKey('escalate')) escalatedAt = '2026-12-23T12:00:00Z';
+        return {'data': queued()};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await tester.tap(find.byTooltip('Account'));
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Support queue');
+    await tapText(tester, 'Projector');
+
+    await tester.scrollUntilVisible(find.text('Save changes'), 150, scrollable: page());
+    await tapText(tester, 'Save changes');
+    expect(fake.sent('POST', '$queue/r1'), isEmpty, reason: 'nothing picked');
+
+    await tester.tap(find.byType(DropdownButton<String>).at(0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('High').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButton<String>).at(2));
+    await tester.pumpAndSettle();
+    expect(find.text('Closed'), findsNothing, reason: 'a new request can only be triaged');
+    await tester.tap(find.text('Being looked at').last);
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Save changes');
+    expect(jsonDecode(fake.sent('POST', '$queue/r1').single.body), {'status': 'triaged', 'priority': 'high'});
+
+    await tapText(tester, 'Send to the district');
+    await tester.tap(find.widgetWithText(FilledButton, 'Send to district'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '$queue/r1').last.body), {'escalate': true});
+    expect(find.text('Send to the district'), findsNothing);
+  });
+
+  testWidgets('a teacher gets no support queue', (tester) async {
+    final fake = FakeServer({_profiles: (_) => {'data': <Object?>[]}}, role: 'teacher');
+    await launch(tester, fake);
+    await tester.tap(find.byTooltip('Account'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Help requests'), 150, scrollable: page());
+    expect(find.text('Support queue'), findsNothing);
+  });
 }

@@ -29,10 +29,10 @@ const summary = i => ({ id: i.id, status: i.status, from: { district: i.source_d
   fingerprint: i.sender_fingerprint, packageSha256: i.package_sha256, packagedAt: i.packaged_at, items: i.item_count,
   accepted: i.accepted ?? null, rejected: i.rejected ?? null, receivedBy: i.received_by_name, receivedAt: i.received_at,
   confirmedBy: i.confirmed_by_name || null, confirmedAt: i.confirmed_at, closedAt: i.closed_at, closeNote: i.close_note,
-  deliveredOnline: !!i.delivered_from, withdrawn: !!i.withdrawn_at });
+  olderSignature: i.older_signature, deliveredOnline: !!i.delivered_from, withdrawn: !!i.withdrawn_at });
 const SELECT = `SELECT i.id, i.status, i.source_district_name, i.source_school_name, i.source_district_id, i.addressed_to, i.basis, i.basis_note, i.includes_family,
     i.student_name, i.student_number, i.student_grade, i.student_id, s.display_name AS local_name, i.sender_fingerprint, i.package_sha256, i.packaged_at, i.item_count,
-    i.received_at, ru.display_name AS received_by_name, i.delivered_from, i.withdrawn_at, i.confirmed_at, cu.display_name AS confirmed_by_name, i.closed_at, i.close_note,
+    NOT i.package->'signature' ? 'pq' AS older_signature, i.received_at, ru.display_name AS received_by_name, i.delivered_from, i.withdrawn_at, i.confirmed_at, cu.display_name AS confirmed_by_name, i.closed_at, i.close_note,
     (SELECT count(*)::int FROM history_import_items x WHERE x.import_id=i.id AND x.decision='accepted') AS accepted,
     (SELECT count(*)::int FROM history_import_items x WHERE x.import_id=i.id AND x.decision='rejected') AS rejected
   FROM history_imports i JOIN users ru ON ru.id=i.received_by LEFT JOIN users cu ON cu.id=i.confirmed_by LEFT JOIN students s ON s.id=i.student_id`;
@@ -58,6 +58,9 @@ export function registerHistoryImportRoutes(app) {
     const r = readTransfer(v.body);
     if (!r.ok) throw new HttpError(400, r.reason);
     const sha = req.body.signature.sha256;
+    // SEC-09: once this office has confirmed a sender's two keys, a file with only the older signature isn't from that sender's EduOS.
+    if (!v.quantumSafe && await one(c, `SELECT 1 FROM history_imports WHERE confirmed_at IS NOT NULL AND package->'signature'->>'keyFingerprint'=$1 AND package->'signature' ? 'pq' LIMIT 1`, [v.keyId]))
+      throw new HttpError(400, "missing_quantum_safe_signature");
     const out = (await one(c, `SELECT eduos_history_import_receive($1,$2,$3,$4,$5) AS out`, [sha, v.fingerprint, r.meta, JSON.stringify(r.items), req.body])).out;
     if (out.error) throw new HttpError(out.error === "received_elsewhere" ? 409 : 403, out.error);
     if (!out.existing) await audit(c, req, "receive", "history_import", out.id, `from=${r.meta.sourceDistrictName.slice(0, 100)};items=${r.items.length};sha256=${sha}`);

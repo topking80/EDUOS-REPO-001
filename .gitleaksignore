@@ -32,3 +32,5 @@ e46434832a736c6d235e2ddbde1e5069660e1936:eduos/test/integration/purchase-budget-
 e1e2142a619d6a35d8f4d5172bec6e9bdd711303:eduos/test/stream-playback.test.js:generic-api-key:40
 # SEC-09 slice 4: the fingerprint of a public key made from a fixed test-only secret, in a file signed by the earlier code; not a secret.
 de23ca0ef7fd50572c35cc02f42962d0883a256a:eduos/test/policy-bundle.test.js:generic-api-key:44
+# SEC-09 slice 6: the same kind of value, a test public key's fingerprint, in the files made by the earlier code.
+4ad1223a07847a670ed8f943e70f0b6af52d2189:eduos/test/fixtures/sec-09-older-files.json:generic-api-key:1
