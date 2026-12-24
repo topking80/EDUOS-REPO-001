@@ -194,6 +194,11 @@ and FIN-05's read-only accounts-payable aging report and CSV export (open vendor
 forced RLS to the caller's district and school).
 `private-school-finance-routes.js` reports tuition receivables by billing account for private-school finance
 and school administrators. Both aging reports share date checks, buckets and currency totals in `invoice-aging.js`.
+`private-school-employee-routes.js` and `db/329_hsp10_employee_records.sql` (HSP-10 slice 1) keep private-school employee
+credentials, contracts and onboarding and offboarding steps for the school administrator and HR representatives, and each staff
+member's own record. In `public/app/app.js` (slice 2), `psEmployees()` adds the managers' Staff records card and every staff
+member's My record card to the private-school view; in the Flutter app (slice 3), `private_school_employees_screen.dart` adds
+the same Staff records and My record screens, reached from a staff member's private-school Home.
 Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
 `purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
 `321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a
