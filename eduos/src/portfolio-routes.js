@@ -145,9 +145,9 @@ export function registerPortfolioRoutes(app) {
   }, 201));
 
   app.get("/api/portfolio/packages", requireSession, only(TEACHERS), run(async (c, req) =>
-    (await rows(c, `SELECT p.id,p.issued_at,p.item_count,coalesce(p.external_issuer,p.manifest->'issuedBy'->>'district') AS district,p.manifest_sha256,p.signature IS NOT NULL AS signed,p.withdrawn_at,
+    (await rows(c, `SELECT p.id,p.issued_at,p.item_count,coalesce(p.external_issuer,p.manifest->'issuedBy'->>'district') AS district,p.manifest_sha256,p.signature IS NOT NULL AS signed,p.signature IS NOT NULL AND strpos(p.signer_public_key,'.')=0 AS older_signature,p.withdrawn_at,
         coalesce(p.issued_by_district_id=$2,false) AS from_here FROM portfolio_packages p WHERE p.owner_user_id=$1 ORDER BY p.issued_at DESC`, [req.actor.userId, req.actor.districtId]))
-      .map(p => ({ id: p.id, issuedAt: p.issued_at, items: p.item_count, district: p.district, sha256: p.manifest_sha256, signed: p.signed, withdrawn: Boolean(p.withdrawn_at), fromHere: p.from_here }))));
+      .map(p => ({ id: p.id, issuedAt: p.issued_at, items: p.item_count, district: p.district, sha256: p.manifest_sha256, signed: p.signed, olderSignature: p.older_signature, withdrawn: Boolean(p.withdrawn_at), fromHere: p.from_here }))));
 
   app.post("/api/portfolio/packages/:id/withdraw", limiter, requireSession, requireCsrf, only(TEACHERS), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");

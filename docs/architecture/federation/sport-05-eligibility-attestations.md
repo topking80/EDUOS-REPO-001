@@ -33,7 +33,7 @@ The status comes from the district's own academic and attendance rules (37.6.0 s
    - It's signed with the district's EduOS exchange key (`EXCHANGE_SIGNING_SECRET`, FED-06) and kept as issued.
    - The athletic director can withdraw it with a reason.
 4. **The association reads** with `Authorization: Bearer <agreement id>.<token>`:
-   - `GET /api/association/attestations`: current attestations, and the public key that signs them;
+   - `GET /api/association/attestations`: current attestations, and the public keys that sign them: `signingKey` (Ed25519) and `signingKey.quantumSafe` (ML-DSA-65, SEC-09). Give `verifyAttestation` both, joined by a dot, to have it check both signatures;
    - `GET /api/association/attestations/:id`: one signed file. The association checks it with `verifyAttestation`, which reports altered, wrong key, expired or not yet valid.
 
    Reads work only while the agreement is active and today is within its dates. Withdrawn or expired attestations can't be read.

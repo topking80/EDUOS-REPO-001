@@ -87,8 +87,8 @@ on screen.
 
 Account → **Support queue** in the web app (`VIEWS.supportqueue`): the school's principal and vice principal, the
 superintendent and IT admin filter their queue, read a request, reply, set priority and assignee, move the status
-along the steps `db/380` allows, reopen with a reason, and (principals) send it to the district. Still to do: the
-Flutter queue screen.
+along the steps `db/380` allows, reopen with a reason, and (principals) send it to the district. The Flutter app
+has the same queue (`SupportQueueScreen`).
 
 ## HD-05 slice 1 as built
 
