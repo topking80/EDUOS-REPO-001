@@ -54,7 +54,7 @@ class _ItAppsScreenState extends State<ItAppsScreen> with _ItWrites<ItAppsScreen
     'lti_configuration_invalid': 'This registration is incomplete; fix it on the web.',
   };
 
-  Future<(List<Json>, int)> _load() async {
+  Future<(List<Json>, List<Json>)> _load() async {
     final api = AppScope.read(context).api;
     Future<List<Json>> pendingApps() async {
       final lti = <Json>[];
@@ -77,18 +77,41 @@ class _ItAppsScreenState extends State<ItAppsScreen> with _ItWrites<ItAppsScreen
     }
 
     final (lti, requests) = await (pendingApps(), api.get('/api/app-requests?status=pending')).wait;
-    return (lti, objs(requests['data']).length);
+    return (lti, objs(requests['data']));
+  }
+
+  // A school's request for an app: the same two answers as the web.
+  Widget _request(Json r) {
+    final name = str(r['app_name'], str(r['requested_name']));
+    Future<void> decide(String decision, String verb, String done) async {
+      final ok = await confirm(context, title: '$verb $name for ${str(r['school_name'])}?', action: verb, danger: decision == 'denied');
+      if (!ok || !mounted) return;
+      await write(() => AppScope.read(context).api.patch('/api/app-requests/${Uri.encodeComponent(str(r['id']))}', {'decision': decision}), done, 'Couldn\'t save it.',
+          const {'request_not_pending': 'This was already answered.', 'use_marketplace_approval': 'This one needs its privacy review: approve it in the marketplace on the web.'});
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(['${str(r['school_name'])} · asked by ${str(r['requested_by_name'])}', str(r['reason'])].where((t) => t.isNotEmpty).join('\n')),
+      ),
+      Wrap(spacing: 8, children: [
+        FilledButton(onPressed: busy ? null : () => decide('approved', 'Approve', 'Request approved.'), child: Text('Approve', semanticsLabel: 'Approve request for $name')),
+        TextButton(onPressed: busy ? null : () => decide('denied', 'Deny', 'Request denied.'), child: Text('Deny', semanticsLabel: 'Deny request for $name')),
+      ]),
+    ]);
   }
 
   @override
-  Widget build(BuildContext context) => Loader<(List<Json>, int)>(
+  Widget build(BuildContext context) => Loader<(List<Json>, List<Json>)>(
         key: loadKey,
         load: _load,
         builder: (context, d, reload) => RefreshIndicator(
           onRefresh: reload,
           child: ListView(padding: const EdgeInsets.all(16), children: [
             SectionCard(title: 'Waiting for you', children: [
-              if (d.$1.isEmpty && d.$2 == 0) const EmptyState('Nothing is waiting.'),
+              if (d.$1.isEmpty && d.$2.isEmpty) const EmptyState('Nothing is waiting.'),
               for (final a in d.$1)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -108,10 +131,10 @@ class _ItAppsScreenState extends State<ItAppsScreen> with _ItWrites<ItAppsScreen
                     child: Text('Approve', semanticsLabel: 'Approve ${a['name']}'),
                   ),
                 ),
-              if (d.$2 > 0) Text('${d.$2} app request${d.$2 == 1 ? '' : 's'} from schools waiting. Decide on them on the web.'),
+              for (final r in d.$2) _request(r),
             ]),
             SectionCard(title: 'Catalog, licenses and access', children: [
-              const Text('Adding apps, licenses, who can use them, LTI tool details and app requests are on the web.'),
+              const Text('Adding apps, licenses, who can use them and LTI tool details are on the web.'),
               const SizedBox(height: 8),
               webLink('Open the app catalog', 'apps'),
             ]),

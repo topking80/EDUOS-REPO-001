@@ -17,7 +17,12 @@ void main() {
               {'id': 'a2', 'name': 'Reader', 'vendor': 'Books Co', 'integrationType': 'lti13', 'registrationStatus': 'approved'},
               {'id': 'a3', 'name': 'Typing', 'vendor': 'Keys', 'integrationType': 'link', 'registrationStatus': null},
             ]},
-        'GET /api/app-requests': (_) => {'data': [{'id': 'r1'}, {'id': 'r2'}]},
+        'GET /api/app-requests': (_) => {'data': [
+              {'id': 'r1', 'requested_name': 'Chess Coach', 'school_name': 'Maple Elementary', 'requested_by_name': 'Sam Ray', 'reason': 'For the chess club'},
+              {'id': 'r2', 'app_name': 'Atlas', 'school_name': 'Oak Middle', 'requested_by_name': 'Kim Po', 'reason': 'Geography'},
+            ]},
+        'PATCH /api/app-requests/r1': (_) => {'data': {'id': 'r1', 'status': 'approved'}},
+        'PATCH /api/app-requests/r2': (_) => http.Response('{"error":"use_marketplace_approval"}', 409),
         'POST /api/apps/a1/lti/approve': (_) => http.Response('{"error":"lti_second_approver_required"}', 409),
         'GET /api/devices': (_) => {'data': [
               {'id': 'd1', 'name': 'Front board', 'kind': 'display', 'school': 'Maple Elementary', 'status': 'pending', 'capabilities': ['show', 'blank']},
@@ -55,19 +60,38 @@ void main() {
     }
   });
 
-  testWidgets('apps: IT sees the waiting LTI tool and request count, and a refused approval says why', (tester) async {
+  testWidgets('apps: IT sees the waiting LTI tool and requests, and a refused approval says why', (tester) async {
     final fake = FakeServer(api(), role: 'it_admin');
     await launch(tester, fake);
     await openTab(tester, 'Apps');
     expect(find.text('Math Lab'), findsOneWidget);
     expect(find.text('Reader'), findsNothing); // already approved
     expect(find.text('Typing'), findsNothing); // not an LTI tool
-    expect(find.textContaining('2 app requests from schools waiting'), findsOneWidget);
+    expect(find.text('Chess Coach'), findsOneWidget);
+    expect(find.textContaining('asked by Kim Po'), findsOneWidget);
 
     await tapIt(tester, find.bySemanticsLabel('Approve Math Lab'));
     await tapIt(tester, find.widgetWithText(FilledButton, 'Approve').last);
     expect(fake.sent('POST', '/api/apps/a1/lti/approve'), hasLength(1));
     expect(find.textContaining('different district administrator'), findsOneWidget);
+  });
+
+  testWidgets('apps: a school request is approved after a confirm, and a marketplace one says where to go', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fake = FakeServer(api(), role: 'superintendent');
+    await launch(tester, fake);
+    await openTab(tester, 'Apps');
+    await tapIt(tester, find.bySemanticsLabel('Approve request for Chess Coach'));
+    await tapIt(tester, find.widgetWithText(TextButton, 'Cancel'));
+    expect(fake.sent('PATCH', '/api/app-requests/r1'), isEmpty);
+    await tapIt(tester, find.bySemanticsLabel('Approve request for Chess Coach'));
+    await tapIt(tester, find.widgetWithText(FilledButton, 'Approve').last);
+    expect(jsonDecode(fake.sent('PATCH', '/api/app-requests/r1').single.body), {'decision': 'approved'});
+    await tapIt(tester, find.bySemanticsLabel('Deny request for Atlas'));
+    await tapIt(tester, find.widgetWithText(FilledButton, 'Deny').last);
+    expect(find.textContaining('privacy review'), findsOneWidget);
   });
 
   testWidgets('apps: IT requests pending LTI tools across all pages', (tester) async {
