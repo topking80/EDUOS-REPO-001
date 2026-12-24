@@ -17,6 +17,7 @@ const STATUSES = ["requested", "approved", "declined", "cancelled", "fulfilled"]
 
 const shape = r => ({
   id: r.id, schoolId: r.school_id, requestedBy: r.requested_by, item: r.item, quantity: r.quantity,
+  ...(r.requester_name ? { requesterName: r.requester_name } : {}),
   ...(r.reason ? { reason: r.reason } : {}),
   status: r.status, requestedAt: r.requested_at,
   ...(r.decision_note ? { decisionNote: r.decision_note } : {}),
@@ -129,8 +130,10 @@ export function registerSchoolSupplyRoutes(app) {
     try {
       const data = await withTenantTransaction(a, async client => {
         // Row security shows a requester their own and a leader their school's (the district's, for the superintendent).
+        // The requester's name comes from users, so a leader sees who asked; it is null where row security hides that user.
         // shortcut: newest 200 only, no paging; add a `before` cursor when a district nears it.
-        const list = await rows(client, `SELECT * FROM school_supply_requests WHERE district_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY requested_at DESC LIMIT 200`, [a.districtId, status ?? null]);
+        const list = await rows(client, `SELECT r.*, (SELECT display_name FROM users WHERE id=r.requested_by) AS requester_name
+           FROM school_supply_requests r WHERE r.district_id=$1 AND ($2::text IS NULL OR r.status=$2) ORDER BY r.requested_at DESC LIMIT 200`, [a.districtId, status ?? null]);
         await audit(client, req, "read", "school_supply_request", null, `rows=${list.length}`);
         return list.map(shape);
       });

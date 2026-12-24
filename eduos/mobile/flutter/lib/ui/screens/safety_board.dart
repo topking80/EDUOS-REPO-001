@@ -6,6 +6,8 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'safety_drills_screen.dart';
+import 'safety_leads_screen.dart';
+import 'staff_pickup_screen.dart';
 
 const kindText = {'lockdown': 'LOCKDOWN', 'shelter': 'SHELTER IN PLACE', 'evacuate': 'EVACUATE', 'hold': 'HOLD IN ROOMS'};
 const kindHelp = {
@@ -354,6 +356,21 @@ class _SafetyCenterScreenState extends State<SafetyCenterScreen> {
                   onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SchoolPlansScreen())),
                   child: const Text('School plans'),
                 ),
+            ]),
+          ]),
+        // SAFE-06 and release accountability: the district's own controls.
+        if (superintendent)
+          SectionCard(title: 'District safety', children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.tonal(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SafetyLeadsScreen())),
+                child: const Text('Safety leads'),
+              ),
+              FilledButton.tonal(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(appBar: AppBar(title: const Text('Today\'s releases')), body: const ReleaseLedger()))),
+                child: const Text('Today\'s releases'),
+              ),
             ]),
           ]),
       ]);
