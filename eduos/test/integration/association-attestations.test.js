@@ -9,6 +9,8 @@ import { parsePublicKey } from "../../src/federation/policy-bundle.js";
 import { verifyAttestation, DEFAULT_VALID_DAYS } from "../../src/federation/eligibility.js";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, verifySigning } from "./harness.js";
 
+// A signature is random letters, so a short name can turn up in it by chance (3% of runs with the quantum-safe half).
+const withoutSignature = v => JSON.stringify(v, (k, x) => k === "signature" ? undefined : x);
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 // Read the date when it's used: a value fixed at load goes stale if a run crosses UTC midnight.
 const today = () => new Date().toISOString().slice(0, 10);
@@ -83,7 +85,7 @@ describe("SPORT-05 eligibility attestations for an athletic association", { skip
     assert.deepEqual(attestation.athletes.map(a => [a.name, a.grade, a.status]), [["Alice A", "3", "eligible"]]);
     assert.equal(attestation.withheld, 1, "Bob's family hasn't agreed");
     assert.deepEqual(Object.keys(attestation.athletes[0]).sort(), ["athlete_ref", "grade", "name", "status"]);
-    const text = JSON.stringify(attestation);
+    const text = withoutSignature(attestation);
     for (const x of ["Bob", ID.alice, "percent", "absent", "present", "reasons", "jersey", "Guard"]) assert.ok(!text.includes(x), `${x} isn't in the attestation`);
     assert.equal(attestation.as_of, today()); assert.equal(attestation.agreement.association_ref, "uil-tx");
     assert.equal((await certify("vp1", { agreementId: ag.id, validDays: 60 })).status, 400);

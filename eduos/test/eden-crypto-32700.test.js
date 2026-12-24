@@ -61,7 +61,7 @@ test("bundles: signed, versioned (monotonic), and never signed by a node", () =>
 test("sealed DECN package: only the partner opens it; the district cannot; tampering is detected", () => {
   const env = seal({ plaintext: canonical({ students: [{ name: "Ava Morgan" }] }), recipientBoxPublic: pk.boxPublic, senderId: node.subject.id, senderSignPrivate: nk.signPrivate,
     recipientId: partner.subject.id, purpose: "decn_continuity", ref: S });
-  assert.ok(!JSON.stringify(env).includes("Ava"));
+  assert.ok(!JSON.stringify(env).includes("Ava Morgan"));
   assert.match(open(env, { recipientBoxPrivate: pk.boxPrivate, senderSignPublic: nk.signPublic, expectPurpose: "decn_continuity" }), /Ava Morgan/);
   assert.throws(() => open(env, { recipientBoxPrivate: dk.boxPrivate, senderSignPublic: nk.signPublic }));
   assert.throws(() => open({ ...env, ref: "other" }, { recipientBoxPrivate: pk.boxPrivate, senderSignPublic: nk.signPublic }));
