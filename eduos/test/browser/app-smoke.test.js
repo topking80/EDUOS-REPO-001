@@ -5156,6 +5156,13 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         await axeScan(page, "maintenance: notifications", a11y);
       }
       if (page.errors.length) failures.push(`maintenance notifications: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // District roles are never sent a school operations reminder, so they get no switches and never ask for them.
+      if (!(await open("superintendent"))) failures.push("superintendent: no Notifications card on Account");
+      else if ((await text()).includes("School operations reminders")) failures.push("superintendent: sees school operations reminders");
+      if (ntf01Trail.some(x => x.startsWith("superintendent") && x.includes("school-operations"))) failures.push("superintendent: asked for reminder settings");
+      if (page.errors.length) failures.push(`superintendent notifications: ${page.errors[0].split("\n")[0]}`);
       if (ntf01Sent.length !== 8) failures.push(`notifications: ${ntf01Sent.length} writes, expected 8`);
     } finally { page?.close(); ntf01 = false; }
   }
