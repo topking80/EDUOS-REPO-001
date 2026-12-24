@@ -1,6 +1,6 @@
 # SEC-09: quantum-safe cryptography requirements and plan
 
-ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1, 2 and 4 to 7 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
+ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1, 2 and 4 to 8 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
 
 ## 1. The problem
 
@@ -143,7 +143,7 @@ Node 22 support ends on 30 April 2027 whatever happens here. Node 24 runs to 30 
 
 **Teacher drive files (slice 6).** The unlock code stays 52 characters. EduOS derives both private keys from it, so nobody types a longer code. A drive approved before the change keeps opening its old files with its old code, and needs approving once more to get a quantum-safe one.
 
-**Wallet (slice 8).** The verify page already asks the school's database whether a credential is active. It will also compare the achievement, type and issue date with that record. A forged file then fails even if its signature passes.
+**Wallet (slice 8).** The verify page already asks the school's database whether a credential is active. It will also compare the achievement, type and issue date with that record. A forged file then fails even if its signature passes. The holder's name isn't compared, so someone who could forge a signature could still put another name on a real credential they have a copy of. Comparing it means letting the public verify endpoint read the learner's name, which is a separate decision.
 
 ## 6. Old signatures and stored data
 
@@ -166,7 +166,7 @@ One PR each, from `main`, in this order. Migration numbers are taken when each P
 | 5. District signing (**built**) | Items 5, 6 and 7 | 4 | None found | Same as 4 |
 | 6. History and teacher files (**built**) | Items 8, 9 and 13. May split in two if the diff is large | 4 | Wider columns on `portfolio_packages` and `storage_devices` | Same as 4; new drive files need the new version |
 | 7. Passkeys and import approvals (**built**) | ML-DSA passkeys accepted; item 10 | 1 | `db/337` algorithm and key-type checks | Viewers fall back to an older passkey or provider sign-in |
-| 8. Wallet record check | Item 11 | Independent | One function returns three more fields | Previous function |
+| 8. Wallet record check (**built**) | Item 11 | Independent | One function returns three more fields | Previous function |
 | 9. Cut-off | Ed25519-only files refused | 3 to 6, and the date in question 4 | None | Revert the PR |
 
 Slices 1 and 2 are toolchain moves and carry the most regression risk, so each lands alone. A merge isn't a rollout: Master Control's operator still has to publish the new key pair and districts still have to add it, using the FED-08 rotation steps that already exist.
