@@ -47,6 +47,8 @@ Ubuntu 24.04 matches the `ubuntu-24.04` runners in CI.
 
 - Synthetic data only. No district export, backup or production credential is ever copied to it.
 - It is not a school node, a Master Control host or a staging or production server.
+- It is not registered as a GitHub Actions self-hosted runner. The repository is public, so a stranger's pull
+  request could run code on it. CI stays on GitHub's runners.
 - Code is kept on GitHub. The server itself is not backed up in the first release, so unpushed work and
   local settings are lost if its disk fails.
 
