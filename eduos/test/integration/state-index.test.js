@@ -91,12 +91,28 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
   it("the superintendent sets the state and adds sourced entries; others cannot", async () => {
     assert.equal((await as("p1")("PUT", "/api/district/state", { stateCode: "TX" })).status, 403);
     assert.equal((await as("supt1")("PUT", "/api/district/state", { stateCode: "XX" })).body.error, "invalid_state");
+    for (const stateCode of ["constructor", "__proto__", ["TX"]]) {
+      const invalid = await as("supt1")("PUT", "/api/district/state", { stateCode });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error, "invalid_state");
+    }
     ok(await as("supt1")("PUT", "/api/district/state", { stateCode: "TX" }));
     assert.equal(ok(await as("t1")("GET", "/api/states")).districtState, "TX");
     const bad = { category: "licensing", title: "Certificate lookup", url: "http://example.org/x", verifiedOn: today };
     assert.equal((await as("supt1")("POST", "/api/states/TX/entries", bad)).body.error, "invalid_state_entry", "https only");
     assert.equal((await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/x", verifiedOn: inDays(3) })).status, 400, "not checked in the future");
     assert.equal((await as("t1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/x" })).status, 403);
+    const validEntry = { ...bad, url: "https://example.org/x", verifiedOn: "2024-02-29" };
+    for (const patch of [
+      { category: "constructor" }, { category: ["agency"] },
+      { url: "HTTPS://example.org/x" }, { url: "https://example.org/a b" },
+      { sourceUrl: " https://example.org/" }, { sourceUrl: ["https://example.org/"] }
+    ]) {
+      const invalid = await as("supt1")("POST", "/api/states/TX/entries", { ...validEntry, ...patch });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error, "invalid_state_entry");
+    }
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM district_state_entries")).rows[0].n, 0);
     for (const verifiedOn of ["2025-13-01", "2025-02-29"]) {
       const rejected = await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", verifiedOn });
       assert.equal(rejected.status, 400, verifiedOn);
@@ -143,7 +159,17 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
       assert.equal(rejected.status, 400, key);
       assert.equal(rejected.body.error, "invalid_license");
     }
+
+    for (const stateCode of ["constructor", "__proto__"]) {
+      const invalid = await as("t1")("POST", "/api/licenses", { ...record, stateCode });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error, "invalid_license");
+    }
     lic = ok(await as("t1")("POST", "/api/licenses", record), 201);
+    const invalidStateEdit = await as("t1")("PUT", `/api/licenses/${lic.id}`, { ...record, stateCode: "constructor" });
+    assert.equal(invalidStateEdit.status, 400);
+    assert.equal(invalidStateEdit.body.error, "invalid_license");
+
     assert.equal(lic.issuedOn, "2024-02-29");
     const rejectedEdit = await as("t1")("PUT", `/api/licenses/${lic.id}`, { ...record, expiresOn: "2025-13-01" });
     assert.equal(rejectedEdit.status, 400);
