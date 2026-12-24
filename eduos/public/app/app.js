@@ -5255,13 +5255,17 @@ VIEWS.children = async () => {
   return out;
 };
 VIEWS.arrival = async () => {
-  const riders = forChild((await api.get("/api/transport/today")).data.riders || []);
-  if (!riders.length) return [h("h2", {}, titleIcon("ops-bus-routes"), "Arrival"), empty("No bus assignments for your children.")];
+  // TRN-06 slice 4: each child's "Ask for the bus" and its answer, also before the child has a bus.
+  const [today, asks] = await Promise.all([api.get("/api/transport/today"), Promise.all(forChild(state.family?.kids || []).map(familyBusCard))]);
+  const riders = forChild(today.data.riders || []), busCards = asks.filter(Boolean);
+  if (!riders.length && !busCards.length) return [h("h2", {}, titleIcon("ops-bus-routes"), "Arrival"), empty("No bus assignments for your children.")];
   return [h("h2", {}, titleIcon("ops-bus-routes"), "Arrival & bus"),
+    riders.length ? null : h("section", { class: "card" }, empty("No bus assignments for your children yet.")),
     ...riders.map(k => h("section", { class: "card", "aria-label": `${k.display_name}, ${k.route_name}` },
       h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, `${k.display_name}`), h("p", { class: "small muted" }, `${k.bus_label} · ${k.route_name} · stop ${k.stop_name}${k.stop_time ? ` (${k.stop_time})` : ""}`)), chip(k.status)),
       k.events.length ? h("ol", { class: "timeline" }, k.events.map(e => h("li", {}, h("time", { datetime: e.recorded_at }, fmtTime(e.recorded_at)), h("span", {}, `${STATUS_TEXT[e.event]} ${e.is_school ? "at school" : `at ${e.stop_name}`}`))))
         : h("p", { class: "muted" }, k.run_id ? "The run has started. No check-in for this child yet." : "This run hasn't started yet."))),
+    ...busCards,
     h("p", { class: "notice" }, "These are check-ins the driver taps at each stop. EduOS never tracks your child's location, and the app never asks for yours.")];
 };
 
@@ -5934,6 +5938,297 @@ VIEWS.grants = async () => {
         field("reportingDueOn", "Reporting due date (optional)", { type: "date", required: false }),
         field("notes", "Notes (optional)", { required: false, maxlength: 2000 })))];
 };
+// TRN-06 slice 4: bus eligibility (docs/TRN-06-TRANSPORTATION-ELIGIBILITY-REQUIREMENTS.md). The API (db/386 to db/389) decides
+// who reads and writes what; these screens only ask. A decision never puts a learner on a bus or takes one off: a manager does
+// that by hand through the TRN-03 rider routes. No map and no location: the manager types the walk they measured.
+const ELIG_GRADES = [["PK", "Pre-K"], ["K", "Kindergarten"], ...Array.from({ length: 12 }, (_, i) => [String(i + 1), `Grade ${i + 1}`])];
+const ELIG_BASIS = { distance: "Lives too far to walk", hazard: "The walk crosses a hazard", program: "Attends a program at another site", courtesy: "Courtesy seat" };
+const ELIG_ERRORS = {
+  invalid_rules: "Check the rules: each walking limit is more than 0 and up to 100 miles, with at most two decimals, and each hazard or program is listed once, up to 80 characters.",
+  rules_changed: "Someone saved the rules at the same time. Reload and try again.",
+  invalid_school_year: "Pick this school year or the next.",
+  invalid_decision: "Check the decision and why.",
+  invalid_distance: "Enter the walk you measured, from 0 to 100 miles, with at most two decimals. “Lives too far to walk” needs it.",
+  basis_not_listed: "That hazard or program isn't on the district's list.",
+  courtesy_not_allowed: "The district doesn't allow courtesy seats.",
+  no_limit_for_grade: "The district hasn't set a walking limit for this learner's grade.",
+  distance_within_limit: "That walk is within the district's walking limit for this learner's grade.",
+  invalid_address: "Check the address: a street, a town or city and a postal code, without symbols like < or >.",
+  invalid_request: "Check the program and the note. A note is up to 500 characters.",
+  program_not_listed: "That program isn't on the district's list. Leave it blank, or ask the school for the program's name.",
+  request_open: "A request for that school year is already waiting for an answer.",
+  invalid_note: "Write a short note, up to 500 characters.",
+  second_look_taken: "A second look was already asked for this answer.",
+  not_eligible_only: "A second look is only for a “not eligible” answer.",
+  decision_replaced: "The school has made a newer decision. Reload to see it.",
+  answer_stands: "The superintendent's answer stands. It can't have another second look.",
+  second_look_answered: "This second look has already been decided.",
+  eligibility_required: "Not put on the bus: the district needs a current “eligible” decision first. Record one above.",
+  already_assigned: "This learner is already on that route.",
+  rider_change_refused: "The route, stop or learner changed. Reload and try again.",
+  route_not_found: "That route isn't running any more.",
+  student_not_in_school: "This learner isn't at that route's school.",
+  stop_not_on_route: "Pick a stop on that route.",
+  assignment_not_found: "This learner isn't on that route any more."
+};
+const eligError = (e, fallback) => ELIG_ERRORS[e?.body?.error] || fallback;
+const eligYear = y => `${y.slice(0, 5)}${y.slice(7)}`; // "2026-2027" is said "2026-27"
+const eligNext = y => `${Number(y.slice(0, 4)) + 1}-${Number(y.slice(0, 4)) + 2}`;
+const eligMiles = n => `${n} mile${Number(n) === 1 ? "" : "s"}`;
+// The managers' words for a decision. The family's come from the API, which knows the district's limit.
+const eligWords = d => (d.outcome === "not_eligible" ? "Not eligible for the bus" : d.basis === "distance" ? "Eligible for the bus: lives too far to walk"
+  : d.basis === "hazard" ? `Eligible for the bus: the walk crosses ${d.name}` : d.basis === "program" ? `Eligible for the bus: attends ${d.name}`
+  : `Courtesy seat for ${eligYear(d.schoolYear)}`) + (d.distanceMiles != null ? ` · walk measured at ${eligMiles(d.distanceMiles)}` : "");
+const eligChip = (outcome, received) => received ? chip("expected", "Received") : outcome === "eligible" ? chip("present", "Eligible") : chip("absent", "Not eligible");
+function eligLimitsText(limits) {
+  const runs = [], grade = i => ELIG_GRADES[i][0] === "PK" ? "Pre-K" : ELIG_GRADES[i][0];
+  ELIG_GRADES.forEach(([g], i) => {
+    const v = limits[g], last = runs[runs.length - 1];
+    if (v == null) return;
+    if (last && last.v === v && last.end === i - 1) last.end = i; else runs.push({ v, start: i, end: i });
+  });
+  return runs.map(r => `${r.start === r.end ? grade(r.start) : `${grade(r.start)} to ${grade(r.end)}`}: ${eligMiles(r.v)}`).join("; ");
+}
+const eligYearSelect = (id, years) => h("select", { id }, years.map(y => h("option", { value: y }, `${y === schoolYearOf(localDay()) ? "This" : "Next"} school year (${eligYear(y)})`)));
+// The home address fields; own = the family's own address, so the browser may offer to fill it.
+function eligAddressFields(prefix, a, own = false) {
+  const field = (key, label, max, auto, required = true) => {
+    const input = h("input", { id: `${prefix}-${key}`, required, maxlength: max, autocomplete: own ? auto : "off", value: a?.[key] ?? null });
+    return { input, nodes: [h("label", { for: input.id }, label), input] };
+  };
+  const f = { street: field("street", "Street", 120, "address-line1"), unit: field("unit", "Apartment or unit (optional)", 40, "address-line2", false),
+    city: field("city", "Town or city", 80, "address-level2"), postalCode: field("postalCode", "Postal code", 12, "postal-code") };
+  const v = k => f[k].input.value.trim();
+  return { nodes: Object.values(f).flatMap(x => x.nodes),
+    value: () => ({ street: v("street"), ...(v("unit") ? { unit: v("unit") } : {}), city: v("city"), postalCode: v("postalCode") }) };
+}
+const eligAddressText = a => [a.street, a.unit, a.city, a.postalCode].filter(Boolean).join(", ");
+// One decision: this school year or the next (a second look keeps its own year), eligible with why, or not eligible.
+function eligDecisionForm(prefix, rules, years, label, submit) {
+  const year = years.length > 1 ? eligYearSelect(`${prefix}-year`, years) : null;
+  const outcome = h("select", { id: `${prefix}-outcome` }, h("option", { value: "eligible" }, "Eligible for the bus"), h("option", { value: "not_eligible" }, "Not eligible for the bus"));
+  const bases = ["distance", rules.hazards.length && "hazard", rules.programs.length && "program", rules.courtesyAllowed && "courtesy"].filter(Boolean);
+  const basis = h("select", { id: `${prefix}-basis` }, bases.map(b => h("option", { value: b }, ELIG_BASIS[b])));
+  const named = h("select", { id: `${prefix}-name` }), namedText = h("span", {});
+  const miles = h("input", { id: `${prefix}-miles`, type: "number", min: 0, max: 100, step: 0.01, inputmode: "decimal" });
+  const basisRow = h("label", { for: basis.id }, "Why", basis), nameRow = h("label", { for: named.id }, namedText, named);
+  const sync = () => {
+    const eligible = outcome.value === "eligible", list = basis.value === "hazard" ? rules.hazards : basis.value === "program" ? rules.programs : [];
+    basisRow.hidden = !eligible;
+    nameRow.hidden = !eligible || !list.length;
+    namedText.textContent = basis.value === "hazard" ? "Which hazard" : "Which program";
+    named.replaceChildren(...list.map(n => h("option", { value: n }, n)));
+    miles.required = eligible && basis.value === "distance";
+  };
+  outcome.addEventListener("change", sync); basis.addEventListener("change", sync); sync();
+  return h("form", { class: "stack", "aria-label": label, onsubmit: e => {
+    e.preventDefault();
+    const eligible = outcome.value === "eligible";
+    submit({ schoolYear: year ? year.value : years[0], outcome: outcome.value, ...(eligible ? { basis: basis.value } : {}),
+      ...(eligible && !nameRow.hidden ? { name: named.value } : {}), ...(miles.value !== "" ? { distanceMiles: Number(miles.value) } : {}) });
+  } }, year ? [h("label", { for: year.id }, "School year"), year] : h("p", { class: "small muted" }, `School year ${eligYear(years[0])}`),
+    h("label", { for: outcome.id }, "Decision"), outcome, basisRow, nameRow,
+    h("label", { for: miles.id }, "Walk you measured, in miles (needed for “Lives too far to walk”)"), miles,
+    h("p", { class: "small muted" }, "Measure the walk from the home address to the school, or to the nearest stop, on the district's own map. EduOS doesn't measure, map or look up addresses."),
+    h("button", { class: "btn primary", type: "submit" }, label));
+}
+function eligRules(rules, edit, write) {
+  const limits = rules.distanceLimits || {};
+  const said = [`Walking limits by grade: ${eligLimitsText(limits) || "none set"}.`, `Hazards on the walk: ${rules.hazards.join(", ") || "none listed"}.`,
+    `Programs at another site: ${rules.programs.join(", ") || "none listed"}.`, rules.courtesyAllowed ? "Courtesy seats are allowed." : "Courtesy seats aren't allowed.",
+    rules.riderCheck === "require" ? "A learner needs a current “eligible” decision before going on a bus." : "Putting a learner without a current “eligible” decision on a bus warns, and goes ahead."];
+  if (!edit) return h("div", { class: "stack" }, h("h3", {}, "District rules"), h("ul", { class: "list small" }, said.map(t => h("li", {}, t))),
+    h("p", { class: "small muted" }, "Only the superintendent changes these."));
+  const inputs = ELIG_GRADES.map(([g]) => h("input", { id: `el-lim-${g}`, type: "number", min: 0.01, max: 100, step: 0.01, inputmode: "decimal", value: limits[g] ?? null }));
+  const hazards = h("textarea", { id: "el-hazards", rows: 3, maxlength: 4100 }), programs = h("textarea", { id: "el-programs", rows: 3, maxlength: 4100 });
+  hazards.value = rules.hazards.join("\n"); programs.value = rules.programs.join("\n");
+  const courtesy = h("input", { id: "el-courtesy", type: "checkbox", checked: rules.courtesyAllowed });
+  const check = h("select", { id: "el-check" }, h("option", { value: "warn" }, "Warn, and go ahead"), h("option", { value: "require" }, "Refuse"));
+  check.value = rules.riderCheck;
+  const lines = t => t.value.split("\n").map(x => x.trim()).filter(Boolean);
+  return h("form", { class: "stack", "aria-label": "District rules", onsubmit: e => {
+    e.preventDefault();
+    const distanceLimits = Object.fromEntries(ELIG_GRADES.map(([g], i) => [g, inputs[i].value]).filter(([, v]) => v !== "").map(([g, v]) => [g, Number(v)]));
+    write(() => api.put("/api/transport/eligibility/rules", { distanceLimits, hazards: lines(hazards), programs: lines(programs), courtesyAllowed: courtesy.checked, riderCheck: check.value }),
+      "Rules saved.", "Couldn't save the rules. Try again.");
+  } }, h("h3", {}, "District rules"), h("ul", { class: "list small" }, said.map(t => h("li", {}, t))),
+    h("fieldset", {}, h("legend", {}, "Walking limit by grade, in miles. Leave a grade blank if distance doesn't apply."),
+      h("div", { class: "row wrap" }, ELIG_GRADES.map(([, label], i) => h("div", { class: "stack" }, h("label", { for: inputs[i].id }, label), inputs[i])))),
+    h("label", { for: "el-hazards" }, "Hazards on the walk, one per line (for example, Route 9)"), hazards,
+    h("label", { for: "el-programs" }, "Programs at another site that come with the bus, one per line"), programs,
+    h("label", { class: "check" }, courtesy, " Allow courtesy seats (a spare seat, decided for one school year)"),
+    h("label", { for: "el-check" }, "Putting a learner on a bus without a current “eligible” decision"), check,
+    h("button", { class: "btn primary", type: "submit" }, "Save rules"));
+}
+async function eligLearner(st, rules, routes, write, revoke, refresh) {
+  const base = `/api/transport/eligibility/students/${st.id}`;
+  const [dec, addr, reqs] = await Promise.all([`${base}/decisions`, `${base}/home-address`, `${base}/requests`].map(p => safe(api.get(p)).then(r => r?.data)));
+  const close = h("button", { class: "btn small", type: "button", "aria-label": `Close ${st.name}`, onclick: () => { state.eligStudent = null; refresh(); } }, "Close");
+  const head = h("div", { class: "row wrap" }, h("h3", { id: "el-learner", class: "grow", tabindex: -1 }, `${st.name}: the bus`), close);
+  const wrap = (...kids) => h("section", { class: "stack", "aria-labelledby": "el-learner" }, head, ...kids);
+  if (!dec) return wrap(empty("Couldn't load this learner's bus details. They may be at a school you don't manage."));
+  const year = dec.schoolYear, years = [year, eligNext(year)];
+  // The learner's bus now, and the active routes at their school (GET /api/transport/routes lists each stop's riders).
+  const rides = (routes || []).flatMap(r => r.stops.filter(s => (s.riders || []).some(x => x.studentId === st.id)).map(s => ({ r, s })));
+  const open = (routes || []).filter(r => r.status === "active" && r.school_id === dec.schoolId);
+  const note = state.eligRiderNote; state.eligRiderNote = null;
+  const route = h("select", { id: "el-route" }, open.map(r => h("option", { value: r.id }, `${r.bus_label} · ${r.name}`)));
+  const stop = h("select", { id: "el-stop" });
+  const fill = () => stop.replaceChildren(...(open.find(r => r.id === route.value)?.stops || []).map(s => h("option", { value: s.id }, s.name)));
+  route.addEventListener("change", fill); fill();
+  const assign = h("form", { class: "stack", "aria-label": "Put on a bus", onsubmit: async e => {
+    e.preventDefault();
+    try {
+      const r = await api.post(`/api/transport/routes/${route.value}/riders`, { studentId: st.id, stopId: stop.value });
+      state.eligRiderNote = r?.data?.warning ? `Put on the bus, with a warning: ${st.name} has no current “eligible” decision for ${eligYear(year)}. Until one is recorded, this rider is on the “riding without current eligibility” list.` : null;
+      toast("Put on the bus.");
+    } catch (err) { state.eligRiderNote = eligError(err, "Couldn't put them on the bus. Try again."); }
+    await refresh();
+    document.getElementById("el-rider-note")?.focus();
+  } }, h("h4", {}, "Put on a bus"), h("label", { for: "el-route" }, "Route"), route, h("label", { for: "el-stop" }, "Stop"), stop,
+    h("button", { class: "btn primary", type: "submit" }, "Put on the bus"));
+  const paperAddr = eligAddressFields("el-pr", addr?.address);
+  const paperYear = eligYearSelect("el-pr-year", years);
+  const paperProgram = h("select", { id: "el-pr-program" }, h("option", { value: "" }, "No program"), rules.programs.map(p => h("option", { value: p }, p)));
+  const paperNote = h("textarea", { id: "el-pr-note", rows: 2, maxlength: 500 });
+  const homeAddr = eligAddressFields("el-addr", addr?.address);
+  const asked = [...(reqs?.secondLooks || []).map(x => ({ ...x, what: "Second look", at: x.askedAt })), ...(reqs?.requests || []).map(x => ({ ...x, what: "Request", at: x.requestedAt }))];
+  return wrap(
+    h("p", {}, dec.current ? eligWords(dec.current) : `No decision for ${eligYear(year)} yet.`),
+    h("h4", {}, "Decisions"), dec.decisions.length ? h("ul", { class: "list" }, dec.decisions.map(d => h("li", {}, h("b", {}, `${eligYear(d.schoolYear)}: `), eligWords(d),
+      h("span", { class: "small muted" }, ` · ${d.decidedBy || "EduOS"}, ${fmtDay(d.decidedAt)}`)))) : empty("No decisions yet. Record one below."),
+    h("h4", {}, "Record a decision"),
+    eligDecisionForm("el-dec", rules, years, "Record decision", body => write(() => api.post(`${base}/decisions`, body), "Decision recorded.", "Couldn't record the decision. Try again.")),
+    h("h4", {}, "Home address"), h("p", {}, addr?.address ? `${eligAddressText(addr.address)} · given ${fmtDay(addr.address.givenAt)}` : "No address on file."),
+    h("form", { class: "stack", "aria-label": "Home address", onsubmit: e => { e.preventDefault(); write(() => api.put(`${base}/home-address`, homeAddr.value()), "Address saved.", "Couldn't save the address. Try again."); } },
+      ...homeAddr.nodes, h("p", { class: "small muted" }, "Kept only to decide the bus. The family, the school's principal and vice principal, and the superintendent see it. It's never sent outside EduOS, and nothing measures from it. Saving replaces the old address."),
+      h("button", { class: "btn", type: "submit" }, "Save address")),
+    h("h4", {}, "Requests"), asked.length ? h("ul", { class: "list" }, asked.map(x => h("li", { class: "stack" },
+      h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, `${x.what} for ${eligYear(x.schoolYear)}`),
+        h("span", { class: "small muted" }, ` · ${fmtDay(x.at)}${x.enteredBySchool ? " · paper request" : ""}${x.program ? ` · program: ${x.program}` : ""}`)), eligChip(x.answer?.outcome, x.status === "received")),
+      x.status === "answered" ? h("p", { class: "small" }, `The family sees: ${x.words}`) : null, x.note ? h("p", { class: "small pre-wrap" }, `Note: ${x.note}`) : null))) : empty("No requests from the family."),
+    h("form", { class: "stack", "aria-label": "Enter a paper request", onsubmit: e => {
+      e.preventDefault();
+      write(() => api.post(`${base}/requests`, { schoolYear: paperYear.value, address: paperAddr.value(), ...(paperProgram.value ? { program: paperProgram.value } : {}), ...(paperNote.value.trim() ? { note: paperNote.value.trim() } : {}) }),
+        "Paper request entered.", "Couldn't enter the request. Try again.");
+    } }, h("h4", {}, "Enter a paper request"), h("p", { class: "small muted" }, "For a family that asked on paper. It's marked as entered by the school, and its address replaces the one on file."),
+      h("label", { for: paperYear.id }, "School year"), paperYear, ...paperAddr.nodes, h("label", { for: paperProgram.id }, "Program at another site"), paperProgram,
+      h("label", { for: paperNote.id }, "Note (optional)"), paperNote, h("button", { class: "btn", type: "submit" }, "Enter paper request")),
+    h("h4", {}, "Bus"), h("p", { id: "el-rider-note", class: note ? "notice" : "small muted", role: "status", tabindex: -1 }, note || "A decision never puts a learner on a bus or takes one off. Do it here."),
+    rides.length ? h("ul", { class: "list" }, rides.map(({ r, s }) => h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${r.bus_label} · ${r.name} · stop ${s.name}`),
+      h("button", { class: "btn small danger", type: "button", "aria-label": `Take off the bus: ${st.name}, ${r.bus_label} · ${r.name}`, onclick: () => revoke(r.id, st.id, st.name, `${r.bus_label} · ${r.name}`) }, "Take off the bus")))) : h("p", { class: "small" }, "Not on a bus."),
+    !routes ? empty("Couldn't load the routes. Try again.") : open.length ? assign : empty("No running routes at this learner's school. Add one under Routes and stops."));
+}
+async function busEligibilityPanel() {
+  const supt = state.me.role === "superintendent";
+  const refresh = () => go("transport", { push: false });
+  const card = (...kids) => h("section", { class: "card stack", "aria-label": "Transport eligibility" }, h("h2", {}, "Transport eligibility"), ...kids);
+  const rules = (await safe(api.get("/api/transport/eligibility/rules")))?.data;
+  if (!rules) return card(empty("Couldn't load bus eligibility. Try again."));
+  const get = p => safe(api.get(p)).then(r => r?.data);
+  const [waiting, unmatched, looks, routes, schoolList] = await Promise.all([get("/api/transport/eligibility/requests"), get("/api/transport/eligibility/riders-without-current"),
+    supt ? get("/api/transport/eligibility/second-looks") : null, get("/api/transport/routes"),
+    supt && state.eligSchool ? get(`/api/transport/eligibility/riders-without-current?schoolId=${state.eligSchool}`) : null]);
+  const schoolName = new Map((unmatched?.counts || []).map(c => [c.schoolId, c.schoolName]));
+  const write = async (call, done, fallback) => {
+    try { await call(); toast(done); await refresh(); return true; }
+    catch (e) { toast(eligError(e, fallback)); return false; }
+  };
+  const revoke = async (routeId, studentId, name, routeName) => {
+    if (!(await ask({ title: `Take ${name} off ${routeName}?`, text: `${name} comes off this bus's rider list now. Their bus decisions stay.`, confirm: "Take off the bus", danger: true }))) return;
+    write(() => api.del(`/api/transport/routes/${routeId}/riders/${studentId}`), "Taken off the bus.", "Couldn't take them off the bus. Try again.");
+  };
+  const openLearner = async (id, name) => { state.eligStudent = { id, name }; state.eligRiderNote = null; await refresh(); document.getElementById("el-learner")?.focus(); };
+  const openBtn = (id, name) => h("button", { class: "btn small", type: "button", "aria-label": `Open ${name}`, onclick: () => openLearner(id, name) }, "Open");
+  const meta = (...parts) => h("span", { class: "small muted" }, ` · ${parts.filter(Boolean).join(" · ")}`);
+  const grade = g => g ? `Grade ${g}` : null;
+
+  const requests = waiting ? (waiting.requests.length ? h("ul", { class: "list" }, waiting.requests.map(r => h("li", { class: "stack" },
+    h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, r.name), meta(grade(r.grade), supt ? schoolName.get(r.schoolId) : null, `for ${eligYear(r.schoolYear)}`,
+      r.program ? `program: ${r.program}` : null, r.enteredBySchool ? "paper request" : "from the family", fmtDay(r.requestedAt))),
+      h("button", { class: "btn small primary", type: "button", "aria-label": `Answer ${r.name}'s request`, onclick: () => openLearner(r.studentId, r.name) }, "Answer")),
+    r.note ? h("p", { class: "small pre-wrap" }, `Note: ${r.note}`) : null)))
+    : empty("No requests waiting. A family's request stays here until a decision is recorded for that school year.")) : empty("Couldn't load the requests. Try again.");
+
+  const secondLooks = !supt ? null : looks ? (looks.secondLooks.length ? h("ul", { class: "list" }, looks.secondLooks.map(x => h("li", { class: "stack" },
+    h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, x.name), meta(grade(x.grade), x.schoolName, `“not eligible” for ${eligYear(x.schoolYear)}`,
+      x.distanceMiles != null ? `walk measured at ${eligMiles(x.distanceMiles)}` : null, `asked ${fmtDay(x.askedAt)}`)),
+      h("button", { class: "btn small primary", type: "button", "aria-label": `Decide ${x.name}'s second look`, "aria-pressed": String(state.eligLook === x.id),
+        onclick: () => { state.eligLook = state.eligLook === x.id ? null : x.id; refresh(); } }, "Decide")),
+    h("p", { class: "small pre-wrap" }, `The family's note: ${x.note}`),
+    state.eligLook === x.id ? eligDecisionForm(`el-sl-${x.id}`, rules, [x.schoolYear], "Decide", body => write(() => api.post(`/api/transport/eligibility/second-looks/${x.id}/answer`, body)
+      .then(() => { state.eligLook = null; }), "Decided. Your answer stands, and the family sees it.", "Couldn't save the decision. Try again.")) : null)))
+    : empty("No second looks waiting.")) : empty("Couldn't load the second looks. Try again.");
+
+  const riderRows = list => list.length ? h("ul", { class: "list" }, list.map(r => h("li", { class: "row wrap" },
+    h("span", { class: "grow" }, h("b", {}, r.name), meta(grade(r.grade), r.routeName, `${r.status === "not_eligible" ? "not eligible" : "no decision"} for ${eligYear(r.schoolYear)}`)),
+    h("div", { class: "btns wrap" }, openBtn(r.studentId, r.name),
+      h("button", { class: "btn small danger", type: "button", "aria-label": `Take off the bus: ${r.name}, ${r.routeName}`, onclick: () => revoke(r.routeId, r.studentId, r.name, r.routeName) }, "Take off the bus")))))
+    : empty("Every rider has a current “eligible” decision.");
+  const unmatchedList = !unmatched ? empty("Couldn't load the list. Try again.") : !supt ? riderRows(unmatched.riders) : [
+    h("ul", { class: "list" }, unmatched.counts.map(c => h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${c.schoolName}: ${c.riders} rider${c.riders === 1 ? "" : "s"}`),
+      c.riders ? h("button", { class: "btn small", type: "button", "aria-label": `Show riders at ${c.schoolName}`, "aria-pressed": String(state.eligSchool === c.schoolId),
+        onclick: () => { state.eligSchool = state.eligSchool === c.schoolId ? null : c.schoolId; refresh(); } }, "Show") : null))),
+    state.eligSchool ? (schoolList ? [h("h4", {}, schoolName.get(state.eligSchool) || "School"), riderRows(schoolList.riders)] : empty("Couldn't load that school's list. Try again.")) : null];
+
+  const find = h("input", { id: "el-find", maxlength: 100, autocomplete: "off" }), found = h("div", { "aria-live": "polite" });
+  const search = h("form", { class: "row wrap", "aria-label": "Find a learner", onsubmit: async e => {
+    e.preventDefault();
+    if (!find.value.trim()) return;
+    const list = (await safe(api.get(`/api/students?q=${encodeURIComponent(find.value.trim())}&limit=20`)))?.data;
+    found.replaceChildren(!list ? empty("Couldn't search. Try again.") : list.length ? h("ul", { class: "list" }, list.map(s => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, s.display_name, meta(grade(s.grade_level), supt ? s.school_name : null)), openBtn(s.id, s.display_name)))) : empty("No learner matches."));
+  } }, h("div", { class: "grow" }, h("label", { for: "el-find" }, "Learner's name or student number"), find), h("button", { class: "btn", type: "submit" }, "Find"));
+
+  return card(h("p", { class: "small muted" }, "Who rides the bus and why, one school year at a time. A decision never puts a learner on a bus or takes one off: do that by hand."),
+    eligRules(rules, supt, write),
+    h("h3", {}, "Requests waiting"), requests,
+    supt ? [h("h3", {}, "Second looks waiting"), secondLooks] : null,
+    h("h3", {}, "Riding without current eligibility"), h("p", { class: "small muted" }, "Riders with no decision for this school year, or a “not eligible” one. They stay on the bus until you act."), unmatchedList,
+    h("h3", {}, "Find a learner"), search, found,
+    state.eligStudent ? await eligLearner(state.eligStudent, rules, routes, write, revoke, refresh) : null);
+}
+// The family's side: per child, ask for the bus, see Received and then the answer in plain words, and ask one second look.
+async function familyBusCard(kid) {
+  const base = `/api/transport/eligibility/students/${kid.id}`;
+  const [r, a] = await Promise.all([safe(api.get(`${base}/requests`)), safe(api.get(`${base}/home-address`))]);
+  if (!r?.data) return null; // no district bus here, or not for this account to ask (the API answers 404)
+  const refresh = () => go("arrival", { push: false });
+  const { requests, secondLooks } = r.data, name = kid.display_name, p = `fb-${kid.id}`;
+  const now = schoolYearOf(localDay()), years = [now, eligNext(now)].filter(y => !requests.some(x => x.schoolYear === y && x.status === "received"));
+  const item = (x, what, at) => h("li", { class: "stack" },
+    h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, `${what} for ${eligYear(x.schoolYear)}`), h("span", { class: "small muted" }, ` · ${fmtDay(at)}${x.enteredBySchool ? " · entered by the school" : ""}`)),
+      eligChip(x.answer?.outcome, x.status === "received")),
+    x.status === "answered" ? h("p", {}, x.words) : h("p", { class: "small" }, "Received. The school will answer here."),
+    x.answer?.distanceMiles != null ? h("p", { class: "small muted" }, `The school measured the walk at ${eligMiles(x.answer.distanceMiles)}.`) : null,
+    x.program ? h("p", { class: "small" }, `Program: ${x.program}`) : null, x.note ? h("p", { class: "small pre-wrap" }, `Your note: ${x.note}`) : null,
+    x.secondLookAllowed ? h("div", {}, h("button", { class: "btn small", type: "button", "aria-label": `Ask for a second look for ${name}`, onclick: e => reasonForm(e.currentTarget.parentNode,
+      "Why should the district look again?", async text => {
+        try { await api.post(`${base}/decisions/${x.answer.decisionId}/second-look`, { note: text }); toast("Received."); await refresh(); }
+        catch (err) { toast(eligError(err, "Couldn't send it. Try again.")); }
+      }, 500) }, "Ask for a second look")) : null);
+  let form = null;
+  if (years.length) {
+    const year = eligYearSelect(`${p}-year`, years), addr = eligAddressFields(p, a?.data?.address, true);
+    const program = h("input", { id: `${p}-program`, maxlength: 80, "aria-describedby": `${p}-program-hint` });
+    const note = h("textarea", { id: `${p}-note`, rows: 3, maxlength: 500 });
+    form = h("form", { class: "stack", "aria-label": `Ask for the bus for ${name}`, onsubmit: async e => {
+      e.preventDefault();
+      try {
+        await api.post(`${base}/requests`, { schoolYear: year.value, address: addr.value(), ...(program.value.trim() ? { program: program.value.trim() } : {}), ...(note.value.trim() ? { note: note.value.trim() } : {}) });
+        toast("Received."); await refresh();
+      } catch (err) { toast(eligError(err, "Couldn't send the request. Try again.")); }
+    } }, h("h4", {}, "Ask for the bus"), h("label", { for: year.id }, "School year"), year, ...addr.nodes,
+      h("label", { for: program.id }, "Program at another site (optional)"), program,
+      h("p", { id: `${p}-program-hint`, class: "small muted" }, "Only if your child attends a district program at another school, like a career center. Use the name the school gives it."),
+      h("label", { for: note.id }, "Note for the school (optional)"), note,
+      h("p", { class: "small muted" }, "The address is used only to decide the bus. Your school's principal and vice principal and the superintendent see it. It's never sent outside EduOS, and EduOS never uses your location."),
+      h("button", { class: "btn primary", type: "submit", "aria-label": `Ask for the bus for ${name}` }, "Ask for the bus"));
+  }
+  return h("section", { class: "card stack", "aria-label": `Bus for ${name}` }, h("h3", {}, `Bus for ${name}`),
+    requests.length || secondLooks.length ? h("ul", { class: "list" }, secondLooks.map(x => item(x, "Second look", x.askedAt)), requests.map(x => item(x, "Request", x.requestedAt)))
+      : h("p", { class: "small muted" }, "No bus request yet."), form);
+}
 VIEWS.transport = async () => {
   const routes = (await api.get("/api/transport/today")).data.routes || [];
   return [h("h2", {}, "Transport status"),
@@ -5943,6 +6238,7 @@ VIEWS.transport = async () => {
       h("div", { class: "counter" }, stat(r.counts.onBoard, "on board"), stat(r.counts.expected, "expected"), stat(r.counts.alighted, "dropped off"), stat(r.counts.notRiding, "not riding")),
       h("p", { class: "small muted" }, `${r.stops.length} stops${r.run ? ` · started ${fmtTime(r.run.started_at)}` : ""}`))) : h("section", { class: "card" }, empty("No routes set up.")),
     ["principal", "superintendent"].includes(state.me.role) ? await routeStopsPanel() : null,
+    ["principal", "superintendent"].includes(state.me.role) ? await busEligibilityPanel() : null,
     ["principal", "superintendent"].includes(state.me.role) ? await driverPanels(new Map(routes.map(r => [r.school_id, r.school_name]))) : null,
     ["principal", "superintendent"].includes(state.me.role) ? await crewPanel() : null,
     ["principal", "superintendent"].includes(state.me.role) ? await incidentPanel(null, () => go("transport", { push: false })) : null,

@@ -166,6 +166,10 @@ let lrn13 = false, ceSent = [];
 let ops07 = false, purchaseSent = [];
 // TRN-01: when set, the school has an active route with three stops (one has a rider) and a retired route.
 let trn01 = false, routeEditSent = [];
+// TRN-06 slice 4: when set, the district warns (trn06Check "warn") or refuses ("require") a rider without a current decision; Alice A (st1)
+// has a waiting request and no decision, Bob B (st2) rides North with a "not eligible" one and a second look. trn06Trail lists each eligibility read.
+let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
+const TRN06_YEAR = (() => { const d = new Date(), y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${y + 1}`; })();
 // LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
 let lrn08 = false, pmSent = [];
 // LRN-10: when set, the district has a published and a draft program of study; the published one has an active concentrator and a withdrawn participant.
@@ -321,6 +325,32 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       case "/api/purchasing/vendors": return { data: [{ id: "v1", name: "Maple Supplies", status: "active" }, { id: "v2", name: "Old Vendor", status: "suspended" }] };
     }
   }
+  if (trn06) {
+    const manager = ["principal", "superintendent"].includes(role), family = role === "parent";
+    const received = { id: "rq1", schoolYear: TRN06_YEAR, program: null, note: "Our walk crosses the quarry road.", enteredBySchool: false, requestedAt: now, status: "received", words: "Received", answer: null, secondLookAllowed: false };
+    const no = { decisionId: "d9", outcome: "not_eligible", basis: null, name: null, distanceMiles: 0.4, decidedAt: now, words: "Not eligible for the bus." };
+    switch (pathname) {
+      case "/api/transport/eligibility/rules": return manager ? { data: { distanceLimits: { K: 1.5, 1: 1.5, 2: 1.5, 3: 1.5, 4: 1.5, 5: 1.5 }, hazards: ["Route 9"], programs: ["Career Center"],
+        courtesyAllowed: false, riderCheck: "warn", updatedAt: now } } : null;
+      case "/api/transport/eligibility/requests": return manager ? { data: { schoolId: role === "principal" ? "s1" : null, requests: [{ id: "rq1", studentId: "st1", name: "Alice A", grade: "3",
+        schoolId: "s1", schoolYear: TRN06_YEAR, program: null, note: "Our walk crosses the quarry road.", enteredBySchool: false, requestedAt: now, status: "received" }] } } : null;
+      case "/api/transport/eligibility/second-looks": return role === "superintendent" ? { data: { secondLooks: [{ id: "sl1", studentId: "st2", name: "Bob B", grade: "4", schoolId: "s1",
+        schoolName: "Maple", decisionId: "d2", schoolYear: TRN06_YEAR, distanceMiles: 0.4, note: "The road has no sidewalk.", askedAt: now }] } } : null;
+      case "/api/transport/eligibility/students/st1/decisions": return manager ? { data: { studentId: "st1", schoolId: "s1", schoolYear: TRN06_YEAR, current: null, eligibleNow: false, decisions: [] } } : null;
+      case "/api/transport/eligibility/students/st1/home-address": return manager ? { data: { studentId: "st1", address: { street: "12 Elm Street", unit: null, city: "Hilltop", postalCode: "05001", givenAt: now } } } : null;
+      case "/api/transport/eligibility/students/st1/requests": return manager ? { data: { studentId: "st1", requests: [received], secondLooks: [] } } : null;
+      // The guardian's own child: next year's request waits; this year's is answered "not eligible" and may have one second look.
+      // Ben A (c2) gets 404, as for a guardian under a custody restriction.
+      case "/api/transport/eligibility/students/c1/requests": return family ? { data: { studentId: "c1", requests: [{ ...received, id: "rq8", schoolYear: `${Number(TRN06_YEAR.slice(0, 4)) + 1}-${Number(TRN06_YEAR.slice(0, 4)) + 2}`, note: null },
+        { ...received, id: "rq9", note: null, status: "answered", words: no.words, answer: no, secondLookAllowed: true }], secondLooks: [] } } : null;
+      case "/api/transport/eligibility/students/c1/home-address": return family ? { data: { studentId: "c1", address: { street: "12 Elm Street", unit: "Apt 4", city: "Hilltop", postalCode: "05001", givenAt: now } } } : null;
+      case "/api/transport/routes": return manager ? { data: [{ id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", driver_user_id: null, driver_name: null, status: "active", stops: [
+        { id: "sp1", seq: 1, name: "Oak St", time: "07:10", is_school: false, riders: [{ studentId: "st2", name: "Bob B", grade: "4", status: "expected", at: null }] },
+        { id: "sp2", seq: 2, name: "Elm Ave", time: null, is_school: false, riders: [] }] }] } : null;
+    }
+  }
+  // A real server answers 404 for a bus eligibility path it has no answer for (not this account's, or TRN-06 not deployed), never an empty list.
+  if (pathname.startsWith("/api/transport/eligibility/")) return null;
   if (trn01) switch (pathname) {
     case "/api/substitute-coverage/shifts": return { data: ["s1", "s2"].map(schoolId => ({
       id: "shift-" + schoolId, schoolId, roleNeeded: "bus_driver", status: "assigned", shiftDate: "2026-12-22", shiftWindow: "full_day", substituteUserId: "u-driver"
@@ -1408,6 +1438,25 @@ function startServer() {
           const refused = pathname.endsWith("/purchase-order");
           res.writeHead(refused ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "purchase_order_requires_budget_line" } : { data: { id: "pr9" } })); });
+      }
+      // TRN-06 slice 4: who asked for bus eligibility, and one school's list or the superintendent's counts (?schoolId= decides).
+      if (trn06 && pathname.startsWith("/api/transport/eligibility/") && req.method === "GET") {
+        trn06Trail.push(`${state.role} ${pathname.split("/").pop()}${searchParams.toString() ? `?${searchParams}` : ""}`);
+        if (pathname === "/api/transport/eligibility/riders-without-current") {
+          const manager = ["principal", "vice_principal", "superintendent"].includes(state.role);
+          const data = state.role === "superintendent" && !searchParams.get("schoolId") ? { counts: [{ schoolId: "s1", schoolName: "Maple", riders: 1 }, { schoolId: "s2", schoolName: "Oak Middle", riders: 0 }] }
+            : { schoolId: "s1", riders: [{ studentId: "st2", name: "Bob B", grade: "4", routeId: "rt1", routeName: "North", schoolYear: TRN06_YEAR, status: "not_eligible" }] };
+          res.writeHead(manager ? 200 : 404, { "content-type": "application/json", "cache-control": "no-store" });
+          return res.end(JSON.stringify(manager ? { data } : { error: "not_found" }));
+        }
+      }
+      if (trn06 && (pathname.startsWith("/api/transport/eligibility/") || /^\/api\/transport\/routes\/rt1\/riders(\/st2)?$/.test(pathname)) && ["POST", "PUT", "DELETE"].includes(req.method)) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { trn06Sent.push({ role: state.role, method: req.method, path: pathname, ...JSON.parse(raw || "{}") });
+          // Putting a learner with no current decision on a bus: "warn" answers with the warning, "require" refuses (TRN-06 slice 1).
+          const rider = pathname.endsWith("/riders"), refused = rider && trn06Check === "require";
+          res.writeHead(refused ? 409 : req.method === "POST" ? 201 : 200, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify(refused ? { error: "eligibility_required" } : { data: rider ? { id: "ra1", warning: "no_current_eligibility" } : { id: "x16" } })); });
       }
       if (trn01 && (pathname.startsWith("/api/transport/routes") || pathname.startsWith("/api/transport/substitute-handoffs/")) && ["POST", "PATCH", "PUT"].includes(req.method)) {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -4577,6 +4626,144 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`sro bus status: ${page.errors[0].split("\n")[0]}`);
       if (routeEditSent.length !== 11) failures.push(`routes and stops: ${routeEditSent.length} writes, expected 11`);
     } finally { page?.close(); trn01 = false; }
+  }
+  // TRN-06 slice 4: a principal answers a family's request (three decisions, the address, a paper request), puts the learner
+  // on a bus (the district's "warn" answer, then "require"'s refusal) and takes a rider without a current decision off; the
+  // superintendent edits the district rules, opens one school's list and decides a second look; a guardian reads the answer in
+  // plain words, asks one second look and asks for the bus for the year without an open request, and sees nothing for the child
+  // the API refuses. A crew member on bus status sees no card and asks for nothing. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && trn06Sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const year = TRN06_YEAR, next = `${Number(year.slice(0, 4)) + 1}-${Number(year.slice(0, 4)) + 2}`, short = y => `${y.slice(0, 5)}${y.slice(7)}`;
+    let card = `document.querySelector('main section[aria-label="Transport eligibility"]')`;
+    // Mark the card, act, wait for the write, then for the card the refresh draws.
+    const act = async (js, n) => {
+      await page.eval(`${card}.dataset.stale = "1"`);
+      await page.eval(js);
+      await sentCount(n);
+      return waitFor(`!!${card} && !${card}.dataset.stale`);
+    };
+    const set = pairs => `for (const [id, v] of ${jsLiteral(pairs)}) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("change")); }`;
+    const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+    const click = label => `document.querySelector(${jsLiteral(`button[aria-label="${label}"]`)}).click()`;
+    const expectSent = (i, want, what) => { const { role: _r, ...got } = trn06Sent[i] || {}; if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`TRN-06 ${what}: ${JSON.stringify(trn06Sent[i])}`); };
+    const has = async (words, who) => { const t = await page.eval(`${card}?.innerText || ""`); for (const w of words) if (!t.includes(w)) failures.push(`${who}: "${w}" is missing`); return t; };
+    const home = { street: "12 Elm Street", city: "Hilltop", postalCode: "05001" };
+    trn06 = true; trn06Sent = []; trn06Trail = []; trn06Check = "warn";
+    try {
+      state.role = "principal"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/transport` });
+      await page.mainText();
+      if (!(await waitFor(`!!document.querySelector('button[aria-label="Answer Alice A\\'s request"]')`))) failures.push("principal: no Transport eligibility card with a waiting request");
+      else {
+        const t = await has(["Walking limits by grade: K to 5: 1.5 miles.", "Hazards on the walk: Route 9.", "Courtesy seats aren't allowed.", "Only the superintendent changes these.",
+          `for ${short(year)}`, "from the family", "Note: Our walk crosses the quarry road.", `North · not eligible for ${short(year)}`], "principal eligibility card");
+        if (/Second looks waiting|Save rules/.test(t) || (await page.eval(`!!document.getElementById("el-lim-K")`))) failures.push("principal: sees the superintendent's rules form or second looks");
+        await axeScan(page, "principal: transport eligibility", a11y);
+
+        await page.eval(click("Answer Alice A's request"));
+        if (!(await waitFor(`document.activeElement?.id === "el-learner"`))) failures.push("principal: the learner didn't open with focus on its heading");
+        else {
+          await has([`No decision for ${short(year)} yet.`, "12 Elm Street, Hilltop, 05001", "Received", "Not on a bus.", "doesn't measure, map or look up addresses"], "principal learner");
+          if (await page.eval(`!document.getElementById("el-dec-name").closest("label").hidden`)) failures.push("principal: a hazard or program list shows for “Lives too far to walk”");
+          await axeScan(page, "principal: a learner's bus", a11y);
+          const base = "/api/transport/eligibility/students/st1";
+          await act(`${set([["el-dec-miles", "2.1"]])} ${submit("el-dec-miles")}`, 1);
+          expectSent(0, { method: "POST", path: `${base}/decisions`, schoolYear: year, outcome: "eligible", basis: "distance", distanceMiles: 2.1 }, "distance decision");
+          await act(`${set([["el-dec-year", next], ["el-dec-basis", "hazard"]])} if (document.getElementById("el-dec-name").value !== "Route 9") throw Error("no hazard list"); ${submit("el-dec-miles")}`, 2);
+          expectSent(1, { method: "POST", path: `${base}/decisions`, schoolYear: next, outcome: "eligible", basis: "hazard", name: "Route 9" }, "hazard decision");
+          await act(`${set([["el-dec-outcome", "not_eligible"], ["el-dec-miles", "0.4"]])} if (!document.getElementById("el-dec-basis").closest("label").hidden) throw Error("why shows"); ${submit("el-dec-miles")}`, 3);
+          expectSent(2, { method: "POST", path: `${base}/decisions`, schoolYear: year, outcome: "not_eligible", distanceMiles: 0.4 }, "not eligible decision");
+          await act(`${set([["el-addr-street", " 14 Elm Street "]])} ${submit("el-addr-street")}`, 4);
+          expectSent(3, { method: "PUT", path: `${base}/home-address`, ...home, street: "14 Elm Street" }, "home address");
+          await act(`${set([["el-pr-program", "Career Center"], ["el-pr-note", "Asked at the front desk."]])} ${submit("el-pr-note")}`, 5);
+          expectSent(4, { method: "POST", path: `${base}/requests`, schoolYear: year, address: home, program: "Career Center", note: "Asked at the front desk." }, "paper request");
+          await act(`${set([["el-route", "rt1"], ["el-stop", "sp1"]])} ${submit("el-stop")}`, 6);
+          expectSent(5, { method: "POST", path: "/api/transport/routes/rt1/riders", studentId: "st1", stopId: "sp1" }, "put on the bus");
+          if (!(await waitFor(`(document.getElementById("el-rider-note")?.innerText || "").startsWith("Put on the bus, with a warning: Alice A has no current “eligible” decision for ${short(year)}")`)))
+            failures.push("principal: the district's warning isn't shown after putting a learner on the bus");
+          await axeScan(page, "principal: rider warning", a11y);
+          trn06Check = "require";
+          await act(submit("el-stop"), 7);
+          if (!(await waitFor(`(document.getElementById("el-rider-note")?.innerText || "").startsWith("Not put on the bus: the district needs a current “eligible” decision first.")`)))
+            failures.push("principal: the district's refusal isn't shown in plain words");
+          trn06Check = "warn";
+          await page.eval(click("Take off the bus: Bob B, North"));
+          if (!(await waitFor(`!!document.querySelector("dialog[open]")`))) failures.push("principal: no dialog before taking a rider off the bus");
+          else {
+            await axeScan(page, "principal: take off the bus dialog", a11y);
+            await act(`document.querySelector("dialog[open] button[type=submit]").click()`, 8);
+            expectSent(7, { method: "DELETE", path: "/api/transport/routes/rt1/riders/st2" }, "take off the bus");
+          }
+        }
+      }
+      if (page.errors.length) failures.push(`principal transport eligibility: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/transport` });
+      await page.mainText();
+      if (!(await waitFor(`document.getElementById("el-lim-K")?.value === "1.5"`))) failures.push("superintendent: no district rules form");
+      else {
+        await has(["Second looks waiting", "Bob B", `“not eligible” for ${short(year)}`, "walk measured at 0.4 miles", "The family's note: The road has no sidewalk.", "Maple: 1 rider", "Oak Middle: 0 riders"], "superintendent eligibility card");
+        if (await page.eval(`!!document.querySelector('button[aria-label="Show riders at Oak Middle"]')`)) failures.push("superintendent: a school with no riders offers a list");
+        await axeScan(page, "superintendent: transport eligibility", a11y);
+        await act(`${set([["el-lim-6", "2"], ["el-hazards", "Route 9\n Mill Creek \n"], ["el-check", "require"]])} document.getElementById("el-courtesy").checked = true; ${submit("el-check")}`, 9);
+        expectSent(8, { method: "PUT", path: "/api/transport/eligibility/rules", distanceLimits: { K: 1.5, 1: 1.5, 2: 1.5, 3: 1.5, 4: 1.5, 5: 1.5, 6: 2 },
+          hazards: ["Route 9", "Mill Creek"], programs: ["Career Center"], courtesyAllowed: true, riderCheck: "require" }, "save rules");
+        await act(click("Show riders at Maple"), 9);
+        if (!(await waitFor(`!!document.querySelector('button[aria-label="Take off the bus: Bob B, North"]')`)) || !trn06Trail.includes("superintendent riders-without-current?schoolId=s1"))
+          failures.push(`superintendent: one school's list didn't open (${trn06Trail.join(", ")})`);
+        await act(click("Decide Bob B's second look"), 9);
+        if (!(await waitFor(`!!document.getElementById("el-sl-sl1-outcome")`))) failures.push("superintendent: the second look's decision form didn't open");
+        else {
+          await has([`School year ${short(year)}`], "superintendent second look");
+          if (await page.eval(`!!document.getElementById("el-sl-sl1-year")`)) failures.push("superintendent: a second look's school year can be changed");
+          await axeScan(page, "superintendent: decide a second look", a11y);
+          await act(`${set([["el-sl-sl1-basis", "hazard"]])} ${submit("el-sl-sl1-miles")}`, 10);
+          expectSent(9, { method: "POST", path: "/api/transport/eligibility/second-looks/sl1/answer", schoolYear: year, outcome: "eligible", basis: "hazard", name: "Route 9" }, "decide second look");
+        }
+      }
+      if (page.errors.length) failures.push(`superintendent transport eligibility: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      state.role = "parent"; page = await Page.open(chrome.port);
+      card = `document.querySelector('main section[aria-label="Bus for Alice A"]')`;
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/arrival` });
+      await page.mainText();
+      if (!(await waitFor(`!!${card}`))) failures.push("guardian: no bus card for Alice A");
+      else {
+        await has([`Request for ${short(next)}`, "Received", `Request for ${short(year)}`, "Not eligible for the bus.", "The school measured the walk at 0.4 miles.", "Ask for the bus",
+          "EduOS never uses your location"], "guardian bus card");
+        if (await page.eval(`!!document.querySelector('main section[aria-label="Bus for Ben A"]')`)) failures.push("guardian: a card for the child the API refused");
+        if (await page.eval(`[...document.getElementById("fb-c1-year").options].map(o => o.value).join() !== ${jsLiteral(year)}`)) failures.push("guardian: can ask again for the year with an open request");
+        if (await page.eval(`document.getElementById("fb-c1-street").autocomplete !== "address-line1"`)) failures.push("guardian: the address fields don't offer the family's own address");
+        await axeScan(page, "guardian: bus card", a11y);
+        await page.eval(click("Ask for a second look for Alice A"));
+        await act(confirmJs("Why should the district look again?", "The road has no sidewalk."), 11);
+        expectSent(10, { method: "POST", path: "/api/transport/eligibility/students/c1/decisions/d9/second-look", note: "The road has no sidewalk." }, "second look");
+        await act(`${set([["fb-c1-note", " Our walk crosses the quarry road. "]])} ${submit("fb-c1-note")}`, 12);
+        expectSent(11, { method: "POST", path: "/api/transport/eligibility/students/c1/requests", schoolYear: year, address: { street: "12 Elm Street", unit: "Apt 4", city: "Hilltop", postalCode: "05001" },
+          note: "Our walk crosses the quarry road." }, "ask for the bus");
+      }
+      if (page.errors.length) failures.push(`guardian bus card: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a named crew member opens bus status: no card, and no eligibility read at all.
+      state.role = "sro"; page = await Page.open(chrome.port); trn06Trail = [];
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/crew` });
+      await page.mainText();
+      if (!(await waitFor(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Open bus status")`))) failures.push("sro: no Open bus status");
+      else {
+        await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent === "Open bus status").click()`);
+        if (!(await waitFor(`document.querySelector("main h2")?.textContent === "Transport status"`))) failures.push("sro: bus status didn't open");
+        else if (await page.eval(`!!document.querySelector('main section[aria-label="Transport eligibility"]')`) || trn06Trail.length) failures.push(`sro: sees bus eligibility (${trn06Trail.join(", ")})`);
+      }
+      if (page.errors.length) failures.push(`sro bus status: ${page.errors[0].split("\n")[0]}`);
+      if (trn06Sent.length !== 12) failures.push(`transport eligibility: ${trn06Sent.length} writes, expected 12`);
+    } finally { page?.close(); trn06 = false; trn06Check = "warn"; }
   }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
