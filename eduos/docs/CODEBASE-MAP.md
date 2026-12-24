@@ -282,6 +282,11 @@ installs on a phone from `/app/`.
   messages.
 - **Styles:** `app.css` plus the design tokens in `eduos-tokens.css` and `eduos-visual-system.css`, following
   `DESIGN.md`.
+- **Notification settings (NTF-01):** on `VIEWS.me` (Account), `notificationsCard` turns a person's own email and
+  text messages on or off (`/api/me/notification-preferences`; texts need a phone verified by a texted code,
+  `/api/me/phone-verification/start` and `/check`), shows the roles that get assigned school operations work their
+  four in-app reminder switches, and shows parents the bus arrival notice switch. Homeschool and private-school
+  sessions don't show it.
 - **Course groups and versions (LRN-06 slice 2):** on `VIEWS.course`, `courseGroupsCard` lets the course's teacher make,
   rename and archive groups and place enrolled learners by hand (principals and co-teachers read them), and
   `newAssignmentCard` makes classwork or a quiz through `POST /api/learning/assignments`; a draft gets a Publish
