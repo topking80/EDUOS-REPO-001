@@ -242,9 +242,7 @@ export function registerTransportRoutes(app) {
         if (a.role === "driver") allowed = run.driver_user_id === a.userId && run.school_id === a.schoolId;
         else if (["principal", "vice_principal"].includes(a.role)) allowed = run.school_id === a.schoolId;
         else if (a.role === "superintendent") allowed = true;
-        else if (a.role === "parent") allowed = Boolean(await one(client, `SELECT 1 FROM student_user_links l
-          JOIN transport_rider_assignments a ON a.student_id=l.student_id AND a.route_id=$2 AND a.revoked_at IS NULL
-          WHERE l.user_id=$1 AND l.status='active' AND l.relationship IN ('parent','guardian')`, [a.userId, run.route_id]));
+        // TRN-GPS (owner, 24 December 2026): no family reads a bus's position; they get only the preset arrival notices.
         if (!allowed) throw new HttpError(403, "bus_location_denied");
         let position = null;
         if (run.status === "in_progress" && run.today)
