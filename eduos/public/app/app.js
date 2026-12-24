@@ -13344,7 +13344,7 @@ VIEWS.supportqueue = async () => {
 
 // HD-01: only the synthetic /api/me fixture supplies this catalog version.
 const accessibilityGuide = {
-  id: "accessibility", version: 1,
+  id: "accessibility", version: 1, title: "Find accessibility settings",
   steps: [
     { id: "open-help", target: "help", text: "Open Help in Account." },
     { id: "open-display", target: "display", text: "Choose Display to find text size, contrast and motion settings." }
@@ -13374,25 +13374,57 @@ function guidePanel(allowed) {
   } }, "Display");
   const start = h("button", { class: "btn", type: "button", onclick: () => {
     if (!start.isConnected) return;
-    if (!allowed()) return state.discardGuide?.();
-    settings.hidden = true;
-    display.setAttribute("aria-expanded", "false");
-    menu.hidden = true;
-    help.setAttribute("aria-expanded", "false");
-    guideId = "accessibility";
-    show("open-help");
-  } }, "Find accessibility settings");
+    openPreview();
+  } }, accessibilityGuide.title);
+  const preview = h("div", { class: "stack", hidden: true, tabindex: "-1", role: "group", "aria-label": "Preview steps" });
   const menu = h("div", { hidden: true }, display,
-    h("details", {}, h("summary", { class: "btn" }, "Show me how"), start), settings);
+    h("details", {}, h("summary", { class: "btn" }, "Show me how"), start), preview, settings);
   const help = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => {
     menu.hidden = !menu.hidden;
     help.setAttribute("aria-expanded", String(!menu.hidden));
+    if (menu.hidden) closePreview();
     if (!menu.hidden && stepId === "open-help") show("open-display");
     else if (menu.hidden && stepId === "open-display") show("open-help");
   } }, "Help");
+  help.label = "Help";
+  display.label = "Display";
   const targets = new Map([["help", help], ["display", display]]);
   const panel = h("section", { class: "card", "aria-label": "Help", tabindex: "-1" }, status, help, menu);
   const escape = e => { if (e.key === "Escape") stop(); };
+  const previewEscape = e => { if (e.key === "Escape") cancelPreview(); };
+  function closePreview() {
+    preview.hidden = true;
+    preview.replaceChildren();
+    document.removeEventListener("keydown", previewEscape);
+  }
+  function cancelPreview() {
+    closePreview();
+    start.focus();
+  }
+  // The person reads the registered steps first; nothing is highlighted, moved or changed until Start.
+  function openPreview() {
+    const { id, version, title, steps } = accessibilityGuide;
+    if (!allowed() || id !== "accessibility" || !steps.every(step => targets.has(step.target))) return state.discardGuide?.();
+    clear();
+    guideId = stepId = null;
+    preview.replaceChildren(h("h4", {}, "Preview steps"), h("p", { class: "small muted" }, `${title} · guide version ${version}`),
+      h("ol", {}, steps.map(step => h("li", { text: `${step.text} (Button: ${targets.get(step.target).label})` }))),
+      h("p", { class: "small" }, "This guide only points the way. It doesn't press anything, change a setting or leave this screen."),
+      h("div", { class: "row wrap" }, h("button", { class: "btn primary", type: "button", onclick: () => {
+        // Start is refused if the person, school, guide version or incident changed since the preview.
+        if (!allowed() || version !== accessibilityGuide.version) return state.discardGuide?.();
+        closePreview();
+        settings.hidden = true;
+        display.setAttribute("aria-expanded", "false");
+        menu.hidden = true;
+        help.setAttribute("aria-expanded", "false");
+        guideId = id;
+        show("open-help");
+      } }, "Start"), h("button", { class: "btn", type: "button", onclick: cancelPreview }, "Cancel")));
+    preview.hidden = false;
+    document.addEventListener("keydown", previewEscape);
+    preview.focus();
+  }
   function clear() {
     sessionGeneration++;
     controls.replaceChildren();
@@ -13406,6 +13438,7 @@ function guidePanel(allowed) {
     (help.isConnected ? help : panel).focus();
   }
   state.discardGuide = () => {
+    closePreview();
     clear();
     guideId = stepId = null;
     panel.remove();
