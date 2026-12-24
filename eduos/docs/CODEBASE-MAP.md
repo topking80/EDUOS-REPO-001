@@ -318,6 +318,11 @@ installs on a phone from `/app/`.
   `/api/finance/controls/:id/decision|execution|reconciliation`; the invoice read carries `approvedBy` and
   `executedBy`, so the recorder sees no approve and the recorder or approver no reconcile. These only record in
   EduOS: nothing here pays a vendor, moves money or calls a payment provider.
+- **Homeschool and private-school Activity (AUD-01):** `activityCard()` in `public/app/app.js` is the Activity card in
+  the homeschool family view (`renderHomeschool`) and the private-school view (`renderPrivateSchool`). It reads
+  `GET /api/homeschool/audit` or `GET /api/private-school/audit` (the latest 200 entries, newest first; row security
+  gives a family owner or a school administrator every entry and anyone else their own) and shows each in plain words
+  with its time, and a typed reason only where the entry is one, never ids or key=value details. A refused read hides the card.
 - **Supply requests (OPS-08):** `supplyRequestsCard()` in `public/app/app.js` is the Supply requests card on
   Staffing (the Library desk for a librarian, My teams for a coach). Requesters ask for an item and quantity and
   cancel a waiting request; the principal, a vice principal the principal gave the right to, and the superintendent

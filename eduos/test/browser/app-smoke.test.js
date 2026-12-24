@@ -191,6 +191,27 @@ const hsp10Reset = () => {
         cred("pc2", "first_aid", "submitted", "pm3", { issuer: "Red Cross", expiresOn: hsp10Day(400) }), cred("pc3", "cpr", "approved", "pm1", { expiresOn: hsp10Day(20) })],
         contracts: [{ id: "pk1", kind: "employment", startsOn: "2024-08-01", endsOn: null, signedOn: "2024-07-20" }], steps: [{ phase: "onboarding", step: "contract_signed", doneAt: "2024-08-01T15:00:00Z" }] } } };
 };
+// AUD-01: when set, GET /api/homeschool/audit and /api/private-school/audit answer AUD01_TRAILS as the routes do (newest
+// first; in the private school, school administrators read every entry and anyone else only their own, by hsp10Who), or 403
+// when aud01Deny is set. Unset, both answer 404. aud01Trail lists each read as "role path".
+let aud01 = false, aud01Deny = false, aud01Trail = [];
+const AUD01_TRAILS = (() => {
+  const at = n => new Date(Date.UTC(2026, 11, 20, 15) - n * 3600_000).toISOString();
+  const e = (n, action, resourceType, detail, by, role) => ({ action, resourceType, resourceId: `rid-${n}`, detail, at: at(n), by, role });
+  return {
+    home: [e(0, "unrelate", "family_learner_relationship", "Tutoring ended in June", "Smoke Test", "owner"),
+      e(1, "delete", "family_learner", JSON.stringify({ reason: "Moved to a district school", tables: 4 }), "Smoke Test", "owner"),
+      e(2, "record", "family_attendance", "learner=l1;day=2026-12-18;minutes=240;kind=present", "Tutor Tess", "co_educator"),
+      e(3, "mystery_action", "family_widget", "secret=42", "Tutor Tess", "co_educator"),
+      e(4, "accept", "family_invitation", "learners=1", "Tutor Tess", "co_educator"),
+      e(5, "invite", "family_invitation", "role=co_educator;learners=1", "Smoke Test", "owner"),
+      ...Array.from({ length: 8 }, (_, i) => e(6 + i, "create", "family_event", "learner=l1", "Smoke Test", "owner"))],
+    school: [e(0, "link", "private_school_guardian_link", "learner=pl1", "Rita Registrar", "registrar"),
+      e(1, "withdraw", "private_school_learner", "Family moved away", "Smoke Test", "school_admin"),
+      e(2, "revoke", "private_school_membership", "links=1;sessions=2", "Smoke Test", "school_admin"),
+      e(3, "accept", "private_school_invitation", "learners=1", "Gwen Lin", "guardian"),
+      e(4, "register", "private_school", null, "Smoke Test", "school_admin")] };
+})();
 // NTF-01: when set, the notification settings answer from ntf01Data (reset with ntf01Reset) as the API does: texts need a verified
 // phone, 123456 is the right code, noTexts answers 503 as when verification isn't set up, and bus notices are a parent's only.
 // ntf01Sent lists every write, ntf01Trail every request, as "role METHOD path".
@@ -1370,6 +1391,15 @@ function startServer() {
             return reply(200, { data: {} });
           });
         }
+      }
+      if (pathname === "/api/homeschool/audit" || pathname === "/api/private-school/audit") {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(body)); };
+        if (!aud01 || req.method !== "GET") return reply(404, { error: "not_found" });
+        aud01Trail.push(`${state.role} ${pathname}`);
+        if (aud01Deny) return reply(403, { error: "not_allowed" });
+        if (pathname === "/api/homeschool/audit") return reply(200, { data: AUD01_TRAILS.home });
+        const me = hsp10 ? HSP10[hsp10Who] : HSP10.admin;
+        return reply(200, { data: AUD01_TRAILS.school.filter(a => me.role === "school_admin" || a.by === me.name) });
       }
       // HSP-10 slice 2: the employee records API as src/private-school-employee-routes.js answers: 403 to a non-manager, and 404
       // (never the { data: [] } fallback) for any path it doesn't have or when no test asked for it.
@@ -6037,6 +6067,64 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`guardian private school: ${page.errors[0].split("\n")[0]}`);
       if (hsp10Sent.length !== 8) failures.push(`employee records: ${hsp10Sent.length} writes, expected 8 (${hsp10Sent.join("; ")})`);
     } finally { page?.close(); hsp10 = false; hsp10Who = "admin"; }
+  }
+  // AUD-01: a family owner and a school administrator read the Activity card in plain words, newest first, with a typed
+  // reason where the entry is one and never an id or a key=value detail; an unknown entry reads "changed a record". A
+  // guardian reads only their own entry, and a refused read hides the card. All pass axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const card = `document.querySelector('main section[aria-label="Activity"]')`;
+    const open = async (role, done) => {
+      state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/` });
+      await page.mainText();
+      return waitFor(done);
+    };
+    const lines = () => page.eval(`[...${card}?.querySelectorAll("li") || []].map(li => li.textContent)`);
+    const noIds = (who, t) => { for (const bad of ["rid-", "=", "learner=", "{", "tables", "secret", "pl1"]) if (t.includes(bad)) failures.push(`${who} activity: shows "${bad}"`); };
+    aud01 = true; aud01Deny = false; aud01Trail = [];
+    try {
+      await open("homeschool", `!!${card}`);
+      const home = await lines();
+      const want = ["You removed someone's access to a learner: “Tutoring ended in June”", "You deleted a learner's records: “Moved to a district school”",
+        "Tutor Tess recorded attendance", "Tutor Tess changed a record", "Tutor Tess accepted an invitation", "You sent an invitation"];
+      want.forEach((w, i) => { if (!(home[i] || "").startsWith(w)) failures.push(`homeschool activity ${i + 1}: "${home[i]}" (expected "${w} · …")`); });
+      if (home.length !== 14) failures.push(`homeschool activity: ${home.length} entries, expected 14`);
+      if (!(await page.eval(`${card}.textContent.includes("Show 4 older") && ${card}.querySelectorAll("details li").length === 4 && !!${card}.querySelector("li time[datetime]")`)))
+        failures.push("homeschool activity: the older entries aren't behind Show 4 older, or an entry has no time");
+      noIds("homeschool", await page.eval(`${card}.textContent`));
+      await axeScan(page, "homeschool: activity", a11y);
+      if (page.errors.length) failures.push(`homeschool activity: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a refused read hides the card and breaks nothing else.
+      aud01Deny = true;
+      await open("homeschool", `(document.querySelector("main")?.innerText || "").includes("Add a learner")`);
+      if (await page.eval(`!!${card}`)) failures.push("homeschool activity: shown after a 403");
+      if (page.errors.length) failures.push(`homeschool activity (403): ${page.errors[0].split("\n")[0]}`);
+      page.close(); aud01Deny = false;
+
+      await open("private_school", `!!${card}`);
+      const school = await lines();
+      ["Rita Registrar linked a guardian", "You withdrew a learner: “Family moved away”", "You removed a member's access", "Gwen Lin accepted an invitation", "You registered the school"]
+        .forEach((w, i) => { if (!(school[i] || "").startsWith(w)) failures.push(`private school activity ${i + 1}: "${school[i]}" (expected "${w} · …")`); });
+      if (await page.eval(`!!${card}.querySelector("details")`)) failures.push("private school activity: five entries put behind Show older");
+      noIds("private school", await page.eval(`${card}.textContent`));
+      await axeScan(page, "private school: activity", a11y);
+      if (page.errors.length) failures.push(`private school activity: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a guardian reads only their own entry, none of the administrators' changes or reasons.
+      hsp10 = true; hsp10Who = "guardian"; hsp10Reset();
+      await open("private_school", `!!${card}`);
+      const mine = await lines();
+      if (mine.length !== 1 || !mine[0].startsWith("You accepted an invitation")) failures.push(`guardian activity: ${JSON.stringify(mine)}`);
+      if (await page.eval(`/Family moved away|Rita Registrar|removed a member/.test(${card}.textContent)`)) failures.push("guardian activity: shows another person's entry");
+      if (page.errors.length) failures.push(`guardian activity: ${page.errors[0].split("\n")[0]}`);
+      if (aud01Trail.join() !== "homeschool /api/homeschool/audit,homeschool /api/homeschool/audit,private_school /api/private-school/audit,private_school /api/private-school/audit")
+        failures.push(`activity: unexpected audit reads (${aud01Trail.join(", ")})`);
+    } finally { page?.close(); aud01 = false; aud01Deny = false; hsp10 = false; hsp10Who = "admin"; }
   }
   // Failed queue requests must be visibly different from genuinely empty queues.
   state.role = "superintendent";
