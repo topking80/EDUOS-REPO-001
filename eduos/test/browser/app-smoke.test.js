@@ -172,6 +172,10 @@ let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // OPS-08: when set, the school has supply requests (waiting, approved, declined; one at another school), one live and one
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
 let ops08 = false, ops08Sent = [], ops08Trail = [];
+// SAFE-06 / pick-up: when set, the district has one safety lead (Vera Vice) and three principals or vice principals who could be one
+// (Pat Principal listed twice, as one is at two schools; Owen Oak's membership has just ended, so naming him is refused), and Maple
+// has today's pick-ups. saf01Sent lists every write, saf01Trail every leads or ledger request, as "role METHOD path?query".
+let saf01 = false, saf01Sent = [], saf01Trail = [], saf01Leads = [];
 // HSP-10 slice 2: when set, the private-school session is hsp10Who (admin, hr, teacher or guardian) against the employee records
 // API in hsp10Data (reset with hsp10Reset). hsp10Sent lists every write, hsp10Trail every request, as "who METHOD path".
 let hsp10 = false, hsp10Who = "admin", hsp10Sent = [], hsp10Trail = [], hsp10Data = null;
@@ -1590,6 +1594,47 @@ function startServer() {
           case "/api/schools": return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
         }
         // A real server answers 404 for a supply path it has no answer for, never an empty list.
+        return reply(404, { error: "not_found" });
+      }
+      // SAFE-06 / pick-up: the safety leads and the release ledger as src/district-alert-routes.js and src/pickup-routes.js answer.
+      // A real server answers 404 for these paths before they're deployed, never the { data: [] } fallback.
+      if (pathname.startsWith("/api/district-alerts/leads") || pathname === "/api/pickup/accountability" || (saf01 && pathname === "/api/schools" && state.role === "superintendent")) {
+        const role = state.role, now = new Date().toISOString();
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (!saf01) return reply(404, { error: "not_found" });
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }, { id: "s3", name: "Old Mill", status: "inactive" }] });
+        saf01Trail.push(`${role} ${req.method} ${pathname}${searchParams.toString() ? `?${searchParams}` : ""}`);
+        const leader = ["superintendent", "principal", "vice_principal"].includes(role);
+        if (pathname === "/api/district-alerts/leads" && req.method === "GET") {
+          if (!leader) return reply(403, { error: "forbidden" });
+          // eduos_district_safety_leads() and the eligible list answer only the superintendent.
+          return reply(200, { data: role === "superintendent" ? { leads: saf01Leads, eligible: [{ id: "u-owen", name: "Owen Oak", role: "principal" },
+            { id: "u-pat", name: "Pat Principal", role: "principal" }, { id: "u-pat", name: "Pat Principal", role: "vice_principal" }, { id: "u-vera", name: "Vera Vice", role: "vice_principal" }] } : { leads: [], eligible: [] } });
+        }
+        const lead = pathname.match(/^\/api\/district-alerts\/leads\/([^/]+)$/);
+        if (lead && req.method === "PUT") {
+          let raw = ""; req.on("data", c => { raw += c; });
+          return req.on("end", () => { const body = JSON.parse(raw || "{}"); saf01Sent.push({ role, path: pathname, ...body });
+            if (!leader) return reply(403, { error: "forbidden" });
+            if (role !== "superintendent") return reply(403, { error: "not_authorized_for_district_alerts" });
+            if (typeof body.on !== "boolean") return reply(400, { error: "invalid_lead" });
+            const names = { "u-pat": "Pat Principal", "u-vera": "Vera Vice" };
+            if (body.on && !names[lead[1]]) return reply(400, { error: "not_eligible" });
+            saf01Leads = body.on ? [...saf01Leads.filter(l => l.userId !== lead[1]), { userId: lead[1], name: names[lead[1]], namedAt: now }].sort((a, b) => a.name.localeCompare(b.name))
+              : saf01Leads.filter(l => l.userId !== lead[1]);
+            reply(200, { data: { userId: lead[1], on: body.on } }); });
+        }
+        if (pathname === "/api/pickup/accountability" && req.method === "GET") {
+          if (!["superintendent", "principal"].includes(role)) return reply(403, { error: "forbidden" });
+          const schoolId = role === "principal" ? "s1" : searchParams.get("schoolId");
+          if (!schoolId) return reply(400, { error: "school_id_required" });
+          if (!["s1", "s2"].includes(schoolId)) return reply(404, { error: "school_not_found" });
+          const ev = (id, event, student_name, adult_name, relationship, reason, recorded_by) => ({ id, event, at: now, reason, student_name, adult_name, relationship, recorded_by });
+          return reply(200, { data: schoolId === "s1" ? { school: { id: "s1", name: "Maple" }, totals: { released: 1, verified: 2, denied: 1, blocked: 1, learners_released: 1 }, events: [
+            ev("pe1", "released", "Alice A", "Gwen A", "Mother", null, "Teacher S1"), ev("pe2", "verified", "Alice A", "Gwen A", "Mother", null, "Teacher S1"),
+            ev("pe3", "denied", "Bob B", "Sam B", "Uncle", "pass_expired", "Teacher S1"), ev("pe4", "blocked", "Bob B", "Ray R", null, "do_not_release", null)] }
+            : { school: { id: "s2", name: "Oak" }, totals: { released: 0, verified: 0, denied: 0, blocked: 0, learners_released: 0 }, events: [] } });
+        }
         return reply(404, { error: "not_found" });
       }
       // TRN-06 slice 4: who asked for bus eligibility, and one school's list or the superintendent's counts (?schoolId= decides).
@@ -6463,6 +6508,111 @@ test("OPS-08: supply requests open by role and send only what the API takes", { 
     assert.deepEqual(ops08Trail.filter(x => x.startsWith(`${role} `)), [], `${role}: asked for supply requests`);
   }
   assert.equal(ops08Sent.length, 11, "writes");
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// SAFE-06 / pick-up: on Safety, the superintendent names a principal or vice principal as a district safety lead (each person once,
+// a refusal in plain words) and removes one after a plain confirmation. On Pick-up, Today's releases shows the principal their own
+// school's totals and events, and the superintendent the school they pick (read only on Show). A principal and a vice principal get
+// no lead switches and ask for no list; a vice principal and a teacher get no ledger and never ask for one. Passes axe.
+test("SAFE-06 / pick-up: safety leads and today's releases open by role and send only what the API takes", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); saf01 = false; mockSchool = "s1"; });
+  const chrome = await startChrome(t);
+  saf01 = true; saf01Sent = []; saf01Trail = []; saf01Leads = [{ userId: "u-vera", name: "Vera Vice", namedAt: "2026-12-01T15:00:00Z" }];
+  const a11y = [];
+  let page;
+  const leads = `document.querySelector('main section[aria-label="Safety leads"]')`, ledger = `document.querySelector('main section[aria-label="Today\'s releases"]')`;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const settle = () => new Promise(r => setTimeout(r, 400));
+  const open = async (role, tab) => {
+    state.role = role; mockSchool = role === "superintendent" ? null : "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText(); await settle();
+  };
+  const click = label => `document.querySelector(${jsLiteral(`main button[aria-label="${label}"]`)}).click()`;
+  const segment = name => `[...document.querySelectorAll("main .seg button")].find(b => b.textContent === ${jsLiteral(name)})`;
+  // The leads card redraws its own contents after a write: mark its heading, act, wait for the write, then for the new heading.
+  const act = async (js, n) => {
+    await page.eval(`${leads}.querySelector("h2").dataset.stale = "1"`);
+    await page.eval(js);
+    for (let i = 0; i < 50 && saf01Sent.length < n; i++) await new Promise(r => setTimeout(r, 100));
+    return waitFor(`!!${leads}?.querySelector("h2") && !${leads}.querySelector("h2").dataset.stale`);
+  };
+  const text = async js => page.eval(`${js}?.innerText || ""`);
+  const has = async (js, words, who) => { const got = await text(js); for (const w of words) assert.ok(got.includes(w), `${who}: "${w}" is missing`); return got; };
+  const no = async (js, what) => assert.equal(await page.eval(`!!(${js})`), false, what);
+  const sent = (i, want, what) => assert.deepEqual(saf01Sent[i], want, what);
+  const asked = who => saf01Trail.filter(x => x.startsWith(`${who} `));
+
+  // The superintendent names and removes safety leads.
+  await open("superintendent", "safety");
+  assert.ok(await waitFor(`!!${leads}?.querySelector("ul")`), "superintendent: no Safety leads card on Safety");
+  await has(leads, ["Vera Vice", "Pat Principal · Principal", "Owen Oak · Principal"], "superintendent");
+  assert.equal(await page.eval(`document.querySelectorAll('main button[aria-label="Name Pat Principal as a safety lead"]').length`), 1, "superintendent: a person at two schools is listed twice");
+  await no(`document.querySelector('main button[aria-label="Name Vera Vice as a safety lead"]')`, "superintendent: a lead is offered as a lead again");
+  await axeScan(page, "superintendent: safety leads", a11y);
+  await layoutScan(page, "superintendent: safety leads", a11y);
+  assert.ok(await act(click("Name Pat Principal as a safety lead"), 1), "superintendent: the card didn't redraw after naming");
+  sent(0, { role: "superintendent", path: "/api/district-alerts/leads/u-pat", on: true }, "name a lead");
+  assert.ok(await page.eval(`!!document.querySelector('main button[aria-label="Remove Pat Principal as a safety lead"]')`), "superintendent: the new lead isn't listed");
+  assert.ok(await act(click("Name Owen Oak as a safety lead"), 2), "superintendent: the card didn't redraw after a refusal");
+  sent(1, { role: "superintendent", path: "/api/district-alerts/leads/u-owen", on: true }, "a refused name");
+  assert.ok(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("Only an active principal or vice principal can be a safety lead.")`), "superintendent: the refusal isn't in plain words");
+  await page.eval(click("Remove Vera Vice as a safety lead"));
+  assert.ok(await waitFor(`(document.querySelector("dialog[open]")?.innerText || "").includes("Remove Vera Vice as a safety lead?")`), "superintendent: no confirmation before removing");
+  await axeScan(page, "superintendent: remove a safety lead", a11y);
+  await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Cancel").click()`);
+  await settle();
+  assert.equal(saf01Sent.length, 2, "superintendent: Cancel still removed the lead");
+  await page.eval(click("Remove Vera Vice as a safety lead"));
+  assert.ok(await waitFor(`!!document.querySelector("dialog[open]")`));
+  assert.ok(await act(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Remove").click()`, 3), "superintendent: the card didn't redraw after removing");
+  sent(2, { role: "superintendent", path: "/api/district-alerts/leads/u-vera", on: false }, "remove a lead");
+  assert.ok(await page.eval(`!!document.querySelector('main button[aria-label="Name Vera Vice as a safety lead"]')`), "superintendent: a removed lead isn't offered again");
+  assert.deepEqual(page.errors, [], "superintendent: safety");
+
+  // The superintendent reads one school's releases, on Show only.
+  await open("superintendent", "pickup");
+  await page.eval(`${segment("Today's releases")}.click()`);
+  assert.ok(await waitFor(`!!document.getElementById("rel-school")`), "superintendent: no school picker in Today's releases");
+  assert.deepEqual(await page.eval(`[...document.getElementById("rel-school").options].map(o => o.value)`), ["s1", "s2"], "superintendent: an inactive school is offered");
+  await settle();
+  assert.deepEqual(asked("superintendent").filter(x => x.includes("accountability")), [], "superintendent: the ledger was read before Show");
+  await axeScan(page, "superintendent: today's releases picker", a11y);
+  await page.eval(`{ const el = document.getElementById("rel-school"); el.value = "s2"; el.form.querySelector("button[type=submit]").click(); }`);
+  assert.ok(await waitFor(`(${ledger}?.innerText || "").includes("Oak · today")`), "superintendent: Oak's releases didn't show");
+  await has(ledger, ["No pick-ups yet today."], "superintendent: Oak");
+  assert.deepEqual(asked("superintendent").filter(x => x.includes("accountability")), ["superintendent GET /api/pickup/accountability?schoolId=s2"], "superintendent: ledger reads");
+  await axeScan(page, "superintendent: today's releases", a11y);
+  assert.deepEqual(page.errors, [], "superintendent: pick-up");
+
+  // The principal reads their own school's releases and gets no lead switches.
+  await open("principal", "pickup");
+  await page.eval(`${segment("Today's releases")}.click()`);
+  assert.ok(await waitFor(`(${ledger}?.innerText || "").includes("Maple · today")`), "principal: no Today's releases");
+  await has(ledger, ["released", "learners released", "passes checked", "refused", "blocked", "Released: Alice A → Gwen A (Mother) · recorded by Teacher S1",
+    "Refused: Bob B → Sam B (Uncle) · Pass expired", "BLOCKED: Bob B → Ray R · Do not release"], "principal");
+  await no(`document.getElementById("rel-school")`, "principal: offered a school picker");
+  assert.deepEqual(asked("principal"), ["principal GET /api/pickup/accountability"], "principal: asked with a school");
+  await axeScan(page, "principal: today's releases", a11y);
+  await layoutScan(page, "principal: today's releases", a11y);
+  assert.deepEqual(page.errors, [], "principal: pick-up");
+  await open("principal", "safety");
+  await no(leads, "principal: sees the Safety leads card");
+  assert.deepEqual(asked("principal").filter(x => x.includes("leads")), [], "principal: asked for the leads list");
+
+  // Negative: a vice principal gets no lead switches and no ledger; a teacher no ledger. None of them asks.
+  for (const [role, tab] of [["vice_principal", "safety"], ["vice_principal", "pickup"], ["teacher", "pickup"]]) {
+    await open(role, tab);
+    await no(leads, `${role}: sees the Safety leads card on #/${tab}`);
+    await no(`${segment("Today's releases")} || ${ledger}`, `${role}: offered Today's releases on #/${tab}`);
+    assert.deepEqual(page.errors, [], `${role}: #/${tab}`);
+  }
+  assert.deepEqual(asked("vice_principal"), [], "vice principal: asked for leads or the ledger");
+  assert.deepEqual(asked("teacher"), [], "teacher: asked for the ledger");
+  assert.equal(saf01Sent.length, 3, "writes");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
