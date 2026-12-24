@@ -50,7 +50,7 @@ Walkthroughs are instructional. They must not initiate financial approvals, chan
 
 ## HD-01 follow-up: preview a walkthrough before starting
 
-**Status:** Planned; one bounded follow-up to [#861](https://github.com/topking80/EDUOS-REPO-001/pull/861), the merged synthetic accessibility-settings walkthrough. That prototype is not production-enabled and does not establish Flutter parity.
+**Status:** Built in the web prototype (synthetic only; `test/help-guide.test.js` and the HD-01 browser journey); a follow-up to [#861](https://github.com/topking80/EDUOS-REPO-001/pull/861), the merged synthetic accessibility-settings walkthrough. That prototype is not production-enabled and does not establish Flutter parity.
 
 **Reference:** [Freefall](https://github.com/walidboulanouar/freefall#safety), reviewed 22 December 2026. Adapt its preview-before-action, visible guidance and immediate stop pattern, not its desktop controller. The upstream app can capture and send screen/audio/accessibility data to model providers; it is not an approved dependency, installer or provider for EduOS.
 
