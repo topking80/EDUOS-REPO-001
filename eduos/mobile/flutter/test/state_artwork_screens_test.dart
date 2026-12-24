@@ -30,9 +30,9 @@ void main() {
     await tester.scrollUntilVisible(find.text('Wyoming'), 300);
     await tester.pumpAndSettle();
     expect(find.text('Wyoming'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('All states and territories index'), 300);
+    await tester.scrollUntilVisible(find.text('State index (50 states and D.C.)'), 300);
     await tester.pumpAndSettle();
-    expect(find.text('All states and territories index'), findsOneWidget);
+    expect(find.text('State index (50 states and D.C.)'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Puerto Rico'), -300);
     await tester.pumpAndSettle();
 
@@ -50,7 +50,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Guam home'), findsOneWidget);
-    expect(find.text('States and territories index'), findsOneWidget);
+    expect(find.text('State index (50 states and D.C.)'), findsOneWidget);
     expect(find.text('Select a district'), findsOneWidget);
     expect(find.text('School notices and calendar'), findsOneWidget);
     expect(find.text('Help'), findsOneWidget);
@@ -67,7 +67,7 @@ void main() {
 
     expect(find.text('California: select a district'), findsOneWidget);
     expect(find.text('California in state index'), findsOneWidget);
-    expect(find.text('All states and territories index'), findsOneWidget);
+    expect(find.text('State index (50 states and D.C.)'), findsOneWidget);
     expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'California select a district artwork'), findsOneWidget);
   });
 
@@ -81,7 +81,7 @@ void main() {
 
     expect(find.text('Texas: select a district'), findsOneWidget);
     expect(find.text('Texas in state index'), findsOneWidget);
-    expect(find.text('All states and territories index'), findsOneWidget);
+    expect(find.text('State index (50 states and D.C.)'), findsOneWidget);
     expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'Texas select a district artwork'), findsOneWidget);
   });
 
@@ -98,16 +98,21 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'Wyoming select a district artwork'), findsOneWidget);
   });
 
-  testWidgets('DistrictPickerScreen renders a territory district picker', (tester) async {
-    tester.view.physicalSize = const Size(800, 2600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+  for (final territory in territories) {
+    testWidgets('DistrictPickerScreen avoids unsupported state index for ${territory.code}', (tester) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const MaterialApp(home: DistrictPickerScreen(stateCode: 'PR')));
-    await tester.pump();
+      await tester.pumpWidget(MaterialApp(home: DistrictPickerScreen(stateCode: territory.code)));
+      await tester.pump();
 
-    expect(find.text('Puerto Rico: select a district'), findsOneWidget);
-    expect(find.text('Puerto Rico in state index'), findsOneWidget);
-    expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == 'Puerto Rico select a district artwork'), findsOneWidget);
-  });
+      expect(find.text('${territory.name}: select a district'), findsOneWidget);
+      expect(find.text('${territory.name} in state index'), findsNothing);
+      expect(find.text('State index (50 states and D.C.)'), findsOneWidget);
+      expect(find.textContaining('The state index does not yet cover this territory.'), findsOneWidget);
+      final artwork = districtPickByCode(territory.code);
+      expect(find.byWidgetPredicate((w) => w is Image && w.semanticLabel == artwork.alt), findsOneWidget);
+    });
+  }
 }
