@@ -241,6 +241,7 @@ The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues com
 - **Bus eligibility home address (TRN-06 slice 2).** `db/388_trn06_home_addresses.sql` holds one closed home address per learner behind definers (the guardian, the school's principal or vice principal, the superintendent); `src/transport-eligibility.js` checks it and `src/transport-routes.js` serves `/api/transport/eligibility/students/:studentId/home-address`. A change of school or records deletion removes it; the records export leaves it out.
 - **Bus eligibility requests (TRN-06 slice 3).** `db/389_trn06_requests.sql` holds append-only guardian requests, second looks and the superintendent's answers behind definers; the request saves its address through slice 2's record and is answered by slice 1's decisions. `src/transport-eligibility.js` checks the input and words the answer; `src/transport-routes.js` serves `/api/transport/eligibility/students/:studentId/requests`, `/api/transport/eligibility/requests` and `/api/transport/eligibility/second-looks` and sends the neutral notices.
 - **Bus eligibility screens (TRN-06 slice 4).** In `public/app/app.js`, `busEligibilityPanel()` is the Transport eligibility card in the principal's and superintendent's Transport view (rules, waiting requests, second looks for the superintendent, the riding without current eligibility list, and one learner's decisions, home address, paper request and rider assignment through the TRN-03 routes); `familyBusCard()` adds each child's "Ask for the bus" and answer to the family's Arrival view.
+- **Bus eligibility on the phone (TRN-06 slice 5).** `mobile/flutter/lib/ui/screens/bus_eligibility_screens.dart`: `FamilyBusCard` adds each child's "Ask for the bus", answer and second look to the family's Arrival tab (`arrival_screen.dart`); `BusEligibilityEntry` in the Transport tab (`operations_screen.dart`) opens the principal's, vice principal's and superintendent's read-only view (requests waiting, riding without current eligibility, a learner's decisions).
 
 The database itself enforces who sees which rows, so a bug in a route can't leak another district's data.
 The migrations in `db/` run in number order, from `001_initial.sql` upward.
@@ -494,7 +495,7 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 | Check | Where | What it proves |
 | --- | --- | --- |
 | unit | `eduos/test/*.test.js` | Server logic, route inventory, limiter order, migration grants |
-| integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL |
+| integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL; CI runs the same test files across four parallel shards and keeps one aggregate required check |
 | e2e | `dev/browser-smoke.mjs`, `scripts/smoke.sh` | The whole stack in Docker, each role's screens in headless Chrome, accessibility (axe) and the security policy |
 | flutter-mobile | `mobile/flutter/test/`, `mobile/flutter/tool/` | `flutter analyze`, `flutter test`, that the app connects with quantum-safe key exchange, and the Android build |
 | edge, roku-channel | `edge-platform/`, `clients/roku/` | The school device OS (enrollment, update agents, container images) and the Roku channel |
