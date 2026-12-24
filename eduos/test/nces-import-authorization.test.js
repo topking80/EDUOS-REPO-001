@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {generateKeyPairSync,sign} from "node:crypto";
 import {targetFingerprint,verifyImportApproval} from "../scripts/nces-import-authorization.js";
-const {privateKey,publicKey}=generateKeyPairSync("ed25519");
+const {privateKey,publicKey}=generateKeyPairSync("ml-dsa-65");
 const key=publicKey.export({type:"spki",format:"pem"});
 const databaseUrl="postgresql://owner:fixture@localhost:5432/fixture";
 const now=1700000000000;
@@ -20,4 +20,7 @@ test("rejects absent approval and forged signature",()=>{
  assert.throws(()=>verifyImportApproval({...args,approvalBytes:null}),/required/);
  const envelope=JSON.parse(args.approvalBytes);envelope.payload=Buffer.from(JSON.stringify({...payload,changeId:"forged"})).toString("base64");
  assert.throws(()=>verifyImportApproval({...args,approvalBytes:Buffer.from(JSON.stringify(envelope))}),/signature/);
+ const old=generateKeyPairSync("ed25519"),bytes=Buffer.from(JSON.stringify(payload));
+ const signed=Buffer.from(JSON.stringify({payload:bytes.toString("base64"),signature:sign(null,bytes,old.privateKey).toString("base64")}));
+ assert.throws(()=>verifyImportApproval({...args,approvalBytes:signed,publicKey:old.publicKey.export({type:"spki",format:"pem"})}),/signature/,"SEC-09: an Ed25519 approval no longer counts");
 });
