@@ -42,6 +42,8 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('report-cards', 'Report cards', Icons.description_outlined, native: true),
     RoleTab('calendar', 'Calendar', Icons.event_outlined, native: true),
   ],
+  // OPS-11: a volunteer sees only what they're assigned to.
+  'volunteer': [RoleTab('volunteering', 'Volunteering', Icons.volunteer_activism_outlined, native: true)],
   'parent': [
     RoleTab('children', 'Children', Icons.child_care, native: true),
     // Parent App phase 3: Grades in the bar; Pick-up and Arrival stay there (daily,
@@ -164,6 +166,7 @@ const roleNames = {
   // COS-01: no native screens yet, so the whole role opens the web app (like meal service).
   'chief_of_staff': 'Chief of Staff',
   'coach': 'Coach',
+  'volunteer': 'Volunteer',
   'athletic_trainer': 'Athletic trainer',
 };
 

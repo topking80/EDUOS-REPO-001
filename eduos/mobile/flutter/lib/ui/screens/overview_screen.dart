@@ -4,6 +4,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'activity_rolls_screen.dart';
 import 'association_memberships_screen.dart';
 import 'athletic_dashboard_screen.dart';
 import 'championships_screen.dart';
@@ -105,6 +106,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
                     Expanded(child: StatTile(integer(d['absences_7d']), 'absences (7 days)', warnWhenPositive: true)),
                   ]),
           ]),
+          const StaffRolls(),
           SectionCard(title: 'Needs attention', children: [
             _CountRow('Christie chats where a learner asked for an adult', o.flagged),
             _CountRow('Reported messages to review', o.openReports),

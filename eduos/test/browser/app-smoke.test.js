@@ -172,6 +172,9 @@ let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // OPS-08: when set, the school has supply requests (waiting, approved, declined; one at another school), one live and one
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
 let ops08 = false, ops08Sent = [], ops08Trail = [];
+// LIB-01: when set, the library services answer as their routes do for each role: requests (two waiting, one approved move, one
+// declined; one at another school), the borrowing rules, intelligence and catalogue import. lib01Trail lists each request.
+let lib01 = false, lib01Sent = [], lib01Trail = [], lib01Policy = null;
 // HSP-10 slice 2: when set, the private-school session is hsp10Who (admin, hr, teacher or guardian) against the employee records
 // API in hsp10Data (reset with hsp10Reset). hsp10Sent lists every write, hsp10Trail every request, as "who METHOD path".
 let hsp10 = false, hsp10Who = "admin", hsp10Sent = [], hsp10Trail = [], hsp10Data = null;
@@ -209,6 +212,14 @@ const AUD01_TRAILS = (() => {
       e(3, "accept", "private_school_invitation", "learners=1", "Gwen Lin", "guardian"),
       e(4, "register", "private_school", null, "Smoke Test", "school_admin")] };
 })();
+// NTF-01: when set, the notification settings answer from ntf01Data (reset with ntf01Reset) as the API does: texts need a verified
+// phone, 123456 is the right code, noTexts answers 503 as when verification isn't set up, and bus notices are a parent's only.
+// ntf01Sent lists every write, ntf01Trail every request, as "role METHOD path".
+let ntf01 = false, ntf01Sent = [], ntf01Trail = [], ntf01Data = null;
+const NTF01_PATHS = ["/api/me/notification-preferences", "/api/me/phone-verification/start", "/api/me/phone-verification/check",
+  "/api/school-operations/notification-preferences", "/api/transport/arrival-alerts/preference"];
+const ntf01Reset = () => { ntf01Data = { mine: { emailEnabled: false, emailConsentedAt: null, phoneE164: null, phoneVerifiedAt: null, smsEnabled: false, smsConsentedAt: null },
+  ops: { in_app_enabled: true, due_soon_enabled: true, overdue_enabled: true, escalation_enabled: true }, bus: true, noTexts: false }; };
 const TRN06_YEAR = (() => { const d = new Date(), y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${y + 1}`; })();
 // LRN-08: when set, Alice A has an active support plan with one active progress measure (two values) and one retired measure.
 let lrn08 = false, pmSent = [];
@@ -269,6 +280,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
   const now = new Date().toISOString();
   // OPS-08: a real server answers 404 for a supply path it has no answer for (or before OPS-08 is deployed), never an empty list.
   if (pathname.startsWith("/api/school-supplies")) return null;
+  // LIB-01: likewise for the library services the LIB-01 block answers.
+  if (/^\/api\/library\/(requests|policy|intelligence|catalogues)(\/|$)/.test(pathname)) return null;
   // TEACH-04: today's classes and one plan (any date).
   if (pathname === "/api/class-plans") return { data: [{ course_id: "k1", title: "Math 3", subject: "Math", grade_level: "3", plan_id: "pl1", status: "ready", version: 2, blocks: 4, minutes: 35 },
     { course_id: "k2", title: "Reading 3", subject: "Reading", grade_level: "3", plan_id: null, status: null, version: null, blocks: 0, minutes: 0 }] };
@@ -1286,6 +1299,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/health/emergency-access": return { data: [{ id: "g1", studentId: "c1", student: "Alice A", openedBy: "Teacher S1", role: "teacher", reason: "Trouble breathing in class",
       openedAt: now, expiresAt: now, reviewedBy: null, reviewedAt: null, reviewNote: null, openerUses30d: 3 }] };
     case "/api/health/family/emergency-access": return { data: [{ openedBy: "Teacher S1", role: "teacher", reason: "Trouble breathing in class", openedAt: now, reviewed: true }] };
+    // NTF-01: a person's own notification settings: nothing on and no phone yet; reminder defaults; a parent's bus notices (the API refuses anyone else).
+    case "/api/me/notification-preferences": return { data: { emailEnabled: false, emailConsentedAt: null, phoneE164: null, phoneVerifiedAt: null, smsEnabled: false, smsConsentedAt: null } };
+    case "/api/school-operations/notification-preferences": return { data: { in_app_enabled: true, due_soon_enabled: true, overdue_enabled: true, escalation_enabled: true } };
+    case "/api/transport/arrival-alerts/preference": return role === "parent" ? { data: { enabled: true } } : null;
     case "/api/health/family/care-plans": return { data: [{ id: "cp1", planType: "allergy", status: "active", clinicalText: "Confirmed by her allergist.", conditionName: "Severe peanut allergy",
       whatToDo: "Use her EpiPen in the outer thigh, call 911, then the nurse.", medicineLocation: "Nurse's office", whoToCall: "911", reviewBy: null, sharedWithStaff: false, approvedBy: null, approvedAt: null, updatedAt: now }] };
     default:
@@ -1539,6 +1556,77 @@ function startServer() {
           const refused = pathname.endsWith("/purchase-order");
           res.writeHead(refused ? 409 : 201, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "purchase_order_requires_budget_line" } : { data: { id: "pr9" } })); });
+      }
+      // LIB-01: the library services as library-routes.js, library-circulation-routes.js and library-intelligence-routes.js answer
+      // each role. Writes are kept in lib01Sent; each request in lib01Trail.
+      if (lib01 && (/^\/api\/library\/(requests|policy|intelligence|catalogues)(\/|$)/.test(pathname) || (pathname === "/api/schools" && ["superintendent", "it_admin"].includes(state.role)))) {
+        const role = state.role, now = new Date().toISOString(), district = ["superintendent", "it_admin"].includes(role);
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        const managers = ["superintendent", "it_admin", "principal"], desk = [...managers, "librarian"], staff = [...managers, "teacher"];
+        lib01Trail.push(`${role} ${req.method} ${pathname}${searchParams.toString() ? `?${searchParams}` : ""}`);
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
+        if (req.method !== "GET") {
+          let raw = ""; req.on("data", c => { raw += c; });
+          return req.on("end", () => { const body = JSON.parse(raw || "{}"); lib01Sent.push({ role, method: req.method, path: pathname, ...body });
+            if (pathname === "/api/library/catalogues/import") return !managers.includes(role) ? reply(403, { error: "library_manager_required" })
+              : reply(201, { data: { importId: "im1", accepted: body.records.filter(r => r.title).length, skipped: body.records.filter(r => !r.title).length, submitted: body.records.length } });
+            if (pathname === "/api/library/requests") return !staff.includes(role) ? reply(403, { error: "library_access_forbidden" })
+              : /Refused/.test(body.title || "") ? reply(400, { error: "invalid_library_request" }) : reply(201, { data: { id: "rq9", status: "open", ...body } });
+            if (pathname.startsWith("/api/library/requests/")) return managers.includes(role) ? reply(200, { data: { id: pathname.split("/")[4], status: body.status } }) : reply(403, { error: "library_manager_required" });
+            if (pathname === "/api/library/policy" && req.method === "PUT") { if (!desk.includes(role)) return reply(403, { error: "library_manager_required" });
+              lib01Policy = { school_id: body.schoolId || "s1", loan_days: body.loanDays, max_renewals: body.maxRenewals, renewal_days: body.renewalDays, overdue_grace_days: body.overdueGraceDays, updated_at: now };
+              return reply(200, { data: lib01Policy }); }
+            reply(404, { error: "not_found" }); });
+        }
+        const rq = (id, school_id, requested_by, request_type, title, quantity, status, extra = {}) => ({ id, district_id: "d1", school_id, school_name: school_id === "s1" ? "Maple" : "Oak", item_id: null,
+          request_type, title, quantity, status, from_school_id: null, to_school_id: null, from_school_name: null, to_school_name: null, note: null, requested_by, reviewed_by: null, created_at: now, updated_at: now, ...extra });
+        const all = [rq("rq1", "s1", "u2", "purchase", "Charlotte's Web", 3, "open", { note: "Class set for Room 12" }), rq("rq2", "s1", "u1", "repair", "Atlas", 1, "open"),
+          rq("rq3", "s1", "u3", "transfer", "Holes", 4, "approved", { from_school_id: "s2", to_school_id: "s1", from_school_name: "Oak", to_school_name: "Maple" }),
+          rq("rq4", "s1", "u1", "withdrawal", "Old encyclopedia", 1, "declined"), rq("rq5", "s2", "u4", "purchase", "Oak shelf book", 2, "open")];
+        switch (pathname) {
+          case "/api/library/requests": return !staff.includes(role) ? reply(403, { error: "library_access_forbidden" })
+            : reply(200, { data: district ? all : all.filter(r => [r.school_id, r.from_school_id, r.to_school_id].includes("s1")) });
+          case "/api/library/policy": { if (![...desk, "teacher"].includes(role)) return reply(403, { error: "library_access_forbidden" });
+            const school = district ? searchParams.get("schoolId") : "s1";
+            if (!school) return reply(400, { error: "school_id_required" });
+            return reply(200, { data: lib01Policy?.school_id === school ? lib01Policy : { school_id: school, loan_days: 14, max_renewals: 2, renewal_days: 14, overdue_grace_days: 0, defaults: true } }); }
+          case "/api/library/intelligence/overview": return !desk.includes(role) ? reply(403, { error: "library_access_forbidden" })
+            : reply(200, { data: { totals: { title_records: 120, physical_copies: 300, available_copies: 240, unavailable_copies: 60, out_of_stock_titles: 4, high_demand_titles: 7 },
+              overdue: { overdue_loans: 5 }, losses: { lost_loans: 2 }, schools: district ? [{ id: "s1", name: "Maple", title_records: 70, copies: 180, available_copies: 140 }, { id: "s2", name: "Oak", title_records: 50, copies: 120, available_copies: 100 }]
+                : [{ id: "s1", name: "Maple", title_records: 70, copies: 180, available_copies: 140 }] } });
+          case "/api/library/intelligence/recommendations": return !desk.includes(role) ? reply(403, { error: "library_access_forbidden" })
+            : reply(200, { data: { transferCandidates: [{ isbn: "9780440414803", title: "Holes", creator: "Louis Sachar", from_school_id: "s2", from_school: "Oak", available_copies: 3, to_school_id: "s1", to_school: "Maple", destination_copies: 2,
+              recommendation: "Review cross-school transfer; librarian approval required" }], collectionGaps: [{ school_id: "s1", subject: "Science", out_of_stock_titles: 3 }],
+              purchaseReview: [{ school_id: "s1", title: "Matilda", isbn: "9780142410370", subject: "Fiction", active_overdue_or_lost: 2, recommendation: "Review replacement or additional purchase; verify physical inventory first" }] } });
+        }
+        return reply(404, { error: "not_found" });
+      }
+      // NTF-01: the notification settings as src/notify-routes.js, school-operations-notification-routes.js and transport-routes.js answer.
+      if (ntf01 && NTF01_PATHS.includes(pathname)) {
+        ntf01Trail.push(`${state.role} ${req.method} ${pathname}`);
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => {
+          const b = JSON.parse(raw || "{}"), d = ntf01Data, parent = state.role === "parent";
+          const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+          if (req.method !== "GET") ntf01Sent.push({ role: state.role, method: req.method, path: pathname, ...b });
+          switch (`${req.method} ${pathname}`) {
+            case "GET /api/me/notification-preferences": return reply(200, { data: d.mine });
+            case "PUT /api/me/notification-preferences":
+              if (b.smsEnabled === true && !d.mine.phoneVerifiedAt) return reply(409, { error: "verified_phone_required" });
+              Object.assign(d.mine, b); return reply(200, { data: d.mine });
+            case "POST /api/me/phone-verification/start": return d.noTexts ? reply(503, { error: "phone_verification_unavailable" }) : reply(202, { data: { status: "pending" } });
+            case "POST /api/me/phone-verification/check":
+              if (d.noTexts) return reply(503, { error: "phone_verification_unavailable" });
+              if (b.code !== "123456") return reply(400, { error: "verification_not_approved" });
+              Object.assign(d.mine, { phoneE164: b.phoneE164, phoneVerifiedAt: new Date().toISOString(), smsEnabled: false });
+              return reply(200, { data: { phoneE164: d.mine.phoneE164, phoneVerifiedAt: d.mine.phoneVerifiedAt, smsEnabled: false } });
+            case "GET /api/school-operations/notification-preferences": return reply(200, { data: d.ops });
+            case "PUT /api/school-operations/notification-preferences": Object.assign(d.ops, b); return reply(200, { data: d.ops });
+            case "GET /api/transport/arrival-alerts/preference": return parent ? reply(200, { data: { enabled: d.bus } }) : reply(403, { error: "forbidden" });
+            case "PUT /api/transport/arrival-alerts/preference": if (!parent) return reply(403, { error: "forbidden" }); d.bus = b.enabled; return reply(200, { data: { enabled: d.bus } });
+          }
+          return reply(404, { error: "not_found" });
+        });
       }
       // OPS-08: supply requests as the API answers each role (a vice principal without the right reads as a requester).
       // Writes are kept in ops08Sent; each read in ops08Trail.
@@ -4926,6 +5014,104 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (trn06Sent.length !== 12) failures.push(`transport eligibility: ${trn06Sent.length} writes, expected 12`);
     } finally { page?.close(); trn06 = false; trn06Check = "warn"; }
   }
+  // NTF-01: on Account, a parent turns email on, verifies a phone (a wrong code first) and turns texts on by keyboard, and turns bus
+  // notices off; a teacher sees email and texts only, never asks for reminder or bus settings, and reads that texts aren't set up
+  // in plain words; a maintenance worker turns overdue reminders off. Every switch is labelled with a 44px target. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const sentCount = async n => { for (let i = 0; i < 50 && ntf01Sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
+    const card = `document.querySelector('main section[aria-label="Notifications"]')`;
+    const text = () => page.eval(`${card}?.innerText || ""`);
+    const set = (id, v) => `(() => { const el = document.getElementById(${jsLiteral(id)}); el.value = ${jsLiteral(v)}; el.dispatchEvent(new Event("input")); })()`;
+    const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+    const tick = id => `document.getElementById(${jsLiteral(id)}).click()`;
+    const expectSent = (i, want, what) => { const { role: _r, ...got } = ntf01Sent[i] || {}; if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`NTF-01 ${what}: ${JSON.stringify(ntf01Sent[i])}`); };
+    // Each switch and field: one label whose text starts the accessible name, and a 44px target.
+    const labelled = async (ids, who) => {
+      const bad = await page.eval(`${jsLiteral(ids)}.filter(id => { const el = document.getElementById(id); if (!el || el.labels.length !== 1) return true;
+        const target = el.type === "checkbox" ? el.labels[0] : el; return !el.labels[0].textContent.trim() || target.getBoundingClientRect().height < 44; })`);
+      if (bad.length) failures.push(`${who}: not labelled or under 44px: ${bad.join(", ")}`);
+    };
+    const open = async role => {
+      ntf01Reset(); state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/me` });
+      await page.mainText();
+      return waitFor(`!!${card}`);
+    };
+    const phone = "/api/me/phone-verification";
+    ntf01 = true; ntf01Sent = []; ntf01Trail = [];
+    try {
+      if (!(await open("parent"))) failures.push("parent: no Notifications card on Account");
+      else {
+        const t = await text();
+        for (const w of ["Email", "EduOS will send you messages by email.", "Text messages", "add your mobile number", "Bus arrival notices"]) if (!t.includes(w)) failures.push(`parent notifications: "${w}" is missing`);
+        if (t.includes("School operations reminders")) failures.push("parent: sees school operations reminders");
+        await labelled(["ntf-email", "ntf-phone", "ntf-bus"], "parent notifications");
+        if (await page.eval(`document.getElementById("ntf-email").getAttribute("aria-describedby") !== "ntf-email-hint" || !document.getElementById("ntf-code").form.hidden`))
+          failures.push("parent: the email line isn't tied to its switch, or the code field shows before a code is sent");
+        await axeScan(page, "parent: notifications", a11y);
+        await page.eval(tick("ntf-email")); await sentCount(1);
+        expectSent(0, { method: "PUT", path: "/api/me/notification-preferences", emailEnabled: true }, "email on");
+        await page.eval(`${set("ntf-phone", "+1 (555) 555-0123")}; ${submit("ntf-phone")}`); await sentCount(2);
+        expectSent(1, { method: "POST", path: `${phone}/start`, phoneE164: "+15555550123" }, "send a code");
+        if (!(await waitFor(`document.activeElement?.id === "ntf-code" && !document.getElementById("ntf-code").form.hidden`))) failures.push("parent: the code field didn't open with focus");
+        else {
+          if (await page.eval(`(c => c.autocomplete !== "one-time-code" || c.inputMode !== "numeric")(document.getElementById("ntf-code"))`)) failures.push("parent: the code field isn't a one-time code field");
+          await labelled(["ntf-code"], "parent code");
+          await axeScan(page, "parent: phone code", a11y);
+          await page.eval(`${set("ntf-code", "000000")}; ${submit("ntf-code")}`); await sentCount(3);
+          expectSent(2, { method: "POST", path: `${phone}/check`, phoneE164: "+15555550123", code: "000000" }, "wrong code");
+          if (!(await waitFor(`${card}.innerText.includes("That code didn't work. Check it, or send a new code.")`))) failures.push("parent: a wrong code isn't explained");
+          await page.eval(`${set("ntf-code", "123456")}; ${submit("ntf-code")}`); await sentCount(4);
+          expectSent(3, { method: "POST", path: `${phone}/check`, phoneE164: "+15555550123", code: "123456" }, "right code");
+          if (!(await waitFor(`document.activeElement?.id === "ntf-sms"`))) failures.push("parent: texts didn't offer themselves once the phone was verified");
+          else {
+            for (const w of ["Your phone: +15555550123", "Message and data rates may apply.", "Phone verified."]) if (!(await text()).includes(w)) failures.push(`parent verified: "${w}" is missing`);
+            for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32, text: type === "keyDown" ? " " : "" });
+            await sentCount(5);
+            expectSent(4, { method: "PUT", path: "/api/me/notification-preferences", smsEnabled: true }, "texts on by keyboard");
+          }
+        }
+        await page.eval(tick("ntf-bus")); await sentCount(6);
+        expectSent(5, { method: "PUT", path: "/api/transport/arrival-alerts/preference", enabled: false }, "bus notices off");
+        await labelled(["ntf-email", "ntf-sms", "ntf-bus"], "parent notifications set");
+        await axeScan(page, "parent: notifications set", a11y);
+      }
+      if (page.errors.length) failures.push(`parent notifications: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      if (!(await open("teacher"))) failures.push("teacher: no Notifications card on Account");
+      else {
+        const t = await text();
+        if (!t.includes("Email") || !t.includes("Text messages") || /School operations reminders|Bus arrival notices/.test(t)) failures.push(`teacher notifications: wrong parts: ${t.slice(0, 200)}`);
+        if (ntf01Trail.some(x => x.startsWith("teacher") && !x.includes("/api/me/"))) failures.push(`teacher: asked for reminder or bus settings (${ntf01Trail.join(", ")})`);
+        ntf01Data.noTexts = true;
+        await page.eval(`${set("ntf-phone", "+15555550199")}; ${submit("ntf-phone")}`); await sentCount(7);
+        expectSent(6, { method: "POST", path: `${phone}/start`, phoneE164: "+15555550199" }, "teacher send a code");
+        if (!(await waitFor(`${card}.innerText.includes("Text messages aren't available in your district yet.")`)) || !(await page.eval(`document.getElementById("ntf-code").form.hidden`)))
+          failures.push("teacher: texts not set up isn't said plainly, or a code field opened");
+        await axeScan(page, "teacher: notifications", a11y);
+      }
+      if (page.errors.length) failures.push(`teacher notifications: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      if (!(await open("maintenance"))) failures.push("maintenance: no Notifications card on Account");
+      else {
+        const t = await text();
+        for (const w of ["School operations reminders", "Reminders in EduOS", "A task is due within a day", "A task is overdue", "A task is escalated"]) if (!t.includes(w)) failures.push(`maintenance notifications: "${w}" is missing`);
+        if (t.includes("Bus arrival notices")) failures.push("maintenance: sees bus arrival notices");
+        const ops = ["ntf-ops-in", "ntf-ops-due", "ntf-ops-overdue", "ntf-ops-escalation"];
+        await labelled(ops, "maintenance reminders");
+        if (!(await page.eval(`${jsLiteral(ops)}.every(id => document.getElementById(id).checked)`))) failures.push("maintenance: reminders don't start on");
+        await page.eval(tick("ntf-ops-overdue")); await sentCount(8);
+        expectSent(7, { method: "PUT", path: "/api/school-operations/notification-preferences", in_app_enabled: true, due_soon_enabled: true, overdue_enabled: false, escalation_enabled: true }, "overdue reminders off");
+        await axeScan(page, "maintenance: notifications", a11y);
+      }
+      if (page.errors.length) failures.push(`maintenance notifications: ${page.errors[0].split("\n")[0]}`);
+      if (ntf01Sent.length !== 8) failures.push(`notifications: ${ntf01Sent.length} writes, expected 8`);
+    } finally { page?.close(); ntf01 = false; }
+  }
   // RANK-01: the superintendent sees every school's coverage, opens one, and can verify; the principal enters figures. Pass axe.
   {
     let page;
@@ -6414,6 +6600,176 @@ test("OPS-08: supply requests open by role and send only what the API takes", { 
     assert.deepEqual(ops08Trail.filter(x => x.startsWith(`${role} `)), [], `${role}: asked for supply requests`);
   }
   assert.equal(ops08Sent.length, 11, "writes");
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// LIB-01: the library services with no screen until now. The principal reads the insights and suggestions, approves, declines
+// (after a plain confirmation) and moves requests along, asks for books, imports a CSV catalogue after a preview (only known
+// columns leave the device; a file with no Title column sends nothing) and sets the borrowing rules, which the desk's checkout
+// then starts from. A teacher asks from Staffing and sees only their own requests, with no decisions. A librarian gets the
+// insights and the rules, and never asks for requests or imports. The superintendent chooses a school for each write and can
+// ask to move copies between two schools. A family and a pupil see none of it and ask for nothing. Passes axe.
+test("LIB-01: library management cards open by role and send only what the API takes", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); lib01 = false; lib01Policy = null; mockSchool = "s1"; });
+  const chrome = await startChrome(t);
+  lib01 = true; lib01Sent = []; lib01Trail = []; lib01Policy = null;
+  const a11y = [];
+  let page;
+  const card = label => `document.querySelector(${jsLiteral(`main section[aria-label="${label}"]`)})`;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async (role, tab, want) => {
+    state.role = role; mockSchool = ["superintendent", "it_admin"].includes(role) ? null : "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText();
+    return waitFor(`!!${card(want)}`);
+  };
+  const writes = async n => { for (let i = 0; i < 50 && lib01Sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); return lib01Sent.length; };
+  // The requests card redraws after a write: mark its heading, act, wait for the write, then for the new heading.
+  const act = async (js, n) => {
+    await page.eval(`${card("Library requests")}.querySelector("h3").dataset.stale = "1"`);
+    await page.eval(js);
+    await writes(n);
+    return waitFor(`!!${card("Library requests")}?.querySelector("h3") && !${card("Library requests")}.querySelector("h3").dataset.stale`);
+  };
+  const click = label => `document.querySelector(${jsLiteral(`main button[aria-label="${label}"]`)}).click()`;
+  const set = (id, v) => `{ const el = document.getElementById(${jsLiteral(id)}); el.value = ${jsLiteral(v)}; el.dispatchEvent(new Event("input")); el.dispatchEvent(new Event("change")); }`;
+  const submit = id => `document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`;
+  const upload = (name, text) => `{ const dt = new DataTransfer(); dt.items.add(new File([${jsLiteral(text)}], ${jsLiteral(name)}, { type: "text/csv" }));
+    const el = document.getElementById("lib-imp-file"); el.files = dt.files; el.dispatchEvent(new Event("change")); }`;
+  const has = async (label, words, who) => { const text = await page.eval(`${card(label)}?.innerText || ""`); for (const w of words) assert.ok(text.includes(w), `${who}: "${w}" is missing from ${label}`); return text; };
+  const no = async (js, what) => assert.equal(await page.eval(`!!(${js})`), false, what);
+  const sent = (i, want, what) => assert.deepEqual(lib01Sent[i], want, what);
+  const settle = () => new Promise(r => setTimeout(r, 400));
+  const dueIn = days => page.eval(`(() => { const d = new Date(); d.setDate(d.getDate() + ${days}); return document.querySelector('main input[aria-label="Due date"]').value === d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); })()`);
+
+  // The principal: insights, requests, import and the borrowing rules.
+  assert.ok(await open("principal", "library", "Library requests"), "principal: no Library requests card on Library");
+  for (const label of ["Library insights", "Import a catalogue", "Borrowing rules"]) assert.ok(await waitFor(`!!${card(label)}`), `principal: no ${label} card`);
+  await has("Library insights", ["Counts for your school's library.", "120", "Titles", "Overdue loans", "A suggestion to review. Nothing moves until a librarian approves.",
+    "Copies another school could share (1)", "Subjects with titles out of stock (1)", "Books to check for replacing (1)"], "principal");
+  await no(`${card("Library insights")}.querySelector("table")`, "principal: a one-school district table");
+  await has("Library requests", ["Waiting for a decision", "Charlotte's Web · 3", "Note: Class set for Room 12", "Atlas · 1", "You asked", "Approved, still open",
+    "Holes · 4", "From Oak to Maple", "Closed requests (1)"], "principal");
+  assert.deepEqual(await page.eval(`[...document.getElementById("lib-req-type").options].map(o => o.value)`), ["purchase", "repair", "withdrawal", "review"], "principal: offered a move they can't name the schools for");
+  await has("Borrowing rules", ["Not set for this school yet", "Loan length in days (1 to 120)"], "principal");
+  assert.equal(await dueIn(14), true, "principal: the checkout doesn't start at the 14-day default");
+  await page.eval(`document.querySelectorAll('main details').forEach(d => d.open = true)`);
+  await axeScan(page, "principal: library management", a11y);
+  await layoutScan(page, "principal: library management", a11y);
+
+  assert.ok(await act(click("Approve: Charlotte's Web"), 1), "principal: no redraw after approving");
+  sent(0, { role: "principal", method: "POST", path: "/api/library/requests/rq1/status", status: "approved" }, "approve");
+  await page.eval(click("Decline: Atlas"));
+  assert.ok(await waitFor(`!!document.querySelector("dialog[open]")`), "principal: no confirmation before declining");
+  await axeScan(page, "principal: decline confirmation", a11y);
+  assert.ok(await act(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Decline").click()`, 2), "principal: no redraw after declining");
+  sent(1, { role: "principal", method: "POST", path: "/api/library/requests/rq2/status", status: "declined" }, "decline");
+  assert.ok(await act(click("Mark on the way: Holes"), 3), "principal: no redraw after marking on the way");
+  sent(2, { role: "principal", method: "POST", path: "/api/library/requests/rq3/status", status: "in_transit" }, "on the way");
+  await page.eval(`${set("lib-req-title", "Wonder")} ${set("lib-req-qty", "0")} ${submit("lib-req-title")}`);
+  assert.ok(await waitFor(`(${card("Library requests")}.querySelector("[role=alert]")?.innerText || "").startsWith("The quantity must be")`), "principal: a quantity of 0 isn't explained");
+  await settle();
+  assert.equal(lib01Sent.length, 3, "principal: a quantity of 0 was sent");
+  await page.eval(`${set("lib-req-title", "Refused book")} ${set("lib-req-qty", "1")} ${submit("lib-req-title")}`);
+  assert.ok(await waitFor(`(${card("Library requests")}.querySelector("[role=alert]")?.innerText || "").startsWith("Say what's needed")`), "principal: the API's refusal isn't in plain words");
+  sent(3, { role: "principal", method: "POST", path: "/api/library/requests", requestType: "purchase", title: "Refused book", quantity: 1 }, "refused request");
+  assert.ok(await act(`${set("lib-req-type", "repair")} ${set("lib-req-title", " Wonder ")} ${set("lib-req-qty", "2")} ${set("lib-req-note", "  ")} ${submit("lib-req-title")}`, 5), "principal: no redraw after asking");
+  sent(4, { role: "principal", method: "POST", path: "/api/library/requests", requestType: "repair", title: "Wonder", quantity: 2 }, "ask, no empty note");
+
+  // Import: a file with no Title column sends nothing; a good one previews, then sends only the known columns.
+  await page.eval(upload("bad.csv", "Name,Author\nHoles,Louis Sachar\n"));
+  assert.ok(await waitFor(`(${card("Import a catalogue")}.querySelector("[role=alert]")?.innerText || "").includes("Title column")`), "principal: a file with no Title column isn't explained");
+  await page.eval(submit("lib-imp-file")); await settle();
+  assert.equal(lib01Sent.length, 5, "principal: a file with no Title column was sent");
+  await page.eval(upload("maple-shelf.csv", 'Title,Author,ISBN,Barcode,Copies,Borrower notes\r\n"Holes, Deluxe",Louis Sachar,9780440414803,39001,2,"Alice ""A"" has it"\r\n,No title,,,1,x\r\nWonder,R. J. Palacio,,39002,,\r\n'));
+  assert.ok(await waitFor(`!!${card("Import a catalogue")}.querySelector("table")`), "principal: no preview");
+  await has("Import a catalogue", ["3 books in the file. 1 without a usable title will be skipped.", "Holes, Deluxe", "No title: skipped", "Import 3 books"], "principal preview");
+  assert.equal(await page.eval(`document.getElementById("lib-imp-source").value`), "maple-shelf", "principal: the source isn't named after the file");
+  assert.deepEqual(await page.eval(`[...${card("Import a catalogue")}.querySelectorAll("thead th")].map(x => x.scope + ":" + x.textContent)`), ["col:Title", "col:Author", "col:ISBN", "col:Barcode", "col:Copies"], "principal: preview headers");
+  await axeScan(page, "principal: catalogue preview", a11y);
+  await page.eval(submit("lib-imp-file"));
+  assert.ok(await waitFor(`(${card("Import a catalogue")}.querySelector("[role=status]")?.innerText || "").startsWith("Imported from maple-shelf: 2 books added or updated, 1 skipped")`), "principal: no import result");
+  sent(5, { role: "principal", method: "POST", path: "/api/library/catalogues/import", sourceName: "maple-shelf", sourceType: "csv", records: [
+    { title: "Holes, Deluxe", creator: "Louis Sachar", isbn: "9780440414803", barcode: "39001", copyCount: "2" }, { creator: "No title", copyCount: "1" },
+    { title: "Wonder", creator: "R. J. Palacio", barcode: "39002" }] }, "import sends known columns only");
+
+  // The borrowing rules: out of range is explained and not sent; a save is, and the checkout then starts from it.
+  await page.eval(`${set("lib-pol-loanDays", "0")} ${submit("lib-pol-loanDays")}`);
+  assert.ok(await waitFor(`(${card("Borrowing rules")}.querySelector("[role=alert]")?.innerText || "").startsWith("Loan length in days must be a whole number from 1 to 120.")`), "principal: a loan of 0 days isn't explained");
+  await settle();
+  assert.equal(lib01Sent.length, 6, "principal: a loan of 0 days was sent");
+  await page.eval(`${set("lib-pol-loanDays", "21")} ${submit("lib-pol-loanDays")}`);
+  await writes(7);
+  sent(6, { role: "principal", method: "PUT", path: "/api/library/policy", loanDays: 21, maxRenewals: 2, renewalDays: 14, overdueGraceDays: 0 }, "rules");
+  assert.ok(await waitFor(`!(${card("Borrowing rules")}.innerText.includes("Not set for this school yet"))`), "principal: the saved rules aren't shown");
+  assert.deepEqual(page.errors, [], "principal");
+  assert.ok(await open("principal", "library", "Borrowing rules"));
+  assert.ok(await waitFor(`!!document.querySelector('main input[aria-label="Due date"]')`));
+  assert.equal(await dueIn(21), true, "principal: the checkout doesn't start from the school's loan length");
+  lib01Policy = null;
+
+  // A teacher asks from Staffing and sees only their own requests; no decisions, import or rules.
+  assert.ok(await open("teacher", "staffing", "Library requests"), "teacher: no Library requests card on Staffing");
+  await has("Library requests", ["Your requests", "Atlas · 1", "Waiting for a decision", "Old encyclopedia · 1", "Declined"], "teacher");
+  const tText = await page.eval(`${card("Library requests")}.innerText`);
+  assert.doesNotMatch(tText, /Charlotte's Web|Holes/, "teacher: sees other people's requests");
+  await no(`document.querySelector('main button[aria-label^="Approve"], main button[aria-label^="Decline"], main button[aria-label^="Mark"], #lib-imp-file, #lib-pol-loanDays')`, "teacher: sees a manager's controls");
+  await axeScan(page, "teacher: library requests", a11y);
+  assert.ok(await act(`${set("lib-req-type", "purchase")} ${set("lib-req-title", "Holes")} ${set("lib-req-qty", "25")} ${set("lib-req-note", "For the class read")} ${submit("lib-req-title")}`, 8), "teacher: no redraw after asking");
+  sent(7, { role: "teacher", method: "POST", path: "/api/library/requests", requestType: "purchase", title: "Holes", quantity: 25, note: "For the class read" }, "teacher asks");
+  assert.deepEqual(lib01Trail.filter(x => x.startsWith("teacher ") && !/ \/api\/library\/requests$/.test(x)), [], "teacher: asked for intelligence, rules or import");
+  assert.deepEqual(page.errors, [], "teacher");
+
+  // A librarian: insights and rules only.
+  assert.ok(await open("librarian", "library", "Library insights"), "librarian: no Library insights card");
+  assert.ok(await waitFor(`!!${card("Borrowing rules")}`), "librarian: no Borrowing rules card");
+  await no(`${card("Library requests")} || ${card("Import a catalogue")}`, "librarian: sees requests or import");
+  assert.deepEqual(lib01Trail.filter(x => /^librarian .*(requests|catalogues)/.test(x)), [], "librarian: asked for requests or import");
+  await axeScan(page, "librarian: library management", a11y);
+  assert.deepEqual(page.errors, [], "librarian");
+
+  // The superintendent chooses a school for each write and can ask to move copies between two schools.
+  assert.ok(await open("superintendent", "library", "Library requests"), "superintendent: no Library requests card");
+  await has("Library requests", ["Waiting across the district", "Oak shelf book · 2", "Oak"], "superintendent");
+  await has("Library insights", ["Counts across the district's libraries."], "superintendent");
+  assert.deepEqual(await page.eval(`[...${card("Library insights")}.querySelectorAll("thead th")].map(x => x.textContent)`), ["School", "Titles", "Copies", "On the shelf"], "superintendent: school table headers");
+  await has("Borrowing rules", ["Choose a school to see and set its borrowing rules."], "superintendent");
+  await page.eval(set("lib-pol-school", "s2"));
+  assert.ok(await waitFor(`!!document.getElementById("lib-pol-loanDays")`), "superintendent: the chosen school's rules didn't load");
+  assert.ok(lib01Trail.includes("superintendent GET /api/library/policy?schoolId=s2"), "superintendent: the rules weren't read for the chosen school");
+  await page.eval(`${set("lib-pol-maxRenewals", "3")} ${submit("lib-pol-loanDays")}`);
+  await writes(9);
+  sent(8, { role: "superintendent", method: "PUT", path: "/api/library/policy", loanDays: 14, maxRenewals: 3, renewalDays: 14, overdueGraceDays: 0, schoolId: "s2" }, "district rules");
+  await page.eval(`${set("lib-req-type", "transfer")} ${set("lib-req-title", "Holes")} ${set("lib-req-qty", "2")} ${set("lib-req-from", "s1")} ${set("lib-req-to", "s1")} ${submit("lib-req-title")}`);
+  assert.ok(await waitFor(`(${card("Library requests")}.querySelector("[role=alert]")?.innerText || "").startsWith("Choose two different schools")`), "superintendent: a move within one school isn't explained");
+  await settle();
+  assert.equal(lib01Sent.length, 9, "superintendent: a move within one school was sent");
+  await axeScan(page, "superintendent: library management", a11y);
+  assert.ok(await act(`${set("lib-req-from", "s2")} ${submit("lib-req-title")}`, 10), "superintendent: no redraw after asking for a move");
+  sent(9, { role: "superintendent", method: "POST", path: "/api/library/requests", requestType: "transfer", title: "Holes", quantity: 2, schoolId: "s1", fromSchoolId: "s2", toSchoolId: "s1" }, "move");
+  await page.eval(upload("oak.csv", "Title\nOak tales\n"));
+  assert.ok(await waitFor(`!!${card("Import a catalogue")}.querySelector("table")`), "superintendent: no preview");
+  await page.eval(submit("lib-imp-file"));
+  assert.ok(await waitFor(`(${card("Import a catalogue")}.querySelector("[role=alert]")?.innerText || "").startsWith("Choose the school")`), "superintendent: no school chosen isn't explained");
+  await settle();
+  assert.equal(lib01Sent.length, 10, "superintendent: an import with no school was sent");
+  await page.eval(`${set("lib-imp-school", "s2")} ${submit("lib-imp-file")}`);
+  await writes(11);
+  sent(10, { role: "superintendent", method: "POST", path: "/api/library/catalogues/import", sourceName: "oak", sourceType: "csv", records: [{ title: "Oak tales" }], schoolId: "s2" }, "district import");
+  assert.deepEqual(page.errors, [], "superintendent");
+
+  // Negative: a family and a pupil see none of it and ask for nothing.
+  for (const role of ["parent", "pupil"]) {
+    state.role = role; mockSchool = "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/library` });
+    await page.mainText(); await settle();
+    await no(`${card("Library requests")} || ${card("Library insights")} || ${card("Import a catalogue")} || ${card("Borrowing rules")}`, `${role}: sees a library management card`);
+    assert.deepEqual(lib01Trail.filter(x => x.startsWith(`${role} `)), [], `${role}: asked for library management`);
+  }
+  assert.equal(lib01Sent.length, 11, "writes");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
