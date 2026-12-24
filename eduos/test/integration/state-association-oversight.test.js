@@ -15,6 +15,8 @@ import crypto, { randomUUID } from "node:crypto";
 import pg from "pg";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
+// A signature is random letters, so a short name can turn up in it by chance (3% of runs with the quantum-safe half).
+const withoutSignature = v => JSON.stringify(v, (k, x) => k === "signature" ? undefined : x);
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const cookieOf = (res, prefix) => (res.headers.getSetCookie?.() || []).map(c => c.split(";")[0]).find(c => c.startsWith(prefix) && !c.endsWith("="));
 const ATHLETE_KEYS = ["eligible", "grade", "name", "school"];
@@ -234,7 +236,7 @@ describe("ATH-14 state-overseen games and the association roster", { skip, concu
       assert.deepEqual(Object.keys(r.envelope).sort(), ["associationId", "athletes", "format", "fromDistrictId", "gameRef", "kind", "school", "sentAt", "signature"]);
       for (const a of r.athletes) assert.deepEqual(Object.keys(a).sort(), ATHLETE_KEYS);
     }
-    const text = JSON.stringify(stored);
+    const text = withoutSignature(stored);
     for (const w of ["Dana", "Eve", "Finn", ID.alice, ID.bob, "jersey", "reason", "attendance", "not_enough", "status"]) assert.ok(!text.includes(w), `roster holds ${w}`);
     // Sending again replaces this district's roster.
     assert.deepEqual(await ok(send("ad1", awayGame)), { sent: 2 });
@@ -280,7 +282,7 @@ describe("ATH-14 state-overseen games and the association roster", { skip, concu
     const [g] = await ok(overseen("elig-a"));
     assert.deepEqual(g.rosters.find(r => r.school === "S1").athletes,
       [{ name: "Alice A", school: "S1", grade: "3", eligible: false }, { name: "Bob B", school: "S1", grade: "3", eligible: false }]);
-    const stored = JSON.stringify((await admin.query("SELECT athletes, envelope FROM state_association_rosters")).rows);
+    const stored = withoutSignature((await admin.query("SELECT athletes, envelope FROM state_association_rosters")).rows);
     for (const text of [JSON.stringify(g), stored]) assert.doesNotMatch(text, /physical|expire|clear|reason|medical/i);
     await physical(-10, 300);
     assert.deepEqual(await ok(send("ad1", awayGame)), { sent: 2 });
@@ -295,7 +297,7 @@ describe("ATH-14 state-overseen games and the association roster", { skip, concu
     assert.deepEqual(g.rosters.find(r => r.school === "S1").athletes,
       [{ name: "Alice A", school: "S1", grade: "3", eligible: false }, { name: "Bob B", school: "S1", grade: "3", eligible: false }]);
     for (const r of g.rosters) for (const a of r.athletes) assert.deepEqual(Object.keys(a).sort(), ATHLETE_KEYS);
-    const stored = JSON.stringify((await admin.query("SELECT athletes, envelope FROM state_association_rosters")).rows);
+    const stored = withoutSignature((await admin.query("SELECT athletes, envelope FROM state_association_rosters")).rows);
     for (const text of [JSON.stringify(g), stored]) assert.doesNotMatch(text, /concuss|injur|illness|hold|clear|reason|medical/i);
     await admin.query("DELETE FROM ho_rtp_holds WHERE id=$1", [hold.id]);
     assert.deepEqual(await ok(send("ad1", awayGame)), { sent: 2 });
