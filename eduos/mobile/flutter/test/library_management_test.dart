@@ -1,11 +1,12 @@
 // LIB-01: library management on the phone. Teachers make and see library
 // requests from School day; school leaders (principal, superintendent, district
-// IT) decide them from the Library tab; leaders and librarians set the
-// circulation policy and read the collection overview and suggestions, which
-// only suggest. Pupils, families and other roles get no way in. No catalogue
-// import on the phone. Writes go straight to the API, never the offline queue.
-// The API's own tests (test/integration/route-gaps.test.js) prove who may read
-// or write.
+// IT) and librarians decide them from the Library tab, never their own; leaders
+// and librarians set the circulation policy and read the collection overview and
+// suggestions; a leader can ask for a suggested move. Pupils, families and other
+// roles get no way in. No catalogue import on the phone. Writes go straight to
+// the API, never the offline queue. The API's own tests
+// (test/integration/route-gaps.test.js, library-circulation.test.js) prove who
+// may read or write.
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/app/app_controller.dart';
@@ -71,8 +72,8 @@ String _field(WidgetTester tester, String label) => tester.widget<TextField>(fin
 
 Object? _body(FakeServer fake, String method, String path) => jsonDecode(fake.sent(method, path).single.body);
 
-Map<String, Object?> _request(String id, String type, String title, String status, {int quantity = 1, String? note}) => {
-      'id': id, 'request_type': type, 'title': title, 'quantity': quantity, 'status': status, 'school_name': 'Maple Elementary',
+Map<String, Object?> _request(String id, String type, String title, String status, {int quantity = 1, String? note, String by = 'u9'}) => {
+      'id': id, 'request_type': type, 'title': title, 'quantity': quantity, 'status': status, 'school_name': 'Maple Elementary', 'requested_by': by,
       'from_school_name': type == 'transfer' ? 'Oak Middle' : null, 'to_school_name': type == 'transfer' ? 'Maple Elementary' : null,
       'note': note, 'created_at': now,
     };
@@ -125,7 +126,7 @@ void main() {
     expect(find.text('Holes'), findsOneWidget);
     expect(find.textContaining('Repair · 1 copy · Maple Elementary'), findsOneWidget);
     expect(find.text('Open'), findsOneWidget, reason: 'the status chip');
-    expect(find.textContaining('A school leader decides.'), findsOneWidget);
+    expect(find.textContaining('The librarian or a school leader decides.'), findsOneWidget);
     for (final write in ['Approve', 'Decline', 'Mark completed', 'Save policy']) {
       expect(find.text(write), findsNothing, reason: 'a teacher gets no $write');
     }
@@ -154,11 +155,16 @@ void main() {
     expect(fake.requests.where((r) => r.method == 'PUT' || (r.url.path.startsWith('$_requests/') && r.url.path.endsWith('/status'))), isEmpty);
   });
 
-  testWidgets('a principal opens it from the Library tab and decides a request', (tester) async {
+  testWidgets('a principal opens it from the Library tab, decides a request but not their own, and asks for a suggested move', (tester) async {
     final fake = FakeServer({
       'GET $_requests': (_) => {
-            'data': [_request('r1', 'purchase', 'Atlas', 'open', quantity: 3), _request('r2', 'transfer', 'Spare', 'approved', quantity: 2)]
+            'data': [
+              _request('r1', 'purchase', 'Atlas', 'open', quantity: 3),
+              _request('r2', 'transfer', 'Spare', 'approved', quantity: 2),
+              _request('r3', 'review', 'Mine', 'open', by: 'u1'),
+            ]
           },
+      'POST $_requests': (_) => {'data': {'id': 'r9', 'status': 'open'}},
       'POST $_requests/r1/status': (r) => {'data': {'id': 'r1', 'status': (jsonDecode(r.body) as Map)['status']}},
       'GET $_policy': (_) => {'data': _defaults},
       'GET $_overview': (_) => {'data': _overviewData([_maple])},
@@ -175,6 +181,9 @@ void main() {
     expect(find.text('Circulation policy'), findsOneWidget);
     expect(find.text('Collection at a glance'), findsOneWidget);
     expect(find.text('Import a catalogue on the web.'), findsOneWidget);
+    expect(find.text('Mine'), findsOneWidget);
+    expect(find.bySemanticsLabel('Approve: Mine'), findsNothing, reason: 'nobody decides their own request');
+    expect(find.bySemanticsLabel('Decline: Mine'), findsNothing);
 
     await _tap(tester, find.bySemanticsLabel('Approve: Atlas'));
     expect(_body(fake, 'POST', '$_requests/r1/status'), {'status': 'approved'});
@@ -190,15 +199,37 @@ void main() {
     expect(jsonDecode(fake.sent('POST', '$_requests/r1/status').last.body), {'status': 'declined'});
     expect(find.text('Declined.'), findsOneWidget);
 
-    // A school role's API lists only its own school, so no transfer is offered.
+    // A suggested move becomes a request for one copy, after a confirmation; Cancel sends nothing.
+    final move = find.text('Ask to move a copy');
+    await _tap(tester, move);
+    expect(find.text('Ask to move a copy of Spare?'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(TextButton, 'Cancel'));
+    expect(fake.sent('POST', _requests), isEmpty);
+    await _tap(tester, move);
+    await _tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(FilledButton, 'Send request')));
+    expect(_body(fake, 'POST', _requests), {
+      'requestType': 'transfer',
+      'title': 'Spare',
+      'quantity': 1,
+      'schoolId': 's1',
+      'fromSchoolId': 's2',
+      'toSchoolId': 's1',
+    });
+    expect(find.text('Request sent.'), findsOneWidget);
+
+    // A school role's API lists only its own school, so the form offers no transfer.
     await _tap(tester, find.ancestor(of: find.text('What the library should do'), matching: find.byWidgetPredicate((w) => w is DropdownButtonFormField)).first);
     expect(find.text('Repair'), findsWidgets);
     expect(find.text('Transfer between schools'), findsNothing);
   });
 
-  testWidgets('a librarian saves the circulation policy and reads suggestions that only suggest', (tester) async {
+  testWidgets('a librarian decides the school\'s requests, saves the circulation policy and reads suggestions that only suggest', (tester) async {
     var saved = false;
     final fake = FakeServer({
+      'GET $_requests': (_) => {
+            'data': [_request('r1', 'purchase', 'Atlas', 'open'), _request('r2', 'repair', 'Mine', 'open', by: 'u1')]
+          },
+      'POST $_requests/r1/status': (r) => {'data': {'id': 'r1', 'status': (jsonDecode(r.body) as Map)['status']}},
       'GET $_policy': (_) => {'data': saved ? {..._defaults, 'loan_days': 21, 'overdue_grace_days': 3, 'defaults': null} : _defaults},
       'PUT $_policy': (_) {
         saved = true;
@@ -210,8 +241,14 @@ void main() {
     await launch(tester, fake);
     await _tap(tester, find.text('Open library management'));
 
-    expect(find.text('Library requests'), findsNothing, reason: 'the requests routes are staff and leaders only');
-    expect(fake.sent('GET', _requests), isEmpty);
+    expect(find.text('Library requests'), findsOneWidget);
+    expect(find.bySemanticsLabel('Approve: Mine'), findsNothing, reason: 'nobody decides their own request');
+    for (final ask in ['New request', 'Send request', 'Book title']) {
+      expect(find.text(ask), findsNothing, reason: 'a librarian decides requests and makes none');
+    }
+    await _tap(tester, find.bySemanticsLabel('Approve: Atlas'));
+    expect(_body(fake, 'POST', '$_requests/r1/status'), {'status': 'approved'});
+    expect(find.text('Approved.'), findsOneWidget);
     expect(find.text('Not set yet: these are the EduOS defaults until you save.'), findsOneWidget);
     expect(_field(tester, 'Loan days (1 to 120)'), '14');
     expect(_field(tester, 'Renewals allowed (0 to 10)'), '2');
@@ -241,7 +278,8 @@ void main() {
     expect(find.text('2 titles with none on the shelf'), findsOneWidget);
     expect(find.text('2 overdue or lost. Check the shelves before buying more.'), findsOneWidget);
     expect(find.textContaining('librarian approval required'), findsNothing, reason: 'the phone says it in plain words');
-    expect(fake.requests.where((r) => r.method == 'POST' && _library(r)), isEmpty, reason: 'a suggestion moves nothing');
+    expect(find.text('Ask to move a copy'), findsNothing, reason: 'a librarian makes no request');
+    expect(fake.sent('POST', _requests), isEmpty, reason: 'a suggestion moves nothing');
   });
 
   testWidgets('a superintendent with no school picks one for the policy and asks for a transfer', (tester) async {

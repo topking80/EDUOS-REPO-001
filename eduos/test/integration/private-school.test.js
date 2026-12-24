@@ -129,6 +129,21 @@ describe("HSP-03 private school foundation", { skip }, () => {
     const made = ok(await link("p1", ids.ava, mine), 201);
     assert.equal((await link("p1", ids.ava, mine)).status, 409, "already linked");
     assert.deepEqual(ok(await as("p2")("GET", "/api/private-school/learners")).map(l => l.displayName), ["Ava"], "now sees their child");
+    // AUD-01: the guardian links for Remove access: the administrator and the registrar see every one, a campus
+    // administrator only their campus's, a guardian their own, and a teacher or finance none.
+    const links = async who => { const r = await as(who)("GET", "/api/private-school/guardian-links"); assert.equal(r.status, 200, `${who}: ${JSON.stringify(r.body)}`);
+      assert.equal(r.headers.get("cache-control"), "no-store"); return r.body.data.map(g => [g.learnerName, g.adultName]); };
+    const all = [["Ava", "Parent Bob"], ["Ava", "Principal S2"]];
+    for (const who of ["pa", "p1"]) assert.deepEqual(await links(who), all, who);
+    const one = ok(await as("pa")("GET", "/api/private-school/guardian-links")).find(g => g.id === made.id);
+    assert.deepEqual([one.relationship, one.authority, Object.keys(one).sort()], ["parent", "full", ["adultName", "authority", "id", "learnerName", "relationship", "since"]], "no user or learner ids");
+    assert.deepEqual(await links("pb"), [["Ava", "Parent Bob"]], "a guardian sees only their own link");
+    assert.deepEqual(await links("p2"), [["Ava", "Principal S2"]]);
+    for (const who of ["t1", "supt1"]) assert.deepEqual(await links(who), [], `${who} sees no guardian links`);
+    s.tp = await login(server.base, idp, "tp", { email_verified: true });
+    await invite("pa", { email: USERS.tp[2], role: "campus_admin", campusId: ids.north }, "tp");
+    assert.deepEqual(await links("tp"), [], "a campus administrator sees only their campus's links (Ava is at Main)");
+    assert.equal((await as("tp")("POST", `/api/private-school/guardian-links/${made.id}/revoke`, {})).status, 404, "nor removes another campus's link");
     assert.equal((await as("pa")("POST", "/api/private-school/guardian-links/not-a-uuid/revoke", {})).status, 400);
     for (const who of ["t1", "pb", "p2", "supt1"]) await roleRefused(`/api/private-school/guardian-links/${made.id}/revoke`, "POST", who);
     assert.equal((await as("p1")("POST", "/api/private-school/guardian-links/00000000-0000-4000-8000-000000000000/revoke", {})).status, 404);
@@ -136,6 +151,7 @@ describe("HSP-03 private school foundation", { skip }, () => {
     ok(await as("p1")("POST", `/api/private-school/guardian-links/${made.id}/revoke`, {}));
     assert.deepEqual(ok(await as("p2")("GET", "/api/private-school/learners")), [], "the guardian loses access at once");
     assert.equal((await as("p1")("POST", `/api/private-school/guardian-links/${made.id}/revoke`, {})).status, 404, "already revoked");
+    assert.deepEqual(await links("pa"), [["Ava", "Parent Bob"]], "a removed link leaves the list");
 
     // campus update: school admin only; a campus with enrolled learners cannot be closed
     const campus = (who, id, body) => as(who)("PATCH", `/api/private-school/campuses/${id}`, body);
@@ -164,18 +180,24 @@ describe("HSP-03 private school foundation", { skip }, () => {
     const trail = ok(await as("pa")("GET", "/api/private-school/audit"));
     for (const [action, type] of [["revoke", "private_school_invitation"], ["link", "private_school_guardian_link"], ["unlink", "private_school_guardian_link"], ["update", "private_school_campus"], ["cancel", "private_school_event"]])
       assert.ok(trail.some(a => a.action === action && a.resourceType === type), `${action} ${type} is in the trail`);
+    // AUD-01: each entry names its actor by user id (none for the platform).
+    assert.ok(trail.some(a => a.action === "unlink" && a.byUserId === USERS.p1[0] && a.by === "Principal S1"));
+    assert.ok(trail.some(a => a.action === "verify" && a.byUserId === null && a.by === "Platform"));
     for (const who of ["t1", "pb", "supt1"]) {
       const r = await as(who)("GET", "/api/private-school/audit");
       assert.equal(r.status, 200, who);
       assert.ok(r.body.data.every(e => e.action === "accept"), `${who} sees only the entry for their own acceptance, none of the administrators' changes`);
+      assert.ok(r.body.data.every(e => e.byUserId === USERS[who][0]), `${who}'s entries carry their own id`);
     }
   });
 
   it("another school, a family and a district reach none of it, also as the runtime role", async () => {
+    assert.equal((await as("supt1b")("GET", "/api/private-school/guardian-links")).body.error, "private_school_context_required", "a district session");
     const r = ok(await as("supt1b")("POST", "/api/private-school/schools", { legalName: "Other Prep LLC", displayName: "Other Prep", campusName: "Campus" }), 201);
     await switchTo("supt1b", r.membershipId);
     assert.equal((await platform(["--school", r.schoolId, "--ref", "Registry check", "--by", "Trust Team"])).code, 0);
     assert.deepEqual(ok(await as("supt1b")("GET", "/api/private-school/learners")), []);
+    assert.deepEqual(ok(await as("supt1b")("GET", "/api/private-school/guardian-links")), [], "another school lists none of Hillside's guardian links");
     assert.equal((await as("supt1b")("PATCH", `/api/private-school/learners/${ids.ava}`, { displayName: "Stolen" })).status, 404);
     assert.equal((await as("supt1b")("POST", "/api/private-school/learners", { displayName: "Z", campusId: ids.main })).body.error, "campus_not_found");
     assert.equal(await switchTo("supt1b", (await schoolCtx("pa"))[0].membershipId), 404, "someone else's membership");

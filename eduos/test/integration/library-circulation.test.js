@@ -375,4 +375,53 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     await admin.query("UPDATE library_notice_ledger SET notice_date = current_date - 1 WHERE id=$1", [notice]);
     assert.equal((await who("lib1")).rowCount, 0, "not an older notice");
   });
+
+  it("library requests: the school's librarian or principal decides, never their own; a move involves the asker's school; the import body limit", async () => {
+    const ask = (name, body) => api(name)("POST", "/api/library/requests", body);
+    const decide = (name, id, status) => api(name)("POST", `/api/library/requests/${id}/status`, { status });
+    const listed = async (name, id) => expect(await api(name)("GET", "/api/library/requests"), 200).some(r => r.id === id);
+
+    // A teacher's request: their school's librarian reads and decides it; another school's librarian, a teacher and a family can't.
+    const atlas = expect(await ask("t1", { requestType: "purchase", title: "Atlas", quantity: 2 }), 201);
+    assert.equal(await listed("lib1", atlas.id), true);
+    assert.equal(await listed("lib2", atlas.id), false, "another school's librarian doesn't read it");
+    expect(await decide("lib2", atlas.id, "approved"), 403, "school_scope_denied");
+    for (const name of ["t1", "t2"]) expect(await decide(name, atlas.id, "approved"), 403, "library_manager_required");
+    expect(await api("pa")("GET", "/api/library/requests", undefined, false), 403, "library_access_forbidden");
+    assert.equal(expect(await decide("lib1", atlas.id, "approved"), 200).status, "approved");
+    // A librarian decides requests; they don't make them or import catalogues.
+    expect(await ask("lib1", { requestType: "purchase", title: "Wonder" }), 403, "library_access_forbidden");
+    expect(await api("lib1")("POST", "/api/library/catalogues/import", { sourceName: "x", sourceType: "csv", records: [{ title: "x" }] }), 403, "library_manager_required");
+
+    // Nobody approves or declines their own request; moving an approved one along or cancelling it is still theirs.
+    const holes = expect(await ask("p1", { requestType: "repair", title: "Holes" }), 201);
+    for (const status of ["approved", "declined"]) expect(await decide("p1", holes.id, status), 403, "own_request");
+    expect(await decide("lib1", holes.id, "approved"), 200);
+    expect(await decide("p1", holes.id, "completed"), 200);
+    const map = expect(await ask("supt1", { requestType: "purchase", title: "Map", schoolId: ID.s1 }), 201);
+    expect(await decide("supt1", map.id, "declined"), 403, "own_request");
+    expect(await decide("supt1", map.id, "cancelled"), 200);
+    assert.equal((await admin.query("SELECT status FROM library_resource_requests WHERE id=$1", [map.id])).rows[0].status, "cancelled");
+
+    // A school role asks to move copies only to or from its own school; the district names any two.
+    const s3 = "53000000-0000-4000-8000-000000000003";
+    await admin.query("INSERT INTO schools(id, district_id, name) VALUES($1, $2, 'S3')", [s3, ID.d1]);
+    expect(await ask("p1", { requestType: "transfer", title: "Spare", fromSchoolId: ID.s2, toSchoolId: s3 }), 403, "school_scope_denied");
+    expect(await ask("t1", { requestType: "transfer", title: "Spare", fromSchoolId: s3, toSchoolId: ID.s2 }), 403, "school_scope_denied");
+    const move = expect(await ask("p1", { requestType: "transfer", title: "Spare", fromSchoolId: ID.s2, toSchoolId: ID.s1 }), 201);
+    expect(await ask("supt1", { requestType: "transfer", title: "Spare", schoolId: s3, fromSchoolId: ID.s2, toSchoolId: s3 }), 201);
+    assert.equal(await listed("lib2", move.id), true, "the giving school's librarian reads the move");
+    expect(await decide("lib2", move.id, "approved"), 200);
+
+    // The import takes 5,000 books in one body over the 256 KB every other route keeps; over 8 MB is 413.
+    const books = Array.from({ length: 5000 }, (_, i) => ({ title: `Book ${i} ${"t".repeat(200)}`, creator: "c".repeat(100), isbn: "9780000000000" }));
+    const body = { sourceName: "Big shelf", sourceType: "csv", schoolId: s3, records: books };
+    assert.ok(JSON.stringify(body).length > 1024 * 1024, "the body is well over 256 KB");
+    expect(await api("t1")("POST", "/api/library/catalogues/import", body), 403, "library_manager_required"); // refused before the body is read
+    const { accepted, skipped, submitted } = expect(await api("supt1")("POST", "/api/library/catalogues/import", body), 201);
+    assert.deepEqual({ accepted, skipped, submitted }, { accepted: 5000, skipped: 0, submitted: 5000 });
+    const huge = { sourceName: "Huge", sourceType: "csv", schoolId: s3, records: [{ title: "x".repeat(8 * 1024 * 1024) }] };
+    expect(await api("supt1")("POST", "/api/library/catalogues/import", huge), 413, "payload_too_large");
+    expect(await ask("t1", { requestType: "purchase", title: "Atlas", note: "n".repeat(300 * 1024) }), 413, "payload_too_large");
+  });
 });

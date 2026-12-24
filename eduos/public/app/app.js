@@ -324,7 +324,7 @@ const AUD_NOUN = { family: "the family's details", family_learner: "a learner", 
   private_school_learner: "a learner", private_school_event: "a calendar event", ps_application: "an application", ps_class: "a class", ps_report_card: "a report card",
   ps_attendance: "attendance", ps_invoice: "an invoice", ps_invoice_line: "an invoice line", ps_payment: "a payment", ps_refund: "a refund", ps_billing_account: "a billing account",
   ps_payment_provider: "a payment provider", ps_reconciliation: "a reconciliation", ps_message_thread: "a conversation", employee_credential: "a staff credential",
-  employee_contract: "a staff contract", employee_step: "a staff step", employee_record: "a staff record" };
+  employee_contract: "a staff contract", employee_step: "a staff step", employee_record: "a staff record", ps_notice: "a notice" };
 // Only these entries keep a reason a person typed in `detail`; every other detail holds ids or key=value pairs and is never shown.
 const AUD_REASON = new Set(["unrelate", "void", "withdraw", "request_closure", "hide_message", "decline", "revoke:learner_transfer"]);
 const audReason = a => {
@@ -332,17 +332,31 @@ const audReason = a => {
   if (a.action === "delete") { try { const r = JSON.parse(a.detail).reason; return typeof r === "string" ? r : null; } catch { return null; } }
   return AUD_REASON.has(a.action) || AUD_REASON.has(`${a.action}:${a.resourceType}`) ? a.detail : null;
 };
-async function activityCard(base, myName) {
+async function activityCard(base, myUserId) {
   const list = (await safe(api.get(`${base}/audit`)))?.data;
   if (!Array.isArray(list)) return null;
   const said = a => AUD_SAID[`${a.action}:${a.resourceType}`] || (AUD_VERB[a.action] && AUD_NOUN[a.resourceType] ? `${AUD_VERB[a.action]} ${AUD_NOUN[a.resourceType]}` : "changed a record");
-  // shortcut: "You" matches on display name (the API returns no actor id), so a namesake's entry also reads "You"; return the actor's id to upgrade.
-  const row = a => { const why = audReason(a); return h("li", {}, h("span", {}, `${a.by === myName ? "You" : a.by || "Someone"} ${said(a)}`), why ? h("span", { class: "small" }, `: “${why}”`) : null,
+  // "You" by the actor's user id, so a namesake's entry keeps their name; the id itself is never shown.
+  const row = a => { const why = audReason(a); return h("li", {}, h("span", {}, `${myUserId && a.byUserId === myUserId ? "You" : a.by || "Someone"} ${said(a)}`), why ? h("span", { class: "small" }, `: “${why}”`) : null,
     h("span", { class: "small muted" }, " · ", h("time", { datetime: a.at }, `${fmtDay(a.at)} ${fmtTime(a.at)}`))); };
   return h("section", { class: "card", "aria-label": "Activity" }, h("h3", {}, "Activity"),
     list.length ? [h("p", { class: "small muted" }, "The latest changes you can see, newest first."), h("ul", { class: "list" }, list.slice(0, 10).map(row)),
       list.length > 10 ? h("details", {}, h("summary", { class: "tap" }, `Show ${list.length - 10} older`), h("ul", { class: "list" }, list.slice(10).map(row))) : null]
       : h("p", { class: "muted" }, "Nothing recorded yet."));
+}
+// AUD-01: Remove access. Each open homeschool relationship or private-school guardian link as a sentence, with Remove,
+// for those who may remove it (the caller decides; row security decides what the list holds). A refused read hides it.
+const ACCESS_KIND = { parent: "Parent", legal_guardian: "Legal guardian", co_educator: "Co-educator", other_guardian: "Guardian", learner_self: "Their own sign-in" };
+const ACCESS_AUTH = { full: "full access", educational: "teaches", view: "view only" };
+async function accessCard(path, remove) {
+  const list = (await safe(api.get(path)))?.data;
+  if (!Array.isArray(list)) return null;
+  return h("section", { class: "card", "aria-label": "Remove access" }, h("h3", {}, "Remove access"),
+    list.length ? [h("p", { class: "small muted" }, "Who can see each learner. Removing one takes effect at once; their other access stays."),
+      h("ul", { class: "list" }, list.map(x => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, x.adultName), ` can see ${x.learnerName}`,
+        h("span", { class: "small muted" }, [ACCESS_KIND[x.relationship], ACCESS_AUTH[x.authority], x.since ? `since ${fmtDay(x.since)}` : null].filter(Boolean).map(t => ` · ${t}`).join(""))),
+        h("span", {}, h("button", { class: "link", type: "button", "aria-label": `Remove ${x.adultName}'s access to ${x.learnerName}`, onclick: e => remove(x, e.target.parentNode, e.target) }, "Remove")))))]
+      : h("p", { class: "muted" }, "Nobody has been given access to a learner yet."));
 }
 async function switchContextTo(c, message) {
   const r = await api.post("/api/session/context", { kind: c.kind, membershipId: c.membershipId });
@@ -755,13 +769,15 @@ async function renderHomeschool() {
         h("h4", {}, "Invite an adult"), h("label", { for: "hs-i-email" }, "Their email (they accept signed in with it)"), inv.email, h("label", { for: "hs-i-role" }, "Role"), inv.role,
         learners.length ? h("fieldset", {}, h("legend", {}, "Learners they can see"), learners.map((l, i) => h("label", { class: "check" }, inv.picks[i], ` ${l.displayName}`))) : null,
         h("button", { class: "btn", type: "submit" }, "Create invitation link"), linkBox) : null),
+    owner ? await accessCard("/api/homeschool/relationships", (x, slot, btn) => reasonForm(slot, `Why remove ${x.adultName}'s access to ${x.learnerName}?`, async reason => {
+      try { await api.post(`/api/homeschool/relationships/${x.id}/revoke`, { reason }); toast(`${x.adultName} can no longer see ${x.learnerName}.`); reload(); } catch (err) { hsErr(err, "Couldn't remove that access."); } }, 500, btn)) : null,
     d.role === "learner" || d.role === "guardian_viewer" ? null : await homeschoolCoopsCard(owner, reload),
     ["owner", "co_educator"].includes(d.role) ? await complianceCard("/api/homeschool", hsErr, reload) : null,
     owner ? xferReceiveCard("/api/homeschool", null, reload) : null,
     owner ? h("section", { class: "card", "aria-label": "Add a learner" }, h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
         try { await api.post("/api/homeschool/learners", { displayName: ln.name.value.trim(), gradeBand: ln.grade.value }); toast("Learner added."); reload(); } catch (err) { hsErr(err, "Couldn't add the learner."); } } },
       h("h3", {}, "Add a learner"), h("label", { for: "hs-l-name" }, "Name"), ln.name, h("label", { for: "hs-l-grade" }, "Grade"), ln.grade, h("button", { class: "btn", type: "submit" }, "Add learner"))) : null,
-    await activityCard("/api/homeschool", d.displayName),
+    await activityCard("/api/homeschool", state.me?.userId),
     h("p", { class: "small muted" }, "This family workspace is private to its members. Records you keep here are labeled as family records; EduOS doesn't certify them or file anything with any agency."));
 }
 
@@ -1126,6 +1142,27 @@ async function psEmployees(r, myId) {
   isManager = await drawManage();
   return [isManager ? manage : null, (await drawMine()) ? mine : null];
 }
+// HSP-10 reminders (db/397): your own in-app notices, newest first. They say only that something needs attention; the details
+// are in Employee records. Hidden when there are none or the API refuses.
+async function psNoticesCard() {
+  const N = "/api/private-school/notices", card = h("section", { class: "card", "aria-label": "Notices" });
+  const when = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  // The manager's Staff records card, else your own My record (both drawn by psEmployees()).
+  const openRecords = () => (document.getElementById("pse-title") || document.getElementById("psm-title"))?.focus();
+  async function draw() {
+    const list = (await safe(api.get(N)))?.data;
+    if (!Array.isArray(list) || !list.length) return false;
+    card.replaceChildren(h("h3", { id: "psn-title", tabindex: "-1" }, "Notices"),
+      h("ul", { class: "list" }, list.map(n => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, h("b", {}, n.title), h("span", { class: "small" }, ` ${n.body}`), h("span", { class: "small muted" }, ` · ${when(n.createdAt)}`)),
+        n.readAt ? chip("present", "Read") : h("button", { class: "btn small", type: "button", "aria-label": `Mark read: ${n.title}, ${when(n.createdAt)}`,
+          onclick: () => api.post(`${N}/${n.id}/read`, {}).then(() => { toast("Marked read."); return draw(); }).then(() => document.getElementById("psn-title")?.focus())
+            .catch(e => psErr(e, "Couldn't mark it read.")) }, "Mark read"),
+        n.refType === "employee_credential" ? h("button", { class: "btn small", type: "button", onclick: openRecords }, "Open Employee records") : null))));
+    return true;
+  }
+  return (await draw()) ? card : null;
+}
 async function renderPrivateSchool() {
   const [meRes, learners, campuses, members, cal, ctx, apps, classes, cards, week] = await Promise.all([api.get("/api/private-school/me"), safe(api.get("/api/private-school/learners")), safe(api.get("/api/private-school/campuses")),
     safe(api.get("/api/private-school/members")), safe(api.get("/api/private-school/calendar")), safe(api.get("/api/session/contexts")),
@@ -1164,9 +1201,15 @@ async function renderPrivateSchool() {
   const messages = active ? await psMessagesCard(r, learnerList).catch(() => null) : null;
   const compliance = ["school_admin", "registrar", "campus_admin"].includes(r) ? await complianceCard("/api/private-school", psErr, reload).catch(() => null) : null;
   const employees = staff ? await psEmployees(r, ctx?.data?.current?.membershipId).catch(() => []) : [];
-  const activity = await activityCard("/api/private-school", d.displayName);
+  const notices = staff ? await psNoticesCard().catch(() => null) : null;
+  const activity = await activityCard("/api/private-school", state.me?.userId);
+  // The guardian-link revoke takes no reason, so Remove asks to confirm.
+  const access = enrolls ? await accessCard("/api/private-school/guardian-links", async x => {
+    if (!(await ask({ title: `Remove ${x.adultName}'s access to ${x.learnerName}?`, text: `${x.adultName} stops seeing ${x.learnerName}'s records at once. Their other links stay.`, confirm: "Remove", danger: true }))) return;
+    post(`/api/private-school/guardian-links/${x.id}/revoke`, {}, `${x.adultName} can no longer see ${x.learnerName}.`); }) : null;
   put(h("h2", {}, sch.displayName),
     sch.status !== "active" ? h("p", { class: "notice" }, `${PS_STATUS[sch.status]}. ${sch.status === "pending_verification" ? "You can set up campuses and staff now; learner records can be added once the platform has verified the school." : ""}`) : null,
+    notices,
     h("section", { class: "card", "aria-label": r === "guardian" ? "Your children" : "Learners" }, h("h3", {}, r === "guardian" ? "Your children" : "Learners"),
       learnerList.length ? h("ul", { class: "list" }, learnerList.map(l => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, l.displayName),
         h("span", { class: "small muted" }, ` · ${PS_GRADES.find(g => g[0] === l.gradeLevel)?.[1] || "No grade"} · ${campName(l.campusId)}${l.localNumber ? ` · #${l.localNumber}` : ""}${l.enrollmentStatus === "withdrawn" ? " · withdrawn" : ""}`)),
@@ -1200,6 +1243,7 @@ async function renderPrivateSchool() {
         h("label", { for: "ps-i-campus" }, "Campus (campus staff)"), inv.campus,
         inv.picks.length ? h("fieldset", {}, h("legend", {}, "Their children (guardians)"), learnerList.filter(l => l.enrollmentStatus === "enrolled").map((l, i) => h("label", { class: "check" }, inv.picks[i], ` ${l.displayName}`))) : null,
         h("button", { class: "btn", type: "submit" }, "Create invitation link"), linkBox) : null) : null,
+    access,
     admin ? h("section", { class: "card", "aria-label": "School" }, h("h3", {}, "School"),
       h("p", { class: "small" }, `${sch.legalName} · ${PS_STATUS[sch.status]}${sch.websiteDomain ? ` · ${sch.websiteDomain} ${sch.domainVerified ? "(verified)" : "(not verified)"}` : ""}`),
       h("ul", { class: "list small" }, camps.map(c => h("li", {}, `${c.name}${c.city ? ` · ${c.city}` : ""}`))),
@@ -1991,7 +2035,8 @@ async function supplyRequestsCard() {
     const others = leads ? list.filter(r => r.requestedBy !== me.userId) : [];
     const approved = leads ? list.filter(r => r.status === "approved") : [];
     const school = r => role === "superintendent" ? staffSchools.list.find(x => x.id === r.schoolId)?.name : null;
-    const line = r => [r.reason ? `Why: ${r.reason}` : null, school(r), `Asked ${fmtDay(r.requestedAt)}`].filter(Boolean).join(" · ");
+    const asker = r => r.requestedBy === me.userId ? "You asked" : r.requesterName ? `${r.requesterName} asked` : "Asked";
+    const line = r => [r.reason ? `Why: ${r.reason}` : null, school(r), `${asker(r)} ${fmtDay(r.requestedAt)}`].filter(Boolean).join(" · ");
     const step = async (r, action, body, done) => {
       try { await api.post(`${SUPPLY_BASE}/${encodeURIComponent(r.id)}/${action}`, body); await draw(done); }
       catch (e) { toast(supplyErr(e, "Couldn't save. Try again.")); }
@@ -2067,7 +2112,7 @@ async function supplyRequestsCard() {
             } }, h("label", { for: linkId }, `Purchase request for ${r.item}`), pick, h("button", { class: "btn small", type: "submit" }, "Link"))
             : h("p", { class: "small muted" }, "To link a purchase request, ask for one on the Purchasing tab first. It must be yours, at this school, and still waiting for approval.");
           return h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, `${r.item} · ${r.quantity}`), supplyChip(r.status)),
-            h("p", { class: "small muted" }, [r.requestedBy === me.userId ? "You asked" : null, line(r)].filter(Boolean).join(" · ")),
+            h("p", { class: "small muted" }, line(r)),
             r.decisionNote ? h("p", { class: "small" }, `Note: ${r.decisionNote}`) : null,
             h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Mark fulfilled: ${r.item}`, onclick: () => step(r, "fulfill", {}, "Marked fulfilled.") }, "Mark fulfilled")),
             linkForm);
@@ -13457,19 +13502,20 @@ async function familyReadingCards() {
   return Promise.all(list.map(s => readingLogCard(s, pupil ? { title: "Books I've read", canRecord: true, canRemove: r => r.recorded_by === state.me.userId }
     : { title: `Books ${s.display_name} has read` })));
 }
-// LIB-01: the library services that had an API and no screen. Catalogue import and request decisions are for the
-// managers in library-routes.js (superintendent, IT admin, principal); a teacher asks and follows their own requests;
+// LIB-01: the library services that had an API and no screen. Catalogue import is for the managers in library-routes.js
+// (superintendent, IT admin, principal); those three and the school's librarian decide requests, never their own;
+// a teacher asks and follows their own requests, and a manager can ask to move copies from a suggestion;
 // the borrowing rules are set by library-circulation-routes.js's managers (those three and the librarian), who also
 // read library intelligence. A card stays away when its read fails, so a role the route refuses sees nothing.
 // The forms check their own fields (novalidate), so each refusal is said in words and a hidden field never blocks a send.
 const LIB_MANAGERS = ["superintendent", "it_admin", "principal"], LIB_DESK = [...LIB_MANAGERS, "librarian"];
 const LIB_ERRORS = { invalid_catalogue_import: "The file couldn't be imported. Check it has a Title column and 5,000 books or fewer.",
   school_outside_district: "That school isn't in your district.", library_manager_required: "Only the principal or the district can do this.",
-  library_access_forbidden: "Your role can't do this.", invalid_library_request: "Say what's needed and a quantity from 1 to 10,000.",
+  library_access_forbidden: "Your role can't do this.", own_request: "Someone else decides your own request.", invalid_library_request: "Say what's needed and a quantity from 1 to 10,000.",
   school_scope_denied: "That's another school's. You can work only on your own school's.", invalid_transfer_schools: "Choose two different schools to move copies between.",
   transfer_school_outside_district: "Both schools must be in your district.", invalid_request_status: "That change isn't possible.",
   library_request_not_found: "That request is gone. The list is up to date now.", invalid_library_policy: "Each number must be a whole number in the range shown.",
-  school_id_required: "Choose a school first.", too_big: "The file is too big to send at once. Split it into files of about 1,000 books and import each one." };
+  school_id_required: "Choose a school first.", too_big: "The file is too big to send at once. Split it into smaller files and import each one." };
 const libErr = (e, fallback) => e?.status === 413 ? LIB_ERRORS.too_big : LIB_ERRORS[e?.body?.error] || fallback;
 // District roles have no school of their own: they choose one for each write, as on Staffing.
 const libSchools = async () => staffDistrict() ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : null;
@@ -13482,9 +13528,8 @@ const libSelect = (id, label, schools) => {
 const LIB_CSV = { title: "title", author: "creator", creator: "creator", isbn: "isbn", barcode: "barcode", publisher: "publisher", subject: "subject",
   callnumber: "callNumber", year: "publicationYear", publicationyear: "publicationYear", copies: "copyCount", copycount: "copyCount",
   available: "availableCount", availablecount: "availableCount", recordid: "recordId" };
-// shortcut: the route reads the API's default 256 KB JSON body (JSON_BODY_LIMIT), about 1,500 books, under its own 5,000;
-// a bigger file is refused here in plain words. Move the route to the bulk parser when districts need bigger files.
-const LIB_IMPORT_MAX = 5000, LIB_IMPORT_BYTES = 250000;
+// The route takes up to 5,000 books in a body of up to 8 MB (LIBRARY_IMPORT_BYTES in library-routes.js); a bigger file is refused here in plain words.
+const LIB_IMPORT_MAX = 5000, LIB_IMPORT_BYTES = 8 * 1024 * 1024;
 function libCsv(text) {
   const out = []; let row = [], cell = "", quoted = false;
   for (let i = 0; i < text.length; i++) {
@@ -13553,12 +13598,12 @@ function libraryImportCard(schools) {
     } }, pick?.node, h("label", { for: "lib-imp-file" }, "Catalogue file (CSV)"), file, h("label", { for: "lib-imp-source" }, "Where it came from"), source, err, preview, send),
     result);
 }
-// Library requests: buy, repair, withdraw, review, or (for the district, who can see every school) move copies between schools.
+// Library requests: buy, repair, withdraw, review, or (for the district, who can see every school, or from a suggestion) move copies between schools.
 const LIB_REQ_TYPE = { purchase: "Buy copies", repair: "Repair", withdrawal: "Withdraw from the collection", review: "Review", transfer: "Move copies between schools" };
 const LIB_REQ_STATUS = { open: ["expected", "Waiting for a decision"], approved: ["present", "Approved"], in_transit: ["expected", "On the way"],
   completed: ["present", "Done"], declined: ["absent", "Declined"], cancelled: ["absent", "Cancelled"] };
 async function libraryRequestsCard(schools) {
-  const me = state.me, decides = LIB_MANAGERS.includes(me.role);
+  const me = state.me, decides = LIB_DESK.includes(me.role), asks = me.role !== "librarian";
   if (!decides && me.role !== "teacher") return null;
   const card = h("section", { class: "card", "aria-label": "Library requests" });
   const chipOf = s => { const [tone, label] = LIB_REQ_STATUS[s] || ["expected", s]; return chip(tone, label); };
@@ -13572,7 +13617,8 @@ async function libraryRequestsCard(schools) {
   const go1 = (r, status, label, done, primary) => h("button", { class: `btn small${primary ? " primary" : ""}`, type: "button", "aria-label": `${label}: ${r.title}`, onclick: () => step(r, status, done) }, label);
   const sure = (r, status, label, text, done) => h("button", { class: "btn small secondary", type: "button", "aria-label": `${label}: ${r.title}`, onclick: async () => {
     if (await ask({ title: `${label}: ${r.title}?`, text, confirm: label, cancel: "Keep it", danger: true })) await step(r, status, done); } }, label);
-  const actions = r => (r.status === "open" ? [go1(r, "approved", "Approve", "Request approved.", true), sure(r, "declined", "Decline", "The person who asked sees it as declined.", "Request declined.")]
+  // Nobody approves or declines their own request (the API refuses it).
+  const actions = r => (r.status === "open" ? (r.requested_by === me.userId ? [] : [go1(r, "approved", "Approve", "Request approved.", true), sure(r, "declined", "Decline", "The person who asked sees it as declined.", "Request declined.")])
     : r.status === "approved" ? [r.request_type === "transfer" ? go1(r, "in_transit", "Mark on the way", "Marked on the way.") : null, go1(r, "completed", "Mark done", "Marked done."),
       sure(r, "cancelled", "Cancel", "It stays on the list as cancelled.", "Request cancelled.")]
     : r.status === "in_transit" ? [go1(r, "completed", "Mark done", "Marked done.")] : []).filter(Boolean);
@@ -13612,7 +13658,8 @@ async function libraryRequestsCard(schools) {
         h("label", { for: "lib-req-qty" }, "Quantity"), qty, school?.node, moving, h("label", { for: "lib-req-note" }, "Note (optional)"), note, err, send)];
   };
   const build = all => {
-    const nodes = [h("h3", { tabindex: -1 }, "Library requests"), ...form()];
+    // A librarian decides requests and doesn't make them (the API's STAFF).
+    const nodes = [h("h3", { tabindex: -1 }, "Library requests"), ...(asks ? form() : [])];
     if (!decides) return [...nodes, h("h4", {}, "Your requests"), list(all.filter(r => r.requested_by === me.userId), false, "You haven't asked the library for anything yet. Use the form above.")];
     const closed = all.filter(r => ["completed", "declined", "cancelled"].includes(r.status));
     return [...nodes, h("h4", {}, schools ? "Waiting across the district" : "Waiting for a decision"), list(all.filter(r => r.status === "open"), true, "No requests are waiting."),
@@ -13670,7 +13717,14 @@ async function libraryInsightCard() {
   const t = o.totals, schools = o.schools || [], many = schools.length > 1, nameOf = id => schools.find(s => s.id === id)?.name || "A school";
   const group = (label, items, row) => h("details", {}, h("summary", { class: "tap" }, `${label} (${items.length})`),
     items.length ? h("ul", { class: "list" }, items.map(row)) : empty("None right now."));
-  const item = (title, ...lines) => h("li", { class: "item" }, h("strong", {}, title), ...lines.filter(Boolean).map(x => h("p", { class: "small muted" }, x)));
+  const item = (title, ...lines) => h("li", { class: "item" }, h("strong", {}, title), ...lines.filter(Boolean).map(x => typeof x === "string" ? h("p", { class: "small muted" }, x) : x));
+  // A manager asks for the move as a library request; a librarian or leader at either school decides it.
+  // shortcut: asks for one copy, the fewest that fills the empty shelf; add a quantity field if schools ask.
+  const askMove = x => h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Ask to move a copy: ${x.title}`, onclick: async () => {
+    if (!await ask({ title: `Ask to move a copy of ${x.title}?`, text: `From ${x.from_school} to ${x.to_school}. A librarian or school leader at either school decides.`, confirm: "Send request", cancel: "Not now" })) return;
+    try { await api.post("/api/library/requests", { requestType: "transfer", title: x.title, quantity: 1, schoolId: x.to_school_id, fromSchoolId: x.from_school_id, toSchoolId: x.to_school_id });
+      toast("Request sent."); go("library", { push: false }); }
+    catch (e) { toast(libErr(e, "Couldn't send the request. Try again.")); } } }, "Ask to move a copy"));
   return h("section", { class: "card", "aria-label": "Library insights" }, h("h3", {}, "Library insights"),
     h("p", { class: "muted small" }, ["superintendent", "it_admin"].includes(state.me.role) ? "Counts across the district's libraries." : "Counts for your school's library."),
     h("div", { class: "stats" }, stat(t.title_records, "Titles"), stat(t.physical_copies, "Copies"), stat(t.available_copies, "On the shelf"), stat(t.unavailable_copies, "Out now"),
@@ -13682,7 +13736,7 @@ async function libraryInsightCard() {
         h("tbody", {}, schools.map(s => h("tr", {}, h("th", { scope: "row" }, s.name), h("td", {}, String(s.title_records)), h("td", {}, String(s.copies)), h("td", {}, String(s.available_copies))))))) : null,
     r ? [h("h4", {}, "Suggestions"), h("p", { class: "notice" }, "A suggestion to review. Nothing moves until a librarian approves."),
       group("Copies another school could share", r.transferCandidates || [], x => item(x.title, [x.creator, x.isbn && `ISBN ${x.isbn}`].filter(Boolean).join(" · "),
-        `${x.from_school} has ${x.available_copies} on the shelf. ${x.to_school} has none of its ${x.destination_copies} on the shelf.`)),
+        `${x.from_school} has ${x.available_copies} on the shelf. ${x.to_school} has none of its ${x.destination_copies} on the shelf.`, LIB_MANAGERS.includes(state.me.role) ? askMove(x) : null)),
       group("Subjects with titles out of stock", r.collectionGaps || [], x => item(x.subject, [many ? nameOf(x.school_id) : null, `${x.out_of_stock_titles} ${x.out_of_stock_titles === 1 ? "title" : "titles"} with none on the shelf`].filter(Boolean).join(" · "))),
       group("Books to check for replacing", r.purchaseReview || [], x => item(x.title, [many ? nameOf(x.school_id) : null, x.isbn && `ISBN ${x.isbn}`, `${x.active_overdue_or_lost} overdue or lost`].filter(Boolean).join(" · "),
         "Check the shelf first, then decide whether to replace it or buy more."))]
@@ -14140,7 +14194,9 @@ async function reminderSettingsCard() {
 }
 // NTF-01: the person's own notification settings. Email and texts (texts need a phone verified by code), assigned school
 // operations reminders, and a parent's bus arrival notices. Turning email or texts on records consent at that moment (server).
-const OPS_REMINDER_ROLES = ["superintendent", "it_admin", "principal", "vice_principal", "maintenance", "nurse", "counselor", "lunch_staff"];
+// Who can get a school operations reminder: the people work can be assigned to, and principals and vice principals, who get
+// unassigned work (src/school-operations-notification-routes.js). District roles are never sent one, so see no switches.
+const OPS_REMINDER_ROLES = ["principal", "vice_principal", "maintenance", "nurse", "counselor", "lunch_staff"];
 const OPS_REMINDER_KEYS = [["in_app_enabled", "Reminders in EduOS"], ["due_soon_enabled", "A task is due within a day"], ["overdue_enabled", "A task is overdue"], ["escalation_enabled", "A task is escalated"]];
 const NTF_ERR = {
   phone_verification_unavailable: "Text messages aren't available in your district yet.",
