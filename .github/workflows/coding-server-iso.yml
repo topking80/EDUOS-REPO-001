@@ -1,0 +1,27 @@
+# SRV-01: builds the coding server's USB installer for download; see eduos/deploy/coding-server/README.md.
+# Manual only (Actions > coding-server-iso > Run workflow), so it can't become a required check.
+name: coding-server-iso
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: sudo apt-get update -q && sudo apt-get install -yq xorriso
+      - name: Build the installer
+        run: |
+          mkdir out
+          eduos/deploy/coding-server/build-iso.sh out/EdOS-Server-amd64.iso
+          (cd out && sha256sum EdOS-Server-amd64.iso | tee SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: EdOS-Server-installer
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
