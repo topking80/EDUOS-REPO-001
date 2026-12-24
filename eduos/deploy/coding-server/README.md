@@ -5,7 +5,10 @@ data, backups or production credentials to it. Design: [`SRV-01`](../../docs/SRV
 
 ## Make the USB stick
 
-1. On Linux with `curl`, `xorriso` and about 9 GB free: `./build-iso.sh EdOS-Server-amd64.iso`
+1. Get the ISO (about 4 GB), either way:
+   - **Download:** on GitHub, open **Actions > coding-server-iso > Run workflow**. When it finishes, open the run,
+     download **EdOS-Server-installer** and unzip it. The download is kept for 7 days.
+   - **Build it yourself:** on Linux with `curl`, `xorriso` and about 9 GB free, run `./build-iso.sh EdOS-Server-amd64.iso`
 2. Write the ISO to a USB stick of 8 GB or more with Rufus (choose **DD image** if asked) or balenaEtcher.
    This erases the stick.
 
@@ -51,4 +54,4 @@ Ubuntu installs its own security updates. Node, Flutter and the Android tools ch
 - **Memory:** 6 GB runs one task at a time. Build Android packages on GitHub instead; that build alone asks for 4 GB.
   Before buying memory, check the exact model on Dell's site with the service tag: the inspected module's part number
   is an unbuffered type, which can't be mixed with registered modules.
-- **iDRAC:** its firmware is very old. Leave its port unplugged, or on a private network, until it is updated.
+- **iDRAC:** update its firmware before use, and only ever connect its port to a private network.

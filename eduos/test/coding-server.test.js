@@ -74,3 +74,10 @@ test("a bad checksum leaves no ISO", () => {
     fs.rmSync(tmp, { recursive: true });
   }
 });
+
+test("the installer workflow is manual only, reads no secret and uses build-iso.sh", () => {
+  const w = fs.readFileSync(path.join(dir, "../../../.github/workflows/coding-server-iso.yml"), "utf8");
+  assert.match(w, /^on:\n {2}workflow_dispatch:\npermissions:\n {2}contents: read\n/m);
+  assert.doesNotMatch(w, /\$\{\{\s*secrets\./);
+  assert.match(w, /deploy\/coding-server\/build-iso\.sh /);
+});
