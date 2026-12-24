@@ -34,3 +34,5 @@ e1e2142a619d6a35d8f4d5172bec6e9bdd711303:eduos/test/stream-playback.test.js:gene
 de23ca0ef7fd50572c35cc02f42962d0883a256a:eduos/test/policy-bundle.test.js:generic-api-key:44
 # SEC-09 slice 6: the same kind of value, a test public key's fingerprint, in the files made by the earlier code.
 4ad1223a07847a670ed8f943e70f0b6af52d2189:eduos/test/fixtures/sec-09-older-files.json:generic-api-key:1
+# SRV-01: pinned Google Chrome public OpenPGP signing-key fingerprint, not an API credential.
+1c24dd7f12abc8969e95f69521d3cdbe03037397:eduos/deploy/coding-server/setup.sh:generic-api-key:11

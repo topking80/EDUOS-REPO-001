@@ -10,7 +10,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 - **Sensitive features** (health, discipline, eligibility, money, minors' media, location) start with an ENG-04 scope agreed with the owner.
 - **Never built:** the blocked capabilities in `AGENTS.md`.
 
-**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Checked against `main` at `b5a4df05` (merge #989), 24 December 2026. Older dated snapshots, queues and merge logs are in [the roadmap history](MASTER-ROADMAP-HISTORY.md) and are not current.
+**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Checked against `main` at `f1313ca8` (merge #990), 24 December 2026. Older dated snapshots, queues and merge logs are in [the roadmap history](MASTER-ROADMAP-HISTORY.md) and are not current.
 
 ## How many PRs are left
 
@@ -43,11 +43,11 @@ On 24 December 2026, at the commit above:
 
 | Where it stands | Count |
 |---|---|
-| Open now (#976, #990, #991) | 3 |
-| Ready to build | 42 |
+| Open now (#991, #992) | 2 |
+| Ready to build | 41 |
 | Source audit first | 19 |
 | Owner decision first | 57 |
-| Waiting for another row or a safety gate | 25 |
+| Waiting for another row or a safety gate | 27 |
 | Ideas nobody has agreed to | 10 |
 | **This file** | **156** |
 | COX and DIR, planned ([their roadmap](COX-DIR-ROADMAP.md)) | 12 |
@@ -387,8 +387,8 @@ The owner's 23 December 2026 caption-based research report covers Saraev Archive
 | 0.4 | TRN-07 | Vehicle inspections against real PostgreSQL as the runtime role | — | `transport-vehicle-inspections.test.js` | Agent | Merged #420 | 0 |
 | 0.5 | TRN-02 | Driver schedules (which runs a driver covers on which days) | 0.1 | schedule integration test with conflicts and negatives | Agent | Merged #427 | 0 |
 | 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + `operations_screens_test.dart` | Agent (owner review) | Merged #581: route driver, weekly plans and coverage screens on the Transport tab (web) and Manage bus drivers (Flutter); no API, database or permission change | 0 |
-| 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | API only (#357, `db/215`): no web or Flutter code sends or reads the position. The read route still answers a linked guardian. In review: the sharing requirements with the owner's answers (#990). Left: end the family read of the position, then the phone sharing. Both need the separate review `AGENTS.md` asks for | 1 open, 2 ready |
-| 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control; #441 corrected an arrival exception note but did not deliver the screens | 0.7 | browser + Dart tests | Owner | API (#358, #441, #497) and the guardian on/off switch (#963, #965) merged. Left: the driver's preset screen and the guardian's arrival view, after 0.7 | 1 gated |
+| 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | API only (#357, `db/215`): no web or Flutter code sends or reads the position. [Requirements](TRN-GPS-DRIVER-SHARING-REQUIREMENTS.md) answered by the owner (#990). In review: ending the family read of the position (#992). Left: the phone sharing. Both need the separate review `AGENTS.md` asks for | 1 open, 1 ready |
+| 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control; #441 corrected an arrival exception note but did not deliver the screens | 0.7 | browser + Dart tests | Owner | API (#358, #441, #497) and the guardian on/off switch (#963, #965) merged. Families get only the notices, no map or position (owner, 24 December). Left, after 0.7: the driver's preset picker, then typed stop locations | 2 gated |
 | 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser smoke + `dismissal_crew_screen_test.dart` | Agent (owner review) | Merged #582: principal names and removes crew members and the superintendent views a school's crew (Transport tab, web and Flutter); SROs, counselors and secretaries get a Dismissal tab. #583: once reunification starts, a named crew member opens the pick-up line from the Safety screen. #589: school secretaries get Staffing, Dismissal and Messages in Flutter; gift accounts stay on the web | 0 |
 
 ## Wave 1: complete the role applications
@@ -488,7 +488,7 @@ These IDs are on the roadmap with work left, and had no row here (or only one in
 | ATH-01 | National athletics governing body | — | integration test | Agent | Signed attestations (`db/159`); what else is needed is not written down | 1 audit |
 | ATH-02 | Autonomous state athletic associations | — | integration test | Agent | Accounts, oversight and playoff officials merged under ATH-14 (#790, #792, #811); what else is needed is not written down | 1 audit |
 | TC-02–TC-13 | Time Capsule: check its [own roadmap](../../docs/STUDENT-HISTORY-TIME-CAPSULE-PR-ROADMAP.md), last reconciled 26 November, against `main` | — | each row's own acceptance | Agent | 12 rows say Partial there; their remaining PRs are not counted here | 1 audit |
-| SRV-01 | Coding server: a USB installer for the machine EduOS is coded on, made-up data only | — | `coding-server.test.js` | Agent, Owner (merge) | In review: #976, which also brings the design. SRV-01 is not on the master roadmap yet. Installing on the real server (SRV-01c) is an owner step, not a PR | 1 open |
+| SRV-01 | Coding server: a USB installer for the machine EduOS is coded on, made-up data only | — | `coding-server.test.js` | Agent, Owner (merge) | Merged #976: setup script (SRV-01a) and USB image (SRV-01b); [design](SRV-01-CODING-SERVER-DESIGN.md). Not on the master roadmap yet. Left: installing on the real server and recording the results (SRV-01c), which waits for the owner | 1 gated |
 
 ## Wave 3: homeschool and private schools
 

@@ -26,6 +26,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Flutter app | `eduos/mobile/flutter/` | Native app for Android, iOS and Windows |
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
+| Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; made-up data only |
 | Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
 | Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; [operator guide](PRIVATE-STAGING.md) |
 | School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
@@ -561,7 +562,8 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 `eduos/tools/software-inspector/` is a developer command-line tool (INF-18), outside the server: a read-only
 inventory of a source tree, written as reports outside it.
 
-Other workflows build the Android APK (`android-apk.yml`) and the Windows package (`windows-msix.yml`).
+Other workflows build the Android APK (`android-apk.yml`), the Windows package (`windows-msix.yml`) and the coding
+server's USB installer (`coding-server-iso.yml`).
 
 For local work, `eduos/dev/` has `seed-demo.js` (demo data), `dev-idp.js` (a fake sign-in provider), the
 smoke scripts and `ui-screens.mjs` (screenshots of each screen). `make up` starts the stack with Docker
@@ -581,6 +583,7 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work, one row for each piece, with its status, tests and the number of PRs left |
 | `eduos/docs/MASTER-ROADMAP-HISTORY.md` | Older dated snapshots, queues and slice logs from both files; not current |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
+| `eduos/docs/SRV-01-CODING-SERVER-DESIGN.md` | Approved design (with `SRV-01-BUILD-PLAN.md`) for the EdOS coding server installer |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
 | `skills/` | Twelve optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification |
 | `docs/` (top level) | Federation architecture, the Time Capsule roadmap and its threat model |

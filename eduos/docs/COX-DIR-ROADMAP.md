@@ -1,6 +1,6 @@
 # Classroom Exchange (COX) and National District Directory (DIR) roadmap
 
-Owner roadmap recorded 21 December 2026; statuses checked against `main` at `b5a4df05` (merge #989) on 24 December 2026. IDs are permanent and follow the rules at the top of
+Owner roadmap recorded 21 December 2026; statuses checked against `main` at `f1313ca8` (merge #990) on 24 December 2026. IDs are permanent and follow the rules at the top of
 [`MASTER-ROADMAP.md`](MASTER-ROADMAP.md): never renumbered or reused; a dropped item is marked **Withdrawn**.
 Every slice is one pull request branched from `main`, with least-privilege authorization, migration
 compatibility, regression tests and green CI before merge (`AGENTS.md`, ENG-01 to ENG-05).
