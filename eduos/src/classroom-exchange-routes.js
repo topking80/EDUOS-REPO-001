@@ -112,11 +112,14 @@ export function registerClassroomExchangeRoutes(app) {
     const target = req.params.id ?? null, action = fixedAction ?? req.params.action;
     const { commandId, lot } = req.body ?? {};
     const detail = action === "create" || action === "edit";
-    if ((allowed && !allowed.has(action)) || (target !== null && !validId(target)) || !validId(commandId) ||
-      !keysOnly(req.body, detail ? ["commandId", "lot"] : ["commandId"]) ||
+    const refusal = action === "reject" && req.body?.reason !== undefined;
+    const reason = refusal && typeof req.body.reason === "string" ? req.body.reason.trim() : "";
+    if ((refusal && (reason.length < 3 || reason.length > 500 || reason.includes("\0"))) ||
+      (allowed && !allowed.has(action)) || (target !== null && !validId(target)) || !validId(commandId) ||
+      !keysOnly(req.body, detail ? ["commandId", "lot"] : refusal ? ["commandId", "reason"] : ["commandId"]) ||
       (detail && !validLot(lot))) return res.status(400).json({ error: "invalid_exchange_input" });
     return run(async c => {
-      const { id } = await one(c, "SELECT eduos_cox_command($1,$2,$3,$4) AS id", [action, target, commandId, detail ? JSON.stringify(lot) : null]);
+      const { id } = await one(c, "SELECT eduos_cox_command($1,$2,$3,$4) AS id", [action, target, commandId, detail ? lot : refusal ? { reason } : null]);
       await notifyCoxCommand(c, req.actor, commandId);
       return { id };
     }, action === "create" || action === "request" ? 201 : 200)(req, res, next);
