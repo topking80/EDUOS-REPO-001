@@ -14,8 +14,9 @@ import '../widgets.dart';
 // routes allow. Writes go straight to the API and are never queued offline.
 // shortcut: no catalogue import on the phone; a file and a row preview fit the web, so import there.
 
-const _requesters = {'superintendent', 'it_admin', 'principal', 'teacher'}; // STAFF in library-routes.js
-const _deciders = {'superintendent', 'it_admin', 'principal'}; // MANAGERS in library-routes.js
+const _managers = {'superintendent', 'it_admin', 'principal'}; // MANAGERS in library-routes.js
+const _requesters = {..._managers, 'teacher'}; // STAFF in library-routes.js
+const _deciders = {..._managers, 'librarian'}; // DECIDERS in library-routes.js
 const _policyEditors = {'superintendent', 'it_admin', 'principal', 'librarian'}; // MANAGERS in library-circulation-routes.js
 const _insights = {'superintendent', 'it_admin', 'principal', 'librarian'}; // ALLOWED in library-intelligence-routes.js
 const _districtWide = {'superintendent', 'it_admin'};
@@ -43,6 +44,7 @@ const _errors = {
   'transfer_school_outside_district': 'Both schools must be in this district.',
   'school_outside_district': 'That school is not in this district.',
   'school_scope_denied': 'That belongs to another school.',
+  'own_request': 'Someone else decides your own request.',
   'library_manager_required': 'Your role cannot do that.',
   'library_access_forbidden': 'Your role cannot do that.',
   'invalid_request_status': 'That change is not allowed. Pull down to see the latest.',
@@ -71,9 +73,7 @@ class LibraryManagementEntry extends StatelessWidget {
     if (!_requesters.contains(role) && !_insights.contains(role)) return const SizedBox.shrink();
     final text = role == 'teacher'
         ? 'Ask the library to buy, repair, withdraw or review a book, and see your school\'s requests.'
-        : role == 'librarian'
-            ? 'The circulation policy, the collection at a glance and suggestions to review.'
-            : 'Requests to decide, the circulation policy, the collection at a glance and suggestions to review.';
+        : 'Requests to decide, the circulation policy, the collection at a glance and suggestions to review.';
     return SectionCard(title: 'Library management', children: [
       Text(text),
       const SizedBox(height: 8),
@@ -93,7 +93,7 @@ class _Data {
   final Json? policy, overview, recs;
 }
 
-/// Library requests (staff make and see them; school leaders decide), the
+/// Library requests (staff make and see them; school leaders and the librarian decide), the
 /// circulation policy (leaders and librarians) and the collection overview
 /// with suggestions (leaders and librarians).
 class LibraryManagementScreen extends StatefulWidget {
@@ -136,7 +136,7 @@ class _LibraryManagementScreenState extends State<LibraryManagementScreen> {
     final role = me?.role;
     final insights = _insights.contains(role);
     final r = await Future.wait([
-      _requesters.contains(role) ? _get(app.api, '/api/library/requests') : Future<Object?>.value(),
+      _requesters.contains(role) || _deciders.contains(role) ? _get(app.api, '/api/library/requests') : Future<Object?>.value(),
       insights ? _get(app.api, '/api/library/intelligence/overview') : Future<Object?>.value(),
       insights ? _get(app.api, '/api/library/intelligence/recommendations') : Future<Object?>.value(),
     ]);
@@ -222,6 +222,31 @@ class _LibraryManagementScreenState extends State<LibraryManagementScreen> {
     await _send((api) => api.post('/api/library/requests/${r['id']}/status', {'status': status}), done, 'Couldn\'t change the request.', reload);
   }
 
+  // A manager asks for a suggested move as a library request; a librarian or leader at either school decides it.
+  // shortcut: asks for one copy, the fewest that fills the empty shelf; add a quantity field if schools ask.
+  Future<void> _askMove(Json m, Future<void> Function() reload) async {
+    final title = str(m['title']);
+    if (!await confirm(context,
+        title: 'Ask to move a copy of $title?',
+        text: 'From ${str(m['from_school'])} to ${str(m['to_school'])}. A librarian or school leader at either school decides.',
+        action: 'Send request')) {
+      return;
+    }
+    if (!mounted) return;
+    await _send(
+        (api) => api.post('/api/library/requests', {
+              'requestType': 'transfer',
+              'title': title,
+              'quantity': 1,
+              'schoolId': str(m['to_school_id']),
+              'fromSchoolId': str(m['from_school_id']),
+              'toSchoolId': str(m['to_school_id']),
+            }),
+        'Request sent.',
+        'Couldn\'t send the request.',
+        reload);
+  }
+
   Future<void> _savePolicy(Future<void> Function() reload) async {
     final v = [_loan, _renewals, _renewDays, _grace].map((c) => int.tryParse(c.text.trim())).toList();
     const low = [1, 0, 1, 0], high = [120, 10, 120, 60];
@@ -263,7 +288,7 @@ class _LibraryManagementScreenState extends State<LibraryManagementScreen> {
         }),
       );
 
-  Widget _requestTile(Json r, bool decide, Future<void> Function() reload) {
+  Widget _requestTile(Json r, bool decide, String me, Future<void> Function() reload) {
     final status = str(r['status'], 'open'), title = str(r['title']), type = str(r['request_type']);
     final qty = integer(r['quantity']);
     final meta = [
@@ -276,7 +301,8 @@ class _LibraryManagementScreenState extends State<LibraryManagementScreen> {
     final actions = !decide
         ? const <(String, String, String)>[]
         : switch (status) {
-            'open' => const [('approved', 'Approve', 'Approved.'), ('declined', 'Decline', 'Declined.')],
+            // Nobody approves or declines their own request (the API refuses it).
+            'open' when str(r['requested_by']) != me => const [('approved', 'Approve', 'Approved.'), ('declined', 'Decline', 'Declined.')],
             'approved' => [
                 if (type == 'transfer') ('in_transit', 'Mark in transit', 'Marked in transit.'),
                 ('completed', 'Mark completed', 'Marked completed.'),
@@ -308,20 +334,28 @@ class _LibraryManagementScreenState extends State<LibraryManagementScreen> {
     ]);
   }
 
-  Widget _requestsCard(BuildContext context, List<Json>? list, bool decide, bool transfers, Future<void> Function() reload) {
+  // A librarian decides requests and doesn't make them (asks is false: STAFF in library-routes.js).
+  Widget _requestsCard(BuildContext context, List<Json>? list, bool decide, bool asks, bool transfers, String me, Future<void> Function() reload) {
     final text = Theme.of(context).textTheme;
     return SectionCard(title: 'Library requests', children: [
       Text(
           decide
-              ? 'Staff ask the library to buy, repair, withdraw, review or move books. Approve or decline each one.'
-              : 'Ask the library to buy, repair, withdraw or review a book. A school leader decides.',
+              ? 'Staff ask the library to buy, repair, withdraw, review or move books. Approve or decline each one you didn\'t ask for.'
+              : 'Ask the library to buy, repair, withdraw or review a book. The librarian or a school leader decides.',
           style: text.bodySmall),
       if (list == null)
         const EmptyState('Couldn\'t load the requests. Pull down to try again.')
       else if (list.isEmpty)
-        const EmptyState('No library requests yet. Make one below.')
+        EmptyState(asks ? 'No library requests yet. Make one below.' : 'No library requests yet.')
       else
-        for (final r in list) _requestTile(r, decide, reload),
+        for (final r in list) _requestTile(r, decide, me, reload),
+      if (asks) ..._requestForm(context, transfers, reload),
+    ]);
+  }
+
+  List<Widget> _requestForm(BuildContext context, bool transfers, Future<void> Function() reload) {
+    final text = Theme.of(context).textTheme;
+    return [
       const Divider(),
       Semantics(header: true, child: Text('New request', style: text.titleSmall)),
       DropdownButtonFormField<String>(
@@ -349,7 +383,7 @@ class _LibraryManagementScreenState extends State<LibraryManagementScreen> {
       TextField(controller: _note, maxLength: 1000, minLines: 1, maxLines: 4, decoration: const InputDecoration(labelText: 'Note for the library (optional)')),
       const SizedBox(height: 8),
       FilledButton(onPressed: _busy ? null : () => _ask(transfers, reload), child: const Text('Send request')),
-    ]);
+    ];
   }
 
   Widget _policyCard(BuildContext context, Json? p, Future<void> Function() reload) {
@@ -403,7 +437,7 @@ class _LibraryManagementScreenState extends State<LibraryManagementScreen> {
     ]);
   }
 
-  Widget _recsCard(BuildContext context, Json? r) {
+  Widget _recsCard(BuildContext context, Json? r, bool canMove, Future<void> Function() reload) {
     const title = 'Suggestions to review';
     if (r == null) return const SectionCard(title: title, children: [EmptyState('Couldn\'t load the suggestions. Pull down to try again.')]);
     final names = _names, many = _schools.length > 1;
@@ -413,12 +447,21 @@ class _LibraryManagementScreenState extends State<LibraryManagementScreen> {
       const Notice('A suggestion to review. Nothing moves until a librarian approves.'),
       if (moves.isEmpty && gaps.isEmpty && buys.isEmpty) const EmptyState('No suggestions right now.'),
       if (moves.isNotEmpty) Semantics(header: true, child: Text('Copies another school has spare', style: small)),
-      for (final m in moves)
+      for (final m in moves) ...[
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(str(m['title'])),
           subtitle: Text('${str(m['from_school'])} has ${integer(m['available_copies'])} on the shelf. ${str(m['to_school'])} has none on the shelf.'),
         ),
+        if (canMove)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: _busy ? null : () => _askMove(m, reload),
+              child: Text('Ask to move a copy', semanticsLabel: 'Ask to move a copy: ${str(m['title'])}'),
+            ),
+          ),
+      ],
       if (gaps.isNotEmpty) Semantics(header: true, child: Text('Subjects with titles all out', style: small)),
       for (final g in gaps)
         ListTile(
@@ -449,11 +492,12 @@ class _LibraryManagementScreenState extends State<LibraryManagementScreen> {
         load: _load,
         builder: (context, d, reload) => ListView(padding: const EdgeInsets.all(16), children: [
           if (me?.schoolId == null && _schools.isNotEmpty) _schoolPicker(context, reload),
-          // shortcut: a school role's API lists only its own school, so only district roles get Transfer here; add one from a suggestion if school leaders ask.
-          if (_requesters.contains(role)) _requestsCard(context, d.requests, _deciders.contains(role), _districtWide.contains(role) && _schools.length > 1, reload),
+          // A school role's API lists only its own school, so only district roles pick both schools here; a manager asks for a suggested move below.
+          if (_requesters.contains(role) || _deciders.contains(role))
+            _requestsCard(context, d.requests, _deciders.contains(role), _requesters.contains(role), _districtWide.contains(role) && _schools.length > 1, me?.userId ?? '', reload),
           if (_policyEditors.contains(role)) _policyCard(context, d.policy, reload),
-          if (_insights.contains(role)) ...[_overviewCard(d.overview), _recsCard(context, d.recs)],
-          if (_deciders.contains(role)) const Notice('Import a catalogue on the web.'),
+          if (_insights.contains(role)) ...[_overviewCard(d.overview), _recsCard(context, d.recs, _managers.contains(role), reload)],
+          if (_managers.contains(role)) const Notice('Import a catalogue on the web.'),
         ]),
       ),
     );
