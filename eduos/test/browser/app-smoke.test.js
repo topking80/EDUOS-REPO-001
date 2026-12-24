@@ -6723,6 +6723,20 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
     if (mode === "missing") await page.eval('helpPanel.querySelector("button").remove()');
     await enter();
     const progress = () => page.eval('helpPanel.querySelector("[aria-live=polite]").textContent');
+    // The preview comes first: the registered steps, nothing highlighted, nothing running.
+    const preview = 'helpPanel.querySelector("[aria-label=\\"Preview steps\\"]")';
+    assert.equal(await page.eval(`document.activeElement === ${preview}`), true);
+    assert.equal(await page.eval(`${preview}.querySelectorAll("ol li").length`), 2);
+    assert.equal(await progress(), "");
+    assert.equal(await page.eval('!!helpPanel.querySelector(".guide-target") || !!document.querySelector(".guide-controls button")'), false);
+    await axeScan(page, mode + " preview", violations);
+    await key("Escape", 27);
+    assert.equal(await page.eval(`${preview}.hidden`), true);
+    assert.equal(await page.eval("document.activeElement.textContent"), "Find accessibility settings");
+    await enter();
+    await tab();
+    assert.equal(await page.eval("document.activeElement.textContent"), "Start");
+    await enter();
     assert.match(await progress(), /Step 1 of 2/);
     assert.equal(await page.eval('document.activeElement.textContent'), mode === "missing" ? "Stop" : "Help");
     const fallback = mode === "missing" || mode === "reduce";
