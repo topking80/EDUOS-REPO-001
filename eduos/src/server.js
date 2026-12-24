@@ -304,7 +304,7 @@ app.get("/health", async (_req,res)=> {
   catch { res.status(503).json({status:"unavailable"}); }
 });
 app.get("/metrics",metricsHandler({token:config.metricsToken,version:APP_VERSION,poolStats:()=>pool.stats(),
-  backlog:cachedBacklog(async()=>(await pool.query("SELECT queue,state,jobs,oldest_seconds FROM eduos_queue_backlog()")).rows),
+  backlog:cachedBacklog(async()=>(await pool.query("SELECT queue,state,jobs,oldest_seconds FROM eduos_queue_backlog() UNION ALL SELECT queue,state,jobs,oldest_seconds FROM eduos_support_backlog()")).rows),
   extra:federationMetrics((sql,params)=>pool.query(sql,params))}));
 app.get("/auth/login",loginLimiter,beginLogin);
 app.get("/auth/callback",loginLimiter,completeLogin);
