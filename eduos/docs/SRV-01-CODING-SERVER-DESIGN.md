@@ -1,6 +1,6 @@
 # SRV-01 — EdOS coding server (design)
 
-**Status:** Approved by the product owner, 2026-12-24. Not built. [Build plan](SRV-01-BUILD-PLAN.md).
+**Status:** Approved by the product owner, 2026-12-24. Scripts and image built; not yet installed on the Dell. [Build plan](SRV-01-BUILD-PLAN.md).
 **Name:** "EdOS Server". It is not **Master Control**, which is the existing federation admin console (FED-03).
 
 ## Problem and outcome
@@ -31,10 +31,11 @@ Ubuntu 24.04 matches the `ubuntu-24.04` runners in CI.
    product and is never committed.
 2. **Install.** Boot from USB or iDRAC virtual media. The storage, network, user and SSH screens stay
    interactive, so the owner picks and confirms the disk to erase and imports their SSH key. The image holds
-   no password, key or token.
+   no password, key or token. The base ISO is pinned by the SHA-256 from Ubuntu's signed list, checked when pinned.
 3. **First boot.** A one-time service runs the setup script and logs the result. It can be run again safely.
 4. **Tools.** Git and `gh`, Node 24, Docker Engine with Compose (PostgreSQL 16 runs from the repository's compose
-   files), Flutter 3.47.9 with the Android SDK, the Playwright browser, and Claude Code. Versions match CI;
+   files), Flutter 3.47.9 with the Android SDK, Google Chrome for the browser
+   tests (as CI uses), and Claude Code. Versions match CI;
    direct downloads are checked against published checksums.
    Claude Code also gets the [Impeccable](https://github.com/pbakaus/impeccable) design skill (Apache 2.0) for UI work,
    pinned to commit `3c761b6` (skill 4.13.20) without its automatic hooks. Its launcher downloads and runs a prebuilt
@@ -68,7 +69,8 @@ iOS builds still need a Mac and Windows MSIX builds still need Windows.
 
 ## Not verified
 
-- The Dell's model, CPU, memory, disks and RAID controller. SRV-01c depends on them. Proposed: set up RAID in
-  iDRAC before installing, so Ubuntu sees one disk.
+- The server is a Dell PowerEdge R520 (2012, an Avigilon video recorder) with six 1 TB SATA disks, as the owner
+  reported on 2026-12-24. Its processors, memory, RAID controller and disk health are not known yet; SRV-01c depends
+  on them. Proposed: RAID 10 (3 TB usable), once the owner confirms the old recordings can be erased.
 - Installation needs a wired internet connection.
 - Virtual machine testing needs hardware virtualization, which the cloud session that wrote this does not have.

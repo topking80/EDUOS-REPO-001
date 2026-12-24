@@ -1,0 +1,19 @@
+[Unit]
+Description=EdOS coding server setup (first boot, until it succeeds)
+Wants=network-online.target
+# cloud-init creates the admin user on first boot.
+After=network-online.target cloud-config.service docker.service
+ConditionPathExists=!/var/lib/edos/setup-done
+StartLimitIntervalSec=1d
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+ExecStart=/opt/edos/setup.sh
+Restart=on-failure
+RestartSec=60
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
