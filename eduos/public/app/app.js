@@ -3727,6 +3727,7 @@ async function leadTripsCard() {
         h("div", { class: "row wrap" },
           t.status === "planned" && t.trip_date >= localDay() ? h("button", { class: "btn small primary", type: "button", "aria-label": `Approve ${t.title}`, onclick: () => decide(t, "approve") }, "Approve") : null,
           h("button", { class: "btn small", type: "button", "aria-label": `Permissions: ${t.title}`, onclick: () => panel(t, box) }, "Permissions"),
+          state.me.schoolId ? volunteersButton(t, box) : null,
           t.status === "approved" && t.trip_date === localDay() ? rollButton(t, box) : null,
           t.status === "cancelled" ? null : h("button", { class: "btn small", type: "button", "aria-label": `Cancel trip ${t.title}`, onclick: async () => {
             if (await ask({ title: "Cancel this trip?", text: "It can't be turned back on.", confirm: "Cancel trip", cancel: "Keep it", danger: true })) decide(t, "cancel");
@@ -3800,6 +3801,7 @@ async function leadProgramsCard() {
       return h("li", { class: "stack" },
         h("div", {}, h("b", {}, p.title), h("p", { class: "small muted" }, `${programWhen(p)} · ${p.enrolled} of ${p.capacity} places taken`)),
         h("div", { class: "row wrap" }, h("button", { class: "btn small", type: "button", "aria-label": `Enrollments: ${p.title}`, onclick: () => panel(p, box) }, "Enrollments"),
+          state.me.schoolId ? volunteersButton(p, box) : null,
           meetsToday(p) ? rollButton(p, box) : null),
         box);
     })) : empty("No programs yet."),
@@ -3831,7 +3833,7 @@ async function rollPanel(activity, box) {
       return [k, select];
     });
     const open = actList(alerts?.data?.alerts);
-    box.replaceChildren(
+    box.replaceChildren(...[
       open.length ? h("ul", { class: "list small", "aria-label": "Missing today" }, open.map(a => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, a.name)),
         chip("absent", a.parentStatus ? `Parent: ${ALERT_REPLY[a.parentStatus] || a.parentStatus}` : a.escalatedAt ? "No answer, school told" : a.notifiedAt ? "Parent told" : "Not checked in")))) : null,
       picks.length ? h("form", { class: "stack", onsubmit: async e => {
@@ -3842,7 +3844,7 @@ async function rollPanel(activity, box) {
         try { await api.put(`${path}/roll`, { marks: marks.slice(0, 200) }); toast("Roll saved."); await rollPanel(activity, box); }
         catch (err) { toast(err?.body?.error === "child_not_on_activity_today" ? "Someone is no longer on today's list. Open the roll again." : "Couldn't save the roll."); }
       } }, ...picks.map(([k, select]) => h("label", { class: "row wrap" }, h("span", { class: "grow" }, k.name), select)),
-        h("button", { class: "btn small primary", type: "submit" }, "Save roll")) : empty("Nobody is expected today."));
+        h("button", { class: "btn small primary", type: "submit" }, "Save roll")) : empty("Nobody is expected today.")].filter(Boolean));
   } catch (e) { toast(e?.body?.error === "roll_forbidden" ? "You're not assigned to this one." : "Couldn't open the roll."); }
 }
 const rollButton = (activity, box) => h("button", { class: "btn small", type: "button", "aria-label": `Today's roll: ${activity.title}`, onclick: () => rollPanel(activity, box) }, "Today's roll");
@@ -3871,6 +3873,56 @@ async function familyAlertsCard(view) {
           try { await api.post(`/api/activity-alerts/${a.id}/reply`, { status }); toast("Sent to the school."); go(view, { push: false }); }
           catch { toast("Couldn't send that. Call the school."); }
         } }, label)))))));
+}
+
+// OPS-11 volunteers (db/259): a school's leads certify a volunteer account
+// with an expiry, then assign it to a program or trip. The server enforces both.
+const liveVolunteers = async () => actList((await safe(api.get("/api/volunteers"), { data: [] }))?.data);
+const volunteerDo = async (request, done, after) => {
+  try { await request(); toast(done); after(); }
+  catch (e) { toast(e?.body?.error === "volunteer_exists" ? "That's already done." : e?.body?.error === "volunteer_refused" ? "Check the certification and its expiry date." : "Couldn't save that."); }
+};
+
+async function volunteerPanel(activity, box) {
+  const [res, certified] = await Promise.all([safe(api.get(`/api/activities/${activity.id}/volunteers`), { data: [] }), liveVolunteers()]);
+  const assigned = actList(res?.data), again = () => volunteerPanel(activity, box);
+  const free = certified.filter(v => !v.expired && !assigned.some(x => x.userId === v.userId));
+  const pick = h("select", { "aria-label": `Volunteer to add to ${activity.title}` }, free.map(v => h("option", { value: v.userId }, v.name)));
+  box.replaceChildren(...[
+    assigned.length ? h("ul", { class: "list small" }, assigned.map(v => h("li", { class: "row wrap" }, h("span", { class: "grow" }, v.name),
+      h("button", { class: "btn small", type: "button", "aria-label": `Remove ${v.name} from ${activity.title}`,
+        onclick: () => volunteerDo(() => api.post(`/api/activities/volunteers/${v.id}/end`, {}), "Removed.", again) }, "Remove")))) : empty("No volunteers assigned."),
+    free.length ? h("div", { class: "row wrap" }, pick, h("button", { class: "btn small primary", type: "button",
+      onclick: () => volunteerDo(() => api.post(`/api/activities/${activity.id}/volunteers`, { userId: pick.value }), "Added.", again) }, "Add volunteer"))
+      : certified.some(v => !v.expired) ? null : h("p", { class: "small muted" }, "Certify a volunteer below to add one.")].filter(Boolean));
+}
+const volunteersButton = (activity, box) => h("button", { class: "btn small", type: "button", "aria-label": `Volunteers: ${activity.title}`, onclick: () => volunteerPanel(activity, box) }, "Volunteers");
+
+async function volunteersCard() {
+  const [certified, accounts] = await Promise.all([liveVolunteers(), safe(api.get("/api/users?role=volunteer&limit=200"), { data: [] })]);
+  const again = () => go("activities", { push: false });
+  const waiting = actList(accounts?.data).filter(u => u.status === "active" && !certified.some(v => v.userId === u.id));
+  const who = h("select", { id: "volunteer-who", required: true }, waiting.map(u => h("option", { value: u.id }, u.displayName)));
+  const until = h("input", { id: "volunteer-until", type: "date", required: true, min: localDay(1), max: localDay(1095) });
+  const log = h("div", { class: "stack" });
+  const reads = async () => {
+    const list = actList((await safe(api.get("/api/volunteers/access-log"), { data: [] }))?.data);
+    log.replaceChildren(list.length ? h("ul", { class: "list small" }, list.map(r => h("li", {}, `${r.name} · ${fmtDay(r.at)} ${fmtTime(r.at)}`))) : empty("No volunteer has opened a roster yet."));
+  };
+  return h("section", { class: "card stack", "aria-label": "Volunteers" }, h("h3", {}, "Volunteers"),
+    certified.length ? h("ul", { class: "list" }, certified.map(v => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, h("b", {}, v.name), h("p", { class: "small muted" }, `Certified until ${fullDay(v.expiresOn)}`)),
+      v.expired ? chip("absent", "Expired") : chip("present", "Certified"),
+      h("button", { class: "btn small", type: "button", "aria-label": `End certification: ${v.name}`, onclick: async () => {
+        if (await ask({ title: `End ${v.name}'s certification?`, text: "They lose access to their rosters now.", confirm: "End certification", cancel: "Keep it", danger: true }))
+          volunteerDo(() => api.post(`/api/volunteers/certifications/${v.id}/end`, {}), "Ended.", again);
+      } }, "End")))) : empty("No certified volunteers."),
+    waiting.length ? h("form", { class: "stack", "aria-label": "Certify a volunteer", onsubmit: e => {
+      e.preventDefault();
+      volunteerDo(() => api.post("/api/volunteers/certifications", { userId: who.value, expiresOn: until.value }), "Certified.", again);
+    } }, h("label", { for: "volunteer-who" }, "Volunteer account"), who, h("label", { for: "volunteer-until" }, "Certified until"), until,
+      h("button", { class: "btn small primary", type: "submit" }, "Certify")) : null,
+    h("div", {}, h("button", { class: "btn small", type: "button", onclick: reads }, "Who opened rosters")), log);
 }
 
 async function activitiesLiveView() {
@@ -3914,6 +3966,7 @@ async function activitiesLiveView() {
     role === "parent" ? await familyProgramsCard() : null,
     ["principal", "vice_principal", "superintendent"].includes(role) ? await leadTripsCard() : null,
     ["principal", "vice_principal", "superintendent"].includes(role) ? await leadProgramsCard() : null,
+    ["principal", "vice_principal"].includes(role) ? await volunteersCard() : null,
     role === "parent" ? await Promise.all((state.family?.kids || []).map(async k => h("section", { class: "card" },
       h("h3", {}, `Sports physical · ${k.display_name}`), await familyClearance(k), physicalUpload(k.id, k.display_name)))) : null,
     role === "parent" ? await familySportsSlipCard() : null,
