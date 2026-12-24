@@ -7,6 +7,7 @@ import '../widgets.dart';
 import 'activity_rolls_screen.dart';
 import 'association_memberships_screen.dart';
 import 'athletic_dashboard_screen.dart';
+import 'trip_program_approvals_screen.dart';
 import 'championships_screen.dart';
 import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
@@ -135,6 +136,8 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const CrossDistrictGamesEntry(),
           const StateAssociationsEntry(),
           const AssociationNoticesEntry(),
+          // OPS-11: after the entries above, for the same reason.
+          const TripProgramApprovalsEntry(),
         ]);
       },
     );
