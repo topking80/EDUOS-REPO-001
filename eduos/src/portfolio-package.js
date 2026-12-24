@@ -1,30 +1,25 @@
 // TEACH-05: the portable teacher package. Its manifest is canonical JSON,
 // hashed with SHA-256 and, when PORTFOLIO_SIGNING_SECRET (32+ characters) is
-// set, signed with this deployment's Ed25519 key (derived from the secret;
-// no private key is stored). Any EduOS can check the hash and the signature;
-// a district still reviews what it lets in.
-import crypto from "node:crypto";
-import { canonical, sha256, signBytes, verifyBytes } from "./eden/crypto.js";
+// set, signed with this deployment's Ed25519 and (SEC-09) ML-DSA-65 keys, both
+// derived from the secret; no private key is stored. The two signatures, and
+// the two public keys, are kept joined by a dot. Any EduOS can check the hash
+// and the signatures; a district still reviews what it lets in.
+import { canonical, sha256 } from "./eden/crypto.js";
+import { signerKeys, signText, parsePublicKey, checkText } from "./federation/policy-bundle.js";
 
 export const FORMAT = "EDUOS-PORTFOLIO-1";
-const PKCS8_ED25519 = Buffer.from("302e020100300506032b657004220420", "hex");
 
 export function signingKeys(secret = process.env.PORTFOLIO_SIGNING_SECRET || "") {
   if (!secret) return null;
   if (secret.length < 32) throw new Error("PORTFOLIO_SIGNING_SECRET must be at least 32 characters");
-  const seed = crypto.createHmac("sha256", secret).update("eduos-portfolio-signing-v1").digest();
-  const priv = crypto.createPrivateKey({ key: Buffer.concat([PKCS8_ED25519, seed]), format: "der", type: "pkcs8" });
-  return {
-    private: priv.export({ type: "pkcs8", format: "der" }).toString("base64"),
-    public: crypto.createPublicKey(priv).export({ type: "spki", format: "der" }).toString("base64")
-  };
+  return signerKeys(secret, "eduos-portfolio-signing-v1");
 }
 
 /** Hash and (if keys are given) sign a manifest. */
 export function seal(manifest, keys = signingKeys()) {
   if (manifest?.format !== FORMAT) throw new TypeError("not a portfolio manifest");
   const text = canonical(manifest);
-  return { sha256: sha256(text), signature: keys ? signBytes(keys.private, text) : null, publicKey: keys ? keys.public : null };
+  return { sha256: sha256(text), signature: keys ? signText(text, keys) : null, publicKey: keys ? keys.public : null };
 }
 
 /** Check a manifest against its hash and, if signed, its signature. */
@@ -32,7 +27,19 @@ export function check(manifest, { sha256: hash, signature = null, publicKey = nu
   let text; try { text = canonical(manifest); } catch { return { ok: false, signed: false }; }
   if (manifest?.format !== FORMAT || sha256(text) !== hash) return { ok: false, signed: false };
   if (!signature) return { ok: true, signed: false };
-  return { ok: Boolean(publicKey) && verifyBytes(publicKey, text, signature), signed: true };
+  const key = parsePublicKey(publicKey), ok = Boolean(key) && checkText(text, signature, key);
+  return { ok, signed: true, quantumSafe: ok && Boolean(key.pq) };
+}
+
+/** A sealed package as it goes into a file: versions before SEC-09 read `signature` and `publicKey`, and ignore `pq`. */
+export function toFile({ manifest, sha256: hash, signature, publicKey }) {
+  const [sig, pqSig] = (signature || "").split("."), [pub, pqPub] = (publicKey || "").split(".");
+  return { manifest, sha256: hash, signature: sig || null, publicKey: pub || null, ...(pqSig && pqPub && { pq: { alg: "ML-DSA-65", signature: pqSig, publicKey: pqPub } }) };
+}
+/** The reverse. Anything off-format comes back as something check() refuses. */
+export function fromFile(p) {
+  const join = (a, b) => a && p.pq ? `${a}.${b}` : a || null;
+  return { manifest: p.manifest, sha256: p.sha256, signature: join(p.signature, p.pq?.signature), publicKey: join(p.publicKey, p.pq?.publicKey) };
 }
 
 /** Plain text of an item, for the student-name check. */

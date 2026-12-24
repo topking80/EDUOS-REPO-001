@@ -50,6 +50,14 @@ export function bundleKeys(secret) {
   return signerKeys(secret, LABEL);
 }
 
+/** The signatures of a text, Ed25519 then ML-DSA-65, joined by a dot: for formats that keep them as one string. */
+export const signText = (text, keys) => [keys.private, keys.pq.private].map(k => crypto.sign(null, Buffer.from(text), k).toString("base64")).join(".");
+/** Whether every key in a parsed public key signed the text, with no signature missing or left over. */
+export function checkText(text, signature, trusted) {
+  const keys = trusted.pq ? [trusted.key, trusted.pq.key] : [trusted.key], values = String(signature).split(".");
+  try { return values.length === keys.length && keys.every((k, i) => crypto.verify(null, Buffer.from(text), k, Buffer.from(values[i], "base64"))); } catch { return false; }
+}
+
 /** Add the signature to a body. Versions before SEC-09 ignore `pq`. */
 export function signBody(body, keys) {
   const text = canonical(body), data = Buffer.from(text);

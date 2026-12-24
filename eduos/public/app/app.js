@@ -13939,7 +13939,7 @@ VIEWS.mywork = async () => {
         catch (e) { toast(e.body?.error === "nothing_to_package" ? "There's nothing to package yet." : "Couldn't make the package."); } } }, "Make a package")),
     h("section", { class: "card", "aria-label": "Your packages" }, h("h3", {}, "Your packages"),
       pkgs.length ? h("ul", { class: "list" }, pkgs.map(p => h("li", { class: "row wrap" },
-        h("span", { class: "grow" }, h("b", {}, `From ${p.district}`), h("br"), h("span", { class: "small muted" }, `${new Date(p.issuedAt).toLocaleDateString()} · ${p.items} items · ${p.signed ? "signed" : "not signed"}${p.withdrawn ? " · withdrawn" : ""}`)),
+        h("span", { class: "grow" }, h("b", {}, `From ${p.district}`), h("br"), h("span", { class: "small muted" }, `${new Date(p.issuedAt).toLocaleDateString()} · ${p.items} items · ${p.olderSignature ? "signed with the older method" : p.signed ? "signed" : "not signed"}${p.withdrawn ? " · withdrawn" : ""}`)),
         !p.withdrawn && !p.fromHere ? h("button", { class: "btn small primary", type: "button", "aria-label": `Bring into this district: package from ${p.district}`, onclick: async () => {
           try { await api.post("/api/portfolio/imports", { packageId: p.id }); toast("Sent for review here."); reload(); }
           catch (e) { toast({ already_exists: "You've already brought this package in.", package_failed_its_check: "This package failed its check and can't be used." }[e.body?.error] || "Couldn't bring it in."); } } }, "Bring into this district") : null,
@@ -14040,7 +14040,8 @@ function storageCard(devices, storage, cloud) {
   return h("section", { class: "card", "aria-label": "Approved storage" }, h("h3", {}, "Approved storage"),
     h("p", { class: "small muted" }, `Take your work off EduOS only to approved storage: a device district IT approved, or the district cloud${storage.cloudEnabled ? ` (kept ${storage.retentionDays} days)` : " (off in this district)"}. A file saved for a device opens only with that device's unlock code.`),
     devices.length ? h("ul", { class: "list" }, devices.map(d => h("li", { class: "row wrap" },
-      h("span", { class: "grow" }, h("b", {}, d.name), h("span", { class: "small muted" }, ` · ${STORAGE_KIND[d.kind]}${d.serial ? ` · ${d.serial}` : ""}`)), chip(...STORAGE_STATUS[d.status]),
+      h("span", { class: "grow" }, h("b", {}, d.name), h("span", { class: "small muted" }, ` · ${STORAGE_KIND[d.kind]}${d.serial ? ` · ${d.serial}` : ""}`),
+        d.olderEncryption ? h("p", { class: "small muted" }, "Approved with the older encryption. For the quantum-safe kind, ask district IT to approve this device again as a new one.") : null), chip(...STORAGE_STATUS[d.status]),
       d.status !== "retired" ? h("button", { class: "btn small", type: "button", "aria-label": `Retire: ${d.name}`, onclick: async () => {
         if (!(await ask({ title: `Retire ${d.name}?`, text: "You won't be able to save to it. Files already on it still open with its code.", confirm: "Retire" }))) return;
         try { await api.post(`/api/storage/devices/${d.id}/retire`, {}); toast("Retired."); reload(); } catch { toast("Couldn't retire it."); } } }, "Retire") : null)))
@@ -14090,7 +14091,8 @@ async function openPackageFile() {
   if (!v) return;
   try { const r = (await api.post("/api/portfolio/files/open", v)).data;
     toast(`Opened: ${r.items} item${r.items === 1 ? "" : "s"}${r.signed ? ", signature checked" : ", not signed"}. Bring it into this district below.`); go("mywork", { push: false }); }
-  catch (e) { toast({ wrong_code_or_damaged_file: "Wrong unlock code, or the file is damaged.", package_failed_its_check: "This package failed its check." }[e.body?.error] || (e.status === 429 ? "Too many tries. Wait a few minutes." : "Couldn't open it.")); }
+  catch (e) { toast({ wrong_code_or_damaged_file: "Wrong unlock code, or the file is damaged.", package_failed_its_check: "This package failed its check.",
+    missing_quantum_safe_signature: "This file has only an older signature, and it isn't one of the packages kept here. Make a new package instead." }[e.body?.error] || (e.status === 429 ? "Too many tries. Wait a few minutes." : "Couldn't open it.")); }
 }
 async function storageReviewCard() {
   const list = (await api.get("/api/storage/devices")).data;
@@ -14482,7 +14484,8 @@ async function transferCard(student) {
   return h("section", { class: "card", "aria-label": "Transfer to another district" }, h("h3", {}, "Transfer to another district"),
     h("p", { class: "small muted" }, "Makes a signed file of this student's official records and teacher items (and family memories and portfolio, if the family agrees) for you to send through your usual records channel. Private notes and drafts never go. Nothing is sent automatically."),
     !d.signingReady ? h("p", { class: "small" }, "District IT needs to set HISTORY_TRANSFER_SIGNING_SECRET before transfers can be made.")
-      : h("p", { class: "small" }, `This district's signing fingerprint: `, h("code", {}, d.keyFingerprint), ". Give it to the receiving district so they can confirm the file came from you."),
+      : h("p", { class: "small" }, `This district's signing fingerprint: `, h("code", {}, d.keyFingerprint), ". Give it to the receiving district so they can confirm the file came from you.",
+        d.olderFingerprint ? [" If their EduOS is an older version it shows ", h("code", {}, d.olderFingerprint), " instead."] : null),
     d.transfers.length ? h("ul", { class: "list" }, d.transfers.map(t => h("li", {},
       h("div", { class: "row wrap" }, h("b", { class: "grow" }, t.receivingDistrict), chip(t.status === "ready" ? "present" : t.status === "cancelled" ? "absent" : "expected", TRANSFER_STATUS[t.status])),
       h("p", { class: "small muted" }, `${TRANSFER_BASIS[t.basis]}: ${t.note} · by ${t.requestedBy} · ${fmtDay(t.createdAt)}${t.includeFamily ? ` · family items: ${t.familyDecision === "approved" ? "agreed" : t.familyDecision === "declined" ? "declined (records only)" : "waiting"}` : ""}${t.items !== null ? ` · ${t.items} items` : ""}${t.downloads ? ` · downloaded ${t.downloads}×` : ""}${t.deliveredTo ? ` · delivered online to ${t.deliveredTo} ${fmtDay(t.deliveredAt)}` : ""}`),
@@ -14517,6 +14520,7 @@ async function familyTransferCard(studentId) {
 const IMPORT_STATUS = { received: ["expected", "Check & choose student"], reviewing: ["expected", "Choosing items"], completed: ["present", "Done"], rejected: ["absent", "Rejected"] };
 const IMPORT_ERRORS = { not_a_transfer_package: "That isn't a history transfer file.", malformed: "The file is damaged or not in the expected format.",
   altered: "The file was changed after it was signed. Ask the sending district for a new copy.", bad_signature: "The signature doesn't check out. Ask the sending district for a new copy.",
+  missing_quantum_safe_signature: "This district's earlier files had a quantum-safe signature and this one doesn't. Don't use it. Ask the sending district for a new copy.",
   received_elsewhere: "Another school in your district has already received this file." };
 async function incomingTransfersCard() {
   const list = (await safe(api.get("/api/history-imports")))?.data;
@@ -14579,6 +14583,7 @@ VIEWS.historyimport = async () => {
       d.knownFingerprints.length ? h("p", { class: "small" }, d.knownFingerprints.some(k => k.fingerprint === d.fingerprint)
         ? `You confirmed this same fingerprint for ${d.from.district} on ${fmtDay(d.knownFingerprints.find(k => k.fingerprint === d.fingerprint).confirmedAt)}.`
         : `Careful: earlier files from ${d.from.district} had a different fingerprint. Check with them before going on.`) : null,
+      d.olderSignature ? h("p", { class: "small" }, "This file is signed with the older method, which a future quantum computer could forge. If the sending district has updated EduOS, ask them for a new copy.") : null,
       h("label", { for: "hi-fp" }, "Fingerprint from the sending district"), fp],
       h("h3", {}, "2. Choose the student"), pickBox,
       h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: async () => {

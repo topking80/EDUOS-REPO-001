@@ -19,15 +19,16 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
-import { check, signingKeys } from "./portfolio-package.js";
-import { newDeviceKeys, formatCode, keyFingerprint, encryptForDevice, decryptWithCode } from "./portfolio-file.js";
+import { check, signingKeys, toFile, fromFile } from "./portfolio-package.js";
+import { newDeviceKeys, formatCode, keyFingerprint, isPair, encryptForDevice, decryptWithCode } from "./portfolio-file.js";
 
 const KINDS = ["usb_drive", "external_drive", "laptop", "other"];
 const OVERSEERS = ["it_admin", "superintendent", "principal"];
 export const STORAGE_FILE_PATHS = new Set(["/api/portfolio/files/open"]);
 const fileJson = express.json({ limit: "12mb", strict: true });
 const deviceOut = d => ({ id: d.id, owner: d.owner, ownerId: d.owner_user_id, name: d.name, kind: d.kind, serial: d.serial, status: d.status, requestedAt: d.requested_at,
-  decidedBy: d.decider, decidedAt: d.decided_at, note: d.decision_note, fingerprint: d.key_fingerprint });
+  decidedBy: d.decider, decidedAt: d.decided_at, note: d.decision_note, fingerprint: d.key_fingerprint,
+  olderEncryption: d.status === "approved" && !isPair(d.public_key) });
 
 export function registerStorageRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
@@ -109,7 +110,7 @@ export function registerStorageRoutes(app) {
     const d = await one(c, `SELECT id,name,public_key FROM storage_devices WHERE id=$1 AND owner_user_id=$2 AND status='approved'`, [deviceId, req.actor.userId]);
     if (!d) throw new HttpError(403, "storage_not_approved");
     const file = encryptForDevice({ deviceId: d.id, deviceName: d.name, publicKey: d.public_key },
-      { manifest: p.manifest, sha256: p.manifest_sha256, signature: p.signature, publicKey: p.signer_public_key });
+      toFile({ manifest: p.manifest, sha256: p.manifest_sha256, signature: p.signature, publicKey: p.signer_public_key }));
     await log(d.id);
     await audit(c, req, "offload", "portfolio_package", p.id, `device=${d.id}`);
     return { target, device: d.name, filename: `eduos-portfolio-${new Date().toISOString().slice(0, 10)}.json`, file };
@@ -122,13 +123,15 @@ export function registerStorageRoutes(app) {
   app.post("/api/portfolio/files/open", requireSession, openLimiter, fileJson, requireCsrf, only(["teacher"]), run(async (c, req) => {
     const { file, code } = req.body || {};
     let payload;
-    try { payload = decryptWithCode(file, code); } catch { throw new HttpError(400, "wrong_code_or_damaged_file"); }
+    try { payload = fromFile(decryptWithCode(file, code)); } catch { throw new HttpError(400, "wrong_code_or_damaged_file"); }
     const v = check(payload.manifest, { sha256: payload.sha256, signature: payload.signature, publicKey: payload.publicKey });
     if (!v.ok) throw new HttpError(422, "package_failed_its_check");
     const signer = payload.publicKey ? { fingerprint: keyFingerprint(payload.publicKey), thisEduos: payload.publicKey === ours } : null;
     // The same package already here (made on this EduOS): use it.
     const existing = await one(c, `SELECT id FROM portfolio_packages WHERE owner_user_id=$1 AND manifest_sha256=$2 AND withdrawn_at IS NULL`, [req.actor.userId, payload.sha256]);
     if (existing) return { packageId: existing.id, fromOutside: false, signed: v.signed, signer, items: payload.manifest.items.length };
+    // SEC-09: this EduOS knows its own two keys, so a file it didn't keep and that has only its older signature isn't trusted.
+    if (v.signed && !v.quantumSafe && ours?.split(".")[0] === payload.publicKey) throw new HttpError(422, "missing_quantum_safe_signature");
     const issuer = `${String(payload.manifest.issuedBy?.district || "Another district").slice(0, 150)} (another EduOS)`;
     const p = await one(c, `INSERT INTO portfolio_packages(owner_user_id,issued_by_district_id,external_issuer,manifest,manifest_sha256,signature,signer_public_key,item_count)
         VALUES($1,NULL,$2,$3,$4,$5,$6,$7) RETURNING id`, [req.actor.userId, issuer, payload.manifest, payload.sha256, payload.signature, payload.publicKey, payload.manifest.items.length]);

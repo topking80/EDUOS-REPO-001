@@ -70,7 +70,7 @@ describe("TC-06b receiving history transfers against real PostgreSQL", { skip },
 
   it("receiving keeps the file as it came and adds nothing; the same file again is the same import", async () => {
     imp = ok(await as("supt2")("POST", "/api/history-imports", pkg), 201);
-    assert.equal(imp.status, "received"); assert.equal(imp.items, 3); assert.equal(imp.fingerprint, genuineFp);
+    assert.equal(imp.status, "received"); assert.equal(imp.items, 3); assert.equal(imp.fingerprint, genuineFp); assert.equal(imp.olderSignature, false);
     assert.deepEqual([imp.from.district, imp.from.school, imp.student.name, imp.includesFamily, imp.existing], ["D1", "S1", "Alice A", true, false]);
     const again = ok(await as("supt2")("POST", "/api/history-imports", pkg));
     assert.equal(again.id, imp.id); assert.equal(again.existing, true);
@@ -122,6 +122,8 @@ describe("TC-06b receiving history transfers against real PostgreSQL", { skip },
   });
 
   it("a later file doesn't add the same item twice; another school can't see or take a file received elsewhere", async () => {
+    const stripped = structuredClone(pkg2); delete stripped.signature.pq;
+    assert.equal((await as("supt2")("POST", "/api/history-imports", stripped)).body.error, "missing_quantum_safe_signature", "SEC-09: this sender's two keys were confirmed with the first file");
     const i2 = ok(await as("supt2")("POST", "/api/history-imports", pkg2), 201);
     ok(await as("supt2")("POST", `/api/history-imports/${i2.id}/confirm`, { fingerprint: genuineFp, studentId: ALICE2 }));
     const d = ok(await as("supt2")("GET", `/api/history-imports/${i2.id}`));
