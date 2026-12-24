@@ -98,7 +98,7 @@ class _SafetyLeadsScreenState extends State<SafetyLeadsScreen> {
                     subtitle: Text(_roleText[str(p['role'])] ?? str(p['role'])),
                     trailing: FilledButton.tonal(
                       onPressed: _busy ? null : () => _set(str(p['id']), str(p['name']), true),
-                      child: Text('Name as lead', semanticsLabel: 'Name ${str(p['name'])} as a safety lead'),
+                      child: Text('Name as lead', semanticsLabel: 'Name as lead: ${str(p['name'])}'),
                     ),
                   ),
               ]),
