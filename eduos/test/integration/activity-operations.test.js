@@ -129,6 +129,16 @@ describe("clubs & sports attendance and physicals against real PostgreSQL", { sk
     await assert.rejects(admin.query("UPDATE student_physical_clearances SET expires_on=expires_on+1"), /append-only/);
   });
 
+  it("a learner reads only their own status; adults and a learner with nothing get none", async () => {
+    const own = await as("pu")("GET", "/api/my/sports-clearance");
+    assert.equal(own.status, 200, JSON.stringify(own.body));
+    assert.deepEqual(own.body.data.map(r => r.status), ["cleared"]);
+    for (const who of ["pa", "t1", "p1", "supt1"]) assert.equal((await as(who)("GET", "/api/my/sports-clearance")).status, 403, who);
+    s.pu9 = await login(server.base, idp, "pu9", { email_verified: true });
+    const none = await as("pu9")("GET", "/api/my/sports-clearance");
+    assert.deepEqual([none.status, none.body.data], [200, []]);
+  });
+
   it("physical reads follow family links across schools while staff stay school-scoped", async () => {
     for (const school of [null, ID.s2]) {
       await asApp("parent", USERS.pa[0], school, async c => {
