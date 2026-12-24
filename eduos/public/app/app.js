@@ -13239,7 +13239,7 @@ async function libraryHoldCards(canCirculate, inventory, refresh) {
     h("section", { class: "card", "aria-label": "Holds" }, h("h3", {}, "Holds"),
       h("p", { class: "muted small" }, "A student waiting for a book that's out. When it comes back, mark it ready, then picked up."),
       holds.length ? h("ul", { class: "list" }, holds.slice(0, 100).map(holdRow)) : empty("No one is waiting for a book."),
-      canCirculate ? h("details", {}, h("summary", {}, "Place a hold"), place) : null),
+      canCirculate ? h("details", {}, h("summary", { class: "tap" }, "Place a hold"), place) : null),
     h("section", { class: "card", "aria-label": "Overdue books" }, h("h3", {}, "Overdue books"),
       late.length ? h("ul", { class: "list" }, late.slice(0, 100).map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"),
         h("span", { class: "muted small" }, `${l.barcode || l.isbn || "No barcode"} · Due ${fmtDay(l.due_at)}`)), chip("absent", "Overdue")))) : empty("No overdue books."),
