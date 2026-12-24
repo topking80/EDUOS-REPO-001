@@ -5,6 +5,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
+import { readFileSync } from "node:fs";
 import { PG_URL, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
@@ -156,6 +157,21 @@ describe("HSP-10 private-school credential notices", { skip, concurrency: false 
       for (const sql of ["SELECT * FROM ps_credential_reminders", "DELETE FROM ps_credential_reminders"])
         await assert.rejects(q(ctx(ids.admin, USERS.pa[0]), sql), e => e.code === "42501", sql);
     } finally { await app.end(); }
+  });
+
+  it("the migration's catch-up stamps a credential that had already expired, so the first run sends nothing about it", async () => {
+    // Owner, 24 December 2026: remind only for credentials that expire from now on. Run the migration's own statement again.
+    const sql = readFileSync(new URL("../../db/397_hsp10_private_school_notices.sql", import.meta.url), "utf8");
+    const catchUp = sql.slice(sql.lastIndexOf("INSERT INTO ps_credential_reminders"));
+    const gone = await record("supt1", ids.teacher, { kind: "cpr", expiresOn: day(-5) });
+    const soon = await record("supt1", ids.teacher, { kind: "child_safety_training", expiresOn: day(10) });
+    await admin.query(catchUp);
+    assert.deepEqual(await stamps(gone), ["expired", "expiring"]);
+    assert.deepEqual(await stamps(soon), [], "a credential that hasn't expired keeps its reminders");
+    assert.equal((await runPsCredentialReminders({ db: pool })).errors, 0);
+    assert.deepEqual(await told(gone), [], "nobody is told about a credential that expired before the reminders began");
+    assert.deepEqual(await stamps(soon), ["expiring"]);
+    assert.ok((await told(soon)).length >= 1);
   });
 
   it("deletes notices 90 days after they were created", async () => {

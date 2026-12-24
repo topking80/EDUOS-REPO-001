@@ -125,5 +125,6 @@ Owner decision 6 (8 December) and the owner's choice of 24 December: "add a priv
 - **What it says:** "Please check EduOS. Open EduOS to see an item that needs attention." No credential kind, number, issuer or name; the details stay in the employee record screens.
 - **Where:** `GET /api/private-school/notices` (your own, newest first, at most 100) and `POST /api/private-school/notices/:id/read`. The private-school Home on the web and the phone shows a Notices card with each notice, Mark read and Open Employee records; it is hidden when there are none.
 - **Kept:** 90 days from when it was sent, then the job deletes it.
-- **Assumed (to confirm):** a renewed credential is recorded as a new one; the old one still gets its expired notice, as the expiry list still shows it. The first run after the upgrade tells about every approved credential that has already expired.
+- **Assumed (to confirm):** a renewed credential is recorded as a new one; the old one still gets its expired notice, as the expiry list still shows it.
+- **Only from now on (owner, 24 December):** a credential that had already expired when the upgrade ran gets no notice; the migration stamps it as sent. One that expires later still gets both notices.
 - **Tests:** `test/integration/private-school-notices.test.js`, `test/browser/app-smoke.test.js`, `mobile/flutter/test/private_school_notices_test.dart`.

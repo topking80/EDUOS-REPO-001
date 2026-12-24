@@ -108,3 +108,12 @@ BEGIN
   RETURN n;
 END $$;
 REVOKE ALL ON FUNCTION eduos_ps_credential_reminders_due(timestamptz, integer), eduos_ps_credential_reminder_stage(uuid, text), eduos_ps_notices_expire() FROM PUBLIC;
+
+-- Owner, 24 December 2026: remind only for credentials that expire from now on. A credential that had already expired when
+-- this migration ran is stamped for both stages here, so the first run after deploy sends nothing about it. One expiring
+-- within 60 days still gets its "expiring" and later its "expired" notice.
+INSERT INTO ps_credential_reminders(credential_id, school_id, stage)
+SELECT c.id, c.school_id, s.stage
+  FROM ps_employee_credentials c CROSS JOIN (VALUES ('expiring'), ('expired')) s(stage)
+ WHERE c.expires_on IS NOT NULL AND c.expires_on < current_date
+ON CONFLICT DO NOTHING;
