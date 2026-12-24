@@ -2221,3 +2221,11 @@ REVOKE ALL ON FUNCTION eduos_trn_req_answer(uuid,uuid,uuid,text,timestamptz), ed
 
 -- 394 (HD-05): totals only, for /metrics.
 GRANT EXECUTE ON FUNCTION eduos_support_backlog() TO eduos_app;
+
+-- 399 (TRN-07): a work order is opened, then closed once; never deleted. The
+-- guard is a trigger function only.
+GRANT SELECT ON transport_work_orders TO eduos_app;
+GRANT INSERT (district_id, school_id, bus_label, inspection_id, title, detail, opened_by) ON transport_work_orders TO eduos_app;
+GRANT UPDATE (status, resolution) ON transport_work_orders TO eduos_app;
+REVOKE DELETE, TRUNCATE ON transport_work_orders FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_transport_work_order_guard() FROM eduos_app;

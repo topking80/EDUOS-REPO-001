@@ -6717,6 +6717,38 @@ async function familyBusCard(kid) {
     requests.length || secondLooks.length ? h("ul", { class: "list" }, secondLooks.map(x => item(x, "Second look", x.askedAt)), requests.map(x => item(x, "Request", x.requestedAt)))
       : h("p", { class: "small muted" }, "No bus request yet."), form);
 }
+// TRN-07: bus maintenance work orders. A closed one is the bus's record.
+const WORK_ORDER_CHIP = { open: ["expected", "Open"], done: ["present", "Done"], cancelled: ["none", "Cancelled"] };
+async function workOrderPanel() {
+  const [orders, routes] = await Promise.all([safe(api.get("/api/transport/work-orders")).then(d => d?.data), safe(api.get("/api/transport/routes")).then(d => d?.data || [])]);
+  const reload = () => go("transport", { push: false });
+  const send = async (path, body, done) => {
+    try { await api.post(path, body); toast(done); reload(); }
+    catch (e) { toast(e.body?.error === "work_order_closed" ? "This work order is already closed." : "Couldn't save that. Try again."); }
+  };
+  const close = async (w, status, label) => {
+    const resolution = await ask({ title: label, text: "This can't be changed afterwards. Leave out student names.", label: status === "done" ? "What was done" : "Why it isn't needed", maxlength: 2000, confirm: label });
+    if (resolution) send(`/api/transport/work-orders/${w.id}/close`, { status, resolution }, "Saved.");
+  };
+  const route = h("select", { id: "wo-route", required: true }, routes.map(r => h("option", { value: r.id }, `${r.bus_label} · ${r.name}`)));
+  const title = h("input", { id: "wo-title", required: true, minlength: 2, maxlength: 160 });
+  const detail = h("textarea", { id: "wo-detail", rows: 3, maxlength: 2000 });
+  return h("section", { class: "card stack", "aria-label": "Bus maintenance" }, h("h3", {}, "Bus maintenance"),
+    !orders ? empty("Couldn't load work orders. Try again.") : orders.length ? h("ul", { class: "list" }, orders.map(w => h("li", { class: "row wrap" },
+      h("div", { class: "grow" }, h("b", {}, `${w.bus_label} · ${w.title}`),
+        h("p", { class: "small muted" }, `${w.school_name} · opened ${fmtDay(w.opened_at)}${w.closed_at ? ` · closed ${fmtDay(w.closed_at)}` : ""}`),
+        w.detail ? h("p", { class: "small" }, w.detail) : null, w.resolution ? h("p", { class: "small" }, w.resolution) : null),
+      chip(...WORK_ORDER_CHIP[w.status]),
+      w.status === "open" ? [h("button", { class: "btn small", type: "button", "aria-label": `Mark done: ${w.bus_label} ${w.title}`, onclick: () => close(w, "done", "Mark done") }, "Done"),
+        h("button", { class: "btn small", type: "button", "aria-label": `Cancel work order: ${w.bus_label} ${w.title}`, onclick: () => close(w, "cancelled", "Cancel work order") }, "Cancel")] : null)))
+      : empty("No work orders yet."),
+    routes.length ? h("form", { class: "stack", "aria-label": "New work order", onsubmit: e => {
+      e.preventDefault();
+      send("/api/transport/work-orders", { routeId: route.value, title: title.value, ...(detail.value.trim() ? { detail: detail.value } : {}) }, "Work order opened.");
+    } }, h("h4", {}, "New work order"), h("label", { for: "wo-route" }, "Bus"), route, h("label", { for: "wo-title" }, "What needs doing"), title,
+      h("label", { for: "wo-detail" }, "Details (optional)"), detail, h("button", { class: "btn primary", type: "submit" }, "Open work order")) : null);
+}
+
 VIEWS.transport = async () => {
   const routes = (await api.get("/api/transport/today")).data.routes || [];
   return [h("h2", {}, "Transport status"),
@@ -6730,6 +6762,7 @@ VIEWS.transport = async () => {
     ["principal", "superintendent"].includes(state.me.role) ? await driverPanels(new Map(routes.map(r => [r.school_id, r.school_name]))) : null,
     ["principal", "superintendent"].includes(state.me.role) ? await crewPanel() : null,
     ["principal", "superintendent"].includes(state.me.role) ? await incidentPanel(null, () => go("transport", { push: false })) : null,
+    ["principal", "superintendent"].includes(state.me.role) ? await workOrderPanel() : null,
     h("p", { class: "notice" }, "Counts come from driver check-ins at stops. During a run, the driver's phone may share the bus's latest location; it is never kept per student and is removed when the run ends.")];
 };
 
