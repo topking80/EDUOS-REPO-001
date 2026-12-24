@@ -83,6 +83,7 @@ Future<AppController> launch(WidgetTester tester, FakeServer fake) async {
 }
 
 Future<void> openTab(WidgetTester tester, String label) async {
+  if (find.byType(NavigationBar).evaluate().isEmpty) return; // one tab: it's already open
   if (find.descendant(of: find.byType(NavigationBar), matching: find.text(label)).evaluate().isEmpty) {
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
