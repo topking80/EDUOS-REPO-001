@@ -1,6 +1,6 @@
 # SEC-09: quantum-safe cryptography requirements and plan
 
-ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). Slices 1 to 8 are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
+ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). All nine slices are built. Slice 3 merged on the owner's own OK ("No nodes, merge it", 23 December 2026), and slice 9 merges only on it.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
 
 ## 1. The problem
 
@@ -151,7 +151,7 @@ Node 22 support ends on 30 April 2027 whatever happens here. Node 24 runs to 30 
 - **Nothing old is re-signed or rewritten.** A new signature today can't prove what was true then. Accepted imports already record when they were checked and by whom.
 - **Sending again:** a district that wants a stronger copy of a history file can make the transfer again. The old copy can't be recalled.
 - **Stored continuity packages** are replaced by the next hourly send. Database backups made before then still hold the old kind until the operator's own backup retention removes them.
-- **Cut-off:** question 4 sets the day EduOS stops accepting Ed25519-only files.
+- **Cut-off:** 31 December 2027 (question 4) is the last day EduOS accepts Ed25519-only files, counted until it has ended everywhere. After it, a server that still knows only Master Control's older key refuses new policy files until its operator adds the two-part key. Files accepted before then, and Master Control's own records, stay as they are. A code change moves the date (`OLDER_SIGNATURE_ENDS`).
 
 ## 7. Slices
 
@@ -167,7 +167,7 @@ One PR each, from `main`, in this order. Migration numbers are taken when each P
 | 6. History and teacher files (**built**) | Items 8, 9 and 13. May split in two if the diff is large | 4 | Wider columns on `portfolio_packages` and `storage_devices` | Same as 4; new drive files need the new version |
 | 7. Passkeys and import approvals (**built**) | ML-DSA passkeys accepted; item 10 | 1 | `db/337` algorithm and key-type checks | Viewers fall back to an older passkey or provider sign-in |
 | 8. Wallet record check (**built**) | Item 11 | Independent | One function returns three more fields | Previous function |
-| 9. Cut-off | Ed25519-only files refused | 3 to 6, and the date in question 4 | None | Revert the PR |
+| 9. Cut-off (**built**) | Ed25519-only files refused | 3 to 6, and the date in question 4 | None | Revert the PR |
 
 Slices 1 and 2 are toolchain moves and carry the most regression risk, so each lands alone. A merge isn't a rollout: Master Control's operator still has to publish the new key pair and districts still have to add it, using the FED-08 rotation steps that already exist.
 

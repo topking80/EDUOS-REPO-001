@@ -25,7 +25,7 @@ test("queue alert rules use only metrics exported by EduOS", async () => {
 test("every alert has a unique name, duration, severity and operator guidance", async () => {
   const rules = await read("../monitoring/eduos-alerts.yml");
   const blocks = rules.split(/^      - alert: /m).slice(1);
-  assert.equal(blocks.length, 8, "all eight operational alerts are present");
+  assert.equal(blocks.length, 9, "all nine operational alerts are present");
   const names = blocks.map(block => block.split("\n", 1)[0].trim());
   assert.equal(new Set(names).size, names.length, "alert names are unique");
   for (const block of blocks) {
@@ -62,6 +62,7 @@ test("queue alerts retain the documented operational thresholds and failure stat
   assert.match(rules, /eduos_queue_jobs\{queue="notification",state="failed"\} > 0/);
   assert.match(rules, /eduos_queue_backlog_up == 0/);
   assert.match(rules, /eduos_db_pool_connections\{state="waiting"\} > 0/);
+  assert.match(rules, /eduos_queue_oldest_ready_seconds\{queue="support"\} > 172800/);
 });
 
 test("alert rules and runbook do not introduce learner or district identifiers as metric labels", async () => {

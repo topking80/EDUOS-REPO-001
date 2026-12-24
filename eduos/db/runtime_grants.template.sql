@@ -2212,3 +2212,6 @@ GRANT EXECUTE ON FUNCTION eduos_trn_req_file(uuid,text,text,text,text,text,text,
   eduos_trn_second_look_answer(uuid,text,text,text,text,numeric) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_trn_req_answer(uuid,uuid,uuid,text,timestamptz), eduos_trn_req_guardians(uuid), eduos_trn_req_staff(uuid),
   eduos_retention_feature_trn_requests(jsonb) FROM eduos_app;
+
+-- 394 (HD-05): totals only, for /metrics.
+GRANT EXECUTE ON FUNCTION eduos_support_backlog() TO eduos_app;
