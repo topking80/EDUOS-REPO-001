@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'family_enrollment_screen.dart';
 import 'emergency_contact_check.dart';
 import 'health_office_screen.dart';
 import 'tickets_screen.dart';
@@ -62,10 +63,11 @@ class ChildrenScreen extends StatelessWidget {
       builder: (context, cards, reload) => ListView(
         padding: const EdgeInsets.all(16),
         children: cards.isEmpty
-            ? [const EmptyState('No children are linked to your account yet.')]
+            ? [const EmptyState('No children are linked to your account yet.'), const EnrollmentEntry()]
             : [
                 const MissingAlerts(),
                 for (final c in cards) _ChildCard(c, onOpenArrival: onOpenArrival, onOpenTab: onOpenTab, onChanged: reload),
+                const EnrollmentEntry(),
                 // 37.7.0: school event tickets (sandbox payments, receipts).
                 SectionCard(title: 'Event tickets', children: [
                   const Text('Tickets for games and school events, and your receipts.'),
