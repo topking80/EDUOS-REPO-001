@@ -1,6 +1,6 @@
 # SEC-09: quantum-safe cryptography requirements and plan
 
-ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). All nine slices are built; slices 3 and 9 wait for the owner's own OK before they merge.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
+ENG-04 brief with an ENG-05 plan. **Status: approved by the owner on 23 December 2026 ("Use all 8", section 9). All nine slices are built. Slice 3 merged on the owner's own OK ("No nodes, merge it", 23 December 2026), and slice 9 merges only on it.** Inventory taken from `main` at `2917e3f` on 23 December 2026. It continues #400, which moved the web edge to quantum-safe key exchange and noted "App-level X25519/Ed25519/RS256 not yet migrated".
 
 ## 1. The problem
 
