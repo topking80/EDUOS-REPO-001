@@ -9,6 +9,7 @@ import 'custody_scope_screen.dart';
 import 'device_approval_screen.dart';
 import 'district_pages_screen.dart';
 import 'district_place_screen.dart';
+import 'notification_settings_screen.dart';
 import 'privacy_screen.dart';
 import 'state_artwork_screens.dart';
 import 'support_screen.dart';
@@ -35,6 +36,17 @@ class AccountScreen extends StatelessWidget {
           ]),
           if (app.readOnly)
             const Notice('This TV can view EduOS but not change anything. Use the EduOS app on your phone or the website to make changes.'),
+          // NTF-01: the person's own email, text, reminder and bus notice settings; district sessions only.
+          if (me != null && me.inDistrict && !app.readOnly)
+            SectionCard(children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.notifications_outlined),
+                title: const Text('Notifications'),
+                subtitle: const Text('Email, text messages and reminders'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NotificationSettingsScreen())),
+              ),
+            ]),
           SectionCard(title: 'Screens and privacy', children: [
             // Only a phone, tablet or browser approves other screens, never a TV or PC signed in by code.
             if (!app.isDeviceSession)
