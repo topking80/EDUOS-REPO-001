@@ -4,6 +4,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'library_management_screens.dart';
 import 'messages_screen.dart';
 
 class _ClassroomPairDialog extends StatefulWidget {
@@ -507,6 +508,7 @@ class _TeacherConnectionsScreenState extends State<TeacherConnectionsScreen> {
                 : null,
           ),
       ]),
+      const LibraryManagementEntry(), // LIB-01: a teacher makes and sees library requests
     ]);
   }
 

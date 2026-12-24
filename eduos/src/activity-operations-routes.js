@@ -245,6 +245,24 @@ export function registerActivityOperationsRoutes(app) {
     return { studentId: req.params.id, ...statusFor(a.role, latest) };
   }));
 
+  // The learner's own status (ATH-07 section 7): no ID in the request, so there is nothing to guess.
+  // Only an athlete, or a learner with a record or hold, gets a row; no hold reason or step.
+  app.get("/api/my/sports-clearance", requireSession, wrap(async (c, req) => {
+    const a = req.actor;
+    if (a.role !== "pupil") throw new HttpError(403, "learners_only");
+    const mine = await rows(c, `SELECT l.student_id, EXISTS(SELECT 1 FROM activity_roster_entries r JOIN school_activities s
+          ON s.id=r.activity_id AND s.district_id=r.district_id WHERE r.district_id=l.district_id AND r.student_id=l.student_id
+          AND r.status='active' AND s.kind='sport' AND s.status='published') AS athlete
+        FROM student_user_links l WHERE l.district_id=$1 AND l.user_id=$2 AND l.relationship='pupil' AND l.status='active'`,
+      [a.districtId, a.userId]);
+    const out = [];
+    for (const m of mine) {
+      const latest = await one(c, "SELECT *, eduos_rtp_held($1) AS held FROM eduos_physical_status($1)", [m.student_id]);
+      if (latest && (latest.cleared_on || latest.held || m.athlete)) out.push(statusFor(a.role, latest));
+    }
+    return out;
+  }));
+
   // ATH-07 slice 4 (db/384): return-to-play holds. The nurse and trainer see reasons and steps (logged);
   // a guardian sees a plain step list; coaches, directors, leaders and the learner see only cleared or not.
   const REASONS = ["injury", "concussion", "illness", "removed_by_coach"];

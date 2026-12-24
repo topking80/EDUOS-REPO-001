@@ -4,6 +4,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'activity_rolls_screen.dart';
 import 'alerts_screen.dart';
 import 'association_memberships_screen.dart';
 import 'athletic_dashboard_screen.dart';
@@ -321,6 +322,7 @@ class TeacherDashboardScreen extends StatelessWidget {
                 IconButton(tooltip: 'Refresh dashboard', onPressed: reload, icon: const Icon(Icons.refresh)),
               ]),
               const SizedBox(height: 12),
+              const StaffRolls(),
               if (hasAlerts || data.notifications.isNotEmpty)
                 SectionCard(title: 'Alerts and safety', children: [
                   for (final inc in data.safetyIncidents)
