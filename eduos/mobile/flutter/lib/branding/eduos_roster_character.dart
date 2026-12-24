@@ -157,6 +157,8 @@ class _EduOsRosterCharacterViewState extends State<EduOsRosterCharacterView> wit
   @override
   void initState() {
     super.initState();
+    final state = WidgetsBinding.instance.lifecycleState;
+    _isResumed = state == null || state == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -177,11 +179,13 @@ class _EduOsRosterCharacterViewState extends State<EduOsRosterCharacterView> wit
   @override
   void didUpdateWidget(covariant EduOsRosterCharacterView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.character != widget.character || oldWidget.action != widget.action) {
+    if (oldWidget.character != widget.character) {
       setState(() {
         _disposeController();
       });
       _loadRive();
+    } else if (oldWidget.action != widget.action) {
+      _updateController();
     }
   }
 
@@ -242,6 +246,7 @@ class _EduOsRosterCharacterViewState extends State<EduOsRosterCharacterView> wit
           _artboardSource = artboardSource;
           _artboard = artboard;
           _updateController();
+          if (!_isResumed) _artboard?.pause();
         });
       }
     } catch (_) {
@@ -269,7 +274,7 @@ class _EduOsRosterCharacterViewState extends State<EduOsRosterCharacterView> wit
     final animations = _artboardSource!.animations.whereType<LinearAnimation>().toList();
     final animation = animations[reducedMotion ? 2 * actionIndex + 1 : 2 * actionIndex];
     
-    _controller = _RosterClip(animation, hold: reducedMotion || !_isResumed);
+    _controller = _RosterClip(animation, hold: reducedMotion);
     _artboard!.addController(_controller!);
   }
 

@@ -15,8 +15,12 @@ class TestAssetBundle extends CachingAssetBundle {
   }
 }
 
-void main() async {
-  await RiveFile.initialize();
+void main() {
+  final samplesMissing = !Directory('/workspace/rive-roster-work/firstgen_riv/').existsSync();
+  final nativeMissing = Platform.isLinux && !File('shared_lib/build/bin/debug/librive_text.so').existsSync();
+  final String? riveSkip = samplesMissing || nativeMissing ? 'needs local first-generation .riv samples and the Rive native text library' : null;
+
+  setUpAll(() async { if (!samplesMissing && !nativeMissing) await RiveFile.initialize(); });
 
   test('Roster characters metadata and names', () {
     const expectedNames = ['Anna','Aurora','Bia','Castle','Christie','David','EDEN','Edison','Elizabeth','Helios','Help-Desk','Juan','Leo','Plato','Rue','Vulcan'];
@@ -41,9 +45,8 @@ void main() async {
     expect(unavailable, isTrue);
   });
 
-  test('Real files check', () async {
+  test('Real files check', skip: riveSkip, () async {
     final dir = Directory('/workspace/rive-roster-work/firstgen_riv/');
-    if (!dir.existsSync()) return;
     final files = dir.listSync().whereType<File>();
     for (final file in files) {
       final bytes = await file.readAsBytes();
@@ -60,6 +63,20 @@ void main() async {
     }
   });
 
+  testWidgets('Native Rive load failure -> still Image shown and onAssetUnavailable called', (WidgetTester tester) async {
+    final bundle = TestAssetBundle();
+    bundle.addAsset('assets/branding/eduos_roster_anna.riv', ByteData(16)); // 16 zero bytes (garbage)
+    
+    bool unavailable = false;
+    await tester.pumpWidget(DefaultAssetBundle(bundle: bundle, child: MaterialApp(home: EduOsRosterCharacterView(character: EduOsRosterCharacter.anna, onAssetUnavailable: () => unavailable = true))));
+    await tester.pumpAndSettle();
+    
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.byType(Rive), findsNothing);
+    expect(unavailable, isTrue);
+  });
+
   test('All stills load', () async {
     for (final character in EduOsRosterCharacter.values) {
       final data = await rootBundle.load(character.webpAssetPath);
@@ -67,9 +84,8 @@ void main() async {
     }
   });
 
-  testWidgets('Widget with real Rive', (WidgetTester tester) async {
+  testWidgets('Widget with real Rive', skip: riveSkip != null, (WidgetTester tester) async {
     final file = File('/workspace/rive-roster-work/firstgen_riv/eduos_roster_anna.riv');
-    if (!file.existsSync()) return;
     final bytes = await tester.runAsync(() => file.readAsBytes());
     final bundle = TestAssetBundle();
     bundle.addAsset('assets/branding/eduos_roster_anna.riv', ByteData.view(bytes!.buffer));
@@ -77,8 +93,20 @@ void main() async {
     await tester.pumpWidget(DefaultAssetBundle(bundle: bundle, child: const MaterialApp(home: EduOsRosterCharacterView(character: EduOsRosterCharacter.anna, action: EduOsRosterAction.greet))));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(Rive), findsOneWidget);
+    final artboard = tester.widget<Rive>(find.byType(Rive)).artboard;
     
     await tester.pumpWidget(DefaultAssetBundle(bundle: bundle, child: const MaterialApp(home: EduOsRosterCharacterView(character: EduOsRosterCharacter.anna, action: EduOsRosterAction.reviewReady))));
+    expect(find.byType(Rive), findsOneWidget);
+    expect(identical(tester.widget<Rive>(find.byType(Rive)).artboard, artboard), isTrue);
+    await tester.pump(const Duration(milliseconds: 100));
+    
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    await tester.pumpWidget(DefaultAssetBundle(bundle: bundle, child: const MaterialApp(home: EduOsRosterCharacterView(character: EduOsRosterCharacter.anna, action: EduOsRosterAction.work))));
+    expect(artboard.isPlaying, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(artboard.isPlaying, isTrue);
     await tester.pump(const Duration(milliseconds: 100));
     
     // Test animations disable
