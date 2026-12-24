@@ -103,7 +103,7 @@ What these decisions change in the proposal above:
 - **C. Fixed lists:** credentials teaching license, first aid, CPR, background check on file, child safety training; contracts employment, fixed term, contractor, volunteer; onboarding contract signed, credentials on file, background check on file, handbook acknowledged, equipment issued; offboarding access removed, equipment returned, exit conversation held. No default validity period.
 - **D. Submitted credentials:** an employee submits their own; the school's administrators and HR see it and approve or reject. A manager's own record is approved at once.
 - **Built:** the records, the manager and own-record reads, an audit event when a manager reads another person's record, the expiry list.
-- **Not built:** document upload (needs the media rules), the 5-year retention rule and deletion, the reminder to the person and the place, district oversight, web and Flutter screens.
+- **Not built:** document upload (needs the media rules), the 5-year retention rule and deletion, ~~the reminder to the person and the place~~ (built in the app only, see Reminders below), district oversight, web and Flutter screens.
 
 **Slice 2 (web screens), 24 December, in review (questions A to D still open; nothing the API lacks is built):**
 - **Staff records** (school administrator and HR representatives, in the private-school view): the staff list with Open, credentials expiring in the next 60 days or expired, and one person's record: credentials with their status, contracts and the onboarding and offboarding steps. A manager records a credential (approved at once), approves or rejects a submitted one (never their own submission: the API refuses), records a contract and marks a step done. Only the school administrator sees the HR representative switch, and only on a registrar, finance or staff member.
@@ -115,3 +115,15 @@ What these decisions change in the proposal above:
 ## Owner decision (19 December 2026): district oversight of a private school
 
 A private school keeps control of its own records. Where it takes part in a district's competitions it acts like a school in that district for that purpose only, and the only outside limits are those its state sets. This answers the "district oversight" part of question B in the narrow case of competitions; it does not give a district access to a private school's employee records. Whether a district has any other oversight of employee records is still open, and nothing is built for it.
+
+## Reminders, built 24 December (in the app only)
+
+Owner decision 6 (8 December) and the owner's choice of 24 December: "add a private-school notice channel, in the app only to start". No email or text: a private school has no district, so the district outbox can't carry these.
+
+- **When:** an approved credential with an expiry date, once when it is 60 days or less from expiring and once when it has expired, on the school's own date (`db/397_hsp10_private_school_notices.sql`, job `src/ps-credential-reminders.js`, `PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS`, default 3600, 0 turns it off). Nothing for a waiting or rejected credential, one with no expiry date, a person whose access was removed, or a school that is suspended or closed.
+- **Who:** the person it belongs to, and every school administrator and HR representative of that school. Nobody else, and nobody in another school.
+- **What it says:** "Please check EduOS. Open EduOS to see an item that needs attention." No credential kind, number, issuer or name; the details stay in the employee record screens.
+- **Where:** `GET /api/private-school/notices` (your own, newest first, at most 100) and `POST /api/private-school/notices/:id/read`. The private-school Home on the web and the phone shows a Notices card with each notice, Mark read and Open Employee records; it is hidden when there are none.
+- **Kept:** 90 days from when it was sent, then the job deletes it.
+- **Assumed (to confirm):** a renewed credential is recorded as a new one; the old one still gets its expired notice, as the expiry list still shows it. The first run after the upgrade tells about every approved credential that has already expired.
+- **Tests:** `test/integration/private-school-notices.test.js`, `test/browser/app-smoke.test.js`, `mobile/flutter/test/private_school_notices_test.dart`.
