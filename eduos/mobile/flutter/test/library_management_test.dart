@@ -230,7 +230,7 @@ void main() {
     expect(find.text('Not set yet: these are the EduOS defaults until you save.'), findsNothing);
 
     // The overview sits below the policy form in a lazy list: scroll to it before reading it.
-    await _show(tester, find.bySemanticsLabel('4 on the shelf'));
+    await _show(tester, find.text('titles half or more out')); // a semantics finder can't drive a scroll
     expect(find.bySemanticsLabel('4 on the shelf'), findsOneWidget);
     expect(find.bySemanticsLabel('2 overdue'), findsOneWidget);
     await _show(tester, find.text('Oak Middle has 3 on the shelf. Maple Elementary has none on the shelf.'));
