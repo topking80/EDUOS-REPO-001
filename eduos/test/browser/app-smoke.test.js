@@ -866,6 +866,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "pg2", school_id: "s1", title: "Early birds", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], starts_at: "07:00", ends_at: "08:00", capacity: 10, enrolled: 0, status: "published" }] };
     case "/api/programs/pg1/enrollments": return { data: [{ id: "pe1", student_id: "c1", display_name: "Alice A", status: "requested" }] };
     case "/api/activity-alerts": return { data: [{ id: "al1", studentName: "Alice A", activityTitle: "Homework club" }] };
+    case "/api/volunteers": return { data: [{ id: "vc1", userId: "vu1", name: "Val Helper", expiresOn: "2099-06-30", expired: false }] };
     case "/api/field-trips": return { data: [{ id: "t1", school_id: "s1", title: "Museum day", destination: "City Museum", trip_date: "2099-03-04", departs_at: "09:00", returns_at: "14:00", status: "approved", granted: 0, asked: 1, declined: 0 }] };
     case "/api/field-trips/t1/permissions": return { data: [{ id: "tp1", student_id: "c1", display_name: "Alice A", status: "asked" }] };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
@@ -1933,6 +1934,11 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push(`parent #/${tab}: the missing-child alert is missing`);
         if (!problem && role === "teacher" && tab === "activities" && !(text.includes("Today's rolls") && text.includes("Early birds")))
           failures.push("teacher #/activities: today's roll list is missing");
+        if (!problem && role === "principal" && tab === "activities" && !text.includes("Val Helper"))
+          failures.push("principal #/activities: the certified volunteer is missing");
+        // A page-wide rule once stretched every "present" badge to the full screen height.
+        if (!problem && await page.eval(`[...document.querySelectorAll(".chip")].some(c => c.offsetHeight > 100)`))
+          failures.push(`${role} #/${tab}: a status badge is stretched`);
         const driverExpect = { "driver/route": ["Bus 12 · North", "as a substitute for this school day"],
           "principal/transport": ["Bus drivers", "Create handoff", "End handoff", "Revoke handoff", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
           "superintendent/transport": ["not riding", "Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];

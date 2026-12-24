@@ -409,7 +409,8 @@ fieldset.card legend { font-weight: 700; padding: 0 4px; }
 .plan-block input.minutes { width: 120px; }
 body.presenting .top, body.presenting .tabs, body.presenting #netbar { display: none !important; }
 body.presenting main { padding: 0 !important; margin: 0 !important; max-width: none !important; }
-.present { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); }
+/* section.present, not .present: a "present" status badge shares the class name. */
+section.present { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); }
 .present-body { flex: 1; padding: clamp(20px, 5vw, 64px); overflow-y: auto; }
 .present-body h1 { font-size: clamp(28px, 5vw, 56px); line-height: 1.15; margin: 0 0 16px; }
 .present-body .kicker { font-size: 14px; color: var(--muted); margin: 0 0 8px; font-weight: 700; }
