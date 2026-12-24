@@ -301,6 +301,49 @@ const HS_ERRORS = { family_owner_only: "Only a family owner can do that.", famil
   already_a_member: "You're already in this family.", verified_email_required: "Your sign-in needs a verified email for this.", family_limit_reached: "You already own the most families allowed.",
   too_many_open_invitations: "Too many invitations are waiting. Withdraw some first." };
 const hsErr = (e, fallback) => toast(HS_ERRORS[e?.body?.error] || fallback);
+// AUD-01: a homeschool family's or private school's audit trail in plain words. Row security decides what each person
+// reads (all of it for a family owner or a school administrator, their own actions for anyone else); a refusal hides the card.
+const AUD_SAID = { "revoke:family_membership": "removed a member's access", "revoke:private_school_membership": "removed a member's access",
+  "change_role:family_membership": "changed a member's role", "change_role:private_school_membership": "changed a member's role",
+  "relate:family_learner_relationship": "gave someone access to a learner", "unrelate:family_learner_relationship": "removed someone's access to a learner",
+  "link:private_school_guardian_link": "linked a guardian", "unlink:private_school_guardian_link": "unlinked a guardian",
+  "delete:family_learner": "deleted a learner's records", "delete:private_school_learner": "deleted a learner's records",
+  "register:private_school": "registered the school", "request_closure:private_school": "asked to close the school", "export:private_school": "exported the school's records",
+  "export:family_record": "exported a learner's record", "hide_message:ps_message": "hid a message",
+  "set_retention:compliance_profile": "set how long to keep records" };
+const AUD_VERB = { create: "added", add: "added", update: "changed", archive: "archived", cancel: "cancelled", invite: "sent", accept: "accepted", revoke: "withdrew",
+  record: "recorded", void: "voided", grade: "graded", enroll: "enrolled", withdraw: "withdrew", publish: "published", issue: "issued", add_line: "added a line to",
+  remove_line: "removed a line from", write_line: "wrote a line on", open: "started", close: "closed", prepare: "prepared", sign_off: "signed off", schedule: "scheduled",
+  roster_add: "added a learner to", roster_remove: "removed a learner from", attendance: "took", status: "moved", propose: "proposed", approve: "approved", reject: "rejected",
+  disable: "disabled", verify: "verified", release: "released", decline: "declined", submit: "submitted", complete: "completed", read: "opened", adopt: "adopted", end: "ended",
+  check: "updated", record_payment: "recorded", request_refund: "asked for", approve_refund: "approved", reject_refund: "rejected", reconcile_refund: "reconciled" };
+const AUD_NOUN = { family: "the family's details", family_learner: "a learner", family_invitation: "an invitation", family_membership: "a member",
+  family_event: "a calendar event", family_course: "a course", family_goal: "a goal", family_attendance: "attendance", family_work: "a piece of work", family_reading: "a book",
+  family_resource: "a resource", family_syllabus_item: "a syllabus item", learner_transfer: "a records transfer", compliance_profile: "the compliance plan",
+  private_school: "the school's details", private_school_campus: "a campus", private_school_invitation: "an invitation", private_school_membership: "a member",
+  private_school_learner: "a learner", private_school_event: "a calendar event", ps_application: "an application", ps_class: "a class", ps_report_card: "a report card",
+  ps_attendance: "attendance", ps_invoice: "an invoice", ps_invoice_line: "an invoice line", ps_payment: "a payment", ps_refund: "a refund", ps_billing_account: "a billing account",
+  ps_payment_provider: "a payment provider", ps_reconciliation: "a reconciliation", ps_message_thread: "a conversation", employee_credential: "a staff credential",
+  employee_contract: "a staff contract", employee_step: "a staff step", employee_record: "a staff record" };
+// Only these entries keep a reason a person typed in `detail`; every other detail holds ids or key=value pairs and is never shown.
+const AUD_REASON = new Set(["unrelate", "void", "withdraw", "request_closure", "hide_message", "decline", "revoke:learner_transfer"]);
+const audReason = a => {
+  if (typeof a.detail !== "string") return null;
+  if (a.action === "delete") { try { const r = JSON.parse(a.detail).reason; return typeof r === "string" ? r : null; } catch { return null; } }
+  return AUD_REASON.has(a.action) || AUD_REASON.has(`${a.action}:${a.resourceType}`) ? a.detail : null;
+};
+async function activityCard(base, myName) {
+  const list = (await safe(api.get(`${base}/audit`)))?.data;
+  if (!Array.isArray(list)) return null;
+  const said = a => AUD_SAID[`${a.action}:${a.resourceType}`] || (AUD_VERB[a.action] && AUD_NOUN[a.resourceType] ? `${AUD_VERB[a.action]} ${AUD_NOUN[a.resourceType]}` : "changed a record");
+  // shortcut: "You" matches on display name (the API returns no actor id), so a namesake's entry also reads "You"; return the actor's id to upgrade.
+  const row = a => { const why = audReason(a); return h("li", {}, h("span", {}, `${a.by === myName ? "You" : a.by || "Someone"} ${said(a)}`), why ? h("span", { class: "small" }, `: “${why}”`) : null,
+    h("span", { class: "small muted" }, " · ", h("time", { datetime: a.at }, `${fmtDay(a.at)} ${fmtTime(a.at)}`))); };
+  return h("section", { class: "card", "aria-label": "Activity" }, h("h3", {}, "Activity"),
+    list.length ? [h("p", { class: "small muted" }, "The latest changes you can see, newest first."), h("ul", { class: "list" }, list.slice(0, 10).map(row)),
+      list.length > 10 ? h("details", {}, h("summary", { class: "tap" }, `Show ${list.length - 10} older`), h("ul", { class: "list" }, list.slice(10).map(row))) : null]
+      : h("p", { class: "muted" }, "Nothing recorded yet."));
+}
 async function switchContextTo(c, message) {
   const r = await api.post("/api/session/context", { kind: c.kind, membershipId: c.membershipId });
   api.csrf = r.csrfToken; toast(message); state.tab = null; location.hash = ""; await boot();
@@ -718,6 +761,7 @@ async function renderHomeschool() {
     owner ? h("section", { class: "card", "aria-label": "Add a learner" }, h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
         try { await api.post("/api/homeschool/learners", { displayName: ln.name.value.trim(), gradeBand: ln.grade.value }); toast("Learner added."); reload(); } catch (err) { hsErr(err, "Couldn't add the learner."); } } },
       h("h3", {}, "Add a learner"), h("label", { for: "hs-l-name" }, "Name"), ln.name, h("label", { for: "hs-l-grade" }, "Grade"), ln.grade, h("button", { class: "btn", type: "submit" }, "Add learner"))) : null,
+    await activityCard("/api/homeschool", d.displayName),
     h("p", { class: "small muted" }, "This family workspace is private to its members. Records you keep here are labeled as family records; EduOS doesn't certify them or file anything with any agency."));
 }
 
@@ -1120,6 +1164,7 @@ async function renderPrivateSchool() {
   const messages = active ? await psMessagesCard(r, learnerList).catch(() => null) : null;
   const compliance = ["school_admin", "registrar", "campus_admin"].includes(r) ? await complianceCard("/api/private-school", psErr, reload).catch(() => null) : null;
   const employees = staff ? await psEmployees(r, ctx?.data?.current?.membershipId).catch(() => []) : [];
+  const activity = await activityCard("/api/private-school", d.displayName);
   put(h("h2", {}, sch.displayName),
     sch.status !== "active" ? h("p", { class: "notice" }, `${PS_STATUS[sch.status]}. ${sch.status === "pending_verification" ? "You can set up campuses and staff now; learner records can be added once the platform has verified the school." : ""}`) : null,
     h("section", { class: "card", "aria-label": r === "guardian" ? "Your children" : "Learners" }, h("h3", {}, r === "guardian" ? "Your children" : "Learners"),
@@ -1165,6 +1210,7 @@ async function renderPrivateSchool() {
           document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(href), 10000); toast("Exported."); } catch (e) { psErr(e, "Couldn't export."); } } }, "Export the school's records"),
         sch.closureRequestedAt ? h("span", { class: "small muted" }, "Closure requested") : h("span", {}, h("button", { class: "btn small", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why close the school?",
           reason => post("/api/private-school/closure", { reason }, "Closure requested. The platform will confirm with you.")) }, "Ask to close the school")))) : null,
+    activity,
     h("p", { class: "small muted" }, "This school's records are separate from any district's. EduOS doesn't accredit schools or file anything with any agency."));
 }
 async function loadProfiles() { state.profiles = (await safe(api.get("/api/memberships")))?.data || []; }
