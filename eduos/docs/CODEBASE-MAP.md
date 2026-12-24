@@ -578,7 +578,8 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `DESIGN.md` | Colours, type, 44px tap targets, words and the UI checklist |
 | `eduos/docs/MASTER-ROADMAP.md` | The one roadmap, Phases 0 to 9, with status |
 | `eduos/docs/COX-DIR-ROADMAP.md` | Classroom Exchange (COX) and National District Directory (DIR) slices, with status |
-| `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work as one pull request per row, with dependencies and tests |
+| `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work, one row for each piece, with its status, tests and the number of PRs left |
+| `eduos/docs/MASTER-ROADMAP-HISTORY.md` | Older dated snapshots, queues and slice logs from both files; not current |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
 | `skills/` | Twelve optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification |

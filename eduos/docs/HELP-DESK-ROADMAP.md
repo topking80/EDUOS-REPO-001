@@ -1,6 +1,6 @@
 # Help Desk and guided walkthroughs — HD-00
 
-**Status:** Planned / requirements and delivery plan only  
+**Status:** HD-00, HD-02, HD-03 and HD-04 built; HD-01 is a synthetic web prototype; HD-05 lacks retention and legal holds. What is left is counted in the [PR backlog](MASTER-ROADMAP-PR-BACKLOG.md#cross-cutting-help-desk-hd)  
 **Target:** EduOS web and Flutter apps; district, school, homeschool and private-school contexts  
 **Owner:** EduOS product and engineering owner
 
@@ -98,7 +98,7 @@ Monitoring: `/metrics` reports requests still marked new (`eduos_queue_jobs{queu
 
 Still to do in HD-05: retention and legal holds (needs the owner's retention period).
 
-Left for later slices: screens, including sending anyone who reports immediate danger to the emergency process (HD-03); retention and legal holds (HD-05).
+Left for later slices: sending anyone who reports immediate danger to the emergency process (today the HD-03 screens say to call 911 and follow the school's plan); retention and legal holds (HD-05).
 
 ## Support request lifecycle
 
@@ -112,7 +112,7 @@ Attachments are optional and disabled until secure upload, malware scanning, acc
 
 | ID | Outcome | Dependencies | Exit evidence |
 |---|---|---|---|
-| HD-00 | Requirements and phased plan (this PR) | None | Scope, roles, boundaries and testable sequence reviewed |
+| HD-00 | Requirements and phased plan | None | Scope, roles, boundaries and testable sequence reviewed |
 | HD-01 | Help home, article catalogue/search, and walkthrough player; no ticket backend | HD-00 | Web + Flutter tests; role/content filtering; keyboard, axe and screen-reader coverage |
 | HD-02 | Ticket create/list/detail/reply API and persistence | HD-01 contracts | Migration/grants; forced RLS; runtime-role cross-tenant and cross-role negative tests; CSRF, validation, rate limits, audit |
 | HD-03 | Requester ticket screens on web and Flutter | HD-02 | End-to-end create/reply/status and offline/error states |
