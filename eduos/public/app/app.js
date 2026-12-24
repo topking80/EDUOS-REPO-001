@@ -3727,6 +3727,7 @@ async function leadTripsCard() {
         h("div", { class: "row wrap" },
           t.status === "planned" && t.trip_date >= localDay() ? h("button", { class: "btn small primary", type: "button", "aria-label": `Approve ${t.title}`, onclick: () => decide(t, "approve") }, "Approve") : null,
           h("button", { class: "btn small", type: "button", "aria-label": `Permissions: ${t.title}`, onclick: () => panel(t, box) }, "Permissions"),
+          t.status === "approved" && t.trip_date === localDay() ? rollButton(t, box) : null,
           t.status === "cancelled" ? null : h("button", { class: "btn small", type: "button", "aria-label": `Cancel trip ${t.title}`, onclick: async () => {
             if (await ask({ title: "Cancel this trip?", text: "It can't be turned back on.", confirm: "Cancel trip", cancel: "Keep it", danger: true })) decide(t, "cancel");
           } }, "Cancel trip")),
@@ -3798,7 +3799,8 @@ async function leadProgramsCard() {
       const box = h("div", { class: "stack" });
       return h("li", { class: "stack" },
         h("div", {}, h("b", {}, p.title), h("p", { class: "small muted" }, `${programWhen(p)} · ${p.enrolled} of ${p.capacity} places taken`)),
-        h("div", { class: "row wrap" }, h("button", { class: "btn small", type: "button", "aria-label": `Enrollments: ${p.title}`, onclick: () => panel(p, box) }, "Enrollments")),
+        h("div", { class: "row wrap" }, h("button", { class: "btn small", type: "button", "aria-label": `Enrollments: ${p.title}`, onclick: () => panel(p, box) }, "Enrollments"),
+          meetsToday(p) ? rollButton(p, box) : null),
         box);
     })) : empty("No programs yet."),
     state.me.schoolId ? h("form", { class: "stack", "aria-label": "Start a program", onsubmit: e => {
@@ -3812,6 +3814,63 @@ async function leadProgramsCard() {
       h("fieldset", { class: "stack" }, h("legend", {}, "Days"), ...days.map(([, input, label]) => h("label", { class: "row" }, input, h("span", {}, label)))),
       startsLabel, starts, endsLabel, ends, placesLabel, places, lowLabel, low, highLabel, high, noteLabel, note,
       h("button", { class: "btn primary", type: "submit" }, "Start program")) : null);
+}
+
+// OPS-11 the day's roll and the missing-child reply (db/255, db/257). The
+// server decides who may mark, whose child it is, and what "today" is.
+const ROLL_MARKS = [["present", "Present"], ["late", "Late"], ["excused", "Excused"], ["absent", "Absent"]];
+const ALERT_REPLY = { with_me: "They're with me", on_the_way: "They're on the way", unknown_whereabouts: "I don't know where they are" };
+
+async function rollPanel(activity, box) {
+  const path = `/api/activities/${activity.id}`;
+  try {
+    const [roll, alerts] = await Promise.all([api.get(`${path}/roll`), safe(api.get(`${path}/missing-alerts`), { data: { alerts: [] } })]);
+    const picks = actList(roll.data.learners).map(k => {
+      const select = h("select", { "aria-label": `${k.name}: today's mark` }, h("option", { value: "" }, "Not marked"), ROLL_MARKS.map(([v, l]) => h("option", { value: v }, l)));
+      select.value = k.status || "";
+      return [k, select];
+    });
+    const open = actList(alerts?.data?.alerts);
+    box.replaceChildren(
+      open.length ? h("ul", { class: "list small", "aria-label": "Missing today" }, open.map(a => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, a.name)),
+        chip("absent", a.parentStatus ? `Parent: ${ALERT_REPLY[a.parentStatus] || a.parentStatus}` : a.escalatedAt ? "No answer, school told" : a.notifiedAt ? "Parent told" : "Not checked in")))) : null,
+      picks.length ? h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        const marks = picks.filter(([k, select]) => select.value && select.value !== k.status).map(([k, select]) => ({ studentId: k.studentId, status: select.value }));
+        if (!marks.length) return toast("Nothing new to save.");
+        // shortcut: the server takes 200 marks at once; page here if a roll is ever longer.
+        try { await api.put(`${path}/roll`, { marks: marks.slice(0, 200) }); toast("Roll saved."); await rollPanel(activity, box); }
+        catch (err) { toast(err?.body?.error === "child_not_on_activity_today" ? "Someone is no longer on today's list. Open the roll again." : "Couldn't save the roll."); }
+      } }, ...picks.map(([k, select]) => h("label", { class: "row wrap" }, h("span", { class: "grow" }, k.name), select)),
+        h("button", { class: "btn small primary", type: "submit" }, "Save roll")) : empty("Nobody is expected today."));
+  } catch (e) { toast(e?.body?.error === "roll_forbidden" ? "You're not assigned to this one." : "Couldn't open the roll."); }
+}
+const rollButton = (activity, box) => h("button", { class: "btn small", type: "button", "aria-label": `Today's roll: ${activity.title}`, onclick: () => rollPanel(activity, box) }, "Today's roll");
+const meetsToday = p => (p.days || []).includes(PROGRAM_DAYS[(new Date().getDay() + 6) % 7][0]);
+
+// A teacher sees what runs today; the server lets only its own staff open a roll.
+async function staffRollCard() {
+  const [programs, trips] = await Promise.all([safe(api.get("/api/programs"), { data: [] }), safe(api.get("/api/field-trips"), { data: [] })]);
+  const today = [...actList(programs?.data).filter(meetsToday), ...actList(trips?.data).filter(t => t.status === "approved" && t.trip_date === localDay())];
+  if (!today.length) return null;
+  return h("section", { class: "card stack", "aria-label": "Today's rolls" }, h("h3", {}, "Today's rolls"), h("ul", { class: "list" }, today.map(a => {
+    const box = h("div", { class: "stack" });
+    return h("li", { class: "stack" }, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, a.title)), rollButton(a, box)), box);
+  })));
+}
+
+async function familyAlertsCard(view) {
+  const alerts = actList((await safe(api.get("/api/activity-alerts"), { data: [] }))?.data);
+  if (!alerts.length) return null;
+  return h("section", { class: "card stack", "aria-label": "Please answer" }, h("h3", {}, "Please answer"),
+    h("p", { class: "notice" }, "If you don't know where your child is, call the school now. In an emergency call 911."),
+    h("ul", { class: "list" }, alerts.map(a => h("li", { class: "stack" },
+      h("p", {}, h("b", {}, a.studentName), ` hasn't checked in at ${a.activityTitle}.`, a.parentStatus ? ` You answered: ${ALERT_REPLY[a.parentStatus]}.` : ""),
+      h("div", { class: "row wrap" }, Object.entries(ALERT_REPLY).map(([status, label]) => h("button", { class: "btn small", type: "button", "aria-label": `${label}: ${a.studentName}`,
+        onclick: async () => {
+          try { await api.post(`/api/activity-alerts/${a.id}/reply`, { status }); toast("Sent to the school."); go(view, { push: false }); }
+          catch { toast("Couldn't send that. Call the school."); }
+        } }, label)))))));
 }
 
 async function activitiesLiveView() {
@@ -3848,6 +3907,8 @@ async function activitiesLiveView() {
     (role === "principal" || my.athleticDirector) && state.me.schoolId ? await athleticDashboardCard(activities.filter(a => a.kind === "sport"), Boolean(my.athleticDirector)) : null,
     role === "teacher" && coachOf.size ? h("button", { class: "btn primary block", type: "button", onclick: () => go("teams") }, icon("trophy"), "My teams") : null,
     ["principal", "teacher"].includes(role) && state.me.schoolId ? await associationNoticesCard({ mine: role === "teacher" && !my.athleticDirector }) : null,
+    role === "parent" ? await familyAlertsCard("activities") : null,
+    role === "teacher" ? await staffRollCard() : null,
     family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
     role === "parent" ? await familyTripsCard() : null,
     role === "parent" ? await familyProgramsCard() : null,
@@ -5148,7 +5209,7 @@ VIEWS.children = async () => {
   const [home, bus] = await Promise.all([api.get("/api/home"), safe(api.get("/api/transport/today"))]);
   const kids = home.data.children || [];
   if (!kids.length) return empty("No children are linked to your account yet.");
-  const out = [];
+  const out = [await familyAlertsCard("children")];
   for (const k of forChild(kids)) {
     const summary = await safe(api.get(`/api/family/children/${k.id}/summary`));
     const days = (summary?.attendance || []).slice(0, 5);

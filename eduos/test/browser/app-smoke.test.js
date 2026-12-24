@@ -844,8 +844,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/activities/a1/physicals": return { data: { students: [{ studentId: "s1", name: "Gia Hart", status: "missing" }], summary: { missing: 1 } } };
     case "/api/schools/s1/athletic-directors": return { data: { directors: [], candidates: [{ userId: "u9", name: "Tess Teacher", role: "teacher" }] } };
     // OPS-11: the server's own field names, so the card can't drift from them.
-    case "/api/programs": return { data: [{ id: "pg1", school_id: "s1", title: "Homework club", days: ["mon", "wed"], starts_at: "15:00", ends_at: "16:30", capacity: 20, enrolled: 1, status: "published" }] };
+    case "/api/programs": return { data: [{ id: "pg1", school_id: "s1", title: "Homework club", days: ["mon", "wed"], starts_at: "15:00", ends_at: "16:30", capacity: 20, enrolled: 1, status: "published" },
+      { id: "pg2", school_id: "s1", title: "Early birds", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], starts_at: "07:00", ends_at: "08:00", capacity: 10, enrolled: 0, status: "published" }] };
     case "/api/programs/pg1/enrollments": return { data: [{ id: "pe1", student_id: "c1", display_name: "Alice A", status: "requested" }] };
+    case "/api/activity-alerts": return { data: [{ id: "al1", studentName: "Alice A", activityTitle: "Homework club" }] };
     case "/api/field-trips": return { data: [{ id: "t1", school_id: "s1", title: "Museum day", destination: "City Museum", trip_date: "2099-03-04", departs_at: "09:00", returns_at: "14:00", status: "approved", granted: 0, asked: 1, declined: 0 }] };
     case "/api/field-trips/t1/permissions": return { data: [{ id: "tp1", student_id: "c1", display_name: "Alice A", status: "asked" }] };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
@@ -1853,6 +1855,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push(`${role} #/activities: the field trip is missing or misread`);
         if (!problem && tab === "activities" && ["parent", "principal"].includes(role) && !(text.includes("Homework club") && text.includes("Mon, Wed · 15:00 to 16:30") && (role !== "parent" || text.includes("Waiting for the school"))))
           failures.push(`${role} #/activities: the program is missing or misread`);
+        if (!problem && role === "parent" && ["activities", "children"].includes(tab) && !text.includes("Alice A hasn't checked in at Homework club."))
+          failures.push(`parent #/${tab}: the missing-child alert is missing`);
+        if (!problem && role === "teacher" && tab === "activities" && !(text.includes("Today's rolls") && text.includes("Early birds")))
+          failures.push("teacher #/activities: today's roll list is missing");
         const driverExpect = { "driver/route": ["Bus 12 · North", "as a substitute for this school day"],
           "principal/transport": ["Bus drivers", "Create handoff", "End handoff", "Revoke handoff", "Save driver", "Weekly driver plans", "Monday · Bus 12 · North", "Waiting for approval", "Propose a weekly plan", "Check coverage"],
           "superintendent/transport": ["not riding", "Bus drivers", "Weekly driver plans", "Approve", "Decline", "Withdraw", "Check coverage"] }[`${role}/${tab}`];
