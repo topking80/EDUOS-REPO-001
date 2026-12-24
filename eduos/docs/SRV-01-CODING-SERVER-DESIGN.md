@@ -1,6 +1,6 @@
 # SRV-01 — EdOS coding server (design)
 
-**Status:** Proposed, 2026-12-24. Nothing is built until the product owner approves this design.
+**Status:** Approved by the product owner, 2026-12-24. Not built. [Build plan](SRV-01-BUILD-PLAN.md).
 **Name:** "EdOS Server". It is not **Master Control**, which is the existing federation admin console (FED-03).
 
 ## Problem and outcome
