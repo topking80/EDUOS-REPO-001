@@ -1991,7 +1991,8 @@ async function supplyRequestsCard() {
     const others = leads ? list.filter(r => r.requestedBy !== me.userId) : [];
     const approved = leads ? list.filter(r => r.status === "approved") : [];
     const school = r => role === "superintendent" ? staffSchools.list.find(x => x.id === r.schoolId)?.name : null;
-    const line = r => [r.reason ? `Why: ${r.reason}` : null, school(r), `Asked ${fmtDay(r.requestedAt)}`].filter(Boolean).join(" · ");
+    const asker = r => r.requestedBy === me.userId ? "You asked" : r.requesterName ? `${r.requesterName} asked` : "Asked";
+    const line = r => [r.reason ? `Why: ${r.reason}` : null, school(r), `${asker(r)} ${fmtDay(r.requestedAt)}`].filter(Boolean).join(" · ");
     const step = async (r, action, body, done) => {
       try { await api.post(`${SUPPLY_BASE}/${encodeURIComponent(r.id)}/${action}`, body); await draw(done); }
       catch (e) { toast(supplyErr(e, "Couldn't save. Try again.")); }
@@ -2067,7 +2068,7 @@ async function supplyRequestsCard() {
             } }, h("label", { for: linkId }, `Purchase request for ${r.item}`), pick, h("button", { class: "btn small", type: "submit" }, "Link"))
             : h("p", { class: "small muted" }, "To link a purchase request, ask for one on the Purchasing tab first. It must be yours, at this school, and still waiting for approval.");
           return h("li", { class: "item" }, h("div", { class: "row" }, h("strong", { class: "grow" }, `${r.item} · ${r.quantity}`), supplyChip(r.status)),
-            h("p", { class: "small muted" }, [r.requestedBy === me.userId ? "You asked" : null, line(r)].filter(Boolean).join(" · ")),
+            h("p", { class: "small muted" }, line(r)),
             r.decisionNote ? h("p", { class: "small" }, `Note: ${r.decisionNote}`) : null,
             h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Mark fulfilled: ${r.item}`, onclick: () => step(r, "fulfill", {}, "Marked fulfilled.") }, "Mark fulfilled")),
             linkForm);

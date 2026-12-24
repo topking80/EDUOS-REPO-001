@@ -1645,7 +1645,7 @@ function startServer() {
             reply(req.method === "POST" && /\/(school-supplies|delegations|purchasing-link)$/.test(pathname) ? 201 : 200, { data: { id: "x8" } }); });
         }
         const sr = (id, requestedBy, item, quantity, status, extra = {}) => ({ id, schoolId: "s1", requestedBy, item, quantity, status, requestedAt: now, ...extra });
-        const all = [sr("sr1", "u2", "Whiteboard markers", 24, "requested", { reason: "Room 12 is out" }), sr("sr2", "u1", "Graph paper", 5, "requested"),
+        const all = [sr("sr1", "u2", "Whiteboard markers", 24, "requested", { reason: "Room 12 is out", requesterName: "Terry Teacher" }), sr("sr2", "u1", "Graph paper", 5, "requested"),
           sr("sr3", "u3", "Glue sticks", 40, "approved", { decisionNote: "Order this week.", decidedAt: now }),
           sr("sr4", "u1", "Chart paper", 2, "declined", { decisionNote: "Not in this term's budget.", decidedAt: now }), sr("sr5", "u4", "Paper towels", 10, "requested", { schoolId: "s2" })];
         const asker = ["teacher", "counselor", "nurse", "librarian", "coach", "maintenance", "lunch_staff", "school_secretary", "principal", "vice_principal"].includes(role);
@@ -6534,7 +6534,7 @@ test("OPS-08: supply requests open by role and send only what the API takes", { 
 
   // The principal decides, fulfils, links, delegates and sets the minimum.
   assert.ok(await open("principal"), "principal: no Supply requests card on Staffing");
-  await has(["Waiting for a decision", "Whiteboard markers · 24", "Why: Room 12 is out", "You asked for this, so someone else must decide it.", "Approved, waiting to be fulfilled",
+  await has(["Waiting for a decision", "Whiteboard markers · 24", "Why: Room 12 is out", "Terry Teacher asked", "You asked for this, so someone else must decide it.", "Approved, waiting to be fulfilled",
     "Glue sticks · 40", "Note: Order this week.", "Who else decides", "Vice Principal Two", "Supply report privacy"], "principal");
   await no(`document.querySelector('main button[aria-label="Approve: Graph paper"]')`, "principal: offered a decision on their own request");
   assert.deepEqual(await page.eval(`[...document.getElementById("sup-link-sr3").options].map(o => o.value)`), ["", "pr1"], "principal: only their own waiting purchase request at the school can be linked");
