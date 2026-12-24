@@ -14,6 +14,7 @@ import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/offline_queue.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/ui/screens/library_management_screens.dart';
+import 'package:eduos_mobile_branding/ui/widgets.dart' show StatTile;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -231,8 +232,9 @@ void main() {
 
     // The overview sits below the policy form in a lazy list: scroll to it before reading it.
     await _show(tester, find.text('titles half or more out')); // a semantics finder can't drive a scroll
-    expect(find.bySemanticsLabel('4 on the shelf'), findsOneWidget);
-    expect(find.bySemanticsLabel('2 overdue'), findsOneWidget);
+    Finder tile(int value, String label) => find.byWidgetPredicate((w) => w is StatTile && w.value == value && w.label == label);
+    expect(tile(4, 'on the shelf'), findsOneWidget);
+    expect(tile(2, 'overdue'), findsOneWidget);
     await _show(tester, find.text('Oak Middle has 3 on the shelf. Maple Elementary has none on the shelf.'));
     expect(find.text('A suggestion to review. Nothing moves until a librarian approves.'), findsOneWidget);
     expect(find.text('Oak Middle has 3 on the shelf. Maple Elementary has none on the shelf.'), findsOneWidget);
