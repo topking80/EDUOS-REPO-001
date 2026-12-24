@@ -4,6 +4,8 @@
 // assigned driver from the EduOS phone app during that driver's in-progress
 // run, stored per run (never per student) and cleared when the run ends.
 // TRN-ETA arrival notices are computed from the bus position against stop locations and name no rider.
+// Only the run's driver, the school's principal and vice principals, and the superintendent read that position;
+// no family does (owner, 24 December 2026, db/398). Families get only the preset arrival notices.
 // Student GPS and off-duty/background driver tracking stay forbidden.
 // A check-in is the driver tapping "On board" or "Off" for a rider at a named stop.
 //
