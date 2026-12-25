@@ -1,0 +1,103 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync, readFileSync, existsSync, symlinkSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const script = fileURLToPath(new URL("../tools/software-inspector/pr-walkthrough.js",import.meta.url));
+function fixture(t) {
+  const root = mkdtempSync(path.join(os.tmpdir(),"walkthrough-"));
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  const repo = path.join(root,"repo"); mkdirSync(repo);
+  const git = (...a) => execFileSync("git",["-C",repo,...a],{encoding:"utf8"}).trim();
+  git("init","-q"); git("remote","add","origin","https://github.com/topking80/EDUOS-REPO-001.git"); git("config","user.name","Fixture"); git("config","user.email","fixture@example.invalid");
+  const put = (p, s) => { const f=path.join(repo,p); mkdirSync(path.dirname(f),{recursive:true}); writeFileSync(f,s); };
+  const commit = () => {git("add","-A"); git("commit","-qm","fixture"); return git("rev-parse","HEAD");};
+  const run = (a,b,out=path.join(root,"report.html")) => spawnSync(process.execPath,[script,repo,a,b,out],{encoding:"utf8"});
+  return {root,repo,put,commit,run,git};
+}
+test("pinned before/after, removals, exact rename, test grouping, unknown and import evidence", t => {
+  const {root,repo,put,commit,run} = fixture(t);
+  put("eduos/src/a.js",'import "./b.js";\nimport "./gone.js";\n');
+  put("eduos/src/b.js","export const a=1;\n");
+  put("eduos/src/gone.js","export const gone=1;\n");
+  put("eduos/docs/old.md","unchanged rename\n");
+  const base=commit();
+  put("eduos/src/a.js",'import "./b.js";\nimport "./x.js";\n');
+  put("eduos/src/b.js","export const a=2;\n");
+  rmSync(path.join(repo,"eduos/src/gone.js"));
+  renameSync(path.join(repo,"eduos/docs/old.md"),path.join(repo,"eduos/docs/new.md"));
+  put("eduos/test/a.test.js","// Only a test path, not coverage\n");
+  const head=commit();
+  put("eduos/src/a.js","// different working-tree content");
+  const result=run(base,head);
+  assert.equal(result.status,0,result.stderr);
+  const report=readFileSync(path.join(root,"report.html"),"utf8");
+  assert.match(report,/R100/);
+  assert.match(report,/Changed tests \(not coverage\)/);
+  assert.match(report,/No tests executed/);
+  assert.ok(report.includes(base+"/eduos/src/gone.js"));
+  assert.ok(!report.includes(head+"/eduos/src/gone.js"));
+  assert.ok(report.includes(base+"/eduos/src/a.js#L2"));
+  assert.ok(report.includes(head+"/eduos/src/a.js#L1"));
+  assert.match(report,/1 unresolved\/dynamic patterns/);
+  assert.doesNotMatch(report,/export const|import "\.\/|<script|<img/i);
+});
+test("withholds unsafe paths and does not reproduce source content or traverse symlinks", t => {
+  const {root,repo,put,commit,run} = fixture(t);
+  put("base.txt","safe"); const base=commit();
+  put("evil<img onerror=alert(1)>.js","<script>secret</script>");
+  put(".env","credential");
+  put("nested/node_modules/private.js","internal");
+  put("dist/output.js","generated");
+  put("my-service-account.json","private");
+  put("id_rsa","hidden");
+  put("secrets/token.txt","do not read");
+  put("eduos/src/good.js","// <script>body private</script>");
+  symlinkSync("/etc/passwd",path.join(repo,"outside.js"));
+  const head=commit(), result=run(base,head);
+  assert.equal(result.status,0,result.stderr);
+  const report=readFileSync(path.join(root,"report.html"),"utf8");
+  assert.match(report,/Withheld paths \(7\)/);
+  assert.doesNotMatch(report,/evil|onerror|credential|body private|\/etc\/passwd|<script|<img|service-account|id_rsa|token.txt|node_modules|output.js/i);
+  assert.match(report,/Content-Security-Policy/);
+});
+test("refuses abbreviated refs, inside-checkout output and existing output", t => {
+  const {root,repo,put,commit,run} = fixture(t);
+  put("a.js","one"); const base=commit(); put("a.js","two"); const head=commit();
+  const local=path.join(repo,"report.html");
+  assert.equal(run("HEAD",head).status,2);
+  assert.equal(run(base,head,local).status,2);
+  assert.equal(existsSync(local),false);
+  symlinkSync(repo,path.join(root,"alias"));
+  assert.equal(run(base,head,path.join(root,"alias/report.html")).status,2);
+  const out=path.join(root,"report.html"); writeFileSync(out,"preserve");
+  assert.equal(run(base,head,out).status,2);
+  assert.equal(readFileSync(out,"utf8"),"preserve");
+});
+test("refuses oversized change set and creates no output",t=>{
+  const {root,put,commit,run}=fixture(t);
+  put("base.txt","safe"); const base=commit();
+  for(let i=0;i<201;i++)put("many/"+i+".txt","fixture");
+  const result=run(base,commit());
+  assert.equal(result.status,2);
+  assert.match(result.stderr,/More than 200/);
+  assert.equal(existsSync(path.join(root,"report.html")),false);
+});
+
+test("withheld rename hides both sides; unknown origin never produces misleading links",t=>{
+  const {root,repo,put,commit,run,git}=fixture(t);
+  put(".env","same content"); put("normal.js","export {};"); const base=commit();
+  renameSync(path.join(repo,".env"),path.join(repo,"unassuming.js"));
+  put("normal.js","export const x=1;"); const head=commit();
+  git("remote","set-url","origin","https://example.invalid/other/repo");
+  const result=run(base,head);
+  assert.equal(result.status,0,result.stderr);
+  const report=readFileSync(path.join(root,"report.html"),"utf8");
+  assert.match(report,/Withheld paths \(1\)/);
+  assert.doesNotMatch(report,/unassuming|\.env|href=/);
+  assert.match(report,/Unrecognized local origin/);
+  assert.ok(report.includes(head+":normal.js"));
+});
