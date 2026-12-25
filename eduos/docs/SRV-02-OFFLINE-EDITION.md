@@ -18,6 +18,18 @@ Keep SRV-01 online installer unchanged. Offline Edition is a separate, manually 
 
 Pin Ubuntu image and tool versions; verify hashes and upstream signatures where available. Include apt dependency closure, Node/npm cache, Flutter SDK and pub cache, Android SDK packages and accepted licenses where redistribution permits, browser, PostgreSQL/container images by digest, Git bundle of an approved repository revision, and local test/security tools and databases. Keep models as separately checksummed optional payloads with license notices. Do not embed tokens, SSH private keys or production records. Fail closed on missing payloads; never silently fetch during offline installation. Preserve explicit disk-erasure confirmation. Publish checksum and manifest with artifact; split payloads if artifact limits require it.
 
+## Payload preflight (SRV-02d)
+
+On a trusted local payload, after the existing manifest and repository bundle have been prepared, run:
+
+```sh
+python3 eduos/deploy/coding-server/offline-preflight.py /path/to/payload
+```
+
+Requires Python 3, Git and enough temporary disk space to unpack the repository. No install, checkout, remote, root access or WAN is needed. The command verifies the existing manifest and all cache categories, checks the pinned commit and sole main ref, fetches the bundle into an empty disposable bare repository and runs Git integrity checks. It refuses missing, altered, incremental or damaged payloads. Keep the source media unchanged during verification.
+
+This checks byte integrity and the self-contained Git bundle, not authenticity, apt/npm/Flutter/container dependency closure, or the offline installer itself. Those gates still need testing. The synthetic regression suite is run by `eduos/test/coding-server.test.js`.
+
 ## Acceptance
 
 1. Fresh BIOS and UEFI VM installation with WAN disconnected, including first boot.

@@ -81,3 +81,10 @@ test("the installer workflow is manual only, reads no secret and uses build-iso.
   assert.doesNotMatch(w, /\$\{\{\s*secrets\./);
   assert.match(w, /deploy\/coding-server\/build-iso\.sh /);
 });
+
+test("SRV-02d: offline preflight verifies a complete pinned bundle and rejects corrupt payloads", () => {
+  const result = spawnSync("python3", [path.join(dir, "test-offline-preflight.py")], {
+    encoding: "utf8", timeout: 120_000,
+  });
+  assert.equal(result.status, 0, result.error?.message || result.stdout + result.stderr);
+});
