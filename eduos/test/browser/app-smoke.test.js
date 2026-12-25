@@ -7321,15 +7321,16 @@ test("Lesson Studio has reviewed link-only starters for the six additional subje
   await page.eval("document.querySelector('a[href=\"/api/learning/lesson-studio\"]').click()");
   await page.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
   for (let i = 0; i < 100 && !await page.eval("Boolean(document.querySelector('#catalog button'))"); i++) await new Promise(r => setTimeout(r, 50));
-  assert.equal(await page.eval("document.querySelectorAll('#catalog li').length"), 11);
+  assert.equal(await page.eval("document.querySelectorAll('#catalog li').length"), 18);
   const expected = [{"subject":"World languages","title":"Diccionario de la lengua española","url":"https://dle.rae.es/","sampleTitle":"One word, two meanings"},{"subject":"Computer science","title":"Computer Science Fundamentals","url":"https://code.org/en-US/curriculum/computer-science-fundamentals","sampleTitle":"Give a robot clear instructions"},{"subject":"Music","title":"National Jukebox: popular music","url":"https://citizen-dj.labs.loc.gov/loc-jukebox-popular/use/","sampleTitle":"Hear a pattern repeat"},{"subject":"Physical education","title":"Classroom Physical Activity","url":"https://www.cdc.gov/physical-activity-education/physical-activity-plan/classroom-physical-activity.html","sampleTitle":"Design a movement break for everyone"},{"subject":"Health","title":"Evaluating Health Information","url":"https://medlineplus.gov/evaluatinghealthinformation.html","sampleTitle":"Check a health claim before sharing"},{"subject":"Career and technical education","title":"Occupational Outlook Handbook","url":"https://www.bls.gov/ooh/","sampleTitle":"Compare two career pathways"}];
+  expected.push(...[{"subject": "Computer science", "title": "30 Days of Python", "url": "https://github.com/Asabeneh/30-Days-Of-Python", "sampleTitle": "Count items with Python"}, {"subject": "Computer science", "title": "Exercism Python", "url": "https://github.com/exercism/python", "sampleTitle": "Test a school-supply function"}, {"subject": "Career and technical education", "title": "Python Mini Projects", "url": "https://github.com/Python-World/python-mini-projects", "sampleTitle": "Build a tiny inventory report"}, {"subject": "Computer science", "title": "Introduction to Large Language Models", "url": "https://developers.google.com/machine-learning/crash-course/llm/index", "sampleTitle": "Check a model's answer"}, {"subject": "Career and technical education", "title": "Building effective AI agents", "url": "https://www.anthropic.com/research/building-effective-agents", "sampleTitle": "Design a supervised agent"}, {"subject": "World languages", "title": "Readlang features", "url": "https://readlang.com/features", "sampleTitle": "Read, infer and review words"}, {"subject": "Visual arts", "title": "Design Guide for Printify's Product Creator", "url": "https://printify.com/guide/design-guide/", "sampleTitle": "Design a school-spirit print proof"}]);
   for (const item of expected) {
     const out = await page.eval(`(async () => {
       const item = ${JSON.stringify(item)};
       const q = s => document.querySelector(s);
       const select = (id, value) => { const f = q(id); f.value = value; f.dispatchEvent(new Event('change')); };
       select('#filter', item.subject);
-      const card = q('#catalog li');
+      const card = Array.from(document.querySelectorAll('#catalog li')).find(li => li.querySelector('h3')?.textContent === item.title);
       const links = Array.from(card.querySelectorAll('a'), a => ({href: a.href, rel: a.rel, target: a.target}));
       const text = card.textContent;
       card.querySelector('button').click();
