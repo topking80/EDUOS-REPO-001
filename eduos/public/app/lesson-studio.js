@@ -2,6 +2,7 @@ import { lessonOmissions, sourceLabel, lessonText, sourceCollectionText, editabl
 import { storyboardEditor, renderStoryboard, stopStoryboard, disposeStoryboard } from "./lesson-storyboard.js";
 import { practiceEditor, renderPractice } from "./lesson-practice.js";
 import { activities, activityText, renderActivity, stopActivityAudio } from "./lesson-activities.js";
+import { bookLinks, reviewedBook } from "./lesson-book-discovery.js";
 const C = [
   {
     id: "magi",
@@ -844,6 +845,7 @@ function loadDraft(d) {
   savedDraft = null;
   blockedHandoff = false;
   form.reset();
+  resetBookDiscovery();
   clearAlternativeChoice();
   by("alternatives").open = false;
   F("activity").value = activityText(d?.activity, d?.activityChoice) ? d.activity : "";
@@ -1107,6 +1109,64 @@ by("goDraft").onclick = () => editView("draft-title");
 by("search").oninput = renderCatalog;
 by("filter").onchange = renderCatalog;
 form.onsubmit = (e) => e.preventDefault();
+function resetBookDiscovery() {
+  by("bookSearchForm").reset();
+  by("bookAttachForm").reset();
+  by("bookLinks").replaceChildren();
+  by("bookSearchStatus").textContent = "";
+  by("bookAttachStatus").textContent = "";
+  by("bookDiscovery").open = false;
+}
+by("bookSearchForm").onsubmit = e => {
+  e.preventDefault();
+  const results = bookLinks(by("bookSearchKind").value, by("bookQuery").value);
+  const list = by("bookLinks"), status = by("bookSearchStatus");
+  list.replaceChildren();
+  if (!results) {
+    status.textContent = "Enter a short public book title or subject, or a valid ISBN.";
+    return;
+  }
+  for (const item of results) {
+    const li = node("li"), links = node("div");
+    links.className = "buttons";
+    links.append(anchor(item.search ? "Search " + item.name : "Browse " + item.name, item.url),
+      anchor(item.name + " access and rights", item.policy));
+    li.append(node("p", item.rights), links);
+    list.append(li);
+  }
+  status.textContent = "Catalog links ready. Open a link yourself; browse links need a search on the catalog site.";
+};
+for (const id of ["bookSearchKind", "bookQuery"]) by(id).addEventListener("input", () => {
+  by("bookLinks").replaceChildren();
+  by("bookSearchStatus").textContent = "";
+});
+for (const id of ["bookProvider", "bookTitle", "bookUrl", "bookNote"]) by(id).addEventListener("input", () => {
+  by("bookReview").checked = false;
+  by("bookAttachStatus").textContent = "";
+});
+by("bookAttachForm").onsubmit = e => {
+  e.preventDefault();
+  const status = by("bookAttachStatus");
+  const book = reviewedBook(by("bookProvider").value, by("bookTitle").value,
+    by("bookUrl").value, by("bookNote").value, by("bookReview").checked);
+  if (!book) {
+    status.textContent = "Choose a catalog, enter its exact public edition or item link, and review access and rights.";
+    return;
+  }
+  if (sources.length >= 40) {
+    status.textContent = "A lesson supports at most 40 sources. Remove one before adding a book.";
+    return;
+  }
+  if (sources.some(item => item.url === book.url)) {
+    status.textContent = "That source is already attached.";
+    return;
+  }
+  if (add(book)) {
+    e.target.reset();
+    status.textContent = "Reviewed book link added to the draft. Not published.";
+    by("draft-title").focus();
+  }
+};
 by("custom").onsubmit = (e) => {
   e.preventDefault();
   const fd = new FormData(e.target),
