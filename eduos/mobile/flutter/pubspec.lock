@@ -220,7 +220,7 @@ packages:
     dependency: "direct main"
     description:
       name: geolocator_android
-      sha256: 913c686ad80c3d1bc6b9997298c0a6dadff69e5ce6c23a31e0543985df7fe25c
+      sha256: "913c686ad80c3d1bc6b9997298c0a6dadff69e5ce6c23a31e0543985df7fe25c"
       url: "https://pub.dev"
     source: hosted
     version: "5.3.1"
@@ -228,7 +228,7 @@ packages:
     dependency: "direct main"
     description:
       name: geolocator_apple
-      sha256: 747c46f878b502c1d794f3766d3ad66483699bd45acc1fff2fc5bcc90fad7868
+      sha256: "747c46f878b502c1d794f3766d3ad66483699bd45acc1fff2fc5bcc90fad7868"
       url: "https://pub.dev"
     source: hosted
     version: "2.5.0"
@@ -617,7 +617,7 @@ packages:
     dependency: transitive
     description:
       name: uuid
-      sha256: 83dbef912bd344d484f1fabbde8e38e83c81b1a78d77f15d22017325e12ba013
+      sha256: "83dbef912bd344d484f1fabbde8e38e83c81b1a78d77f15d22017325e12ba013"
       url: "https://pub.dev"
     source: hosted
     version: "4.7.0"
