@@ -8,7 +8,7 @@ Use Node 24 and a sandboxed, local Chrome for Testing **headless shell** from it
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
-CHROME_PATH=/absolute/path/to/chrome-headless-shell npm run verify
+CHROME_PATH=/absolute/path/to/chrome-headless-shell node verify.mjs
 ```
 
 The lockfile pins `@ui-sdk/core` and `@ui-sdk/web` to `0.1.0-beta.26` (Apache-2.0), esbuild to `0.28.2` (MIT, used only to create a memory-only browser bundle) and axe-core to `4.14.1` (MPL-2.0, same version used in EduOS CI). npm checks SRI hashes for each package. The SDK is prerelease; it is not a supported or approved production dependency. Upstream license: [Vercel UI SDK](https://github.com/vercel-labs/ui/blob/main/LICENSE). Once the npm cache contains the lockfile's platform-specific packages, `npm ci --offline --ignore-scripts --no-audit --no-fund` restores without network access. Nothing installs globally.
