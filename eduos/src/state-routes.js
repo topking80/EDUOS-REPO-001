@@ -138,18 +138,29 @@ export function registerStateRoutes(app) {
     return { retired: true };
   }));
 
-  app.get("/api/licenses", requireSession, only(["superintendent", "principal"]), run(async (c, req) => {
-    const within = Number(req.query.expiringWithin);
-    const days = Number.isInteger(within) && within >= 0 && within <= 3650 ? within : null;
-    const status = ["self_reported", "verified", "not_verified"].includes(req.query.status) ? req.query.status : null;
-    const list = await rows(c, `SELECT l.*,l.expires_on - today AS days_left,u.display_name AS name,v.display_name AS verified_by_name
-        FROM educator_licenses l JOIN users u ON u.id=l.user_id
-        CROSS JOIN (SELECT eduos_district_today($1) AS today) d
-        LEFT JOIN users v ON v.id=l.verified_by WHERE l.retired_at IS NULL AND ($2::int IS NULL OR l.expires_on BETWEEN today AND today + $2::int)
-          AND ($3::text IS NULL OR l.status=$3) ORDER BY l.expires_on NULLS LAST,u.display_name LIMIT 1000`, [req.actor.districtId, days, status]);
-    await audit(c, req, "read", "educator_licenses", null, `n=${list.length}`);
-    return list.map(licenseOut);
-  }));
+  app.get("/api/licenses", requireSession, only(["superintendent", "principal"]), async (req, res, next) => {
+    const requestedPage = req.query.page;
+    const page = requestedPage === undefined ? 1 : typeof requestedPage === "string" ? Number(requestedPage) : NaN;
+    const offset = (page - 1) * 1000;
+    if (!Number.isSafeInteger(page) || !Number.isSafeInteger(offset) || page < 1 || (requestedPage !== undefined && requestedPage !== String(page))) return res.status(400).json({ error: "invalid_page" });
+    try {
+      const out = await withTenantTransaction(req.actor, async c => {
+        const within = Number(req.query.expiringWithin);
+        const days = Number.isInteger(within) && within >= 0 && within <= 3650 ? within : null;
+        const status = ["self_reported", "verified", "not_verified"].includes(req.query.status) ? req.query.status : null;
+        const list = await rows(c, `SELECT l.*,l.expires_on - today AS days_left,u.display_name AS name,v.display_name AS verified_by_name
+            FROM educator_licenses l JOIN users u ON u.id=l.user_id
+            CROSS JOIN (SELECT eduos_district_today($1) AS today) d
+            LEFT JOIN users v ON v.id=l.verified_by WHERE l.retired_at IS NULL AND ($2::int IS NULL OR l.expires_on BETWEEN today AND today + $2::int)
+              AND ($3::text IS NULL OR l.status=$3) ORDER BY l.expires_on NULLS LAST,u.display_name,l.id LIMIT 1001 OFFSET $4::bigint`, [req.actor.districtId, days, status, offset]);
+        const data = list.slice(0, 1000).map(licenseOut);
+        await audit(c, req, "read", "educator_licenses", null, `n=${data.length}`);
+        return { data, pagination: { page, hasMore: list.length > data.length } };
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json(out);
+    } catch (e) { sendError(res, next, e); }
+  });
 
   app.post("/api/licenses/:id/verify", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const { decision, note = null } = req.body || {};

@@ -16476,10 +16476,12 @@ async function addStateEntry(d, sec) {
 }
 VIEWS.licenses = async () => {
   const filter = state.licFilter || "soon";
+  const page = state.licPage || 1;
   const q = filter === "soon" ? "?expiringWithin=90" : filter === "unverified" ? "?status=self_reported" : "";
-  const list = (await api.get(`/api/licenses${q}`)).data;
+  const reply = await api.get(`/api/licenses${q}${page > 1 ? `${q ? "&" : "?"}page=${page}` : ""}`);
+  const list = reply.data, hasMore = reply.pagination?.hasMore === true;
   const supt = state.me.role === "superintendent";
-  const seg = (key, label) => h("button", { class: `btn small${filter === key ? " primary" : ""}`, type: "button", "aria-pressed": String(filter === key), onclick: () => openView("licenses", { licFilter: key }) }, label);
+  const seg = (key, label) => h("button", { class: `btn small${filter === key ? " primary" : ""}`, type: "button", "aria-pressed": String(filter === key), onclick: () => openView("licenses", { licFilter: key, licPage: 1 }) }, label);
   return [back("me", "Account"), h("h2", {}, "Staff licenses"),
     h("p", { class: "small muted" }, supt ? "Licenses staff recorded on their profiles. Check each against the state's lookup (see the State index), then mark it." : "Licenses recorded by people who work at your school. The district verifies them."),
     h("div", { class: "btns", role: "group", "aria-label": "Show" }, seg("soon", "Expiring within 90 days"), seg("unverified", "Not verified yet"), seg("all", "All")),
@@ -16490,7 +16492,12 @@ VIEWS.licenses = async () => {
       supt ? h("div", { class: "btns" },
         h("button", { class: "btn small primary", type: "button", "aria-label": `Verified: ${l.name}, ${l.state}`, onclick: () => verifyLicense(l, "verified") }, "Verified"),
         h("button", { class: "btn small", type: "button", "aria-label": `Couldn't verify: ${l.name}, ${l.state}`, onclick: () => verifyLicense(l, "not_verified") }, "Couldn't verify")) : null)))
-      : empty(filter === "soon" ? "No licenses expire in the next 90 days." : "No licenses here."))];
+      : empty(page > 1 ? "No licenses on this page." : filter === "soon" ? "No licenses expire in the next 90 days." : "No licenses here.")),
+    page > 1 || hasMore ? h("section", { class: "card", "aria-label": "License pages" },
+      h("p", { class: "small muted", role: "status" }, `Page ${page}${hasMore ? " · More licenses available" : ""}`),
+      h("div", { class: "btns" },
+        page > 1 ? h("button", { class: "btn small", type: "button", onclick: () => openView("licenses", { licPage: page - 1 }) }, "Previous page") : null,
+        hasMore ? h("button", { class: "btn small", type: "button", onclick: () => openView("licenses", { licPage: page + 1 }) }, "Next page") : null)) : null];
 };
 async function verifyLicense(l, decision) {
   const note = await dialogForm(decision === "verified" ? `Verify ${l.name}'s license` : `Couldn't verify ${l.name}'s license`, () => {
