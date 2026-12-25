@@ -581,7 +581,7 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 
 `eduos/tools/software-inspector/` is a developer command-line tool (INF-18), outside the server: a read-only
 inventory of a source tree, written as reports outside it. The separate `pr-walkthrough.js` command compares two local commit IDs
-and writes a static HTML change map with pinned evidence and literal changed-file imports outside the checkout.
+and writes a static HTML change map with pinned evidence and literal changed-file imports outside the checkout. The optional `craft-anything-smoke.py` probe checks the pinned upstream CLI on generated synthetic archive pairs inside a network-isolated sandbox; it does not inspect EdOS source or change the server.
 
 Other workflows build the Android APK (`android-apk.yml`), the Windows package (`windows-msix.yml`) and the coding
 server's USB installer (`coding-server-iso.yml`).
