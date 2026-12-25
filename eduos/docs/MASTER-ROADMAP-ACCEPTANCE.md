@@ -65,7 +65,7 @@ These steps work through the API and have no screen, or have one on the web only
 
 | ID | What is missing |
 |---|---|
-| APP-13 | **Test missing.** Its named test is "work order open → assign → close, with a non-maintenance role denied". No real-database test calls `POST /api/school-operations/:domain/:id/assign`. Opening, closing and the refusals are tested. |
+| APP-13 | **Backlog review left.** The named work-order open → assign → close test, with role/school/district refusals, is now on main (#1021): [`school-operations-authz.test.js`](../test/integration/school-operations-authz.test.js), [CI shard 3 on `dd1c2e8b`](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51809660075/job/160171520312). The facilities project-tracking gap review and local equipment decision gates remain in the backlog. Do not advance the full application to Verified until the planned scope is reconciled. |
 | LRN-06 | **Test missing.** No test proves that a learner's extra time applies to their own version of an assignment. Retakes on a version are tested. |
 | SEC-09 | **Test missing.** [Its plan](SEC-09-QUANTUM-SAFE-REQUIREMENTS.md) asks for browser and Flutter tests of the words "signed with the older method". Neither exists, and the words appear only on the web. Every signature, sealing and key criterion has a passing test. |
 | LRN-01 | **Review left.** The district's review of the resource manifest (#886) and its checksums are outstanding. The criteria in its acceptance file pass. |
