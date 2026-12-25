@@ -1356,6 +1356,33 @@ function startServer() {
   const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://x");
+    // APP-02: the family picker can still show a child whose per-view records no longer include them.
+    if (state.childFilter && state.role === "parent" && req.method === "GET") {
+      const f = state.childFilter, all = mockApi("parent", "/api/home").data.children;
+      const children = all.filter(k => f.visible.includes(k.id));
+      const childRequest = /^\/api\/(?:family\/children\/(c[12])\/summary|library\/reading\/(c[12])|transport\/eligibility\/students\/(c[12])\/(?:requests|home-address))$/.exec(pathname);
+      const healthRead = pathname.startsWith("/api/health/family/");
+      const id = childRequest?.slice(1).find(Boolean) || (healthRead ? searchParams.get("studentId") : null);
+      if (id) f.reads.push({ path: pathname, id });
+      let body;
+      if (pathname === "/api/home") body = { data: { children } };
+      else if (pathname === "/api/pickup/family") body = { data: { children: children.map(k => ({ ...k, adults: [], earlyDismissals: [], log: [] })) } };
+      else if (pathname === "/api/transport/today") body = { data: { routes: [], riders: children.map(k => ({ ...k,
+        bus_label: "Test bus", route_name: "Test route", direction: "am", stop_name: "Test stop", status: "expected", events: [] })) } };
+      else if (pathname === "/api/students") body = { data: children };
+      else if (pathname === "/api/library/family-loans") body = { data: children.map(k => ({
+        id: `loan-${k.id}`, student_id: k.id, student_name: k.display_name, title: `Test loan ${k.id}`, due_at: "2026-12-25T12:00:00Z", returned_at: null, overdue: false })) };
+      else if (id && !f.visible.includes(id)) body = null;
+      else if (pathname.startsWith("/api/library/reading/c")) body = { data: { records: [], byGrade: [] } };
+      else if (pathname.startsWith("/api/transport/eligibility/students/c") && pathname.endsWith("/requests")) body = { data: { requests: [], secondLooks: [] } };
+      else if (pathname.startsWith("/api/transport/eligibility/students/c") && pathname.endsWith("/home-address")) body = { data: { address: null } };
+      else if (pathname.startsWith("/api/family/children/") && pathname.endsWith("/summary")) body = { attendance: [] };
+      else if (healthRead) body = { data: [] };
+      if (body !== undefined) {
+        res.writeHead(body ? 200 : 404, { "content-type": "application/json", "cache-control": "no-store" });
+        return res.end(JSON.stringify(body || { error: "not_found" }));
+      }
+    }
     // LRN-04: dedicated synthetic course and unit fixtures, with a request log for the UI journey.
     if (state.lrn04 && pathname === "/api/me" && state.role === "superintendent") {
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
@@ -2254,6 +2281,109 @@ test("private-school billing supports three-person verification before issue or 
     assert.deepEqual(body, { reference: "DOC-321" }, path);
   }
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  assert.deepEqual(page.errors, []);
+});
+
+// APP-02: exercise the real family-bar selection and all child-filter callers, including sparse API lists.
+test("APP-02 selected child does not fall back to sibling records", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  state.role = "parent"; mockSchool = "s1";
+  const fixture = state.childFilter = { visible: ["c2"], reads: [] };
+  const chrome = await startChrome(t);
+  const page = await Page.open(chrome.port);
+  t.after(() => { page.close(); mockSchool = "s1"; });
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  const cards = selector => page.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(c => c.getAttribute("aria-label"))`);
+  const text = () => page.eval('document.getElementById("main").innerText');
+  const wait = async expression => {
+    for (let i = 0; i < 60; i++) { if (await page.eval(expression)) return; await new Promise(r => setTimeout(r, 100)); }
+    assert.fail(`family filter did not finish: ${expression}`);
+  };
+  const rendered = `Boolean(document.querySelector(".familybar")) && document.querySelector(".familybar") !== window.app02PreviousFamilyBar && !document.getElementById("main").innerText.startsWith("Loading")`;
+  const loaded = tab => wait(`location.hash === "#/${tab}" && ${rendered}`);
+  const open = async tab => {
+    fixture.reads = [];
+    await page.eval(`window.app02PreviousFamilyBar = document.querySelector(".familybar"); location.hash = "#/${tab}"`);
+    await loaded(tab);
+  };
+  const select = async (label, keyboard = false) => {
+    fixture.reads = [];
+    const button = `[...document.querySelectorAll(".famchip")].find(b => b.textContent.startsWith(${JSON.stringify(label)}))`;
+    await page.eval(`window.app02PreviousFamilyBar = document.querySelector(".familybar"); ${button}.${keyboard ? "focus" : "click"}()`);
+    if (keyboard) {
+      assert.equal(await page.eval(`document.activeElement === (${button})`), true);
+      await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+      await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+    }
+    await wait(`${rendered} && document.querySelector(".famchip[aria-pressed='true']")?.textContent.startsWith(${JSON.stringify(label)})`);
+  };
+  const noSiblingReads = () => assert.equal(fixture.reads.some(r => r.id === "c2"), false, JSON.stringify(fixture.reads));
+  const a11y = [];
+  assert.ok(AXE_SOURCE || process.env.EDUOS_REQUIRE_AXE !== "1", "axe-core is required");
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/children` });
+  await loaded("children");
+  assert.deepEqual(await cards("#main section.card[aria-label$=' A']"), ["Ben A"], "Everyone, sibling-only response");
+  await select("Alice");
+  assert.deepEqual(await cards("#main section.card[aria-label$=' A']"), [], "Alice is selected; no Ben card");
+  assert.match(await text(), /No records for the selected child/);
+  noSiblingReads();
+  await axeScan(page, "parent missing selected child", a11y);
+  await open("arrival");
+  assert.deepEqual(await cards("#main section.card[aria-label*=', Test route']"), [], "no sibling rider");
+  assert.deepEqual(await cards("#main section.card[aria-label^='Bus for ']"), [], "no sibling bus request card");
+  assert.match(await text(), /No bus assignments for the selected child/);
+  noSiblingReads();
+  assert.ok(fixture.reads.some(r => r.id === "c1" && r.path.endsWith("/requests")), "selected child's refused request exercised");
+  await open("pickup");
+  assert.deepEqual(await cards("#main section.card[aria-label$=' pick-up']"), [], "no sibling pick-up controls");
+  assert.match(await text(), /No pick-up records for the selected child/);
+  await open("library");
+  assert.doesNotMatch(await text(), /Test loan c2/);
+  assert.deepEqual(await cards("#main section.card[aria-label^='Books ']"), [], "no sibling reading log");
+  assert.match(await text(), /No library loans to display for the selected child/);
+  assert.match(await text(), /No reading log available for the selected child/);
+  noSiblingReads();
+  await select("Everyone");
+  assert.match(await text(), /Test loan c2/);
+  assert.deepEqual(await cards("#main section.card[aria-label^='Books ']"), ["Books Ben A has read"]);
+  assert.ok(fixture.reads.some(r => r.path === "/api/library/reading/c2"));
+  await open("arrival");
+  assert.deepEqual(await cards("#main section.card[aria-label*=', Test route']"), ["Ben A, Test route"]);
+  assert.deepEqual(await cards("#main section.card[aria-label^='Bus for ']"), ["Bus for Ben A"]);
+  await open("pickup");
+  assert.deepEqual(await cards("#main section.card[aria-label$=' pick-up']"), ["Ben A pick-up"]);
+  fixture.visible = ["c1", "c2"];
+  await open("children");
+  assert.deepEqual(await cards("#main section.card[aria-label$=' A']"), ["Alice A", "Ben A"]);
+  await select("Alice");
+  assert.deepEqual(await cards("#main section.card[aria-label$=' A']"), ["Alice A"]);
+  assert.ok(fixture.reads.some(r => r.id === "c1" && r.path === "/api/health/family/visits")); noSiblingReads();
+  await open("arrival");
+  assert.deepEqual(await cards("#main section.card[aria-label*=', Test route']"), ["Alice A, Test route"]);
+  assert.deepEqual(await cards("#main section.card[aria-label^='Bus for ']"), ["Bus for Alice A"]); noSiblingReads();
+  await open("pickup");
+  assert.deepEqual(await cards("#main section.card[aria-label$=' pick-up']"), ["Alice A pick-up"]);
+  await open("library");
+  assert.match(await text(), /Test loan c1/); assert.doesNotMatch(await text(), /Test loan c2/);
+  assert.deepEqual(await cards("#main section.card[aria-label^='Books ']"), ["Books Alice A has read"]); noSiblingReads();
+  // A revocation or missing data during the same session cannot cause sibling substitution.
+  fixture.visible = [];
+  await open("children");
+  assert.match(await text(), /No records for the selected child/);
+  await open("pickup");
+  assert.match(await text(), /No pick-up records for the selected child/);
+  await select("Everyone");
+  assert.match(await text(), /No children are linked to your account yet/);
+  await page.send("Emulation.clearDeviceMetricsOverride");
+  await page.eval(`Object.assign(document.documentElement.dataset, { appearance: "light", contrast: "more", motion: "reduce", text: "larger", spacing: "more" })`);
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await select("Alice", true);
+  assert.match(await text(), /No pick-up records for the selected child/);
+  assert.equal(await page.eval('document.activeElement.id'), "main");
+  await axeScan(page, "parent selected child unavailable with display preferences", a11y);
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  if (AXE_SOURCE) assert.equal(a11y.scanned, 2);
   assert.deepEqual(page.errors, []);
 });
 

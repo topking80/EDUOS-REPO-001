@@ -1331,8 +1331,8 @@ function familyBar() {
       }))),
     noAccount ? h("p", { class: "small muted" }, `${first(kid.display_name)}'s things are below. News, messages and alerts still come from ${state.brand?.school?.name || "your current school"}; ask ${kid.school_name}'s office to add you there.`) : null);
 }
-// Lists with one entry per child follow the bar; with no choice (or a child not in the list) everyone shows.
-const forChild = (list, key = "id") => state.childId && list.some(x => x[key] === state.childId) ? list.filter(x => x[key] === state.childId) : list;
+// A selected child never falls back to siblings when their records are missing.
+const forChild = (list, key = "id") => state.childId == null ? list : list.filter(x => x[key] === state.childId);
 VIEWS.more = () => {
   const { extra } = phoneSplit(), list = extra.length ? extra : tabsFor();
   return h("section", { class: "card" }, h("h2", {}, "More"),
@@ -5696,9 +5696,10 @@ function emergencyChecksCard() {
 VIEWS.children = async () => {
   const [home, bus] = await Promise.all([api.get("/api/home"), safe(api.get("/api/transport/today"))]);
   const kids = home.data.children || [];
-  if (!kids.length) return empty("No children are linked to your account yet.");
-  const out = [await familyAlertsCard("children")];
-  for (const k of forChild(kids)) {
+  if (!kids.length) return empty(state.childId == null ? "No children are linked to your account yet." : "No records for the selected child.");
+  const out = [await familyAlertsCard("children")], selected = forChild(kids);
+  if (!selected.length) out.push(empty("No records for the selected child."));
+  for (const k of selected) {
     const summary = await safe(api.get(`/api/family/children/${k.id}/summary`));
     const days = (summary?.attendance || []).slice(0, 5);
     const ride = (bus?.data?.riders || []).find(r => r.id === k.id && r.direction === (new Date().getHours() < 12 ? "am" : "pm")) || (bus?.data?.riders || []).find(r => r.id === k.id);
@@ -5746,9 +5747,9 @@ VIEWS.arrival = async () => {
   // TRN-06 slice 4: each child's "Ask for the bus" and its answer, also before the child has a bus.
   const [today, asks] = await Promise.all([api.get("/api/transport/today"), Promise.all(forChild(state.family?.kids || []).map(familyBusCard))]);
   const riders = forChild(today.data.riders || []), busCards = asks.filter(Boolean);
-  if (!riders.length && !busCards.length) return [h("h2", {}, titleIcon("ops-bus-routes"), "Arrival"), empty("No bus assignments for your children.")];
+  if (!riders.length && !busCards.length) return [h("h2", {}, titleIcon("ops-bus-routes"), "Arrival"), empty(state.childId == null ? "No bus assignments for your children." : "No bus assignments for the selected child.")];
   return [h("h2", {}, titleIcon("ops-bus-routes"), "Arrival & bus"),
-    riders.length ? null : h("section", { class: "card" }, empty("No bus assignments for your children yet.")),
+    riders.length ? null : h("section", { class: "card" }, empty(state.childId == null ? "No bus assignments for your children yet." : "No bus assignments for the selected child.")),
     ...riders.map(k => h("section", { class: "card", "aria-label": `${k.display_name}, ${k.route_name}` },
       h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, `${k.display_name}`), h("p", { class: "small muted" }, `${k.bus_label} · ${k.route_name} · stop ${k.stop_name}${k.stop_time ? ` (${k.stop_time})` : ""}`)), chip(k.status)),
       k.events.length ? h("ol", { class: "timeline" }, k.events.map(e => h("li", {}, h("time", { datetime: e.recorded_at }, fmtTime(e.recorded_at)), h("span", {}, `${STATUS_TEXT[e.event]} ${e.is_school ? "at school" : `at ${e.stop_name}`}`))))
@@ -8672,10 +8673,12 @@ function passCard(p, heading) {
 VIEWS.pickup = async () => (state.me.role === "parent" ? familyPickup() : staffPickup());
 async function familyPickup() {
   const kids = (await api.get("/api/pickup/family")).data.children;
-  if (!kids.length) return [h("h2", {}, titleIcon("ops-check-out"), "Pick-up"), empty("No children are linked to your account yet.")];
+  if (!kids.length) return [h("h2", {}, titleIcon("ops-check-out"), "Pick-up"), empty(state.childId == null ? "No children are linked to your account yet." : "No pick-up records for the selected child.")];
   const out = [liveIncidents().length ? h("button", { class: "btn", type: "button", onclick: () => go("safety") }, "‹ Safety update") : null, h("h2", {}, titleIcon("ops-check-out"), "Pick-up")];
   if (state.pass) out.push(passCard(state.pass, "Pick-up pass"));
-  for (const k of forChild(kids)) {
+  const selected = forChild(kids);
+  if (!selected.length) out.push(empty("No pick-up records for the selected child."));
+  for (const k of selected) {
     const me = k.adults.find(a => a.is_me), approved = k.adults.filter(a => a.status === "approved");
     const name = h("input", { id: `ad-n-${k.id}`, maxlength: 120, required: true, autocomplete: "off" }), rel = h("input", { id: `ad-r-${k.id}`, maxlength: 40, required: true });
     const date = h("input", { id: `ed-d-${k.id}`, type: "date", required: true }), time = h("input", { id: `ed-t-${k.id}`, type: "time", required: true }), why = h("input", { id: `ed-w-${k.id}`, maxlength: 200, required: true });
@@ -13600,6 +13603,7 @@ async function libraryReadingCards(inventory) {
 async function familyReadingCards() {
   const pupil = state.me.role === "pupil", kids = (await safe(api.get("/api/students?limit=20")))?.data || [];
   const list = pupil ? kids.slice(0, 1) : forChild(kids);
+  if (!pupil && state.childId != null && !list.length) return [empty("No reading log available for the selected child.")];
   return Promise.all(list.map(s => readingLogCard(s, pupil ? { title: "Books I've read", canRecord: true, canRemove: r => r.recorded_by === state.me.userId }
     : { title: `Books ${s.display_name} has read` })));
 }
@@ -13850,7 +13854,7 @@ VIEWS.library = async () => {
     const loans = state.me.role === "parent" ? forChild(result?.data || [], "student_id") : result?.data || [];
     return [h("h2", {}, state.me.role === "parent" ? "Family library books" : "My library books"),
       h("p", { class: "muted" }, "View current loans, due dates, returns and overdue items. Renewals are subject to school library rules."),
-      loans.length ? h("section", { class: "card" }, h("ul", { class: "list" }, loans.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"), h("span", { class: "muted small" }, `${l.student_name ? `${l.student_name} · ` : ""}Due ${fmtDay(l.due_at)}`)), chip(l.overdue ? "absent" : l.returned_at ? "expected" : "present", l.returned_at ? "Returned" : l.overdue ? "Overdue" : "Checked out"))))) : empty("No library loans to display."),
+      loans.length ? h("section", { class: "card" }, h("ul", { class: "list" }, loans.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"), h("span", { class: "muted small" }, `${l.student_name ? `${l.student_name} · ` : ""}Due ${fmtDay(l.due_at)}`)), chip(l.overdue ? "absent" : l.returned_at ? "expected" : "present", l.returned_at ? "Returned" : l.overdue ? "Overdue" : "Checked out"))))) : empty(state.me.role === "parent" && state.childId != null ? "No library loans to display for the selected child." : "No library loans to display."),
       h("p", { class: "muted small" }, "For renewals, returns or questions, contact your school library."), ...await familyReadingCards()];
   }
   const canCirculate = ["principal", "superintendent", "it_admin", "librarian"].includes(state.me.role);
