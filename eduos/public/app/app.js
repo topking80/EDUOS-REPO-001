@@ -17070,6 +17070,23 @@ VIEWS.commerce = async () => {
     h("button", { class: "btn", type: "button", onclick: () => go("payments") }, "Set up PayPal, cards, Square, Bitcoin, Venmo or Cash App")));
 
   if (supt) {
+    // FIN-07: planning links only, until the merchandise store has its own admin.
+    const suppliers = [
+      ["Tapstitch", "https://www.tapstitch.com/custom-apparel", "Apparel, team gear and embroidery."],
+      ["Printful", "https://www.printful.com/school-apparel", "School spirit wear and accessories."],
+      ["Printify", "https://printify.com/custom-products/", "Apparel, totes, mugs and other products."],
+      ["Gelato", "https://www.gelato.com/custom-school-spirit-wear", "School shirts, hoodies and print products."],
+      ["Gooten", "https://www.gooten.com/", "Apparel, drinkware and fulfillment."],
+    ];
+    out.push(h("section", { class: "card", "aria-label": "School store planning" },
+      h("h2", {}, "School store planning"),
+      h("p", { class: "notice" }, "Potential print-on-demand suppliers. None are approved or connected through EduOS."),
+      h("p", { class: "small muted" }, "These are links only. EduOS does not create accounts, place orders, store passwords or send student information. Confirm procurement eligibility, artwork rights, sample quality, shipping, returns and total cost before choosing a supplier."),
+      h("ul", { class: "list" }, suppliers.map(([name, url, description]) =>
+        h("li", { class: "stack" }, h("p", {}, name, h("span", { class: "small muted" }, " · " + description)),
+          h("a", { class: "btn small", href: url, target: "_blank", rel: "noopener noreferrer nofollow",
+            "aria-label": "Open " + name + " in a new tab" }, "Open " + name))))));
+
     const num = (id, v, step = "0.01") => h("input", { id, type: "number", step, min: 0, value: v });
     const en = h("input", { id: "cm-en", type: "checkbox", class: "check", checked: set.enabled }), nf = num("cm-nf", set.networkFeeBps / 100), tx = num("cm-tx", set.salesTaxBps / 100),
       sc = num("cm-sc", set.split.schoolBps / 100), di = num("cm-di", set.split.districtBps / 100), stt = num("cm-st", set.split.stateBps / 100),

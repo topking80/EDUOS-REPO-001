@@ -2178,6 +2178,15 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           : !text ? "blank"
           : hash !== `#/${tab}` ? `was sent to ${hash}` : null;
         if (problem) failures.push(`${role} #/${tab}: ${problem}`);
+        if (!problem && tab === "commerce") {
+          const links = await page.eval(`Array.from(document.querySelectorAll('[aria-label="School store planning"] a'), a => [a.href, a.target, a.rel])`);
+          const expected = ["https://www.tapstitch.com/custom-apparel", "https://www.printful.com/school-apparel", "https://printify.com/custom-products/", "https://www.gelato.com/custom-school-spirit-wear", "https://www.gooten.com/"];
+          if (role === "superintendent") {
+            if (links.length !== 5 || links.some(([url, target, rel], i) => url !== expected[i] || target !== "_blank" || rel !== "noopener noreferrer nofollow") ||
+              !text.includes("None are approved or connected through EduOS"))
+              failures.push("superintendent #/commerce: missing or unsafe supplier reference links");
+          } else if (links.length || text.includes("School store planning")) failures.push(`${role} #/commerce: unexpected supplier planning card`);
+        }
         if (!problem && role === "principal" && tab === "staffing" && !text.includes("Employee onboarding and offboarding"))
           failures.push("principal #/staffing: employee checklist workspace is missing");
         if (!problem && role === "principal" && tab === "activities" && !text.includes("Name athletic director"))
