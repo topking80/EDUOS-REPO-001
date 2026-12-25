@@ -470,6 +470,9 @@ as the web app.
   stop's edit form (TRN-ETA arrival notices), go only to these managers. A route or stop change can carry a staff
   comment, kept in the history row (`db/352`: the API sets `app.route_change_comment` for the transaction and the
   history triggers copy it); retiring a route needs one, the reason.
+- **Bus maintenance (TRN-07):** `transport_work_orders_screen.dart` in Transport shows existing open, completed
+  and cancelled work orders for the school or district. Open and close actions remain on the web; this does not
+  clear vehicle inspections.
 - **Progress measures (LRN-08):** `support_plan_measures.dart`, inside each plan on the student support screen,
   shows a plan's measures with baseline, target and dated values and records a value. On the web each Student support
   plan also adds measures and retires one with a reason. The server decides who reads; a refused read hides it.

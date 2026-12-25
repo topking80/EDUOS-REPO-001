@@ -9,6 +9,7 @@ import 'package:eduos_mobile_branding/ui/screens/co_teachers_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/driver_assignments_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/employee_checklists_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/school_assets_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/transport_work_orders_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -637,6 +638,101 @@ void main() {
           ]};
         },
       };
+
+  const orders = [
+    {'id': 'w1', 'school_id': 's1', 'school_name': 'Maple Elementary',
+      'bus_label': 'Bus 12', 'title': 'Replace mirror', 'detail': 'Damaged glass',
+      'status': 'open', 'opened_at': '2026-12-20T12:00:00Z'},
+    {'id': 'w2', 'school_id': 's1', 'school_name': 'Maple Elementary',
+      'bus_label': 'Bus 12', 'title': 'Renew seat cover', 'status': 'done',
+      'resolution': 'Cover fitted', 'opened_at': '2026-12-20T12:00:00Z',
+      'closed_at': '2026-12-21T12:00:00Z'},
+    {'id': 'w3', 'school_id': 's2', 'school_name': 'Other School',
+      'bus_label': 'Bus 9', 'title': 'Other school task', 'status': 'cancelled'},
+  ];
+
+  testWidgets('TRN-07 principal reads maintenance records, never another school or a write', (tester) async {
+    final fake = FakeServer({
+      ...transportRoutes([], []),
+      'GET /api/transport/work-orders': (_) => {'data': orders},
+      'GET /api/branding/current': (_) => {'data': {
+        'school': {'name': 'Maple Elementary'}, 'branding': {},
+        'preferences': {'textSize': 'larger', 'theme': 'high_contrast',
+          'reduceMotion': true, 'readingSpacing': true},
+      }},
+    }, role: 'principal');
+    await launch(tester, fake);
+    tester.view.physicalSize = const Size(390, 1300);
+    await tester.pumpAndSettle();
+    await openTab(tester, 'Transport');
+    final button = find.widgetWithText(FilledButton, 'View bus maintenance');
+    expect(button, findsOneWidget);
+    expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.byType(TransportWorkOrdersScreen), findsOneWidget);
+    expect(find.text('Replace mirror'), findsOneWidget);
+    expect(find.text('Damaged glass'), findsOneWidget);
+    expect(find.text('Renew seat cover'), findsOneWidget);
+    expect(find.text('Resolution: Cover fitted'), findsOneWidget);
+    expect(find.text('Other school task'), findsNothing);
+    expect(find.text('Some records could not be shown.'), findsOneWidget);
+    expect(fake.sent('GET', '/api/transport/work-orders'), hasLength(1));
+    expect(fake.sent('POST', '/api/transport/work-orders'), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TRN-07 superintendent retries a refused read, then sees district schools', (tester) async {
+    var refused = true;
+    final fake = FakeServer({
+      ...transportRoutes([], []),
+      'GET /api/transport/work-orders': (_) => refused
+          ? http.Response('{"error":"forbidden"}', 403)
+          : {'data': orders},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('View bus maintenance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Replace mirror'), findsNothing);
+    refused = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Replace mirror'), findsOneWidget);
+    expect(find.text('Other school task'), findsOneWidget);
+    expect(fake.sent('GET', '/api/transport/work-orders'), hasLength(2));
+    expect(fake.requests.where((r) => r.url.path.startsWith('/api/transport/work-orders') && r.method != 'GET'), isEmpty);
+  });
+
+  testWidgets('TRN-07 vice principal receives an honest empty record list', (tester) async {
+    final fake = FakeServer({
+      ...transportRoutes([], []),
+      'GET /api/transport/work-orders': (_) => {'data': []},
+    }, role: 'vice_principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('View bus maintenance'));
+    await tester.pumpAndSettle();
+    expect(find.text('No maintenance work orders are available.'), findsOneWidget);
+    expect(fake.sent('GET', '/api/transport/work-orders'), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TRN-07 teacher cannot read even when maintenance screen is pushed', (tester) async {
+    final fake = FakeServer({
+      'GET /api/transport/work-orders': (_) => {'data': orders},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    expect(find.text('View bus maintenance'), findsNothing);
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute<void>(
+      builder: (_) => const TransportWorkOrdersScreen(),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('This record is not available in your current profile.'), findsOneWidget);
+    expect(find.text('Replace mirror'), findsNothing);
+    expect(fake.sent('GET', '/api/transport/work-orders'), isEmpty);
+  });
 
   testWidgets('school-day coverage uses an assigned shift at the route school and omits blank notes', (tester) async {
     final fake = FakeServer({
