@@ -19,7 +19,7 @@ export const PHYSICAL_EXPIRING_DAYS = 30;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ymd = v => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
-const plainDay = day => { const [y, m, d] = day.split("-").map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
+export const plainDay = day => { const [y, m, d] = day.split("-").map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
 const addDays = (day, n) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 // Plain words only: never a condition, an exam detail or why.

@@ -106,6 +106,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // HO-01 (migration 192): clinical records have no table grants at all; definer functions are the only way in.
       "ho_physical_forms", "ho_physical_links", // ATH-07C: school medical staff redeem logged links through definers.
       "ho_rtp_holds", "ho_rtp_steps", "ho_rtp_notes", // ATH-07D: return-to-play holds, definer-only.
+      "physical_expiry_notices", // ATH-07 (db/400): the 30-day notice stamps; only the definer job writes them.
       "transport_eligibility_rules", "transport_eligibility_decisions", // TRN-06 slice 1 (db/386): bus eligibility, definer-only.
       "transport_home_addresses", // TRN-06 slice 2 (db/388): the home address, a closed record, definer-only.
       "transport_eligibility_requests", "transport_eligibility_second_looks", "transport_eligibility_second_look_answers", // TRN-06 slice 3 (db/389): requests and second looks, definer-only.
