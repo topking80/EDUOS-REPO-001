@@ -363,3 +363,5 @@ reminders). Build order, one reviewed pull request each:
 Slice 2 (in review): the driver's phone shares as section 7 says, in `driver_route_screen.dart` and
 `lib/core/bus_location_sharing.dart`, with the Dart tests in `mobile/flutter/test/bus_location_sharing_test.dart`
 (section 11 rows 1 to 11 and 13) and `test/trn-gps-foreground-only.test.js` (row 12).
+
+Step 3, typed stop locations (in review): a principal or the superintendent types a stop's latitude and longitude by hand, or clears both, in the web and Flutter stop editors through `PATCH /api/transport/routes/:routeId/stops/:stopId`; only the managers' route list returns the numbers, and the audit names the field, never the coordinates.
