@@ -26,14 +26,19 @@ const validDate = d => {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === d;
 };
 const districtToday = async (c, districtId) => (await one(c, "SELECT to_char(eduos_district_today($1), 'YYYY-MM-DD') AS today", [districtId])).today;
-const https = u => { try { const x = new URL(u); return x.protocol === "https:" && !x.username && !x.password && u.length <= 500; } catch { return false; } };
+const validStateCode = code => typeof code === "string" && Object.hasOwn(STATE_NAME, code);
+const validCategory = category => typeof category === "string" && Object.hasOwn(CATEGORIES, category);
+const https = u => {
+  if (typeof u !== "string" || u.length > 500 || !u.startsWith("https://") || /[\s\x00-\x1f\x7f]/.test(u)) return false;
+  try { const x = new URL(u); return x.protocol === "https:" && !x.username && !x.password; } catch { return false; }
+};
 const ymd = d => d instanceof Date ? d.toISOString().slice(0, 10) : d;
 const licenseOut = l => ({ id: l.id, userId: l.user_id, name: l.name, stateCode: l.state_code, state: STATE_NAME[l.state_code] || l.state_code, number: l.license_number,
   type: l.license_type, endorsements: l.endorsements, issuedOn: ymd(l.issued_on), expiresOn: ymd(l.expires_on), daysLeft: l.days_left,
   status: l.status, verifiedBy: l.verified_by_name, verifiedAt: l.verified_at, note: l.verify_note });
 
 function parseLicense(b) {
-  const ok = typeof b.stateCode === "string" && STATE_NAME[b.stateCode] && cleanText(b.number, 40) && cleanText(b.type, 120)
+  const ok = validStateCode(b.stateCode) && cleanText(b.number, 40) && cleanText(b.type, 120)
     && (b.endorsements == null || b.endorsements === "" || cleanText(b.endorsements, 300))
     && (b.issuedOn == null || b.issuedOn === "" || validDate(b.issuedOn)) && (b.expiresOn == null || b.expiresOn === "" || validDate(b.expiresOn));
   if (!ok) return null;
@@ -63,7 +68,7 @@ export function registerStateRoutes(app) {
 
   app.get("/api/states/:code", requireSession, run(async (c, req) => {
     const code = String(req.params.code || "").toUpperCase();
-    if (!STATE_NAME[code]) throw new HttpError(404, "state_not_found");
+    if (!validStateCode(code)) throw new HttpError(404, "state_not_found");
     const local = await rows(c, `SELECT e.id,e.category,e.title,e.url,e.description,e.source_url,e.verified_on,u.display_name AS added_by FROM district_state_entries e
         JOIN users u ON u.id=e.added_by WHERE e.state_code=$1 AND e.retired_at IS NULL ORDER BY e.category,e.title`, [code]);
     const entries = [...curatedFor(code).map(e => ({ ...e, from: e.scope === "national" ? "national" : "eduos" })),
@@ -75,7 +80,7 @@ export function registerStateRoutes(app) {
 
   app.put("/api/district/state", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const code = req.body?.stateCode;
-    if (!STATE_NAME[code]) throw new HttpError(400, "invalid_state");
+    if (!validStateCode(code)) throw new HttpError(400, "invalid_state");
     await c.query(`INSERT INTO district_state_settings(district_id,state_code,updated_by) VALUES($1,$2,$3)
         ON CONFLICT(district_id) DO UPDATE SET state_code=EXCLUDED.state_code,updated_by=EXCLUDED.updated_by,updated_at=now()`, [req.actor.districtId, code, req.actor.userId]);
     await audit(c, req, "update", "district_state", req.actor.districtId, code);
@@ -84,7 +89,7 @@ export function registerStateRoutes(app) {
 
   app.post("/api/states/:code/entries", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const code = String(req.params.code || "").toUpperCase(), b = req.body || {};
-    if (!STATE_NAME[code] || !CATEGORIES[b.category] || !cleanText(b.title, 160) || !https(b.url) || (b.description != null && b.description !== "" && !cleanText(b.description, 1000))
+    if (!validStateCode(code) || !validCategory(b.category) || !cleanText(b.title, 160) || !https(b.url) || (b.description != null && b.description !== "" && !cleanText(b.description, 1000))
         || (b.sourceUrl != null && b.sourceUrl !== "" && !https(b.sourceUrl)) || !validDate(b.verifiedOn) || b.verifiedOn > await districtToday(c, req.actor.districtId))
       throw new HttpError(400, "invalid_state_entry");
     const e = await one(c, `INSERT INTO district_state_entries(district_id,state_code,category,title,url,description,source_url,verified_on,added_by)
