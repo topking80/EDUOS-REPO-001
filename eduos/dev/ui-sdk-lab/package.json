@@ -1,0 +1,18 @@
+{
+  "name": "eduos-ui-sdk-eval",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ui-sdk/core": "0.1.0-beta.26",
+    "@ui-sdk/web": "0.1.0-beta.26"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "esbuild": "0.28.2"
+  },
+  "description": "Opt-in synthetic UI SDK compatibility check; not part of EduOS runtime.",
+  "scripts": {
+    "verify": "node verify.mjs"
+  }
+}
