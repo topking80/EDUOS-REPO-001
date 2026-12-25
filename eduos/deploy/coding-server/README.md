@@ -55,3 +55,20 @@ Ubuntu installs its own security updates. Node, Flutter and the Android tools ch
   Before buying memory, check the exact model on Dell's site with the service tag: the inspected module's part number
   is an unbuffered type, which can't be mixed with registered modules.
 - **iDRAC:** update its firmware before use, and only ever connect its port to a private network.
+
+## Offline task queue (SRV-06)
+
+The local queue records approved roadmap task metadata and actual local test outcomes before any online handoff. It runs on Linux with Python 3, in a dedicated, private operator-owned directory outside the worktree. No Git, network, credentials, source uploads or synchronization are involved.
+
+```sh
+mkdir -m 700 "$HOME/eduos-offline-queue"
+python3 eduos/deploy/coding-server/offline-queue.py "$HOME/eduos-offline-queue" enqueue SRV-06 "$BASE_SHA" offline/srv06
+python3 eduos/deploy/coding-server/offline-queue.py "$HOME/eduos-offline-queue" record SRV-06 "$TESTED_SHA" --check unit=pass --check browser=skip --evidence /path/to/actual-test-report.txt
+python3 eduos/deploy/coding-server/offline-queue.py "$HOME/eduos-offline-queue" list
+```
+
+Use the actual full commit IDs and test results; the example is not test evidence. Specify every applicable check, including failures and skips. The queue stores test statuses and a digest of the nonempty local report, not its content; keep the actual report separately. It does not execute tests or verify commit ancestry or report authenticity. A `passed` record describes the supplied checks, not approval to sync or merge.
+
+Each enqueue is idempotent by task/base/branch. Failed or incomplete attempts retain their evidence history; passing attempts cannot be overwritten. Concurrent writers serialize; updates use a temporary file, atomic replacement and fsync. Invalid or corrupt queue state fails closed. An interrupted write before replacement leaves the last committed queue readable.
+
+This implements only the local durable queue. Worker isolation, offline test execution, actual reboot/physical server validation, separate credential-bearing sync, divergence checks and independent review remain separate [Offline Edition](../../docs/SRV-02-OFFLINE-EDITION.md) gates.
