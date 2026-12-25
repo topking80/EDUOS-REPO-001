@@ -23,6 +23,16 @@ test("bell schedule parser sorts periods, rejects overlaps and invalid times", (
   assert.equal(parseBellSchedule({ name: "Bad kind", periods: [{ label: "A", starts: "08:00", ends: "09:00", kind: "recess" }] }), null);
 });
 
+test("bell schedule default accepts only a boolean when supplied", () => {
+  const schedule = { name: "Regular Day", periods: [{ label: "P1", starts: "08:00", ends: "08:50" }] };
+  assert.equal(parseBellSchedule(schedule).isDefault, false);
+  assert.equal(parseBellSchedule({ ...schedule, isDefault: false }).isDefault, false);
+  assert.equal(parseBellSchedule({ ...schedule, isDefault: true }).isDefault, true);
+  for (const isDefault of ["false", "true", "", 0, 1, null, [], {}, undefined]) {
+    assert.equal(parseBellSchedule({ ...schedule, isDefault }), null, String(isDefault));
+  }
+});
+
 test("seating chart parser rejects duplicate seats, duplicate students and out-of-bounds coords", () => {
   const ok = parseSeatingChart({ roomId: id(1), rowsCount: 4, colsCount: 5, shareWithFamilies: true, assignments: [{ studentId: id(2), row: 1, col: 3, label: "Front" }] });
   assert.equal(ok.assignments.length, 1);

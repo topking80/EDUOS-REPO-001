@@ -134,4 +134,40 @@ describe("classrooms bell schedules and seating charts against real PostgreSQL",
     const c = r.body.data.overview.courses.find(x => x.id === courseId);
     assert.equal(c.seatedCount, 1);
   });
+  it("malformed bell schedule default flags never change the saved default or schedules", async () => {
+    const path = "/api/schools/bell-schedules";
+    const post = body => as("p1")("POST", path, body);
+    const base = { name: "Default validation", periods: [{ label: "P1", starts: "08:00", ends: "08:50" }] };
+    const created = await post({ ...base, isDefault: true });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const currentId = created.body.data.id;
+    const nonDefault = await post({ ...base, name: "Alternative", isDefault: false });
+    assert.equal(nonDefault.status, 201, JSON.stringify(nonDefault.body));
+    assert.equal(nonDefault.body.data.isDefault, false);
+    const omitted = await post({ ...base, name: "Default omitted" });
+    assert.equal(omitted.status, 201, JSON.stringify(omitted.body));
+    assert.equal(omitted.body.data.isDefault, false);
+
+    const saved = async () => {
+      const r = await as("t1")("GET", path);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      return r.body.data;
+    };
+    const before = await saved();
+    assert.equal(before.todaySchedule.id, currentId);
+    assert.deepEqual(before.schedules.filter(s => s.isDefault).map(s => s.id), [currentId]);
+    for (const body of [
+      { ...base, name: "Invalid create", isDefault: "false" },
+      { ...base, id: nonDefault.body.data.id, isDefault: [] },
+      { ...base, id: currentId, isDefault: null }
+    ]) {
+      const r = await post(body);
+      const after = await saved();
+      assert.equal(r.status, 400, `invalid default flag: count ${before.schedules.length}->${after.schedules.length}; default ${before.todaySchedule.id}->${after.todaySchedule.id}`);
+      assert.equal(r.body.error, "invalid_bell_schedule");
+      assert.deepEqual(after, before);
+    }
+    assert.equal((await as("p2")("GET", path)).body.data.todaySchedule, null);
+  });
+
 });
