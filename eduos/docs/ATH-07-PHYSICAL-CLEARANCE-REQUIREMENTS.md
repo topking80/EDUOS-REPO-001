@@ -383,10 +383,8 @@ the PR reports what was run locally separately.
    hold (injury, concussion, illness) and Record step with a date. Lifting
    needs the clinician's note file, so the phone points to the web. A
    guardian's Forms tab shows each athlete's status, expiry and, while a hold
-   is open, the plain step list. Writes are never queued offline. Not built:
-   the learner's own status, because the phone has no way to learn its own
-   student ID (`/api/me` carries none and there is no self route); it needs a
-   server change.
+   is open, the plain step list. Writes are never queued offline. The learner's
+   own status followed on web and phone (`GET /api/my/sports-clearance`, #969).
 6. **The expiry notice (built, db/400).** `src/physical-expiry-notices.js` runs in
    the API every hour (`PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS`, 0 turns it off).
    When a learner's latest physical at their current school expires within 30

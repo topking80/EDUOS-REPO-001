@@ -1,8 +1,10 @@
 # Master roadmap: acceptance check
 
-This file shows why a roadmap row is **Verified**, or what it still needs. It covers the 45 rows of the [master roadmap](MASTER-ROADMAP.md) that were built but not Verified on 25 December 2026. 25 passed and 20 did not. The 30 rows that were already Verified, and the Partial and Planned rows, were not checked again here.
+This file shows why a roadmap row is **Verified**, or what it still needs. It covers the 45 rows of the [master roadmap](MASTER-ROADMAP.md) that were built but not Verified on 25 December 2026. 25 passed and 20 did not. ATH-07 passed later the same day, once its last piece was merged (#1006), so 26 rows are Verified here and 19 are not. The 30 rows that were already Verified, and the Partial and Planned rows, were not checked again here.
 
-**Run:** every test named below passed, with none skipped, in the [`ci` run 51685320042](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51685320042) on `main` at `514cea54`. The four integration jobs ran 1,922 tests against real PostgreSQL as the runtime role: 1,922 passed, 0 failed, 0 skipped. The browser smoke ran in the unit job with Chrome and axe required, and the Flutter job ran on Linux.
+**Run:** every test named below, apart from ATH-07's, passed, with none skipped, in the [`ci` run 51685320042](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51685320042) on `main` at `514cea54`. The four integration jobs ran 1,922 tests against real PostgreSQL as the runtime role: 1,922 passed, 0 failed, 0 skipped. The browser smoke ran in the unit job with Chrome and axe required, and the Flutter job ran on Linux.
+
+**ATH-07's run:** its tests passed in the [`ci` run 51714176912](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51714176912) on `main` at `b1226fc9`, which includes #1006. The four integration jobs passed 1,932 tests, with 0 failed and 0 skipped. The browser smoke with axe and the Flutter job passed too.
 
 ## What a row had to show
 
@@ -28,6 +30,7 @@ Integration files are in `test/integration/`, Flutter files in `mobile/flutter/t
 | ATH-03 | Association membership is requested, approved and withdrawn | `athletic-association-memberships.test.js` | Browser | `association_memberships_test.dart` |
 | ATH-04 | Groupings and time-bound school placements | `athletic-competition-groupings.test.js` | Browser | `competition_placements_test.dart` |
 | ATH-05 | Rulebook editions and approval of local changes | `athletic-rulebooks.test.js` | Browser | `rulebooks_test.dart` |
+| ATH-07 | Every criterion in [section 8 of its requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md): forms and dates, the physical in eligibility, return-to-play holds and steps, who sees only a status, and the notice 30 days before a physical expires. Other districts and the association get `eligible` only | `physical-forms.test.js`, `return-to-play.test.js`, `physical-expiry-notices.test.js`, `activity-operations.test.js`, `sports-eligibility-slips.test.js`, `athletic-challenges.test.js`, `state-association-oversight.test.js` | Browser (ATH-07, ATH-07B), `test/ath07-physical-eligibility.test.js`, `test/ath07-return-to-play.test.js` | `return_to_play_test.dart`, `learner_physical_test.dart`, `athletic_dashboard_test.dart` |
 | ATH-08 | Officials' credentials and contest assignments | `athletic-officials.test.js` | Browser | `officials_test.dart` |
 | ATH-09 | Seasonal team registration, checked against membership and approved by the district | `athletic-team-registrations.test.js` | Browser | `team_registrations_test.dart` |
 | ATH-10 | Contests, results and their confirmation | `athletic-contests.test.js` | Browser | `contests_test.dart` |
@@ -47,6 +50,7 @@ Integration files are in `test/integration/`, Flutter files in `mobile/flutter/t
 
 These steps work through the API and have no screen, or have one on the web only. No criterion asks for the missing screen, so the row is Verified with the gap written down.
 
+- **ATH-07:** uploading a physical form and lifting a hold are on the web only. Two staff recording a physical at the same moment has no test of its own; records are only ever added, and the tests show that the latest one counts.
 - **ATH-08:** linking an official to a staff account has no screen.
 - **ATH-09:** naming the head coach has no screen.
 - **ATH-10:** naming a registered opponent and marking a championship game have no screen.
@@ -58,7 +62,6 @@ These steps work through the API and have no screen, or have one on the web only
 
 | ID | What is missing |
 |---|---|
-| ATH-07 | **A run on `main`.** At `514cea54` nothing sent the notice that [section 8 of its requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md) asks for 30 days before a physical expires. It is built now (db/400, `physical-expiry-notices.test.js`). Every other criterion had a passing test in this check, so the row is Verified once that test passes on `main`. |
 | APP-13 | **Test missing.** Its named test is "work order open → assign → close, with a non-maintenance role denied". No real-database test calls `POST /api/school-operations/:domain/:id/assign`. Opening, closing and the refusals are tested. |
 | LRN-04 | **Test missing.** No browser test opens the curriculum-unit card on the web course page. The server and phone screens are tested. |
 | LRN-06 | **Test missing.** No test proves that a learner's extra time applies to their own version of an assignment. Retakes on a version are tested. |
