@@ -419,3 +419,5 @@ summary {
     outline-color: CanvasText;
   }
 }
+
+.lab-add-ons a { display: inline-flex; align-items: center; min-height: 44px; }
