@@ -539,7 +539,9 @@ as the web app.
   the assigned driver's own run is open and the Route tab is on screen, the phone sends the bus's position to
   `POST /api/transport/runs/:runId/bus-location` (at most every 15 seconds and 25 metres, rounded to about 11 metres,
   never queued) and keeps the screen on. It pauses when the app leaves the screen, and stops at Finish run, Stop
-  sharing, any refusal from the server, and after 3 hours; never for a substitute's run. Foreground location only:
+  sharing, any refusal from the server, and after 3 hours; never for a substitute's run. The same screen (and the web Route
+  tab) lets the driver pick the run's arrival notices (TRN-ETA: 2, 5 or 10 minutes, `PUT .../arrival-alerts`), shown only on
+  the driver's own open run, whose `GET /api/transport/today` read alone carries `arrivalAlertMinutes`. Foreground location only:
   `eduos/test/trn-gps-foreground-only.test.js` reads the Android manifest and `Info.plist`.
 - **Bus incident reports:** a driver reports a breakdown, delay, collision or road hazard from the Route
   tab, and the principal or superintendent follows it up and closes it from Transport

@@ -413,14 +413,19 @@ class RouteStop {
 }
 
 class RunInfo {
-  const RunInfo({required this.id, required this.status, this.completedAt});
+  const RunInfo({required this.id, required this.status, this.completedAt, this.arrivalAlertMinutes});
   static RunInfo? fromJson(Object? v) {
     final j = obj(v);
     if (j['id'] == null) return null;
-    return RunInfo(id: str(j['id']), status: str(j['status']), completedAt: date(j['completed_at']));
+    final presets = j['arrivalAlertMinutes'];
+    return RunInfo(id: str(j['id']), status: str(j['status']), completedAt: date(j['completed_at']),
+        arrivalAlertMinutes: presets is List ? [for (final m in presets) integer(m)] : null);
   }
   final String id, status;
   final DateTime? completedAt;
+
+  /// TRN-ETA presets; the server sends them only on the driver's own run (never a substitute's), else null.
+  final List<int>? arrivalAlertMinutes;
   bool get live => status == 'in_progress';
 }
 

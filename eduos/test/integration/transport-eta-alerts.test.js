@@ -80,8 +80,16 @@ describe("TRN-ETA arrival alerts", { skip }, () => {
     const prefWrite = await as("guardian2")("PUT", pref, { enabled: false }); assert.equal(prefWrite.status, 200);
     const preferences = await admin.query("SELECT user_id,transport_arrival_alerts_enabled FROM user_preferences WHERE district_id=$1 AND transport_arrival_alerts_enabled=false", [ID.d1]);
     assert.deepEqual(preferences.rows, [{ user_id: OTHER_GUARDIAN, transport_arrival_alerts_enabled: false }]);
+    const todayRun = async (api, id) => (await api("GET", "/api/transport/today")).body.data.routes.find(r => r.run?.id === id)?.run;
+    assert.deepEqual((await todayRun(driverApi, runId)).arrivalAlertMinutes, []);
     const set = await driverApi("PUT", `/api/transport/runs/${runId}/arrival-alerts`, { minutes: [15, 10] });
     assert.equal(set.status, 200); assert.deepEqual(set.body, { data: { minutes: [10, 15] } });
+    // The driver's own run read shows the presets; a school leader and the superintendent see the run without them.
+    assert.deepEqual((await todayRun(driverApi, runId)).arrivalAlertMinutes, [10, 15]);
+    for (const leader of ["p1", "supt1"]) {
+      const seen = await todayRun(as(leader), runId);
+      assert.ok(seen, leader); assert.equal(Object.hasOwn(seen, "arrivalAlertMinutes"), false, leader);
+    }
     assert.deepEqual((await admin.query("SELECT arrival_alert_minutes FROM transport_runs WHERE id=$1", [runId])).rows[0].arrival_alert_minutes, [10, 15]);
     const path = `/api/transport/runs/${runId}/bus-location`;
     const post = await driverApi("POST", path, { lat: 39.946, lng: -75 }); assert.equal(post.status, 200, `${JSON.stringify(post.body)} ${server.log()}`); assert.equal(post.body.data.alertsSent, 1);
@@ -136,6 +144,12 @@ describe("TRN-ETA arrival alerts", { skip }, () => {
     assert.deepEqual([invalidRoute.status, invalidRoute.body.error], [400, "invalid_route"]);
     await admin.query("UPDATE transport_routes SET driver_user_id=$2 WHERE id=$1", [route.id, DRIVER2]);
     const reassigned = await driverApi("PUT", path, { minutes: [] }); assert.deepEqual([reassigned.status, reassigned.body.error], [403, "not_your_run"]);
+    // The route's new driver sees the first driver's open run, but not its presets; the first driver no longer sees the route.
+    const newDriverRoutes = (await driver2Api("GET", "/api/transport/today")).body.data.routes;
+    const takenOver = newDriverRoutes.find(r => r.id === route.id)?.run;
+    assert.equal(takenOver?.id, runId); assert.equal(Object.hasOwn(takenOver, "arrivalAlertMinutes"), false);
+    assert.deepEqual(newDriverRoutes.find(r => r.id === routeB.id).run.arrivalAlertMinutes, [10, 15]);
+    assert.equal((await driverApi("GET", "/api/transport/today")).body.data.routes.some(r => r.id === route.id), false);
     await admin.query("UPDATE transport_routes SET driver_user_id=$2 WHERE id=$1", [route.id, DRIVER]);
     const sql = await (await import("node:fs/promises")).readFile(new URL("../../db/216_transport_eta_alerts.sql", import.meta.url), "utf8");
     assert.ok(!sql.includes("eduos_app")); assert.match(sql, /ENABLE ROW LEVEL SECURITY/); assert.match(sql, /FORCE ROW LEVEL SECURITY/);

@@ -243,6 +243,10 @@ class _RouteView extends StatelessWidget {
         ]),
         if (pending.isNotEmpty) Notice('${pending.length} check-in${pending.length == 1 ? '' : 's'} saved on this phone, waiting for signal.'),
       ]),
+      // TRN-ETA: set at the start of the run; nothing here needs a tap while driving.
+      if (live && substitute == true) const Notice(arrivalNoticesSubstitute),
+      if (live && substitute == false && run!.arrivalAlertMinutes != null)
+        _ArrivalNotices(key: ValueKey(run.id), runId: run.id, saved: run.arrivalAlertMinutes!),
       if (run == null)
         FilledButton(
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
@@ -418,6 +422,84 @@ class _RouteView extends StatelessWidget {
   }
 }
 
+const arrivalNoticeChoices = [2, 5, 10];
+const arrivalNoticesFamilies = 'Families who turned on arrival notices get one message when the bus is about this many minutes '
+    'from their stop. They never see the bus\'s location.';
+const arrivalNoticesSubstitute = 'Arrival notices are off for substitute runs.';
+
+/// "2, 5 and 10".
+String _minutesList(List<int> m) => m.length < 2 ? m.join() : '${m.sublist(0, m.length - 1).join(', ')} and ${m.last}';
+
+/// TRN-ETA: the driver picks up to three preset arrival notices for their own open run
+/// (PUT /api/transport/runs/:runId/arrival-alerts). Families get only the notice, never the bus's position.
+class _ArrivalNotices extends StatefulWidget {
+  const _ArrivalNotices({super.key, required this.runId, required this.saved});
+  final String runId;
+  final List<int> saved;
+
+  @override
+  State<_ArrivalNotices> createState() => _ArrivalNoticesState();
+}
+
+class _ArrivalNoticesState extends State<_ArrivalNotices> {
+  late List<int> _saved = [...widget.saved]..sort();
+  late Set<int> _picked = {..._saved};
+  bool _saving = false;
+
+  Future<void> _save() async {
+    final minutes = _picked.toList()..sort();
+    setState(() => _saving = true);
+    try {
+      await AppScope.read(context).api.put('/api/transport/runs/${widget.runId}/arrival-alerts', {'minutes': minutes});
+      if (!mounted) return;
+      setState(() => _saved = minutes);
+      toast(context, minutes.isEmpty ? 'Arrival notices turned off.' : 'Arrival notices saved.');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _picked = {..._saved});
+      toast(context, switch (e) {
+        ApiException(isOffline: true) => 'Saving arrival notices needs a connection.',
+        ApiException(status: 409) => 'This run isn\'t open any more. Arrival notices weren\'t changed.',
+        ApiException(status: 403) => 'EduOS didn\'t accept arrival notices for this run. Nothing changed.',
+        ApiException(status: 429) => 'Too many taps, wait a moment.',
+        _ => 'Couldn\'t save arrival notices. Try again.',
+      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final choices = {...arrivalNoticeChoices, ..._saved}.toList()..sort();
+    return SectionCard(title: 'Arrival notices', children: [
+      Semantics(
+        liveRegion: true,
+        child: Text(_saved.isEmpty ? 'Now: off. Families get no arrival notices for this run.' : 'Now: when the bus is about ${_minutesList(_saved)} minutes away.'),
+      ),
+      const SizedBox(height: 4),
+      Text('Pick up to three before you drive.', style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final m in choices)
+          FilterChip(
+            label: Text('$m minutes'),
+            selected: _picked.contains(m),
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            onSelected: _saving || (!_picked.contains(m) && _picked.length >= 3)
+                ? null
+                : (on) => setState(() => on ? _picked.add(m) : _picked.remove(m)),
+          ),
+      ]),
+      const Notice(arrivalNoticesFamilies),
+      FilledButton(
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+        onPressed: _saving ? null : _save,
+        child: const Text('Save arrival notices'),
+      ),
+    ]);
+  }
+}
 
 const _vehicleInspectionLabels = <String, String>{
   'brakes': 'Brakes and parking brake',
