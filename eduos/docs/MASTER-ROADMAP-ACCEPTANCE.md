@@ -1,0 +1,84 @@
+# Master roadmap: acceptance check
+
+This file shows why a roadmap row is **Verified**, or what it still needs. It covers the 45 rows of the [master roadmap](MASTER-ROADMAP.md) that were built but not Verified on 25 December 2026. 25 passed and 20 did not. The 30 rows that were already Verified, and the Partial and Planned rows, were not checked again here.
+
+**Run:** every test named below passed, with none skipped, in the [`ci` run 51685320042](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51685320042) on `main` at `514cea54`. The four integration jobs ran 1,922 tests against real PostgreSQL as the runtime role: 1,922 passed, 0 failed, 0 skipped. The browser smoke ran in the unit job with Chrome and axe required, and the Flutter job ran on Linux.
+
+## What a row had to show
+
+1. No planned slice is left in the [backlog](MASTER-ROADMAP-PR-BACKLOG.md).
+2. Each criterion written for the row, in the roadmap, its acceptance file or its requirements file, has a test on `main`. That includes a real-database test where the wrong role, another school and another district are refused.
+3. Each web and phone screen that the row names is opened by a test.
+4. The row names nothing else that is still to be done, such as rollout evidence or a person's review.
+
+## Verified in this check
+
+Integration files are in `test/integration/`, Flutter files in `mobile/flutter/test/`. "Browser" is `test/browser/app-smoke.test.js`, where a comment with the row's ID marks its block unless another name is given.
+
+| ID | What the tests prove | Integration | Web | Flutter |
+|---|---|---|---|---|
+| APP-09 | Loans, holds, notices, the reading log, requests, catalogue import, borrowing rules and insights stay within the school | `library-circulation.test.js`, `route-gaps.test.js` (library policy, requests and intelligence) | Browser (APP-09, LIB-01) | `library_holds_test.dart`, `library_management_test.dart`, `reading_log_test.dart` |
+| TRN-01 | Routes and stops are added, changed, reordered and retired with history; the coverage audit gives counts only | `transport-route-editing.test.js`, `transport-stop-editing.test.js`, `transport-coverage-audit.test.js` | Browser | `route_stops_test.dart` |
+| TRN-02 | Only an eligible driver is assigned, never during a run; weekly plans are proposed and approved by different people | `transport-driver-assignment.test.js`, `transport-driver-schedules.test.js` | Browser (the controls are shown for each role, not pressed) | `operations_screens_test.dart` |
+| TRN-04 | A substitute takes one route for one school day, and the handoff can be ended or revoked | `transport-substitute-handoff.test.js` | Browser (inside the TRN-01 block) | `operations_screens_test.dart`, `staff_screens_test.dart` |
+| TRN-06 | Every criterion in [its requirements](TRN-06-TRANSPORTATION-ELIGIBILITY-REQUIREMENTS.md): rules, decisions, the closed home address, guardian requests and the second look | `transport-eligibility.test.js`, `transport-home-address.test.js`, `transport-requests.test.js` | Browser | `bus_eligibility_test.dart` |
+| SAFE-08 | Staff verify and families confirm; a changed contact lapses the check; one neutral reminder is sent | `emergency-contact-checks.test.js`, `emergency-contact-check-lapse.test.js`, `emergency-contact-check-reminders.test.js` | Browser | `emergency_contact_check_test.dart` |
+| SAFE-10 | Drills are scheduled and completed with evidence; school plans need a second leader's approval | `safety-drill-schedule.test.js`, `safety-school-plans.test.js`, `rls-coverage.test.js` (the drill table's district boundary) | Browser | `safety_drills_screen_test.dart` |
+| FED-09 | Every criterion in [its acceptance file](FED-09-ACCEPTANCE.md) | `master-control.test.js` (FED-09), with `test/service-catalog.test.js` | `test/master-control-console.test.js` (FED-09) | No phone screen is planned |
+| ATH-03 | Association membership is requested, approved and withdrawn | `athletic-association-memberships.test.js` | Browser | `association_memberships_test.dart` |
+| ATH-04 | Groupings and time-bound school placements | `athletic-competition-groupings.test.js` | Browser | `competition_placements_test.dart` |
+| ATH-05 | Rulebook editions and approval of local changes | `athletic-rulebooks.test.js` | Browser | `rulebooks_test.dart` |
+| ATH-08 | Officials' credentials and contest assignments | `athletic-officials.test.js` | Browser | `officials_test.dart` |
+| ATH-09 | Seasonal team registration, checked against membership and approved by the district | `athletic-team-registrations.test.js` | Browser | `team_registrations_test.dart` |
+| ATH-10 | Contests, results and their confirmation | `athletic-contests.test.js` | Browser | `contests_test.dart` |
+| ATH-11 | Qualified entries, district confirmation, championship contests and placements | `athletic-championships.test.js` | Browser | `championships_test.dart` |
+| ATH-12 | State qualification, district confirmation and national placements | `athletic-national-championships.test.js` | Browser | `national_championships_test.dart` |
+| ATH-15 | Participation and safety counts, with counts under 10 hidden | `athletic-participation-reports.test.js` | Browser | `participation_report_test.dart` |
+| LRN-02 | Every criterion in [its acceptance file](LRN-02-ACCEPTANCE.md) | `state-standards-mapping.test.js` | Browser | `state_standards_test.dart` |
+| LRN-03 | Every criterion in [its acceptance file](LRN-03-ACCEPTANCE.md) | `course-curriculum-alignments.test.js` | Browser | `course_coverage_test.dart` |
+| LRN-05 | Every criterion in [its acceptance file](LRN-05-ACCEPTANCE.md) | `assessment-bank.test.js` | Browser | `question_bank_test.dart` |
+| LRN-08 | Every criterion in [its acceptance file](LRN-08-ACCEPTANCE.md) | `intervention-progress.test.js` | Browser | `support_plan_measures_test.dart` |
+| LRN-13 | The contract and retention rules in [its acceptance file](LRN-13-ACCEPTANCE.md) | `continuing-education.test.js` | Browser | `continuing_education_test.dart` |
+| FIN-02 | Budgets are drafted, submitted and decided by different people | `school-budgets.test.js` | Browser, `test/web-school-budgets.test.js` | `school_budgets_screen_test.dart` |
+| FIN-04 | A school purchase order needs an approved budget line, and only those allowed see the line | `purchase-budget-lines.test.js`, `purchase-requests.test.js` | Browser (OPS-07) | `purchasing_screen_test.dart` |
+| FIN-11 | Awards need a separate approver, and spending stays within the active award | `grants.test.js` | Browser (Grants tab), `test/web-grants.test.js` | `grants_screen_test.dart` |
+
+### Documented gaps in these rows
+
+These steps work through the API and have no screen, or have one on the web only. No criterion asks for the missing screen, so the row is Verified with the gap written down.
+
+- **ATH-08:** linking an official to a staff account has no screen.
+- **ATH-09:** naming the head coach has no screen.
+- **ATH-10:** naming a registered opponent and marking a championship game have no screen.
+- **ATH-11:** scheduling a championship game has no screen.
+- **LRN-08:** adding and retiring a measure is on the web only.
+- **LRN-13:** the catalogue and recording other people's credits are on the web only.
+
+## Not Verified, and why
+
+| ID | What is missing |
+|---|---|
+| ATH-07 | **Work left.** [Section 8 of its requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md) has the guardian and the nurse or trainer told 30 days before a physical expires. Nothing in `src/` or `db/` sends that notice; only the on-screen warning exists. Every other criterion has a passing test. |
+| APP-13 | **Test missing.** Its named test is "work order open → assign → close, with a non-maintenance role denied". No real-database test calls `POST /api/school-operations/:domain/:id/assign`. Opening, closing and the refusals are tested. |
+| LRN-04 | **Test missing.** No browser test opens the curriculum-unit card on the web course page. The server and phone screens are tested. |
+| LRN-06 | **Test missing.** No test proves that a learner's extra time applies to their own version of an assignment. Retakes on a version are tested. |
+| SEC-09 | **Test missing.** [Its plan](SEC-09-QUANTUM-SAFE-REQUIREMENTS.md) asks for browser and Flutter tests of the words "signed with the older method". Neither exists, and the words appear only on the web. Every signature, sealing and key criterion has a passing test. |
+| LRN-01 | **Review left.** The district's review of the resource manifest (#886) and its checksums are outstanding. The criteria in its acceptance file pass. |
+| APP-08, OPS-14 | **Rollout evidence.** `counselor-interventions.test.js` passes. |
+| APP-15, OPS-02 | **Rollout evidence.** `substitute-coverage.test.js` and `coverage-submit-handoff.test.js` pass. |
+| OPS-07 | **Rollout evidence**, and an end-to-end check with separate people. `purchase-requests.test.js` passes. |
+| OPS-08 | **Operational acceptance.** `school-supply-requests.test.js` passes. |
+| OPS-09 | **Rollout evidence.** `meal-service.test.js` passes. |
+| OPS-12, FIN-08 | **Rollout evidence.** `event-tickets-paid-streams.test.js` and `commerce.test.js` pass. |
+| TRN-08, SAFE-07 | **Rollout evidence.** `reunification-handoff.test.js` and `dismissal-crew.test.js` pass. |
+| TRN-GPS | **Work left.** The driver's phone does not share the bus position yet. |
+| TRN-ETA | **Work left.** The driver's preset picker and the stop locations are not built. |
+| COX-01 | **Work left.** It is a first web slice, tracked in the [COX and DIR roadmap](COX-DIR-ROADMAP.md), which has no Verified status. `classroom-exchange.test.js` passes. |
+
+The eleven rows that wait only for rollout evidence or operational acceptance need a real deployment. More tests in this repository would not move them.
+
+## What this check does not cover
+
+- iOS and Windows builds, real devices, real payment or message providers, and a live deployment. The `ios-simulator` job was skipped in this run.
+- The security of the features beyond what their tests assert. This is a check of evidence, not a new review or a compliance claim.
+- The twelve Partial rows of the [Time Capsule roadmap](../../docs/STUDENT-HISTORY-TIME-CAPSULE-PR-ROADMAP.md). Each names work that is left, so none could be Verified; whether that list is current was not checked.
