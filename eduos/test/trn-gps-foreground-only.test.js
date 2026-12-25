@@ -6,12 +6,8 @@ import { readFileSync } from "node:fs";
 // driver's phone shares the bus position only while the run screen is open.
 // No background location, no foreground service, no "Always" permission.
 const read = file => readFileSync(new URL(`../mobile/flutter/${file}`, import.meta.url), "utf8");
-// Drops XML comments so a comment that names a banned key doesn't count. Repeats
-// until nothing changes, so a comment built from leftover pieces is dropped too.
-const code = text => {
-  for (let prev = ""; prev !== text;) [prev, text] = [text, text.replace(/<!--[\s\S]*?-->/g, "")];
-  return text;
-};
+// Keeps only the text outside XML comments, so a comment that names a banned key doesn't count.
+const code = text => text.split("<!--").map((part, i) => (i === 0 ? part : part.slice(part.includes("-->") ? part.indexOf("-->") + 3 : part.length))).join("");
 
 test("Android asks only for foreground location and declares no foreground service", () => {
   const manifest = code(read("android/app/src/main/AndroidManifest.xml"));
