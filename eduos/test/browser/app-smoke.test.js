@@ -1356,6 +1356,34 @@ function startServer() {
   const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://x");
+    // LRN-04: dedicated synthetic course and unit fixtures, with a request log for the UI journey.
+    if (state.lrn04 && pathname === "/api/me" && state.role === "superintendent") {
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({ ...mockApi(state.role, pathname), userId: "u3", schoolId: null }));
+    }
+    if (state.lrn04 && (pathname === "/api/learning/courses" || pathname === "/api/learning/courses/k1"
+        || pathname === "/api/learning/curriculum-settings" || pathname === "/api/learning/courses/k1/curriculum-units"
+        || pathname.startsWith("/api/learning/courses/k1/curriculum-units/") || pathname.startsWith("/api/learning/curriculum-units/"))) {
+      const { role } = state;
+      const courseList = pathname === "/api/learning/courses";
+      const courseDetail = pathname === "/api/learning/courses/k1";
+      const settings = pathname === "/api/learning/curriculum-settings";
+      const units = pathname === "/api/learning/courses/k1/curriculum-units";
+      const staff = ["teacher", "principal", "superintendent"].includes(role);
+      const teacher = role === "teacher";
+      state.lrn04.requests.push({ role, method: req.method, path: pathname });
+      const permitted = req.method === "GET" && (courseList || (staff && (courseDetail || settings || units)));
+      const course = { id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall",
+        students: 2, lessons: 0, teacher_name: "Synthetic Teacher", grade: null, mastery: { average: 0, mastered: 0, total: 0 } };
+      const data = courseList ? { courses: [course] } : courseDetail
+        ? { ...course, teacher: course.teacher_name, canManage: true, standards: [], units: [], assignments: [], students: [] }
+        : settings ? { full_units_required: false }
+        : [{ id: "cu1", title: "Fraction strips", version: 1, kind: "unit", status: teacher ? "draft" : "submitted",
+          authored_by: teacher ? "u1" : "u2", summary: "Parts of a whole", body: "Model halves with paper strips.",
+          standards: [{ id: "s1", code: "3.NF.A.1" }] }];
+      res.writeHead(permitted ? 200 : 403, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify(permitted ? { data } : { error: "forbidden" }));
+    }
     if (pathname === "/api/cos/overview" && state.cosTest) {
       state.cosTest.requests.push({ role: state.role, method: req.method });
       const authorized = ["chief_of_staff", "superintendent"].includes(state.role);
@@ -1964,6 +1992,76 @@ function startServer() {
   server.unref(); // never keep the test process alive
   return new Promise(resolve => server.listen(0, "127.0.0.1", () => resolve({ server, state, port: server.address().port })));
 }
+
+// LRN-04: open the actual Curriculum action on the course list card, not a deep link.
+test("LRN-04 curriculum units open from Courses for staff, not pupils", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  state.lrn04 = { requests: [] };
+  const chrome = await startChrome(t);
+  const a11y = [];
+  for (const role of ["teacher", "principal", "superintendent", "pupil"]) {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    try {
+      const waitFor = async expression => {
+        for (let i = 0; i < 100; i++) {
+          if (await page.eval(expression)) return true;
+          await new Promise(r => setTimeout(r, 100));
+        }
+        return false;
+      };
+      const course = `document.querySelector('main section[aria-label="Math 3"]')`;
+      const unit = `document.querySelector('main section[aria-label="Fraction strips, version 1"]')`;
+      const curriculumButton = `[...(${course}?.querySelectorAll("button") || [])].find(b => b.textContent.trim() === "Curriculum")`;
+      // The superintendent has no Courses tab. Use the existing district Curriculum
+      // route to open a course, then its Courses back button to reach the staff course list.
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${role === "superintendent" ? "standards" : "courses"}` });
+      if (role === "superintendent") {
+        const districtOpen = `document.querySelector('main section[aria-label="District courses"] button[aria-label="Open course: Math 3"]')`;
+        assert.ok(await waitFor(`Boolean(${districtOpen})`), "district course action missing");
+        await page.eval(`${districtOpen}.click()`);
+        const backToCourses = `[...document.querySelectorAll("main button.back")].find(b => b.textContent.trim() === "‹ Courses")`;
+        assert.ok(await waitFor(`Boolean(${backToCourses})`), "district course did not open");
+        await page.eval(`${backToCourses}.click()`);
+      }
+      assert.ok(await waitFor(`Boolean(${course})`), `${role}: Math 3 card did not render`);
+      if (role === "pupil") {
+        assert.equal(await page.eval(`Boolean(${curriculumButton})`), false, "pupil has no staff curriculum action");
+        assert.equal(await page.eval(`Boolean(${unit})`), false, "pupil has no authored curriculum unit card");
+      } else {
+        assert.ok(await waitFor(`Boolean(${curriculumButton})`), `${role}: Curriculum action missing`);
+        await page.eval(`${curriculumButton}.click()`);
+        assert.ok(await waitFor(`Boolean(${unit})`), `${role}: unit card did not render`);
+        assert.match(await page.mainText(), /Curriculum units/);
+        const text = await page.eval(`${unit}.innerText`);
+        assert.match(text, /Fraction strips · version 1/);
+        assert.match(text, /Parts of a whole/);
+        assert.match(text, /3\.NF\.A\.1/);
+        assert.match(text, role === "teacher" ? /Draft/ : /Waiting for review/);
+        assert.equal(await page.eval(`${unit}.querySelector("details").open`), false);
+        await page.eval(`${unit}.querySelector("summary").click()`);
+        assert.match(await page.eval(`${unit}.innerText`), /Model halves with paper strips\./);
+        const controls = await page.eval(`[...${unit}.querySelectorAll("button")].map(b => b.textContent.trim())`);
+        assert.deepEqual(controls, role === "teacher" ? ["Edit", "Standards", "Send for review"]
+          : role === "principal" ? ["Approve for district", "Send back"] : ["Publish", "Send back", "Retire"]);
+        assert.equal(await page.eval(`Boolean(document.getElementById("cu-full-units"))`), role === "superintendent");
+        await axeScan(page, `${role}: curriculum unit detail`, a11y);
+      }
+      assert.deepEqual(page.errors, [], `${role}: unexpected browser errors`);
+    } finally { page.close(); }
+  }
+  const listPath = "/api/learning/courses", settingsPath = "/api/learning/curriculum-settings", unitsPath = listPath + "/k1/curriculum-units";
+  const expected = {
+    teacher: [listPath, settingsPath, unitsPath],
+    principal: [listPath, settingsPath, unitsPath],
+    superintendent: [listPath, listPath + "/k1", listPath, settingsPath, unitsPath],
+    pupil: [listPath]
+  };
+  assert.deepEqual(state.lrn04.requests, Object.entries(expected).flatMap(([role, paths]) => paths.map(path => ({ role, method: "GET", path }))),
+    "each role follows the existing read-only entry; pupils never request staff curriculum data");
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
 
 test("school calendar notices open by role with local dates, and stay separate from emergency alerts", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
   const { server, state, port } = await startServer();
