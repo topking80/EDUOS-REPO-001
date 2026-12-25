@@ -99,7 +99,7 @@ const roleTabs = <String, List<RoleTab>>{
     _schoolNotices,
   ],
   'counselor': [RoleTab('guidance', 'Counseling', Icons.favorite_border, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
-  'nurse': [RoleTab('healthoffice', 'Health office', Icons.monitor_heart_outlined, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
+  'nurse': [RoleTab('healthoffice', 'Health office', Icons.monitor_heart_outlined, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true), _schoolNotices],
   'maintenance': [RoleTab('facilities', 'Facilities', Icons.build_outlined, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
   'lunch_staff': [RoleTab('meals', 'Meal service', Icons.restaurant, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
   'principal': [
@@ -181,11 +181,12 @@ const tvHiddenTabs = {'route', 'handoffs', 'reunification', 'pickup', 'grading',
 
 /// The role's tabs; on a TV, without [tvHiddenTabs]. A vice principal acts
 /// with the principal's authority, so gets their own tabs and then the
-/// principal's (as in the web app), each once.
+/// principal's (as in the web app), each once. A nurse's alerts can name a
+/// learner's sports physical (ATH-07), so a TV leaves those out too.
 List<RoleTab> tabsFor(String role, {bool tv = false}) {
   final ids = <String>{};
   final all = role == 'vice_principal'
       ? [for (final t in [...roleTabs['vice_principal']!, ...roleTabs['principal']!]) if (ids.add(t.id)) t]
       : roleTabs[role] ?? const <RoleTab>[];
-  return tv ? [for (final t in all) if (!tvHiddenTabs.contains(t.id)) t] : all;
+  return tv ? [for (final t in all) if (!tvHiddenTabs.contains(t.id) && !(role == 'nurse' && t.id == 'alerts')) t] : all;
 }

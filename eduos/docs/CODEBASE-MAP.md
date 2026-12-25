@@ -241,6 +241,8 @@ The API starts `src/ps-credential-reminders.js`, which sends those notices about
 within 60 days or have expired (HSP-10, `PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS`).
 The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from
 `src/classroom-exchange-routes.js`. Migration 371 selects active recipients and records reminder delivery.
+The API starts `src/physical-expiry-notices.js`, which tells a learner's guardians, the school nurse and, for a current
+athlete, the trainer 30 days before a sports physical expires (ATH-07, migration 400, `PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS`).
 
 ## The database
 
@@ -588,11 +590,12 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/MASTER-ROADMAP.md` | The one roadmap, Phases 0 to 9, with status |
 | `eduos/docs/COX-DIR-ROADMAP.md` | Classroom Exchange (COX) and National District Directory (DIR) slices, with status |
 | `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work, one row for each piece, with its status, tests and the number of PRs left |
+| `eduos/docs/MASTER-ROADMAP-ACCEPTANCE.md` | Which roadmap rows passed their acceptance tests, in which run, and what each other built row still needs |
 | `eduos/docs/MASTER-ROADMAP-HISTORY.md` | Older dated snapshots, queues and slice logs from both files; not current |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
 | `eduos/docs/SRV-01-CODING-SERVER-DESIGN.md` | Approved design (with `SRV-01-BUILD-PLAN.md`) for the EdOS coding server installer |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
-| `skills/` | Twelve optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification |
+| `skills/` | Fourteen optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification, animation production, animation verification |
 | `docs/` (top level) | Federation architecture, the Time Capsule roadmap and its threat model |
 
 Many files in `eduos/docs/` are feature write-ups and release notes kept as history. The `RELEASE-*`,

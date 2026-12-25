@@ -867,7 +867,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
           { id: "q1", title: "Fractions quiz", kind: "quiz", category: "Quizzes", points: 5, dueAt: null, status: "needs_review", earned: null, feedback: null, missing: false, counted: false, attempts: 1, maxAttempts: 2, retakePolicy: "highest", canRetake: true }] }],
       finalGrades: [{ id: "f2", course_id: "k0", course: "Math 2", term: "Spring", course_status: "archived", percent: 88, letter: "B", posted_at: now, reason: "Late work policy applied after review.", supersedes: "f1", edal_entry_id: null, replaced_letter: "A", replaced_percent: 92 }],
       credentials: [], practice: [{ skillId: "sk1", title: "Skip counting", subject: "Math", estimate: 62, attempts: 4 }] } };
-    case "/api/notifications": return { data: { unread: 0, items: [] } };
+    case "/api/notifications": return ["nurse", "athletic_trainer"].includes(role) // ATH-07: the 30-day expiry notice
+      ? { data: { unread: 1, items: [{ id: "n1", kind: "health", title: "Sports clearance", body: "Gia's sports physical expires on 12 Aug 2027.", ref_type: "sports_clearance", created_at: now, read_at: null }] } }
+      : { data: { unread: 0, items: [] } };
     case "/api/ai/status": return { data: { provider: "local", budget: { district: { used: 100, cap: 200000 }, you: { used: 50, cap: 20000 } },
       usecases: [{ id: "lesson_draft", label: "Lesson draft", enabled: true, input: { min: 3, max: 500 } }, { id: "ops_brief", label: "Operations brief", enabled: true, input: null }] } };
     case "/api/edison/trends": return { data: { scope: "school", days: 10, k: 5, withheld: 1, briefEnabled: true, schools: [{ label: "School 1", schoolId: "s1", name: "Maple", today: today(), enrolled: 120,
@@ -7763,6 +7765,13 @@ test("ATH-07B: only nurses and trainers get the recording controls", { skip: !CH
     await axeScan(page, role + " large text", issues);
     await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
     await focusScan(page, role, issues);
+    if (role !== "principal") { // the bell opens their alerts, with the 30-day expiry notice
+      await page.eval('document.querySelector(\'#top button[aria-label^="Alerts"]\').click()');
+      for (let i = 0; i < 50 && !await page.eval('document.querySelector("main").innerText.includes("sports physical expires")'); i++)
+        await new Promise(r => setTimeout(r, 50));
+      assert.match(await page.eval('document.querySelector("main").innerText'), /Gia's sports physical expires on 12 Aug 2027\./, role);
+      await axeScan(page, role + " alerts", issues);
+    }
   }
   appearance = "dark";
   for (const role of ["parent", "pupil"]) {

@@ -10,7 +10,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 - **Sensitive features** (health, discipline, eligibility, money, minors' media, location) start with an ENG-04 scope agreed with the owner.
 - **Never built:** the blocked capabilities in `AGENTS.md`.
 
-**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Checked against `main` at `f1313ca8` (merge #990), 24 December 2026. Older dated snapshots, queues and merge logs are in [the roadmap history](MASTER-ROADMAP-HISTORY.md) and are not current.
+**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Checked against `main` at `f1313ca8` (merge #990), 24 December 2026; #991, #992 and #994 and the [acceptance check](MASTER-ROADMAP-ACCEPTANCE.md) were added at `514cea54` on 25 December. Older dated snapshots, queues and merge logs are in [the roadmap history](MASTER-ROADMAP-HISTORY.md) and are not current.
 
 ## How many PRs are left
 
@@ -39,21 +39,20 @@ END {for(k in s){t+=s[k]; print s[k] "\t" k}; print t "\tTotal"}
 ' MASTER-ROADMAP-PR-BACKLOG.md COX-DIR-ROADMAP.md | sort -k2
 ```
 
-On 24 December 2026, at the commit above:
+On 25 December 2026, at `514cea54`, with #1006 (ATH-07) counted as merged:
 
 | Where it stands | Count |
 |---|---|
-| Open now (#991, #992) | 2 |
 | Ready to build | 41 |
 | Source audit first | 19 |
 | Owner decision first | 57 |
 | Waiting for another row or a safety gate | 27 |
 | Ideas nobody has agreed to | 10 |
-| **This file** | **156** |
+| **This file** | **154** |
 | COX and DIR, planned ([their roadmap](COX-DIR-ROADMAP.md)) | 12 |
 | COX and DIR, needing the owner's approval | 22 |
 | Mascot Wars, one PR per planned row below | 70 |
-| **All** | **260** |
+| **All** | **258** |
 
 ## Rows that may be the same work
 
@@ -336,7 +335,7 @@ Owner direction: learn from [OpenUltron](https://github.com/codeWithNitish01/Ope
 | P1 I18N-01 — administrator-controlled translation setup | Extend existing family/child onboarding and person-level language preference: authorized school/district admin explicitly enables or disables translation for each family or child and selects the preferred supported language; preserve independent guardian/child preferences and existing locale settings. Default off pending explicit enablement; no mass enablement. Family can request a correction. Document scope, precedence, revocation, audit and handling of siblings and shared guardians. | Synthetic web and Flutter journeys create/edit/read settings, denied role and cross-school/district, sibling isolation, stale setting and disablement, supported-language validation, access to original, keyboard/screen reader and RTL/fallback. Reuse existing onboarding authority, server authorization and RLS; no real family records or external provider. | 1 ready |
 | P2 INF-07 / I18N-01 — isolated EDEN translation benchmark | Evaluate LibreTranslate/Argos as a separately isolated, optional local service. Start with synthetic English–Spanish notices and lesson text; record model/version/hash/license and compare human-reviewed meaning, names/placeholders, numbers, dates, negation, latency and CPU/RAM/disk on approved Dell hardware. Expand language pairs only after qualification. | No public endpoint, no unapproved egress, no source or school data sent out, no request/result text logging or caching, bounded input/queue/concurrency/time, unsupported pairs and unavailable service fail visibly; no silent cloud fallback. Verify offline restart, zero outbound requests, secure service identity, health and resource limits. Separate license/operations approval before service deployment; no new dependency in this roadmap PR. | 1 gated |
 | P2 I18N-01 — governed translation surfaces | After setup and benchmark gates, introduce a role-scoped adapter in EDEN that respects the enabled person and current context; start with approved synthetic school notices, then teacher-owned lesson drafts, family communications, Help and transport/nutrition content in separate reviewed slices. Original always accessible, machine translations labeled; teacher/staff review before publishing consequential text. SafetyOS uses human-reviewed versioned emergency translations only, never a live translation dependency. | Verify same source/version and target-language selection; language preference does not broaden content authorization. Cross-tenant/role denial, revocation, incorrect or missing translation, stale source, placeholders, RTL/accessible web and Flutter views and no retained raw text. Never auto-send, auto-publish, interpret legal/medical/disciplinary decisions or delay an emergency notice. | 1 gated |
-| P2 HD-01 / ENG-06 — EDEN voice-command preview | Adapt OpenUltron's voice interaction and interruptible assistance patterns to EdOS-native, allowlisted staff actions, initially using typed synthetic speech transcripts only. Preview the proposed in-app manual walkthrough (or draft), require explicit Start/confirmation for any consequential action, keep text input and a visible Stop/Escape. Use existing role-scoped tool registry, review and closeout; Castle enforces scope and records redacted evidence. | Deny unknown intent, unauthorized role/school, stale session or guidance version and injection in transcript or tool results; cancellation/timeout, keyboard and screen reader, original text editable, no hidden execution or writes. No OS-level input automation, remote desktop, screenshots, background microphone, biometric voice identity, external fallback or student audio. | 1 gated |
+| P2 HD-01 / ENG-06 — EDEN voice-command preview | Adapt OpenUltron's and [Stardive's](https://github.com/DanielOu1208/stardive#features) voice interaction and interruptible assistance patterns to EdOS-native, allowlisted staff actions, initially using typed synthetic speech transcripts only. [Offline text-command rehearsal](ENG-06-AGENT-EVALUATION.md#eden-text-command-rehearsal-hd-01--eng-06) tests final-command readback, explicit Start, stop/expiry/replay and observed manual Help → Display postcondition; no app adapter or speech capability yet. Preview the proposed in-app manual walkthrough (or draft), require explicit Start/confirmation for any consequential action, keep text input and a visible Stop/Escape. Use existing role-scoped tool registry, review and closeout; Castle enforces scope and records redacted evidence. | Deny unknown intent, unauthorized role/school, stale session or guidance version and injection in transcript or tool results; cancellation/timeout, no partial-command action or timer-as-approval, keyboard and screen reader, original text editable, no hidden execution or writes. No OS-level input automation, remote desktop, screenshots, background microphone, biometric voice identity, external fallback or student audio. | 1 gated |
 | P3 SPEECH-02 / SPEECH-04 — optional staff voice input | Only after existing speech qualification and staff dictation approval gates and the text-preview slice: compare local push-to-talk speech recognition and optional read-aloud on owner-approved synthetic/licensed adult material. Explicit microphone consent per session, visible capture indicator and immediate Stop; text-first alternative and staff review. EDEN local only and bounded to authorized EdOS context. | Prove synthetic recognition quality, latency, memory, narrow permissions, cancel/discard and no replay after restart, no ambient or group/student capture, no raw audio retention or third-party egress, no voice biometrics, no automatic command execution. Do not enable on family/student devices through translation accommodation. | 1 gated |
 
 **Sequence:** administrator setup contract → synthetic private translation benchmark → one reviewed translation surface at a time. The synthetic voice-command preview may proceed independently after HD-01/ENG-06 checks; live microphone is separately gated by SPEECH-02/04. No purchase, app installation, provider registration, actual school data, or deployment is authorized by this roadmap. Reference: [LibreTranslate configuration](https://docs.libretranslate.com/guides/installation/), [OpenUltron security assessment](https://github.com/codeWithNitish01/OpenUltron/blob/main/SECURITY-ASSESSMENT.md) (maintainer-reported, not independent assurance).
@@ -405,7 +404,7 @@ The owner's 23 December 2026 caption-based research report covers Saraev Archive
 | 1.8 | APP-03 | Teacher intervention and reporting views | OPS-14 | integration test | Agent (API), Owner (screens) | No reporting view on `main`. Teacher referrals and plan measures came with OPS-14 (#362, #363) and LRN-08 (#621, #756): check what is still missing first | 1 audit |
 | 1.9 | APP-01 | Learner-facing accommodations view | LRN-07 | integration test | ENG-04 first | A learner sees their extra quiz time and read-aloud setting on Grades and before a quiz; no fuller accommodations view | 1 decision |
 | 1.10 | APP-02 | Multi-child family finance and Flutter activities parity | — | Dart test | Owner | Merged on the phone: trips, programs and replies #964, enrollment #978, tickets. Left: finance across children, and Clubs & Sports on the phone (only learners have that tab) | 2 ready |
-| 1.11 | APP-14 | IT access reviews (API) and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) | Merged: access reviews API #429; Flutter Apps, Classroom devices and Data links #616. In review: deciding schools' app requests on the phone (#991). Left: the access-review decision screens (no client calls the window, standing or decision routes) | 1 open, 1 ready |
+| 1.11 | APP-14 | IT access reviews (API) and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) | Merged: access reviews API #429; Flutter Apps, Classroom devices and Data links #616; deciding schools' app requests on the phone #991. Left: the access-review decision screens (no client calls the window, standing or decision routes) | 1 ready |
 | 1.12 | APP-15 | Substitute shift submission, lead confirmation and handoff PII screening | OPS-02 | integration test | Agent | Merged #443. Production rollout evidence remains | 0 |
 
 ## Wave 2: school and district operations
@@ -563,7 +562,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.2 | ATH-04 | Conferences, leagues, regions, divisions | Agent | Merged: API and database #596, web and Flutter screens #691 | 0 |
 | 7.3 | ATH-05 | Sport-specific rulebooks | Agent | Merged: API and database #598, web and Flutter screens #697 | 0 |
 | 7.4 | ATH-06 | Eligibility and transfer verification completion | ENG-04 first | Slip and rule checks exist (`src/sports-eligibility-routes.js`); transfer verification is not built | 1 decision |
-| 7.5 | ATH-07 | Physical and medical clearance | Agent | [ATH-07 requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md). All five slices merged: #842, #853, #864, #914, #915; the learner's own status #969. Lifting a hold stays on the web | 0 |
+| 7.5 | ATH-07 | Physical and medical clearance | Agent | [ATH-07 requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md). All five slices merged: #842, #853, #864, #914, #915; the learner's own status #969; the notice 30 days before a physical expires #1006. Lifting a hold stays on the web | 0 |
 | 7.6 | ATH-08 | Officials registration and assignment | Agent | Merged: API and database #597, web and Flutter screens #698. Linking an official to a staff account stays API-only | 0 |
 | 7.7 | ATH-09 | Team registration completion | Agent | Merged: API and database #599, web and Flutter screens #706. Naming the head coach stays API-only | 0 |
 | 7.8 | ATH-10 | Schedules and results completion | Agent | Merged: API and database #600, web and Flutter screens #713. Naming a registered opponent and championship games stay API-only | 0 |

@@ -1,6 +1,6 @@
 # ATH-07 physical and medical clearance: requirements (ENG-04)
 
-Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slices 1 to 5 are built (slice 5 without the learner's own phone view).
+Status: **requirements agreed (22 December 2026).** The owner chose every suggested default in the open questions ("Yes, use all 12", covering this brief and ATH-13). Slices 1 to 5, the learner's own status (#969) and the notice 30 days before a physical expires (db/400) are built.
 
 ## 1. Problem
 
@@ -308,6 +308,7 @@ membership ended, reads nothing.
 | Upload checks | ClamAV infected/unavailable, wrong type, empty, too large, storage failure rollback |
 | Lift needs a clinician's note and all steps | Integration negatives |
 | Migrations and grants | `test/migration-grants.test.js`, `test/integration/rls-coverage.test.js`, populated upgrade |
+| The expiry notice: who, when and once | `physical-expiry-notices.test.js`, as the runtime role: 31 and 30 days, a renewed and an expired physical, custody, an ended link, another school and district, two runs at once, a failed write |
 | No sensitive words | Notification body and audit detail scans for seeded condition words |
 | Screens | Browser smoke with axe per role; Flutter tests (`phase7_reliability_test.dart` for any new tab) |
 | Retention and legal hold | Purge removes rows and queues files; legal hold stops it |
@@ -382,10 +383,24 @@ the PR reports what was run locally separately.
    hold (injury, concussion, illness) and Record step with a date. Lifting
    needs the clinician's note file, so the phone points to the web. A
    guardian's Forms tab shows each athlete's status, expiry and, while a hold
-   is open, the plain step list. Writes are never queued offline. Not built:
-   the learner's own status, because the phone has no way to learn its own
-   student ID (`/api/me` carries none and there is no self route); it needs a
-   server change.
+   is open, the plain step list. Writes are never queued offline. The learner's
+   own status followed on web and phone (`GET /api/my/sports-clearance`, #969).
+6. **The expiry notice (built, db/400).** `src/physical-expiry-notices.js` runs in
+   the API every hour (`PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS`, 0 turns it off).
+   When a learner's latest physical at their current school expires within 30
+   days on the school's calendar, one in-app notice, "Alice's sports physical
+   expires on 12 Aug 2027.", goes to:
+   - each linked guardian, never one under a custody restriction;
+   - each active nurse at the school;
+   - each active athletic trainer at the school, if the learner is on a published
+     sports team.
+   It is sent once per recorded physical. A newer physical silences the old one
+   and gets its own notice. Nothing is sent about a physical that has already
+   expired, and one with nobody to tell waits until there is somebody. Email,
+   text and push carry only the usual line with no name.
+   `physical_expiry_notices` keeps the stamps; the runtime role can't read them.
+   The nurse had no Alerts tab, so the bell led nowhere; it is on the web and the
+   phone now, and never on a TV, where a learner's name would be on show.
 
 One slice per PR, branched from `main`.
 

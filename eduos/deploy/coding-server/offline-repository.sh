@@ -29,7 +29,8 @@ case "$1" in
     [[ $(git bundle list-heads "$payload/repository.bundle" refs/heads/main) == "$revision refs/heads/main" ]]
     tmp=$(mktemp -d "$(dirname "$dest")/.restore.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
-    git -C "$tmp" init -q
+    # Keep main unchecked out until the bundle fetch succeeds.
+    git -C "$tmp" init -q -b eduos-restore
     git -C "$tmp" bundle verify "$payload/repository.bundle"
     git -C "$tmp" -c core.hooksPath=/dev/null fetch --no-tags "$payload/repository.bundle" refs/heads/main:refs/heads/main
     git -C "$tmp" -c core.hooksPath=/dev/null checkout -q main

@@ -78,6 +78,8 @@ These prompts do not add a new role or capability. Where an adapter does not yet
 
 ### SP-03: Original mascot storyboard (MSW-09/31/32/34/35)
 
+For multi-shot production, use the [animation production skill](eduos-animation-production/SKILL.md) and its [independent verification companion](eduos-animation-verification/SKILL.md).
+
 > For [teacher-approved age band, original school-approved mascot reference and learning goal], draft a scene list with visual beats, shot framing, original poses, timing, captions and a static/print alternative. Before any render check identity consistency, rights, accessibility and Rule 00 (no death, permanent injury, blood or gore; comedy and full recovery). Keep props fictional, preserve official event scores, and stop before unapproved display or sharing. Describe which frames need human review.
 
 **Evidence:** teacher-approved storyboard and rights manifest, scene validation before playback, low-motion fallback and emergency preemption gates; no student likenesses, voice cloning, automatic interschool sharing, or public playback before applicable gates including MSW-51. Refer to [Mascot Wars roadmap](../eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md).
