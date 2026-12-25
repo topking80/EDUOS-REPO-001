@@ -2,6 +2,7 @@
 // reorders, edits, adds and retires stops, reads the history and its comments,
 // renames with a comment and retires the route with a reason; no rider is named. The superintendent picks the school for a new
 // route. A dismissal crew member reading bus status gets no way in.
+// TRN-ETA: the stop dialog takes a typed latitude and longitude, or clears both; lists say only whether one is set.
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -13,7 +14,7 @@ import 'operations_screens_test.dart' show FakeServer, Handler, launch, now, ope
 void main() {
   const base = '/api/transport/routes';
   List<Map<String, Object?>> stops() => [
-        {'id': 'sp1', 'seq': 1, 'name': 'Oak St', 'time': '07:10', 'is_school': false, 'riders': [
+        {'id': 'sp1', 'seq': 1, 'name': 'Oak St', 'time': '07:10', 'is_school': false, 'lat': 40.71234, 'lng': -74.00561, 'riders': [
           {'studentId': 'st1', 'name': 'Alice A', 'grade': '3', 'status': 'expected', 'at': null}
         ]},
         {'id': 'sp2', 'seq': 2, 'name': 'Elm Ave', 'time': null, 'is_school': false, 'riders': []},
@@ -98,8 +99,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1. Oak St'), findsOneWidget);
     expect(find.text('2. Elm Ave'), findsOneWidget);
-    expect(find.text('No time'), findsOneWidget);
-    expect(find.text('07:45 · School'), findsOneWidget);
+    expect(find.text('No time · No location'), findsOneWidget);
+    expect(find.text('07:45 · School · No location'), findsOneWidget);
+    expect(find.text('07:10 · Location set'), findsOneWidget);
+    expect(find.textContaining('40.71'), findsNothing);
     expect(find.textContaining('Alice A'), findsNothing);
     // The first stop can't move up and the last can't move down.
     expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Move up').first).onPressed, isNull);
@@ -156,6 +159,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.sent('POST', '$base/rt1/retire').single.body), {'comment': 'Replaced by the East route'});
     expect(find.text('This route still has riders. Move them to another route first.'), findsOneWidget);
+  });
+
+  testWidgets('a principal types a stop location, is told what to fix, and clears one', (tester) async {
+    final fake = FakeServer({
+      ...server(stops()),
+      'PATCH $base/rt1/stops/sp1': (_) => {'data': {'id': 'sp1', 'changed': true}},
+      'PATCH $base/rt1/stops/sp2': (_) => {'data': {'id': 'sp2', 'changed': true}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openRoutes(tester);
+    await tester.tap(find.text('Bus 12 · North'));
+    await tester.pumpAndSettle();
+
+    await tapVisible(tester, find.bySemanticsLabel('Edit stop Elm Ave'));
+    expect(find.text('Type the stop\'s latitude and longitude, for example from a map app. Arrival notices for this stop start once it has a location.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Latitude (optional)'), '41.5');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save stop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Type both the latitude and the longitude, or clear both.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Longitude (optional)'), '-200');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save stop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Type a latitude from -90 to 90 and a longitude from -180 to 180.'), findsOneWidget);
+    expect(fake.sent('PATCH', '$base/rt1/stops/sp2'), isEmpty);
+    await tester.enterText(find.widgetWithText(TextField, 'Longitude (optional)'), '-73.25');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save stop'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PATCH', '$base/rt1/stops/sp2').single.body), {'name': 'Elm Ave', 'time': null, 'lat': 41.5, 'lng': -73.25});
+
+    await tapVisible(tester, find.bySemanticsLabel('Edit stop Oak St'));
+    expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Latitude (optional)')).controller!.text, '40.71234');
+    expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Longitude (optional)')).controller!.text, '-74.00561');
+    await tester.tap(find.widgetWithText(TextButton, 'Clear location'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save stop'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PATCH', '$base/rt1/stops/sp1').single.body), {'name': 'Oak St', 'time': '07:10', 'lat': null, 'lng': null});
   });
 
   testWidgets('the superintendent chooses the school for a new route', (tester) async {

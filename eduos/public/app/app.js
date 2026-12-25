@@ -7079,7 +7079,8 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
 
 // TRN-01 (4.1): a principal (a vice principal acts as one) or the superintendent creates a route, renames it,
 // retires it, and adds, edits, reorders and retires its stops, with the route's history (db/265, db/285).
-// Stops carry place names and times only: no rider is named here and no location is asked for.
+// Stops carry place names and times, and a location typed by hand for arrival notices (TRN-ETA); no rider is named here.
+// The list says only whether a stop has a location; the numbers show in the stop's edit form.
 // A change can carry a staff comment, shown in the history; retiring a route needs one (db/352).
 // The API and the database decide every rule; this only asks.
 const ROUTE_EDIT_ERRORS = {
@@ -7093,7 +7094,7 @@ const ROUTE_EDIT_ERRORS = {
   stop_not_found: "That stop isn't on the route any more.",
   route_has_riders: "This route still has riders. Move them to another route first.",
   invalid_route: "Check the route's name and bus, then try again.",
-  invalid_stop: "Check the stop's name and time, then try again.",
+  invalid_stop: "Check the stop's name, time and location, then try again.",
   invalid_stop_order: "The route's stops changed while you were saving. Reload and try again.",
   retire_reason_required: "Say why the route is being retired, in up to 500 characters."
 };
@@ -7179,16 +7180,27 @@ async function routeStopsPanel() {
           const sName = h("input", { id: `trn-sn-${s.id}`, maxlength: 120, required: true, value: s.name });
           const sTime = h("input", { id: `trn-st-${s.id}`, type: "time", value: s.time || "" });
           const stopNote = routeCommentField(`trn-sc-${s.id}`);
+          // TRN-ETA: typed by hand (no map or lookup); the browser checks the ranges before the form submits.
+          const hint = `trn-sloc-${s.id}`;
+          const sLat = h("input", { id: `trn-sla-${s.id}`, type: "number", min: -90, max: 90, step: "any", value: s.lat ?? undefined, "aria-describedby": hint });
+          const sLng = h("input", { id: `trn-slo-${s.id}`, type: "number", min: -180, max: 180, step: "any", value: s.lng ?? undefined, "aria-describedby": hint });
           return h("li", {}, h("form", { class: "stack", "aria-label": `Edit stop ${s.name}`, onsubmit: e => {
             e.preventDefault();
+            const lat = sLat.value === "" ? null : Number(sLat.value), lng = sLng.value === "" ? null : Number(sLng.value);
+            if ((lat === null) !== (lng === null)) { toast("Type both the latitude and the longitude, or clear both."); return; }
+            const location = lat === (s.lat ?? null) && lng === (s.lng ?? null) ? {} : { lat, lng };
             state.trnStopId = null;
-            write(() => api.patch(`/api/transport/routes/${open.id}/stops/${s.id}`, { name: sName.value.trim(), time: sTime.value || null, ...stopNote.body() }), "Stop saved.", "Couldn't save the stop. Try again.");
-          } }, h("label", { for: sName.id }, "Stop name"), sName, h("label", { for: sTime.id }, "Time (optional)"), sTime, ...stopNote.field,
+            write(() => api.patch(`/api/transport/routes/${open.id}/stops/${s.id}`, { name: sName.value.trim(), time: sTime.value || null, ...location, ...stopNote.body() }), "Stop saved.", "Couldn't save the stop. Try again.");
+          } }, h("label", { for: sName.id }, "Stop name"), sName, h("label", { for: sTime.id }, "Time (optional)"), sTime,
+            h("label", { for: sLat.id }, "Latitude (optional)"), sLat, h("label", { for: sLng.id }, "Longitude (optional)"), sLng,
+            h("p", { id: hint, class: "small muted" }, "Type the stop's latitude and longitude, for example from a map app. Arrival notices for this stop start once it has a location."),
+            h("button", { class: "btn small", type: "button", onclick: () => { sLat.value = ""; sLng.value = ""; toast("Location cleared. Save the stop to keep the change."); } }, "Clear location"),
+            ...stopNote.field,
             h("div", { class: "btns wrap" }, h("button", { class: "btn primary", type: "submit" }, "Save stop"),
               h("button", { class: "btn", type: "button", onclick: () => { state.trnStopId = null; refresh(); } }, "Cancel"))));
         }
         return h("li", { class: "row wrap" },
-          h("div", { class: "grow" }, h("b", {}, `${i + 1}. ${s.name}`), h("p", { class: "small muted" }, [s.time || "No time", s.is_school ? "School" : null].filter(Boolean).join(" · "))),
+          h("div", { class: "grow" }, h("b", {}, `${i + 1}. ${s.name}`), h("p", { class: "small muted" }, [s.time || "No time", s.is_school ? "School" : null, s.lat == null ? "No location" : "Location set"].filter(Boolean).join(" · "))),
           h("div", { class: "btns wrap" },
             h("button", { id: `trn-up-${s.id}`, class: "btn small", type: "button", "aria-label": `Move up: ${s.name}`, disabled: i === 0, onclick: () => move(i, -1) }, "Move up"),
             h("button", { id: `trn-down-${s.id}`, class: "btn small", type: "button", "aria-label": `Move down: ${s.name}`, disabled: i === stops.length - 1, onclick: () => move(i, 1) }, "Move down"),
@@ -7247,7 +7259,7 @@ async function routeStopsPanel() {
   }
 
   return h("section", { class: "card stack", "aria-label": "Routes and stops" }, h("h2", {}, "Routes and stops"),
-    h("p", { class: "small muted" }, "Add and rename routes, put their stops in order, and retire what's no longer used. Nothing changes while today's run is under way. Stops show place names and times only."),
+    h("p", { class: "small muted" }, "Add and rename routes, put their stops in order, and retire what's no longer used. Nothing changes while today's run is under way. Stops show place names, times and whether a location is set."),
     routeList, editor, create);
 }
 

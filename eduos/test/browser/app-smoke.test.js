@@ -440,9 +440,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     })) };
     case "/api/transport/routes": return { data: [
       { id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", driver_user_id: null, driver_name: null, status: "active", stops: [
-        { id: "sp1", seq: 1, name: "Oak St", time: "07:10", is_school: false, riders: [{ studentId: "st1", name: "Alice A", grade: "3", status: "expected", at: null }] },
-        { id: "sp2", seq: 2, name: "Elm Ave", time: null, is_school: false, riders: [] },
-        { id: "sp3", seq: 3, name: "Maple School", time: "07:45", is_school: true, riders: [] }] },
+        { id: "sp1", seq: 1, name: "Oak St", time: "07:10", is_school: false, lat: 40.71234, lng: -74.00561, riders: [{ studentId: "st1", name: "Alice A", grade: "3", status: "expected", at: null }] },
+        { id: "sp2", seq: 2, name: "Elm Ave", time: null, is_school: false, lat: null, lng: null, riders: [] },
+        { id: "sp3", seq: 3, name: "Maple School", time: "07:45", is_school: true, lat: null, lng: null, riders: [] }] },
       { id: "rt0", name: "Old South", bus_label: "Bus 3", direction: "pm", school_id: "s1", driver_user_id: null, driver_name: null, status: "retired", stops: [] }] };
     case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
     case "/api/transport/routes/rt1/history": return { data: [
@@ -4894,8 +4894,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (!(await waitFor(`!!document.getElementById("trn-name")`))) failures.push("principal: the route editor didn't open");
         else {
           const t = await page.eval(`${card}.innerText`);
-          for (const w of ["1. Oak St", "2. Elm Ave", "No time", "3. Maple School", "07:45 · School", "Comment (optional)", "Don't name riders or students."]) if (!t.includes(w)) failures.push(`principal route editor: "${w}" is missing`);
+          for (const w of ["1. Oak St", "2. Elm Ave", "No time", "3. Maple School", "07:45 · School", "07:10 · Location set", "No time · No location", "Comment (optional)", "Don't name riders or students."]) if (!t.includes(w)) failures.push(`principal route editor: "${w}" is missing`);
           if (t.includes("Alice A")) failures.push("principal route editor: a rider is named");
+          if (t.includes("40.71") || t.includes("74.00")) failures.push("principal route editor: the stop list shows coordinates");
           if (await page.eval(`!document.getElementById("trn-up-sp1").disabled || !document.getElementById("trn-down-sp3").disabled`)) failures.push("principal route editor: the first stop can move up or the last down");
           await axeScan(page, "principal: route editor", a11y);
 
@@ -4915,8 +4916,14 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           if (!(await waitFor(`!!document.getElementById("trn-sn-sp2")`))) failures.push("principal: the stop editor didn't open");
           else {
             await axeScan(page, "principal: stop editor", a11y);
-            await act(`(() => { document.getElementById("trn-st-sp2").value = "07:20"; document.getElementById("trn-sn-sp2").form.querySelector("button[type=submit]").click(); })()`, 4);
-            expectSent(3, { method: "PATCH", path: "/api/transport/routes/rt1/stops/sp2", name: "Elm Ave", time: "07:20" }, "edit stop");
+            const editorText = await page.eval(`${card}.innerText`);
+            for (const w of ["Latitude (optional)", "Longitude (optional)", "Clear location", "Arrival notices for this stop start once it has a location."]) if (!editorText.includes(w)) failures.push(`principal stop editor: "${w}" is missing`);
+            // TRN-ETA: a latitude without a longitude isn't sent.
+            await page.eval(`(() => { document.getElementById("trn-sla-sp2").value = "41.5"; document.getElementById("trn-sn-sp2").form.querySelector("button[type=submit]").click(); })()`);
+            await new Promise(r => setTimeout(r, 300));
+            if (routeEditSent.length !== 3) failures.push(`principal stop editor: a one-sided location was sent: ${JSON.stringify(routeEditSent[3])}`);
+            await act(`(() => { document.getElementById("trn-st-sp2").value = "07:20"; document.getElementById("trn-slo-sp2").value = "-73.25"; document.getElementById("trn-sn-sp2").form.querySelector("button[type=submit]").click(); })()`, 4);
+            expectSent(3, { method: "PATCH", path: "/api/transport/routes/rt1/stops/sp2", name: "Elm Ave", time: "07:20", lat: 41.5, lng: -73.25 }, "edit stop");
           }
 
           await page.eval(`document.querySelector('button[aria-label="Retire stop Elm Ave"]').click()`);
