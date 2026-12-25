@@ -5,6 +5,7 @@
 // district and direct SQL as the runtime role (db/265) can do no more than the API.
 // db/352: an optional staff comment goes with each change into the history, and
 // retiring a route needs one (the reason).
+// TRN-ETA: a manager types a stop's latitude and longitude, or clears both; only the stop editors read them back.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -47,7 +48,7 @@ describe("TRN-01 route editing and retirement", { skip, concurrency: false }, ()
     await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'driver',true)", [DRIVER, ID.d1, ID.s1]);
     appDb = new pg.Client(db.appUrl); await appDb.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["supt1", "supt2", "p1", "p2", "vp1", "t1", "pa"]) sessions[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of ["supt1", "supt2", "p1", "p2", "vp1", "t1", "pa", "pu"]) sessions[name] = await login(server.base, idp, name, { email_verified: true });
   });
   after(async () => { await server?.stop(); await appDb?.end(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
@@ -91,7 +92,7 @@ describe("TRN-01 route editing and retirement", { skip, concurrency: false }, ()
     const [elm, oak] = r.stops;
     const url = (route, stop) => `/api/transport/routes/${route}/stops/${stop}`;
     const a = await as("p1")("PATCH", url(r.id, elm.id), { name: "Elm & 3rd", time: "07:25" });
-    assert.deepEqual([a.status, a.body.data], [200, { id: elm.id, name: "Elm & 3rd", time: "07:25", changed: true }]);
+    assert.deepEqual([a.status, a.body.data], [200, { id: elm.id, name: "Elm & 3rd", time: "07:25", lat: null, lng: null, changed: true }]);
     assert.equal((await as("p1")("PATCH", url(r.id, elm.id), { time: "07:25" })).body.data.changed, false);
     assert.equal((await as("p1")("PATCH", url(r.id, oak.id), { time: "07:40" })).status, 200, "a stop with no time gets one");
     const cleared = await as("p1")("PATCH", url(r.id, elm.id), { time: null });
@@ -248,5 +249,71 @@ describe("TRN-01 route editing and retirement", { skip, concurrency: false }, ()
       assert.equal(who, USERS.p1[0]);
     } finally { await appDb.query("ROLLBACK"); }
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM transport_route_changes WHERE route_id=$1", [r.id])).rows[0].n, 0, "every direct write above was rolled back, history with it");
+  });
+  it("TRN-ETA: a manager sets, changes and clears a stop's location; no one else writes or reads it", async () => {
+    const r = await newRoute();
+    const [elm] = r.stops;
+    const url = `/api/transport/routes/${r.id}/stops/${elm.id}`;
+    const stored = async () => (await admin.query("SELECT lat,lng FROM transport_stops WHERE id=$1", [elm.id])).rows[0];
+    const set = await as("p1")("PATCH", url, { lat: 40.1234567, lng: -74.1234549 });
+    assert.deepEqual([set.status, set.body.data], [200, { id: elm.id, name: "Elm Stop", time: "07:10", lat: 40.12346, lng: -74.12345, changed: true }], "rounded to 5 decimals");
+    assert.deepEqual(await stored(), { lat: 40.12346, lng: -74.12345 });
+    const moved = await as("supt1")("PATCH", url, { lat: 41.5, lng: -73.25, comment: "Across the road" });
+    assert.deepEqual([moved.status, moved.body.data.lat, moved.body.data.lng], [200, 41.5, -73.25]);
+    assert.equal((await as("p1")("PATCH", url, { lat: 41.5, lng: -73.25 })).body.data.changed, false, "the same location again changes nothing");
+    const cleared = await as("p1")("PATCH", url, { lat: null, lng: null });
+    assert.deepEqual([cleared.status, cleared.body.data.lat, cleared.body.data.lng], [200, null, null]);
+    assert.deepEqual(await stored(), { lat: null, lng: null });
+    const named = await as("p1")("PATCH", url, { name: "Elm Stop", time: "07:10", lat: 41.5, lng: -73.25 });
+    assert.deepEqual([named.status, named.body.data.changed], [200, true], "a location alongside an unchanged name and time");
+
+    for (const body of [{ lat: 41 }, { lng: -73 }, { lat: 41, lng: null }, { lat: null, lng: -73 }, { lat: 90.1, lng: 0 }, { lat: -90.1, lng: 0 }, { lat: 0, lng: 180.1 }, { lat: 0, lng: -180.1 },
+      { lat: "41.5", lng: "-73.25" }, { lat: true, lng: 1 }, { lat: [1], lng: 1 }, { location: "41.5,-73.25" }]) {
+      const x = await as("p1")("PATCH", url, body);
+      assert.deepEqual([x.status, x.body.error], [400, "invalid_stop"], JSON.stringify(body));
+    }
+    const driver = await login(server.base, idp, "trn01-d", { email: "trn01-d@test.invalid", email_verified: true });
+    const asDriver = client(server.base, driver);
+    for (const [who, call] of [["t1", as("t1")], ["pa", as("pa")], ["driver", asDriver]])
+      assert.equal((await call("PATCH", url, { lat: 1, lng: 1 })).status, 403, who);
+    for (const who of ["p2", "supt2"]) assert.equal((await as(who)("PATCH", url, { lat: 1, lng: 1 })).status, 404, who);
+    assert.deepEqual(await stored(), { lat: 41.5, lng: -73.25 }, "the refused writes changed nothing");
+
+    const audited = (await admin.query("SELECT detail FROM audit_events WHERE resource_type='transport_stop' AND action='edit' AND resource_id=$1 ORDER BY occurred_at", [elm.id])).rows.map(x => x.detail);
+    assert.deepEqual(audited, ["fields=location", "fields=location;comment=1", "fields=location", "fields=location"], "the audit names the field");
+    assert.ok(!audited.some(d => /\d+\.\d/.test(d)), "and never the coordinates");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM transport_route_changes WHERE route_id=$1 AND (changes::text LIKE '%41.5%' OR changes::text LIKE '%73.25%')", [r.id])).rows[0].n, 0, "nor does the route history");
+
+    // Who reads stops: only the managers' route list carries the coordinates.
+    assert.equal((await as("p1")("POST", `/api/transport/routes/${r.id}/riders`, { studentId: ID.alice, stopId: elm.id })).status, 201);
+    try {
+      const managed = (await as("p1")("GET", "/api/transport/routes")).body.data.find(x => x.id === r.id).stops.find(s => s.id === elm.id);
+      assert.deepEqual([managed.lat, managed.lng], [41.5, -73.25]);
+      const reads = { pa: as("pa"), pu: as("pu"), t1: as("t1"), vp1: as("vp1"), driver: asDriver };
+      for (const [who, call] of Object.entries(reads)) {
+        const today = await call("GET", "/api/transport/today");
+        assert.equal(today.status, 200, who);
+        const text = JSON.stringify(today.body);
+        assert.ok(!/"(lat|lng)"/.test(text) && !text.includes("41.5") && !text.includes("73.25"), `${who} reads no stop location: ${text.slice(0, 200)}`);
+      }
+      assert.ok(JSON.stringify((await asDriver("GET", "/api/transport/today")).body).includes("Elm Stop"), "the driver does read the route's stops");
+      assert.ok(JSON.stringify((await as("pa")("GET", "/api/transport/today")).body).includes("Elm Stop"), "the parent does read the child's stop");
+      for (const who of ["pa", "pu", "t1"]) assert.equal((await as(who)("GET", "/api/transport/routes")).status, 403, who);
+      assert.equal((await asDriver("GET", "/api/transport/routes")).status, 403, "driver");
+
+      // Direct SQL as the runtime role: only a manager in scope writes a location, and not while today's run is in progress.
+      const write = (role, user, school) => asRole(role, user, school, "UPDATE transport_stops SET lat=1,lng=1 WHERE id=$1", [elm.id]);
+      for (const [role, user, school] of [["teacher", USERS.t1[0], ID.s1], ["driver", DRIVER, ID.s1], ["parent", USERS.pa[0], ID.s1], ["pupil", USERS.pu[0], ID.s1], ["principal", USERS.p2[0], ID.s2]])
+        assert.equal((await write(role, user, school)).rowCount, 0, role);
+      assert.equal((await write("principal", USERS.p1[0], ID.s1)).rowCount, 1, "the principal (rolled back)");
+      const runId = (await startRun(r.id)).rows[0].id;
+      const busy = await as("p1")("PATCH", url, { lat: 1, lng: 1 });
+      assert.deepEqual([busy.status, busy.body.error], [409, "run_in_progress"]);
+      await assert.rejects(write("principal", USERS.p1[0], ID.s1), refused("42501"), "direct SQL while the run is in progress");
+      await admin.query("UPDATE transport_runs SET status='completed', completed_at=now() WHERE id=$1", [runId]);
+      assert.deepEqual(await stored(), { lat: 41.5, lng: -73.25 });
+    } finally {
+      await as("p1")("DELETE", `/api/transport/routes/${r.id}/riders/${ID.alice}`);
+    }
   });
 });

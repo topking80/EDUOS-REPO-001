@@ -41,7 +41,7 @@
 - Expose no UI and no notifications in this slice.
 
 ## Slice 2: screens
-Slice 2 adds screens for this API with no server change: the web Transport tab's "Routes and stops" card and Flutter `route_stops_screen.dart` let principals (vice principals act as principals) and the superintendent create, rename and retire routes, add, edit, reorder (Move up / Move down buttons) and retire stops, and read a route's history; other roles see no edit controls, stops show place names and times only, no rider is named and no location is collected. Slice 2 shipped with no reason on retirement; slice 3 adds one.
+Slice 2 adds screens for this API with no server change: the web Transport tab's "Routes and stops" card and Flutter `route_stops_screen.dart` let principals (vice principals act as principals) and the superintendent create, rename and retire routes, add, edit, reorder (Move up / Move down buttons) and retire stops, and read a route's history; other roles see no edit controls, stops show place names and times only, no rider is named and no location is collected. Slice 2 shipped with no reason on retirement; slice 3 adds one. TRN-ETA later adds a stop location typed by hand (latitude and longitude, or both cleared) to the stop edit form, for arrival notices; the lists say only "Location set" or "No location".
 
 ## Slice 3: comments on changes
 - **Problem:** Retiring a route took no reason, and the history said what changed but not why.

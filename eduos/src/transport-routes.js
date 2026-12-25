@@ -89,10 +89,11 @@ const LATEST = `SELECT DISTINCT ON (c.student_id) c.student_id, c.event, c.recor
 // Hydrate a whole authorized route set with a fixed number of queries.
 // The route list is selected inside the caller's tenant transaction; all child
 // queries are constrained to those route/run IDs and remain under the same RLS.
-export async function routeDetails(client, routes, { withRiders }) {
+// withLocation adds each stop's typed lat/lng: only for the stop editors (transport manage), never a driver's or family's read.
+export async function routeDetails(client, routes, { withRiders, withLocation = false }) {
   if (!routes.length) return [];
   const routeIds = routes.map(r => r.id);
-  const stops = await rows(client, `SELECT id,route_id,seq,name,to_char(scheduled_time,'HH24:MI') AS time,is_school
+  const stops = await rows(client, `SELECT id,route_id,seq,name,to_char(scheduled_time,'HH24:MI') AS time,is_school${withLocation ? ",lat,lng" : ""}
     FROM transport_stops WHERE route_id=ANY($1::uuid[]) AND active ORDER BY route_id,seq`, [routeIds]);
   const runs = await rows(client, `SELECT x.id,x.route_id,x.status,x.started_at,x.completed_at
     FROM transport_runs x JOIN transport_routes r ON r.id=x.route_id
@@ -562,7 +563,7 @@ export function registerTransportRoutes(app) {
         const list = await rows(client, `SELECT r.id,r.name,r.bus_label,r.direction,r.school_id,r.driver_user_id,u.display_name AS driver_name,r.status
             FROM transport_routes r LEFT JOIN users u ON u.id=r.driver_user_id
            WHERE ($1='superintendent' OR r.school_id=$2) ORDER BY r.name`, [req.actor.role, req.actor.schoolId]);
-        const out = await routeDetails(client, list, { withRiders: true });
+        const out = await routeDetails(client, list, { withRiders: true, withLocation: true });
         await audit(client, req, "read", "transport_routes", null, `routes=${out.length}`);
         return out;
       });
@@ -675,20 +676,28 @@ export function registerTransportRoutes(app) {
   });
 
   app.patch("/api/transport/routes/:routeId/stops/:stopId", requireSession, requireCsrf, requirePermission("transport", "manage"), async (req, res, next) => {
-    const { name, time, comment } = req.body || {};
-    if (!validId(req.params.routeId) || !validId(req.params.stopId) || !onlyKeys(req.body, ["name", "time", "comment"]) || (name === undefined && time === undefined) ||
-        (name !== undefined && !cleanText(name, 120)) || (time !== undefined && time !== null && !TIME.test(time)) || !validComment(comment)) return res.status(400).json({ error: "invalid_stop" });
+    const { name, time, lat, lng, comment } = req.body || {};
+    // TRN-ETA: a typed location is both lat and lng, or both null to clear it.
+    const located = lat !== undefined || lng !== undefined;
+    const coord = (v, max) => v === null || (typeof v === "number" && Number.isFinite(v) && v >= -max && v <= max);
+    if (!validId(req.params.routeId) || !validId(req.params.stopId) || !onlyKeys(req.body, ["name", "time", "lat", "lng", "comment"]) || (name === undefined && time === undefined && !located) ||
+        (name !== undefined && !cleanText(name, 120)) || (time !== undefined && time !== null && !TIME.test(time)) || !validComment(comment) ||
+        (located && (!coord(lat, 90) || !coord(lng, 180) || (lat === null) !== (lng === null)))) return res.status(400).json({ error: "invalid_stop" });
+    const round = v => (v === null ? null : Math.round(v * 1e5) / 1e5); // 5 decimals, about 1 m
     try {
       const out = await withTenantTransaction(req.actor, async client => {
         const route = await editableRoute(client, req, false);
-        const stop = await one(client, "SELECT id,name,scheduled_time::text AS t FROM transport_stops WHERE id=$1 AND route_id=$2 AND active FOR UPDATE", [req.params.stopId, route.id]);
+        const stop = await one(client, "SELECT id,name,scheduled_time::text AS t,lat,lng FROM transport_stops WHERE id=$1 AND route_id=$2 AND active FOR UPDATE", [req.params.stopId, route.id]);
         if (!stop) throw new HttpError(404, "stop_not_found");
         const cur = stop.t ? stop.t.slice(0, 5) : null;
-        const want = { name: name === undefined ? stop.name : name.trim(), time: time === undefined ? cur : time };
-        if (want.name === stop.name && want.time === cur) return { id: stop.id, ...want, changed: false };
+        const want = { name: name === undefined ? stop.name : name.trim(), time: time === undefined ? cur : time,
+          lat: located ? round(lat) : stop.lat, lng: located ? round(lng) : stop.lng };
+        const moved = want.lat !== stop.lat || want.lng !== stop.lng;
+        if (want.name === stop.name && want.time === cur && !moved) return { id: stop.id, ...want, changed: false };
         await setComment(client, comment);
-        await client.query("UPDATE transport_stops SET name=$2,scheduled_time=$3 WHERE id=$1", [stop.id, want.name, want.time]);
-        await audit(client, req, "edit", "transport_stop", stop.id, `fields=${[want.name !== stop.name && "name", want.time !== cur && "time"].filter(Boolean).join(",")}${commentAudit(comment)}`);
+        await client.query("UPDATE transport_stops SET name=$2,scheduled_time=$3,lat=$4,lng=$5 WHERE id=$1", [stop.id, want.name, want.time, want.lat, want.lng]);
+        // The audit names the fields, never the coordinates.
+        await audit(client, req, "edit", "transport_stop", stop.id, `fields=${[want.name !== stop.name && "name", want.time !== cur && "time", moved && "location"].filter(Boolean).join(",")}${commentAudit(comment)}`);
         return { id: stop.id, ...want, changed: true };
       });
       res.json({ data: out });
