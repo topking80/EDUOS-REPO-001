@@ -43,5 +43,5 @@ test('37.3 outbox leases exceed bounded network operations to reduce premature r
   assert.equal(JOB_LEASE_SECONDS, 120);
   assert.ok(JOB_DEADLINE_MS >= 15000 + WEBHOOK_TIMEOUT_MS && JOB_DEADLINE_MS < JOB_LEASE_SECONDS * 1000);
   const worker = await readFile(new URL('../src/webhook-outbox.js', import.meta.url), 'utf8');
-  assert.match(worker, /WHERE id=\$1 AND lease_token=\$2 AND status='processing' AND lease_until>now\(\)/);
+  assert.match(worker, /WHERE o\.id=\$1 AND o\.lease_token=\$2 AND o\.status='processing' AND o\.lease_until>now\(\)/);
 });
