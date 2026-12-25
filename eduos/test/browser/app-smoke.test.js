@@ -2055,7 +2055,8 @@ test("LRN-04 curriculum units open from Courses for staff, not pupils", { skip: 
   const expected = {
     teacher: [listPath, settingsPath, unitsPath],
     principal: [listPath, settingsPath, unitsPath],
-    superintendent: [listPath, listPath + "/k1", listPath, settingsPath, unitsPath],
+    // The district Curriculum tab loads both the CTE course-title map and the district course list.
+    superintendent: [listPath, listPath, listPath + "/k1", listPath, settingsPath, unitsPath],
     pupil: [listPath]
   };
   assert.deepEqual(state.lrn04.requests, Object.entries(expected).flatMap(([role, paths]) => paths.map(path => ({ role, method: "GET", path }))),
