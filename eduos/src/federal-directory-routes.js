@@ -45,6 +45,8 @@ export function registerFederalDirectoryRoutes(app) {
     if (!ring.configured) throw new HttpError(503, "policy_key_not_configured");
     const v = verifyWithRing(verifyDirectory, req.body, ring);
     if (!v.ok) throw new HttpError(400, v.reason);
+    // Hold the same district lock as the loader through the chronology check and audit.
+    await c.query("SELECT pg_advisory_xact_lock(hashtextextended('eduos:federal-directory:' || eduos_ctx_district()::text, 0))");
     const b = v.body, cur = await held(c);
     if (cur && cur.release_id === b.release.id) return { status: 200, data: { ...releaseOut(cur), existing: true } };
     if (cur && (b.release.reporting_year < cur.reporting_year || (b.release.reporting_year === cur.reporting_year && Date.parse(b.issued_at) <= new Date(cur.issued_at).getTime())))
@@ -61,6 +63,8 @@ export function registerFederalDirectoryRoutes(app) {
     const state = String(req.query.state || "").toUpperCase(), q = req.query.q == null ? "" : req.query.q, offset = req.query.offset == null ? 0 : Number(req.query.offset);
     if (!STATES.has(state) || typeof q !== "string" || q.length > 120 || q.includes("\0") || !Number.isInteger(offset) || offset < 0 || offset > MAX_OFFSET || offset % PAGE)
       throw new HttpError(400, "invalid_query");
+    // Neither the release metadata nor its rows may change between these two reads.
+    await c.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('eduos:federal-directory:' || eduos_ctx_district()::text, 0))");
     const r = await held(c);
     if (!r) return { release: null, records: [], nextOffset: null };
     const list = await rows(c, `SELECT nces_lea_id,name,city,website FROM federal_directory_districts WHERE release_row=$1 AND jurisdiction=$2
