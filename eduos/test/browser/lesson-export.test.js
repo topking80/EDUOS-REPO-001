@@ -7,7 +7,7 @@ import http from "node:http";
 import { CHROME, startChrome, Page, sleep } from "./cdp.js";
 
 const studio = "/api/learning/lesson-studio";
-const assets = ["lesson-studio.css", "lesson-studio.js", "lesson-export.js", "lesson-activities.js",
+const assets = ["lesson-studio.css", "lesson-studio.js", "lesson-book-discovery.js", "lesson-export.js", "lesson-activities.js",
   "lesson-practice.js", "lesson-storyboard.js", "lesson-media.js",
   "lesson-media/harmonics-data.js", "lesson-media/quarters.js"];
 const files = new Map(assets.map(name => ["/app/" + name, new URL("../../public/app/" + name, import.meta.url)]));
@@ -53,6 +53,66 @@ test("editable exports and curriculum handoff use the reviewed lesson and keep t
     assert.ok(await page.eval("document.querySelector('#exportTeacherEditable').getBoundingClientRect().height >= 44"));
   }
   assert.equal(await page.eval("document.querySelector('#handoff') === null"), true);
+  // Exercise the real teacher entrypoint without opening any external service.
+  const book = await page.eval(`(async () => {
+    const q=s=>document.querySelector(s);
+    q('#bookDiscovery').open=true;
+    q('#bookQuery').value='Moby-Dick';
+    q('#bookSearchForm').requestSubmit();
+    const links=[...q('#bookLinks').querySelectorAll('a')].map(a=>({href:a.href,rel:a.rel,target:a.target}));
+    q('#bookProvider').value='openlibrary'; q('#bookTitle').value='Example book';
+    q('#bookUrl').value='https://openlibrary.org/books/OL123M/Example?tracking=ignored';
+    q('#bookAttachForm').dispatchEvent(new Event('submit',{cancelable:true}));
+    const rejected=q('#bookAttachStatus').textContent;
+    q('#bookReview').checked=true;
+    q('#bookTitle').dispatchEvent(new Event('input',{bubbles:true}));
+    const invalidated=!q('#bookReview').checked;
+    q('#bookReview').checked=true; q('#bookAttachForm').requestSubmit();
+    const attached=q('#attached').textContent, cite=q('#attached a').href;
+    let collectionBlob;
+    const originalUrl=URL.createObjectURL, originalClick=HTMLAnchorElement.prototype.click;
+    URL.createObjectURL=b=>{collectionBlob=b;return "blob:"+location.origin+"/book-test";};
+    HTMLAnchorElement.prototype.click=function(){};
+    q('#exportSources').click();
+    const collection=await collectionBlob.text();
+    URL.createObjectURL=originalUrl; HTMLAnchorElement.prototype.click=originalClick;
+    q('#bookProvider').value='openlibrary';q('#bookTitle').value='Example book';
+    q('#bookUrl').value='https://openlibrary.org/books/OL123M';q('#bookReview').checked=true;
+    q('#bookAttachForm').requestSubmit();
+    const duplicate=q('#bookAttachStatus').textContent;
+    q('#attached button').click();
+    q('#bookDiscovery').open=false;
+    return {links,rejected,invalidated,attached,cite,duplicate,collection,remaining:q('#attached').textContent,
+      localOnly:performance.getEntriesByType('resource').every(entry=>new URL(entry.name).origin===location.origin)};
+  })()`);
+  assert.equal(book.links.length,8);
+  assert.ok(book.links.every(a=>a.target==="_blank" && a.rel.includes("noreferrer") && a.rel.includes("noopener")));
+  assert.ok(book.links.some(a=>a.href==="https://openlibrary.org/search?q=Moby-Dick"));
+  assert.match(book.rejected,/review access and rights/);
+  assert.equal(book.invalidated,true);assert.match(book.attached,/Link only/);
+  assert.equal(book.cite,"https://openlibrary.org/books/OL123M");
+  assert.match(book.duplicate,/already attached/);assert.match(book.remaining,/No sources attached/);
+  assert.match(book.collection,/https:\/\/openlibrary\.org\/books\/OL123M/);
+  assert.match(book.collection,/Link only/);
+  assert.doesNotMatch(book.collection,/tracking=ignored|Moby-Dick/);
+  assert.equal(book.localOnly,true);
+  assert.equal(posts.length,0);
+  await page.eval("document.querySelector('#bookDiscovery').open=true");
+  for (const width of [390,1280]) {
+    await page.send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:width===390});
+    for(const features of [[],[{name:"prefers-color-scheme",value:"dark"}],
+      [{name:"forced-colors",value:"active"},{name:"prefers-reduced-motion",value:"reduce"}]]) {
+      await page.send("Emulation.setEmulatedMedia",{features});
+      assert.equal(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"),true);
+      assert.ok(await page.eval("document.querySelector('#bookReview').getBoundingClientRect().height >= 44"));
+    }
+  }
+  if (process.env.EDUOS_AXE_PATH) {
+    await page.send("Runtime.evaluate",{expression:fs.readFileSync(process.env.EDUOS_AXE_PATH,"utf8")});
+    assert.deepEqual(await page.eval("axe.run(document.querySelector('#bookDiscovery')).then(r=>r.violations.map(v=>v.id))"),[]);
+  }
+  await page.send("Emulation.setEmulatedMedia",{features:[]});
+  await page.eval("document.querySelector('#bookDiscovery').open=false");
   const result = await page.eval(`(async () => {
     const q = s => document.querySelector(s);
     let blob, filename, count = 0;
@@ -179,7 +239,9 @@ test("editable exports and curriculum handoff use the reviewed lesson and keep t
   assert.equal(posts[2].body.revision, "43");
   assert.match(await page.eval("document.querySelector('#draftStatus').textContent"), /did not overwrite/);
   assert.equal(await page.eval("document.querySelector('#reviewCheck').disabled && document.querySelector('#saveDraft').disabled"), true);
-  await page.eval("document.querySelector('#back').click(); window.confirm=()=>true; document.querySelector('#fresh').click(); document.querySelector('#editor [name=title]').value='Fresh'; document.querySelector('[name=student]').value='Fresh directions'; document.querySelector('#showPreview').click()");
+  await page.eval("document.querySelector('#back').click(); window.confirm=()=>true; document.querySelector('#bookDiscovery').open=true; document.querySelector('#bookQuery').value='Old search'; document.querySelector('#bookSearchForm').requestSubmit(); document.querySelector('#bookTitle').value='Old candidate'; document.querySelector('#bookReview').checked=true; document.querySelector('#fresh').click()");
+  assert.equal(await page.eval("!document.querySelector('#bookDiscovery').open && !document.querySelector('#bookQuery').value && !document.querySelector('#bookTitle').value && !document.querySelector('#bookReview').checked && !document.querySelector('#bookLinks').children.length && !document.querySelector('#bookSearchStatus').textContent && !document.querySelector('#bookAttachStatus').textContent"),true);
+  await page.eval("document.querySelector('#editor [name=title]').value='Fresh'; document.querySelector('[name=student]').value='Fresh directions'; document.querySelector('#showPreview').click()");
   for (let i = 0; i < 100 && !await page.eval("document.querySelector('#draftCourse')?.options.length > 1"); i++) await sleep(30);
   assert.equal(await page.eval("document.querySelector('#saveDraft')?.textContent"), "Save draft");
   assert.equal(await page.eval("document.querySelector('#draftCourse').disabled"), false);

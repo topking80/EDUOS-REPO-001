@@ -39,6 +39,28 @@
               <li><a href="/app/creative-practice-lab.html?lab=effects" target="_blank" rel="noopener noreferrer">Pixel effects lab</a><p class="fine">Draw original frames and download a local sprite sheet with placement metadata.</p></li>
             </ul>
           </section>
+          <details class="sep" id="bookDiscovery">
+            <summary>Find books and textbooks</summary>
+            <p class="fine">Catalog links only. Enter a public title, subject keyword or ISBN, never student or staff information. EduOS does not send your draft, create accounts, download books, or check a license for you. A search link sends only the bibliographic query when you open it in a new tab.</p>
+            <form id="bookSearchForm" class="grid" method="post" autocomplete="off">
+              <label>Search by<select id="bookSearchKind"><option value="keyword">Title or subject keyword</option><option value="isbn">ISBN</option></select></label>
+              <label>Book title, subject or ISBN<input id="bookQuery" required maxlength="100" /></label>
+              <div><button>Prepare catalog links</button></div>
+            </form>
+            <p id="bookSearchStatus" class="fine" role="status"></p>
+            <ul class="cards" id="bookLinks"></ul>
+            <h3>Attach a reviewed edition or item</h3>
+            <p class="fine" id="bookRightsHelp">Check the exact edition, access conditions and rights on its original site. Free reading, a catalog entry or a lending option does not promise copying or redistribution. OpenStax licenses differ by edition; many require attribution, noncommercial use and share-alike. For Gutenberg check location and individual rights; Library of Congress items have their own Rights and Access statements. Only attach a link, not the book or an account address.</p>
+            <form id="bookAttachForm" class="grid" method="post" autocomplete="off">
+              <label>Catalog<select id="bookProvider" required><option value="">Choose a catalog</option><option value="gutenberg">Project Gutenberg</option><option value="openlibrary">Open Library</option><option value="openstax">OpenStax</option><option value="loc">Library of Congress</option></select></label>
+              <label>Public book title<input id="bookTitle" required maxlength="160" /></label>
+              <label class="span">Exact original edition or item link<input id="bookUrl" type="url" required maxlength="600" placeholder="https://…"/></label>
+              <label class="span">Edition or passage note (optional)<input id="bookNote" maxlength="180" placeholder="Edition, year, pages or chapter"/></label>
+              <label class="span book-review-choice"><input id="bookReview" type="checkbox" required /> I checked the exact record, its access, reuse terms and suitability for my class. This is a link only; copying is not approved here.</label>
+              <div><button>Add reviewed book link</button></div>
+            </form>
+            <p class="fine" id="bookAttachStatus" role="status"></p>
+          </details>
           <div class="grid">
             <label
               >Search<input id="search" type="search" placeholder="Title, collection, or topic" /></label

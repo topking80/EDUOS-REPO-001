@@ -421,3 +421,7 @@ summary {
 }
 
 .lab-add-ons a { display: inline-flex; align-items: center; min-height: 44px; }
+
+.book-review-choice { display:flex; align-items:flex-start; gap:10px; }
+.book-review-choice input { flex:none; width:44px; height:44px; margin:0; }
+#bookDiscovery a { display:inline-flex; align-items:center; min-height:44px; overflow-wrap:anywhere; }
