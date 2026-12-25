@@ -39,7 +39,7 @@ END {for(k in s){t+=s[k]; print s[k] "\t" k}; print t "\tTotal"}
 ' MASTER-ROADMAP-PR-BACKLOG.md COX-DIR-ROADMAP.md | sort -k2
 ```
 
-On 25 December 2026, at `514cea54` and with the ATH-07 expiry notice (db/400):
+On 25 December 2026, at `514cea54`, with #1006 (ATH-07) counted as merged:
 
 | Where it stands | Count |
 |---|---|
@@ -562,7 +562,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.2 | ATH-04 | Conferences, leagues, regions, divisions | Agent | Merged: API and database #596, web and Flutter screens #691 | 0 |
 | 7.3 | ATH-05 | Sport-specific rulebooks | Agent | Merged: API and database #598, web and Flutter screens #697 | 0 |
 | 7.4 | ATH-06 | Eligibility and transfer verification completion | ENG-04 first | Slip and rule checks exist (`src/sports-eligibility-routes.js`); transfer verification is not built | 1 decision |
-| 7.5 | ATH-07 | Physical and medical clearance | Agent | [ATH-07 requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md). All five slices merged: #842, #853, #864, #914, #915; the learner's own status #969. Lifting a hold stays on the web. The notice to the guardian and the nurse or trainer 30 days before a physical expires is built (db/400, `physical-expiry-notices.test.js`) | 0 |
+| 7.5 | ATH-07 | Physical and medical clearance | Agent | [ATH-07 requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md). All five slices merged: #842, #853, #864, #914, #915; the learner's own status #969; the notice 30 days before a physical expires #1006. Lifting a hold stays on the web | 0 |
 | 7.6 | ATH-08 | Officials registration and assignment | Agent | Merged: API and database #597, web and Flutter screens #698. Linking an official to a staff account stays API-only | 0 |
 | 7.7 | ATH-09 | Team registration completion | Agent | Merged: API and database #599, web and Flutter screens #706. Naming the head coach stays API-only | 0 |
 | 7.8 | ATH-10 | Schedules and results completion | Agent | Merged: API and database #600, web and Flutter screens #713. Naming a registered opponent and championship games stay API-only | 0 |
