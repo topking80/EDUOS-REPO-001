@@ -587,6 +587,8 @@ For local work, `eduos/dev/` has `seed-demo.js` (demo data), `dev-idp.js` (a fak
 smoke scripts and `ui-screens.mjs` (screenshots of each screen). `make up` starts the stack with Docker
 Compose.
 
+The optional `eduos/dev/ui-sdk-lab/` (UI-03) installs pinned UI SDK dependencies separately and checks a synthetic subject picker in a local headless browser; it does not alter the web app or its CI.
+
 ## Docs, roadmap and rules
 
 The rules for changing the code sit at the top of the repo, and the plan for what comes next sits in
