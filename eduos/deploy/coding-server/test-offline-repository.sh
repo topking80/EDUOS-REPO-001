@@ -10,9 +10,15 @@ echo initial > "$tmp/source/file"
 git -C "$tmp/source" add file
 git -C "$tmp/source" commit -qm initial
 bash "$script" pack "$tmp/source" "$tmp/payload"
-bash "$script" restore "$tmp/payload" "$tmp/restored"
-[[ $(git -C "$tmp/restored" rev-parse HEAD) == "$(git -C "$tmp/source" rev-parse HEAD)" ]]
-[[ -z $(git -C "$tmp/restored" remote) ]]
+for default_branch in main master; do
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=init.defaultBranch GIT_CONFIG_VALUE_0="$default_branch" \
+    bash "$script" restore "$tmp/payload" "$tmp/restored-$default_branch"
+  [[ $(git -C "$tmp/restored-$default_branch" rev-parse HEAD) == "$(git -C "$tmp/source" rev-parse HEAD)" ]]
+  [[ $(git -C "$tmp/restored-$default_branch" branch --show-current) == main ]]
+  cmp "$tmp/source/file" "$tmp/restored-$default_branch/file"
+  [[ -z $(git -C "$tmp/restored-$default_branch" remote) ]]
+done
+mv "$tmp/restored-main" "$tmp/restored"
 git -C "$tmp/restored" switch -qc offline/task
 git -C "$tmp/restored" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm offline
 if bash "$script" restore "$tmp/payload" "$tmp/restored"; then exit 1; fi
