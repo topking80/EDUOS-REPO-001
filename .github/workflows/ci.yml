@@ -419,6 +419,11 @@ jobs:
       - name: Resolve Flutter dependencies (from the committed lockfile)
         run: flutter pub get --enforce-lockfile
       - name: Compile iOS Simulator application without signing
+        # TRN-GPS: EduOS asks only for "while using the app" location. This drops
+        # geolocator_apple's code for the "Always" request, which Apple's upload
+        # check flags (ITMS-90683) when no "Always" key is in Info.plist.
+        env:
+          BYPASS_PERMISSION_LOCATION_ALWAYS: "1"
         run: flutter build ios --simulator --no-codesign --debug --no-pub
       - name: Upload iOS Simulator application
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
