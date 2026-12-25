@@ -1578,13 +1578,14 @@ app.post("/api/attendance",requireSession,requireCsrf,requirePermission("attenda
   try{observed=queuedAt(req);idempotencyKey(req);}catch(e){return res.status(e.status).json({error:e.code});}
   try{
     const result=await withTenantTransaction(req.actor,async client=>{
-      if(await claimReplay(client,req,"attendance",observed))return {duplicate:true};
       const student=await client.query(
         `SELECT st.id,st.school_id FROM students st WHERE st.id=$1 AND ($2='superintendent' OR st.school_id=$3)
            AND ($2<>'teacher' OR ${rosterSql("st.id","$4")})`,
         [studentId,req.actor.role,req.actor.schoolId,req.actor.userId]
       );
       if(!student.rowCount)return null;
+      // A learner outside the current scope must not consume the replay key.
+      if(await claimReplay(client,req,"attendance",observed))return {duplicate:true};
       // The date window is evaluated in the learner's school's own timezone.
       const win=(await client.query(
         `SELECT $1::date > t AS future, $1::date < make_date(extract(year FROM t)::int - CASE WHEN extract(month FROM t) >= 7 THEN 0 ELSE 1 END, 7, 1) AS earlier_year
