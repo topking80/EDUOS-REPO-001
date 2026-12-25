@@ -401,6 +401,8 @@ the PR reports what was run locally separately.
    expired, and one with nobody to tell waits until there is somebody. Email,
    text and push carry only the usual line with no name.
    `physical_expiry_notices` keeps the stamps; the runtime role can't read them.
+   The nurse had no Alerts tab, so the bell led nowhere; it is on the web and the
+   phone now, and never on a TV, where a learner's name would be on show.
 
 One slice per PR, branched from `main`.
 

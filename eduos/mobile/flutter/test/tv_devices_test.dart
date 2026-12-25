@@ -75,7 +75,8 @@ void main() {
     expect(tabsFor('parent', tv: true).map((t) => t.id), isNot(contains('pickup')));
     expect(tabsFor('parent', tv: true).map((t) => t.id), contains('capsules'));
     expect(tabsFor('pupil', tv: true).map((t) => t.id), isNot(contains('christie')));
-    expect(tabsFor('nurse', tv: true).map((t) => t.id), isNot(contains('healthoffice')));
+    expect(tabsFor('nurse', tv: true).map((t) => t.id), isNot(anyOf(contains('healthoffice'), contains('alerts'))));
+    expect(tabsFor('nurse').map((t) => t.id), contains('alerts'));
     expect(tabsFor('parent'), roleTabs['parent']);
   });
 
