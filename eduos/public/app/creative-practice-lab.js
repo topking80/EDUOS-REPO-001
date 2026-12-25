@@ -1,5 +1,6 @@
 import { states, events, buildStateRules, nextState, stateTrace, validateTransform, matchesExhibit,
   makeTimeline, sceneAtFrame } from "./creative-practice-model.js";
+import {frameSize,frameCount,palette,createEffect,editEffect,effectPlacement,effectStrip} from "./creative-effects-model.js";
 
 const instructions = {
   timeline: {
@@ -22,6 +23,13 @@ const instructions = {
     native: "With a teacher-approved, appropriately licensed Unity Hub and Editor on a managed desktop, create a separate local 3D project named ExhibitLab. Create a scene and a cube named ExhibitBlock. In the Inspector set Position (2, 1, -1), Rotation (0, 90, 0) and Scale (2, 1, 1). Save the scene to your own local folder. Change the position to (-2, 2, 1), restore the target and reopen the scene to verify. No cloud account, asset-store download, deployment or installation is initiated by EduOS.",
     link: ["Unity Transform documentation", "https://docs.unity3d.com/6000.0/Documentation/Manual/class-Transform.html"],
     paper: "Draw top and side axes. Mark the object's center at (2, 1, -1) and label yaw 90°, scale (2, 1, 1). Compare with (-2, 2, 1). Explain which values change location, turn the object or change its dimensions.",
+  },
+  effects: {
+    title: "Pixel effects lab",
+    objective: "Draw a non-combat effect, compare independent frames, and export a sprite strip with frame locations.",
+    setup: "Start a separate 8 by 8 workspace with four frames. Choose blank art or an original star bloom, select X, Y and a named color, and place a pixel. Scrub frames by hand; nothing plays automatically. Downloads contain only generated pixels and fixed numeric placement metadata.",
+    native: "After teacher approval, inspect the PNG strip in a local Unity project's Sprite Editor with four 8 by 8 rectangles from left to right. Compare the top-left JSON coordinates with the editor before creating a clip. This PNG is not a Unity package or Rive file. In an approved Rive editor use four poses as visual references for an original state machine. No native import, editor, account or upload is performed here.",
+    paper: "Draw four labeled 8 by 8 grids. Mark an expanding star with numbered colors, let the final frame fade, and write rectangle X offsets 0, 8, 16, 24. Explain why the strip is 32 by 8.",
   },
 };
 const by = id => document.getElementById(id);
@@ -194,14 +202,81 @@ function timeline(workspace) {
     }), output); draw();
 }
 
+function effects(workspace) {
+  let frames = createEffect();
+  const coords = Array.from({length:frameSize},(_,i)=>i);
+  const [presetLabel,preset] = select("Starting drawing",["Blank","Star bloom"],"Blank");
+  const [xLabel,x] = select("Pixel X (column)",coords,3);
+  const [yLabel,y] = select("Pixel Y (row)",coords,3);
+  const [colorLabel,color] = select("Pixel color",Object.keys(palette),"Gold");
+  const [fpsLabel,fps] = select("Frames per second in export",[4,8,12],8);
+  const config = group(); config.append(presetLabel,xLabel,yLabel,colorLabel,fpsLabel);
+  const output = visual(), canvas = el("canvas"), summary = el("p"), frameText = el("p");
+  canvas.width=canvas.height=frameSize; canvas.className="fx-preview";
+  canvas.setAttribute("role","img"); canvas.setAttribute("aria-label","Pixel art preview");
+  const scrub=el("input"); scrub.type="range"; scrub.min="0"; scrub.max=String(frameCount-1); scrub.step="1"; scrub.value="0";
+  const scrubLabel=el("label","Preview frame"); scrubLabel.append(scrub);
+  output.append(scrubLabel,frameText,canvas,summary);
+  function paint(target,pixels,width,height) {
+    const ctx=target.getContext("2d"); if (!ctx) return false;
+    ctx.clearRect(0,0,width,height);
+    pixels.forEach((name,i)=>{if(palette[name]) {ctx.fillStyle=palette[name];ctx.fillRect(i%width,Math.floor(i/width),1,1);}});
+    return true;
+  }
+  function draw() {
+    const i=Number(scrub.value),px=Number(x.value),py=Number(y.value);
+    if (!frames[i] || x.value==="" || y.value==="" || !coords.includes(px) || !coords.includes(py)) return;
+    if (!paint(canvas,frames[i],frameSize,frameSize)) return status("Preview not available. Use the paper alternative.");
+    frameText.textContent="Frame "+(i+1)+" of "+frameCount;
+    const name=frames[i][py*frameSize+px],count=frames[i].filter(v=>v!=="Transparent").length;
+    summary.textContent="Pixel ("+px+", "+py+"): "+name+". Painted pixels in this frame: "+count+".";
+    canvas.setAttribute("aria-label","Frame "+(i+1)+", "+count+" painted pixels");
+  }
+  [x,y].forEach(input=>{input.onchange=draw;}); scrub.oninput=draw;
+  function download(blob,name) {
+    if (!blob) return status("Couldn't create the download. Try again.");
+    const url=URL.createObjectURL(blob),a=el("a");
+    a.href=url; a.download=name; document.body.append(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1500);
+    status("Download created: "+name+". Keep it in your approved local folder.");
+  }
+  const loadStart=button("Load starting drawing",()=>{
+    const fresh=createEffect(preset.value); if(!fresh)return status("Choose a valid starting drawing.");
+    frames=fresh;scrub.value="0";draw();status("Starting drawing loaded. Previous frame edits were cleared.");
+  });
+  const place=button("Place pixel",()=>{
+    if (x.value===""||y.value===""||!editEffect(frames,Number(scrub.value),Number(x.value),Number(y.value),color.value))
+      return status("Choose a valid frame, pixel coordinate and color.");
+    draw();status("Pixel updated in this frame only.");
+  });
+  const png=button("Download PNG strip",()=>{
+    const placement=effectPlacement(frames,Number(fps.value)),pixels=effectStrip(frames);
+    if(!placement||!pixels)return status("Choose a valid frame rate.");
+    const sheet=el("canvas");sheet.width=placement.width;sheet.height=placement.height;
+    if(!paint(sheet,pixels,sheet.width,sheet.height))return status("Couldn't draw the PNG. Try the paper alternative.");
+    sheet.toBlob(blob=>download(blob,placement.image),"image/png");
+  });
+  const json=button("Download frame JSON",()=>{
+    const placement=effectPlacement(frames,Number(fps.value));
+    if(!placement)return status("Choose a valid frame rate.");
+    download(new Blob([JSON.stringify(placement,null,2)+"\n"],{type:"application/json"}),"EduOS-effects.json");
+  });
+  const controls=group(); controls.append(loadStart,place,png,json);
+  workspace.append(el("p","Goal: make four independent star-bloom frames that grow and fade. Load the starter or draw your own. Transparent erases a pixel. Re-export both files after changing your frames or rate."),
+    config,controls,output,el("p","The strip is 32 by 8 pixels. Four rectangles begin at X = 0, 8, 16, 24; Y = 0. Metadata uses pixel coordinates from the top-left, and each frame's end is exclusive."));
+  draw();
+}
+
 const requested = new URLSearchParams(location.search).get("lab");
 if (Object.hasOwn(instructions, requested)) {
   const info = instructions[requested], panel = by("lab"), workspace = by("workspace");
   panel.hidden = false; by("lab-intro").hidden = true;
   by("lab-title").textContent = info.title; by("lab-objective").textContent = info.objective;
   by("lab-setup").textContent = info.setup; by("native-setup").textContent = info.native; by("paper").textContent = info.paper;
-  const link = el("a", info.link[0]); link.href = info.link[1]; link.target = "_blank"; link.rel = "noopener noreferrer nofollow";
-  by("native-reference").append(link, el("span", " (External reference only. EduOS sends no student information.)"));
+  if (info.link) {
+    const link = el("a", info.link[0]); link.href = info.link[1]; link.target = "_blank"; link.rel = "noopener noreferrer nofollow";
+    by("native-reference").append(link, el("span", " (External reference only. EduOS sends no student information.)"));
+  }
   for (const a of document.querySelectorAll("nav a"))
     if (new URLSearchParams(new URL(a.href).search).get("lab") === requested) a.setAttribute("aria-current", "page");
   const start = by("start");
@@ -210,6 +285,7 @@ if (Object.hasOwn(instructions, requested)) {
     if (requested === "rive") rive(workspace);
     else if (requested === "unity") unity(workspace);
     else if (requested === "timeline") timeline(workspace);
+    else if (requested === "effects") effects(workspace);
     const first = workspace.querySelector("select");
     start.textContent = "Reset workspace"; status("Workspace ready. Your previous practice in this tab was cleared.");
     first?.focus();

@@ -6,7 +6,7 @@ import { CHROME, startChrome, Page, sleep } from "./cdp.js";
 
 const required = process.env.EDUOS_REQUIRE_BROWSER === "1";
 const files = new Set(["creative-practice-lab.html", "creative-practice-lab.css",
-  "creative-practice-lab.js", "creative-practice-model.js", "lesson-studio.css"]);
+  "creative-practice-lab.js", "creative-practice-model.js", "creative-effects-model.js", "lesson-studio.css"]);
 test("creative practice labs set up independently, work with keyboard and reset without network writes",
   { skip: !CHROME && !required && "Chrome not installed", timeout: 60000 }, async t => {
     const requests = [];
@@ -78,7 +78,43 @@ test("creative practice labs set up independently, work with keyboard and reset 
       await timeline.eval(`(() => { const s=document.querySelector('input[type=range]'); s.value=${frame}; s.dispatchEvent(new Event('input')); })()`);
       assert.match(await timeline.eval("document.querySelector('#workspace').textContent"), new RegExp("Frame " + frame + " of 239 — " + title));
     }
-    for (const page of [rive, other, unity, timeline]) {
+
+    const fx = await open("effects");
+    const fxOther = await open("effects");
+    await fx.eval(click("Place pixel"));
+    assert.match(await fx.eval("document.querySelector('#workspace').textContent"), /Painted pixels in this frame: 1/);
+    assert.match(await fxOther.eval("document.querySelector('#workspace').textContent"), /Painted pixels in this frame: 0/);
+    await fx.send("Page.bringToFront");
+    await fx.eval(`(() => { const slider=document.querySelector('input[type=range]'); slider.focus(); })()`);
+    const right = {key:"ArrowRight",code:"ArrowRight",windowsVirtualKeyCode:39};
+    await fx.send("Input.dispatchKeyEvent",{...right,type:"keyDown"});
+    await fx.send("Input.dispatchKeyEvent",{...right,type:"keyUp"});
+    assert.match(await fx.eval("document.querySelector('#workspace').textContent"),/Frame 2 of 4/);
+    assert.match(await fx.eval("document.querySelector('#workspace').textContent"),/Painted pixels in this frame: 0/);
+    await fx.eval(`(() => {
+      window.captured = []; window.downloadNames = [];
+      const make = URL.createObjectURL;
+      URL.createObjectURL = blob => { window.captured.push(blob); return make.call(URL,blob); };
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function(){ if(this.download) window.downloadNames.push(this.download); else click.call(this); };
+    })()`);
+    await fx.eval(click("Download PNG strip"));
+    await fx.eval(click("Download frame JSON"));
+    for(let i=0;i<100 && await fx.eval("window.captured.length")<2;i++) await sleep(30);
+    const exports = await fx.eval(`(async()=>{
+      const json=JSON.parse(await window.captured.find(b=>b.type==="application/json").text());
+      const bitmap=await createImageBitmap(window.captured.find(b=>b.type==="image/png"));
+      const canvas=document.createElement("canvas");canvas.width=bitmap.width;canvas.height=bitmap.height;
+      const ctx=canvas.getContext("2d");ctx.drawImage(bitmap,0,0);
+      return {json,width:bitmap.width,height:bitmap.height,gold:[...ctx.getImageData(3,3,1,1).data],empty:[...ctx.getImageData(11,3,1,1).data]};
+    })()`);
+    assert.deepEqual([exports.width,exports.height],[32,8]);
+    assert.deepEqual(exports.gold,[255,200,87,255]);assert.deepEqual(exports.empty,[0,0,0,0]);
+    assert.deepEqual(exports.json.frames.map(f=>f.x),[0,8,16,24]);
+    assert.deepEqual((await fx.eval("window.downloadNames")).sort(),["EduOS-effects.json","EduOS-effects.png"]);
+    await fx.eval("document.querySelector('#start').click()");
+    assert.match(await fx.eval("document.querySelector('#workspace').textContent"),/Painted pixels in this frame: 0/);
+    for (const page of [rive, other, unity, timeline, fx, fxOther]) {
       for (const width of [390, 1280]) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
         for (const features of [[{ name: "prefers-color-scheme", value: "light" }],

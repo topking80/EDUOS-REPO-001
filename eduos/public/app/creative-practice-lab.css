@@ -24,3 +24,6 @@
   .lab-main details { display: block; }
 }
 .lab-main #native-reference a { display: inline-flex; align-items: center; min-height: 44px; }
+
+.lab-main .fx-preview { display:block; width:min(100%,240px); height:auto; aspect-ratio:1; image-rendering:pixelated; border:1px solid currentColor; margin:12px auto; background:repeating-conic-gradient(#e8e8e8 0% 25%,#959595 0% 50%) 0 0 / 24px 24px; }
+@media (forced-colors: active) { .lab-main .fx-preview { forced-color-adjust:none; border-color:CanvasText; } }

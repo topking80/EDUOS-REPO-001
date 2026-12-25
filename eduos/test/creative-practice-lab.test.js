@@ -58,9 +58,9 @@ test("timeline uses end-exclusive frames with correct visual/caption boundaries"
   assert.equal(makeTimeline([2, 5, 3], 60), null);
 });
 
-test("teacher page links all three separate practice labs and lab forbids network connections", () => {
+test("teacher page links all four separate practice labs and lab forbids network connections", () => {
   const teacher = fs.readFileSync(new URL("../src/lesson-studio.html", import.meta.url), "utf8");
-  for (const id of ["timeline", "rive", "unity"])
+  for (const id of ["timeline", "rive", "unity", "effects"])
     assert.ok(teacher.includes('href="/app/creative-practice-lab.html?lab=' + id + '" target="_blank" rel="noopener noreferrer"'));
   const lab = fs.readFileSync(new URL("../public/app/creative-practice-lab.html", import.meta.url), "utf8");
   assert.match(lab, /connect-src 'none'/);
