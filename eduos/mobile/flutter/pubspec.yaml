@@ -21,6 +21,12 @@ dependencies:
   url_launcher: ^6.3.1
   # WATCH-01 slice 6: plays the school's livestream (Flutter team's own package; the owner approved it 21 Dec 2026).
   video_player: ^2.9.5
+  # TRN-GPS slice 2: the assigned driver's phone shares the bus position during an active run (owner approved
+  # Baseflow's geolocator 24 Dec 2026). Only its Android and Apple parts are used: the umbrella package would pull
+  # Linux, Windows and web parts this phone feature never uses.
+  geolocator_android: ^5.3.1
+  geolocator_apple: ^2.5.0
+  geolocator_platform_interface: ^4.5.0
 
 dev_dependencies:
   flutter_test:

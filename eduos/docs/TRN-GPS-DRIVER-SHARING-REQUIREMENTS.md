@@ -359,3 +359,7 @@ reminders). Build order, one reviewed pull request each:
    screen kept on while sharing, start with the run, Stop and Resume, stop at Finish run, sign-out, any refusal or after
    3 hours, at most every 15 seconds and 25 metres, rounded to about 11 metres, refused for substitute drivers.
 3. The driver's preset picker, then typed stop locations (question 8).
+
+Slice 2 (in review): the driver's phone shares as section 7 says, in `driver_route_screen.dart` and
+`lib/core/bus_location_sharing.dart`, with the Dart tests in `mobile/flutter/test/bus_location_sharing_test.dart`
+(section 11 rows 1 to 11 and 13) and `test/trn-gps-foreground-only.test.js` (row 12).
