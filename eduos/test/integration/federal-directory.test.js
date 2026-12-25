@@ -121,4 +121,114 @@ describe("DIST-LINKS 03 federal district list", { skip, concurrency: false }, ()
     await assert.rejects(asRole("superintendent", USERS.supt1[0], null, "DELETE FROM federal_directory_districts"), /permission denied/);
     await assert.rejects(asRole("superintendent", USERS.supt1[0], null, "UPDATE federal_directory_districts SET website='https://evil.example/'"), /permission denied/);
   });
+
+  it("serializes overlapping signed uploads and keeps directory metadata and rows consistent", { timeout: 60000 }, async () => {
+    const olderRecords = [{ nces_lea_id: "4700001", jurisdiction: "TN", name: "Earlier synthetic district" }];
+    const newerRecords = [{ nces_lea_id: "4700002", jurisdiction: "TN", name: "Latest synthetic district" }];
+    const olderId = crypto.randomUUID();
+    const olderFile = file("2026-2027", "2027-10-01T12:00:00Z", olderRecords, mc, olderId);
+    const newerFile = file("2027-2028", "2028-10-01T12:00:00Z", newerRecords);
+    const admin = new pg.Client(db.adminUrl);
+    await admin.connect();
+    const waitFor = async (condition, label) => {
+      for (let i = 0; i < 100; i++) {
+        if (await condition()) return;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      assert.fail(label);
+    };
+    let older, newer, reader, foreign, newerDone = false, readerDone = false, foreignDone = false;
+    try {
+      // A diagnostic-only trigger in the disposable database pauses the older upload at its insert.
+      await admin.query(`CREATE FUNCTION test_pause_directory_load() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN IF NEW.release_id = '${olderId}'::uuid THEN PERFORM pg_advisory_xact_lock(314159265); END IF; RETURN NEW; END $$`);
+      await admin.query("CREATE TRIGGER test_pause_directory_load BEFORE INSERT ON federal_directory_releases FOR EACH ROW EXECUTE FUNCTION test_pause_directory_load()");
+      await admin.query("SELECT pg_advisory_lock(314159265)");
+      older = as("supt1")("POST", PATH, olderFile);
+      const blocked = async fragment => (await admin.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND application_name = 'eduos-api' AND wait_event_type = 'Lock'
+          AND wait_event = 'advisory' AND strpos(query, $1) > 0`, [fragment])).rows[0].n > 0;
+      await waitFor(() => blocked("eduos_load_federal_directory"), "older upload did not reach the insert barrier");
+      newer = as("supt1")("POST", PATH, newerFile).then(r => { newerDone = true; return r; });
+      await waitFor(async () => newerDone || await blocked("pg_advisory_xact_lock("), "newer upload neither finished nor waited for the district lock");
+      reader = as("pa")("GET", "/api/directory/districts?state=TN").then(r => { readerDone = true; return r; });
+      await waitFor(async () => readerDone || await blocked("pg_advisory_xact_lock_shared("), "reader neither finished nor waited for a consistent release");
+      const newerWaited = !newerDone, readerWaited = !readerDone;
+      foreign = as("supt2")("GET", "/api/directory/districts?state=TN").then(r => { foreignDone = true; return r; });
+      await waitFor(() => foreignDone, "a different district's read must not wait for this district's promotion");
+      assert.equal(expect(await foreign, 200).release, null);
+      await admin.query("SELECT pg_advisory_unlock(314159265)");
+      const [first, second, page] = await Promise.all([older, newer, reader]);
+      expect(first, 201); expect(second, 201);
+      const active = expect(await as("pa")("GET", "/api/directory/districts?state=TN"), 200);
+      assert.equal(active.release.reportingYear, "2027-2028");
+      assert.deepEqual(active.records.map(r => r.name), ["Latest synthetic district"], "the older release must not remove the newest records");
+      assert.equal(newerWaited, true, "same-district promotions serialize");
+      assert.equal(readerWaited, true, "the reader cannot split metadata and rows across a promotion");
+      const observed = expect(page, 200);
+      const expectedName = observed.release.reportingYear === "2026-2027" ? "Earlier synthetic district" : "Latest synthetic district";
+      assert.ok(["2026-2027", "2027-2028"].includes(observed.release.reportingYear));
+      assert.deepEqual(observed.records.map(r => r.name), [expectedName]);
+      expect(await as("supt1")("POST", PATH, olderFile), 409, "older_than_held");
+      assert.equal(expect(await as("supt1")("POST", PATH, newerFile), 200).existing, true);
+      assert.equal(expect(await as("supt1")("GET", PATH), 200).release.recordCount, 1);
+      assert.equal(expect(await as("supt2")("GET", PATH), 200).release, null);
+    } finally {
+      await admin.query("SELECT pg_advisory_unlock_all()").catch(() => {});
+      await Promise.allSettled([older, newer, reader, foreign].filter(Boolean));
+      await admin.query("DROP TRIGGER IF EXISTS test_pause_directory_load ON federal_directory_releases");
+      await admin.query("DROP FUNCTION IF EXISTS test_pause_directory_load()");
+      await admin.end();
+    }
+  });
+
+  it("rechecks release order inside the load function and treats a repeated held release as a no-op", async () => {
+    const newest = file("2028-2029", "2029-10-01T12:00:00Z", [{ nces_lea_id: "4700003", jurisdiction: "TN", name: "Held synthetic district" }]);
+    const loaded = expect(await as("supt1")("POST", PATH, newest), 201);
+    const call = async (releaseId, year, issued, commit = false) => {
+      await appDb.query("BEGIN");
+      let committed = false;
+      try {
+        await appDb.query(`SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role','superintendent',true),set_config('app.school_id','',true)`, [ID.d1, USERS.supt1[0]]);
+        const result = await appDb.query("SELECT eduos_load_federal_directory($1::jsonb, $2::jsonb) AS id", [JSON.stringify({ release_id: releaseId,
+          reporting_year: year, source_url: "https://example.org/", source_sha256: "c".repeat(64), file_sha256: "d".repeat(64), key_fingerprint: "e".repeat(32), issued_at: issued }),
+          JSON.stringify([{ nces_lea_id: "4700009", jurisdiction: "TN", name: "Do not replace held rows" }])]);
+        if (commit) {
+          const { rows: [existing] } = await appDb.query("SELECT id FROM federal_directory_releases WHERE release_id=$1", [releaseId]);
+          assert.equal(result.rows[0].id, existing.id);
+          await appDb.query("COMMIT");
+          committed = true;
+        }
+        return result;
+      } finally { if (!committed) await appDb.query("ROLLBACK"); }
+    };
+    await assert.rejects(call(crypto.randomUUID(), "2027-2028", "2028-10-01T12:00:00Z"), { code: "22023", message: "older_than_held" });
+    await assert.rejects(call(crypto.randomUUID(), "2028-2029", "2029-09-01T12:00:00Z"), { code: "22023", message: "older_than_held" });
+    const repeated = await call(loaded.releaseId, "2028-2029", "2029-10-01T12:00:00Z", true);
+    assert.ok(repeated.rows[0].id, "a repeated current release returns its existing row");
+    const held = expect(await as("pa")("GET", "/api/directory/districts?state=TN"), 200);
+    assert.deepEqual(held.records.map(r => r.name), ["Held synthetic district"]);
+  });
+
+  it("two concurrent submissions of the same signed release commit exactly once", async () => {
+    const id = crypto.randomUUID();
+    const same = file("2029-2030", "2030-10-01T12:00:00Z", [{ nces_lea_id: "4700004", jurisdiction: "TN", name: "One synthetic district" }], mc, id);
+    const replies = await Promise.all([as("supt1")("POST", PATH, same), as("supt1")("POST", PATH, same)]);
+    assert.deepEqual(replies.map(r => r.status).sort(), [200, 201]);
+    assert.deepEqual(replies.map(r => r.body.data.existing).sort(), [false, true]);
+    const held = expect(await as("supt1")("GET", PATH), 200).release;
+    assert.equal(held.releaseId, id);
+    assert.equal(held.recordCount, 1);
+    assert.deepEqual(expect(await as("pa")("GET", "/api/directory/districts?state=TN"), 200).records.map(r => r.name), ["One synthetic district"]);
+    await appDb.query("BEGIN");
+    try {
+      await appDb.query(`SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role','superintendent',true)`, [ID.d1, USERS.supt1[0]]);
+      const { rows: [count] } = await appDb.query("SELECT count(*)::int AS n FROM federal_directory_releases WHERE release_id=$1", [id]);
+      assert.equal(count.n, 1);
+      const { rows: [auditCount] } = await appDb.query(`SELECT count(*)::int AS n FROM audit_events a
+        JOIN federal_directory_releases r ON r.id::text=a.resource_id AND r.district_id=a.district_id
+        WHERE r.release_id=$1 AND a.action='receive' AND a.resource_type='federal_directory'`, [id]);
+      assert.equal(auditCount.n, 1);
+    } finally { await appDb.query("ROLLBACK"); }
+  });
 });
