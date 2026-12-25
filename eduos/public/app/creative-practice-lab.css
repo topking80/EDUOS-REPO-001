@@ -1,0 +1,26 @@
+.lab-page { color-scheme: light dark; background: Canvas; color: CanvasText; }
+.lab-page .box { background: Canvas; color: CanvasText; border-color: currentColor; }
+.lab-page .lab-main a { color: LinkText; }
+.lab-page .lab-main :is(button, select, input) { background: ButtonFace; color: ButtonText; border-color: ButtonText; }
+.lab-page .lab-main button:disabled { color: GrayText; cursor: default; }
+.lab-page .lab-main #feedback { color: CanvasText; }
+.lab-main { max-width: 680px; overflow-wrap: anywhere; }
+.lab-main .lab-link { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 12px; }
+.lab-main .lab-link[aria-current="page"] { font-weight: bold; text-decoration: underline; }
+.lab-main summary { min-height: 44px; display: list-item; padding-block: 12px; }
+.lab-main :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.lab-main #workspace { margin-top: 1rem; }
+.lab-main .lab-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 10px; }
+.lab-main .lab-visual { border: 1px solid currentColor; border-radius: 12px; padding: 16px; margin: 12px 0; }
+.lab-main .lab-diagram { width: 100%; max-width: 300px; display: block; margin: 12px auto; color: inherit; }
+.lab-main .lab-diagram line, .lab-main .lab-diagram rect, .lab-main .lab-diagram circle, .lab-main .lab-diagram path { stroke: currentColor; }
+.lab-main .lab-diagram text { fill: currentColor; }
+.lab-main .lab-diagram .shape { fill: none; stroke-width: 3; }
+.lab-main .lab-diagram .axis { fill: none; stroke-width: 1; stroke-dasharray: 3 3; }
+.lab-main [hidden] { display: none !important; }
+@media print {
+  .lab-main nav, .lab-main button, .lab-main input, .lab-main select { display: none !important; }
+  .lab-main, .lab-main .box { display: block !important; color: black; background: white; }
+  .lab-main details { display: block; }
+}
+.lab-main #native-reference a { display: inline-flex; align-items: center; min-height: 44px; }

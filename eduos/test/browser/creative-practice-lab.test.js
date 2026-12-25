@@ -1,0 +1,105 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import { CHROME, startChrome, Page, sleep } from "./cdp.js";
+
+const required = process.env.EDUOS_REQUIRE_BROWSER === "1";
+const files = new Set(["creative-practice-lab.html", "creative-practice-lab.css",
+  "creative-practice-lab.js", "creative-practice-model.js", "lesson-studio.css"]);
+test("creative practice labs set up independently, work with keyboard and reset without network writes",
+  { skip: !CHROME && !required && "Chrome not installed", timeout: 60000 }, async t => {
+    const requests = [];
+    const server = http.createServer((req, res) => {
+      const path = new URL(req.url, "http://127.0.0.1").pathname;
+      requests.push([req.method, path]);
+      const name = path.replace(/^\/app\//, "");
+      if (!files.has(name)) { res.writeHead(404); return res.end(); }
+      res.setHeader("Content-Type", name.endsWith(".html") ? "text/html" :
+        name.endsWith(".css") ? "text/css" : "text/javascript");
+      res.end(fs.readFileSync(new URL("../../public/app/" + name, import.meta.url)));
+    });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    const chrome = await startChrome(t);
+    const url = "http://127.0.0.1:" + server.address().port + "/app/creative-practice-lab.html?lab=";
+    async function open(lab) {
+      const page = await Page.open(chrome.port);
+      t.after(() => page.close());
+      await page.send("Page.navigate", { url: url + lab });
+      for (let i = 0; i < 100 && !await page.eval("document.querySelector('#lab-title')?.textContent"); i++) await sleep(50);
+      assert.equal(await page.eval("document.querySelector('#workspace').hidden"), true);
+      await page.eval("document.querySelector('#start').focus()");
+      assert.equal(await page.eval("document.activeElement.id"), "start");
+      // Enter activates a native button through its keypress default action.
+      const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+      await page.send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r", unmodifiedText: "\r" });
+      await page.send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" });
+      assert.equal(await page.eval("document.querySelector('#workspace').hidden"), false);
+      assert.equal(await page.eval("document.activeElement.tagName"), "SELECT");
+      return page;
+    }
+    const rive = await open("rive");
+    const other = await open("rive");
+    await rive.eval(`(() => {
+      const q = s => document.querySelector(s), select = [...document.querySelectorAll('#workspace select')];
+      ['Greet','Explain','Idle'].forEach((v,i) => { select[i].value = v; select[i].dispatchEvent(new Event('change')); });
+      const click = label => [...q('#workspace').querySelectorAll('button')].find(b => b.textContent === label).click();
+      click('Build graph'); click('Ask'); click('Wave'); click('Ask'); click('Finish'); click('Check graph');
+    })()`);
+    assert.match(await rive.eval("document.querySelector('#feedback').textContent"), /Correct graph/);
+    assert.match(await rive.eval("document.querySelector('#workspace').textContent"), /Idle → Idle → Greet → Explain → Idle/);
+    assert.equal(await other.eval("document.querySelector('#workspace select').value"), "Idle");
+    assert.equal(await other.eval("[...document.querySelectorAll('#workspace button')].find(b => b.textContent === 'Wave').disabled"), true);
+    await rive.eval("document.querySelector('#start').click()");
+    assert.equal(await rive.eval("document.querySelector('#workspace select').value"), "Idle");
+
+    const unity = await open("unity");
+    const click = label => `[...document.querySelectorAll('#workspace button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`;
+    await unity.eval(`(() => {
+      const select = [...document.querySelectorAll('#workspace select')];
+      ['2','1','-1','90','2','1','1'].forEach((v,i) => { select[i].value = v; select[i].dispatchEvent(new Event('change')); });
+    })()`);
+    await unity.eval(click("Check target"));
+    assert.match(await unity.eval("document.querySelector('#feedback').textContent"), /Target matched/);
+    await unity.eval("document.querySelector('#start').click()");
+    await unity.eval(click("Check target"));
+    assert.match(await unity.eval("document.querySelector('#feedback').textContent"), /Not yet/);
+
+    const timeline = await open("timeline");
+    await timeline.eval(`(() => {
+      const select = [...document.querySelectorAll('#workspace select')];
+      ['2','5','3','24'].forEach((v,i) => { select[i].value = v; select[i].dispatchEvent(new Event('change')); });
+    })()`);
+    await timeline.eval(click("Build timeline"));
+    await timeline.eval(click("Check timing"));
+    assert.match(await timeline.eval("document.querySelector('#feedback').textContent"), /Correct: 240 frames/);
+    for (const [frame, title] of [[47,"Question"],[48,"Demonstrate"],[168,"Review"]]) {
+      await timeline.eval(`(() => { const s=document.querySelector('input[type=range]'); s.value=${frame}; s.dispatchEvent(new Event('input')); })()`);
+      assert.match(await timeline.eval("document.querySelector('#workspace').textContent"), new RegExp("Frame " + frame + " of 239 — " + title));
+    }
+    for (const page of [rive, other, unity, timeline]) {
+      for (const width of [390, 1280]) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
+        for (const features of [[{ name: "prefers-color-scheme", value: "light" }],
+          [{ name: "prefers-color-scheme", value: "dark" }, {name: "prefers-reduced-motion", value: "reduce"}],
+          [{name: "forced-colors", value: "active"}]]) {
+          await page.send("Emulation.setEmulatedMedia", { features });
+          assert.equal(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true);
+        }
+      }
+      if (process.env.EDUOS_AXE_PATH) {
+        await page.send("Runtime.evaluate", { expression: fs.readFileSync(process.env.EDUOS_AXE_PATH, "utf8") });
+        assert.deepEqual(await page.eval("axe.run(document.querySelector('main')).then(r => r.violations.map(v => v.id))"), []);
+      }
+      assert.deepEqual(page.errors, []);
+    }
+    const invalid = await Page.open(chrome.port);
+    t.after(() => invalid.close());
+    await invalid.send("Page.navigate", { url: url + "constructor" });
+    for (let i = 0; i < 100 && !await invalid.eval("document.querySelector('#lab-intro') && document.readyState === 'complete'"); i++) await sleep(50);
+    assert.equal(await invalid.eval("document.querySelector('#lab').hidden"), true);
+    assert.equal(await invalid.eval("document.querySelector('#workspace').hidden"), true);
+    assert.deepEqual(invalid.errors, []);
+    assert.ok(requests.every(([method,path]) => method === "GET" && (files.has(path.replace(/^\/app\//,"")) || path === "/favicon.ico")));
+  });

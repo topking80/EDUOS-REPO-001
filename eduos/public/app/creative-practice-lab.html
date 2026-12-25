@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'" />
+  <title>Creative Practice Labs · EduOS</title>
+  <link rel="stylesheet" href="/app/lesson-studio.css" />
+  <link rel="stylesheet" href="/app/creative-practice-lab.css" />
+</head>
+<body class="lab-page">
+  <header><span class="brand">EduOS</span></header>
+  <main class="lab-main" id="main">
+    <h1>Creative Practice Labs</h1>
+    <p>Optional, independent practice for grades 7–12. Choose a lab, set up its workspace, try the exercise and reset when ready. Work stays in this tab until you leave. No account, school data, upload, download of software, or grade is required.</p>
+    <nav class="buttons" aria-label="Choose a practice lab">
+      <a class="lab-link" href="?lab=timeline">Animation timeline</a>
+      <a class="lab-link" href="?lab=rive">Rive concepts</a>
+      <a class="lab-link" href="?lab=unity">Unity concepts</a>
+    </nav>
+    <p id="lab-intro">Choose a separate lesson above to begin. Native editors are optional and require teacher or district approval.</p>
+    <section class="box" id="lab" hidden aria-labelledby="lab-title">
+      <h2 id="lab-title"></h2>
+      <p id="lab-objective"></p>
+      <p><strong>45-minute lesson:</strong> 5 minutes explore, 10 plan your workspace, 20 build and test, 10 verify and reflect.</p>
+      <h3>Set up your workspace</h3>
+      <p id="lab-setup"></p>
+      <button type="button" id="start">Start workspace</button>
+      <div id="workspace" hidden></div>
+      <p id="feedback" role="status" aria-live="polite"></p>
+      <details>
+        <summary>Optional native tool setup (teacher approval required)</summary>
+        <p id="native-setup"></p><p id="native-reference"></p>
+      </details>
+      <details>
+        <summary>Paper alternative and reflection</summary>
+        <p id="paper"></p>
+      </details>
+    </section>
+  </main>
+  <script type="module" src="/app/creative-practice-lab.js"></script>
+</body>
+</html>
