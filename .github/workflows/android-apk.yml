@@ -102,8 +102,20 @@ jobs:
         run: |
           apksigner=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)/apksigner
           cd "$EDUOS_APK_DIR"
+          # apksigner exits non-zero for an unsigned or broken package. Its own
+          # output is printed in full, then each package must name a signing
+          # certificate and its SHA-256 digest (newer apksigner versions label
+          # signers "Signer #1" or "Signer (minSdkVersion=...)").
           for apk in ./*.apk; do
-            "$apksigner" verify --print-certs "$apk" | grep -E "Signer #1 certificate (DN|SHA-256 digest)"
+            echo "== $apk"
+            certs=$("$apksigner" verify --print-certs "$apk")
+            printf '%s\n' "$certs"
+            for field in "certificate DN: " "certificate SHA-256 digest: "; do
+              if ! printf '%s\n' "$certs" | grep -q "^Signer.*$field"; then
+                echo "::error::$apk: apksigner printed no signer $field line"
+                exit 1
+              fi
+            done
           done
           sha256sum -- *.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
