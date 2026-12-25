@@ -165,3 +165,30 @@ full validator/render and measured low-end-device/keyboard/reduced-motion
 and print checks before any app integration. No renderer, model uploader,
 hosted embed, student-facing gallery, vendor credential, rigging or animation
 integration is added by this slice.
+
+## Mascot Wars Rule 00 (MSW-01, local structural fixture only)
+
+A first, deliberately limited scripted preview uses two fictional placeholders,
+`mascot-a` and `mascot-b`, not school or person identities. Its only effects
+are a comic surprise, a silly pose or confetti; its only props are an original
+cartoon paper star, confetti or none. Every temporary comic state requires an
+explicit recovery beat for the same performer before another effect and before
+the preview ends. There is no target, injury, death, blood, gore, realistic
+weapon, text, media input, or administrator/agent override in this vocabulary.
+Rule 00 and the school release gates in the master backlog remain controlling.
+
+```sh
+node eduos/scripts/verify-mascot-preview.js < eduos/scripts/mascot-preview-fixture.json
+node --test eduos/test/mascot-preview-rule00.test.js
+```
+
+The verifier accepts only the version 1 fictional-preview JSON structure,
+2–32 beats, 8 KiB maximum, exact field names and listed values (no duplicate
+keys or escaped alternate tokens). It reads bounded stdin, does not access
+assets, create files, send data, animate, score or publish. Output explicitly
+marks media safety and publication authorization as false. This is not content
+moderation, proof of original artwork, or a launch guarantee. Any later
+renderer must map these tokens to reviewed original artwork and enforce Rule
+00 independently; teacher, district, rights, privacy, accessibility, emergency
+preemption and MSW-51 public-playback gates remain separate and unchanged.
+No gameplay or public playback is enabled.
