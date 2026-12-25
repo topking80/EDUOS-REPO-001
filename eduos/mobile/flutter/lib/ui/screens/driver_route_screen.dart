@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_controller.dart';
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
+import '../../core/bus_location_sharing.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
@@ -11,8 +13,14 @@ import 'reunification_screen.dart';
 /// Bus driver: today's run, stop by stop (GET /api/transport/today).
 /// Rider check-ins can be queued offline. Vehicle inspections and run controls
 /// require a live connection; an unconfirmed safety check is never replayed.
+/// TRN-GPS: while the driver's own run is open and this screen is on screen,
+/// the phone sends the bus's position (never a rider's, never queued).
 class DriverRouteScreen extends StatefulWidget {
-  const DriverRouteScreen({super.key});
+  const DriverRouteScreen({super.key, this.location, this.clock});
+
+  /// The phone's location service and clock; tests pass fakes.
+  final BusLocationSource? location;
+  final DateTime Function()? clock;
 
   @override
   State<DriverRouteScreen> createState() => _DriverRouteScreenState();
@@ -26,11 +34,44 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
   /// shown on screen only while this screen is open (never persisted here).
   final Map<String, String> _pending = {};
 
+  late final BusLocationSharing _sharing;
+
+  @override
+  void initState() {
+    super.initState();
+    _sharing = BusLocationSharing(source: widget.location, clock: widget.clock, send: _sendLocation, explain: _explainSharing);
+  }
+
+  @override
+  void dispose() {
+    _sharing.dispose();
+    super.dispose();
+  }
+
+  Future<Object?> _sendLocation(String path, Map<String, Object?> body) async {
+    // Signed out, or the session ended: send nothing more.
+    if (!mounted || AppScope.read(context).stage != AppStage.signedIn) throw const ApiException(401, 'signed_out');
+    return AppScope.read(context).api.post(path, body);
+  }
+
+  Future<void> _explainSharing() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        content: const Text(busLocationExplanation),
+        actions: [FilledButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Continue'))],
+      ),
+    );
+  }
+
   void _reload() => setState(() => _loaderKey = UniqueKey());
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // The shell keeps tabs built: sharing pauses while another tab is shown.
+    _sharing.setTabOpen(TabVisit.maybeOf(context)?.active ?? true);
     // Once the phone has sent everything it saved, show the server's view again.
     final queued = AppScope.of(context).queued;
     if (queued == 0 && _pending.isNotEmpty) {
@@ -42,41 +83,96 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.read(context);
-    return Loader<(List<DriverRoute>, Set<String>?)>(
-      key: _loaderKey,
-      load: () async {
-        final routes = objs(obj((await app.api.get('/api/transport/today'))['data'])['routes']).map(DriverRoute.fromJson).toList();
-        try {
-          final handoffs = objs((await app.api.get('/api/transport/substitute-handoffs'))['data']);
-          return (routes, {for (final h in handoffs) if (h['status'] == 'active') str(h['route_id'])});
-        } on ApiException {
-          return (routes, null);
-        }
-      },
-      builder: (context, data, reload) {
-        final (routes, substitutes) = data;
-        if (routes.isEmpty) return ListView(children: const [EmptyState('No routes are assigned to you.')]);
-        final route = routes.where((r) => r.id == _routeId).firstOrNull ??
-            routes.where((r) => r.run?.live ?? false).firstOrNull ??
-            routes.first;
-        return _RouteView(
-          key: ValueKey(route.id),
-          route: route,
-          substitute: substitutes?.contains(route.id),
-          routes: routes,
-          pending: _pending,
-          onPickRoute: (id) => setState(() => _routeId = id),
-          onChanged: _reload,
-          onPending: (studentId, event) => setState(() => _pending[studentId] = event),
-        );
-      },
+    return Column(children: [
+      ListenableBuilder(listenable: _sharing, builder: (context, _) => _SharingBanner(_sharing)),
+      Expanded(child: Loader<(List<DriverRoute>, Set<String>?)>(
+        key: _loaderKey,
+        load: () async {
+          final routes = objs(obj((await app.api.get('/api/transport/today'))['data'])['routes']).map(DriverRoute.fromJson).toList();
+          Set<String>? substitutes;
+          try {
+            final handoffs = objs((await app.api.get('/api/transport/substitute-handoffs'))['data']);
+            substitutes = {for (final h in handoffs) if (h['status'] == 'active') str(h['route_id'])};
+          } on ApiException {
+            substitutes = null;
+          }
+          // The server lists only today's runs; share for the driver's open one.
+          final open = routes.where((r) => r.run?.live ?? false).firstOrNull;
+          if (mounted) _sharing.follow(open?.run?.id, substitute: open == null ? false : substitutes?.contains(open.id));
+          return (routes, substitutes);
+        },
+        builder: (context, data, reload) {
+          final (routes, substitutes) = data;
+          if (routes.isEmpty) return ListView(children: const [EmptyState('No routes are assigned to you.')]);
+          final route = routes.where((r) => r.id == _routeId).firstOrNull ??
+              routes.where((r) => r.run?.live ?? false).firstOrNull ??
+              routes.first;
+          return _RouteView(
+            key: ValueKey(route.id),
+            route: route,
+            substitute: substitutes?.contains(route.id),
+            routes: routes,
+            pending: _pending,
+            onPickRoute: (id) => setState(() => _routeId = id),
+            onChanged: _reload,
+            onPending: (studentId, event) => setState(() => _pending[studentId] = event),
+            onRunStarted: (runId) => _sharing.follow(runId, substitute: substitutes?.contains(route.id), ask: true),
+            onRunFinished: () => _sharing.follow(null, substitute: false),
+          );
+        },
+      )),
+    ]);
+  }
+}
+
+/// The TRN-GPS banner at the top of the run screen. No map, no coordinates.
+class _SharingBanner extends StatelessWidget {
+  const _SharingBanner(this.sharing);
+  final BusLocationSharing sharing;
+
+  @override
+  Widget build(BuildContext context) {
+    if (sharing.mode == BusShare.idle) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    final on = sharing.mode == BusShare.sharing;
+    final fg = on ? scheme.onPrimaryContainer : scheme.onSurface;
+    return Material(
+      color: on ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(on ? Icons.location_on_outlined : Icons.location_off_outlined, size: 20, color: fg),
+              const SizedBox(width: 8),
+              Expanded(child: Semantics(liveRegion: true, container: true, child: Text(sharing.text, style: TextStyle(color: fg)))),
+            ]),
+            if (sharing.canStop || sharing.canResume)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: sharing.canStop
+                    ? OutlinedButton(
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), foregroundColor: fg),
+                        onPressed: sharing.stop,
+                        child: const Text('Stop sharing', semanticsLabel: 'Stop sharing bus location'),
+                      )
+                    : FilledButton(
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                        onPressed: sharing.resume,
+                        child: const Text('Resume sharing', semanticsLabel: 'Resume sharing bus location'),
+                      ),
+              ),
+          ]),
+        ),
+      ),
     );
   }
 }
 
 class _RouteView extends StatelessWidget {
   const _RouteView({super.key, required this.route, required this.substitute, required this.routes, required this.pending,
-      required this.onPickRoute, required this.onChanged, required this.onPending});
+      required this.onPickRoute, required this.onChanged, required this.onPending, required this.onRunStarted, required this.onRunFinished});
 
   final bool? substitute;
   final DriverRoute route;
@@ -85,6 +181,8 @@ class _RouteView extends StatelessWidget {
   final ValueChanged<String> onPickRoute;
   final VoidCallback onChanged;
   final void Function(String studentId, String event) onPending;
+  final ValueChanged<String> onRunStarted;
+  final VoidCallback onRunFinished;
 
   String _status(RouteRider r) => pending[r.studentId] ?? r.status;
 
@@ -164,7 +262,9 @@ class _RouteView extends StatelessWidget {
                 onChanged();
                 return;
               }
-              await app.api.post('/api/transport/runs', {'routeId': route.id});
+              final started = await app.api.post('/api/transport/runs', {'routeId': route.id});
+              final runId = str(obj(started.data)['id']);
+              if (runId.isNotEmpty) onRunStarted(runId);
               if (context.mounted) {
                 toast(context, result == 'needs_attention'
                     ? 'Inspection recorded with an item needing attention. Run started.'
@@ -290,6 +390,7 @@ class _RouteView extends StatelessWidget {
           onPressed: () async {
             try {
               await app.api.post('/api/transport/runs/${run!.id}/complete');
+              onRunFinished();
               if (context.mounted) toast(context, 'Run completed');
               onChanged();
             } on ApiException catch (e) {
@@ -311,7 +412,8 @@ class _RouteView extends StatelessWidget {
         icon: const Icon(Icons.report_outlined),
         label: const Text('Report an incident'),
       ),
-      const Notice('Tap ON BOARD when a rider gets on and OFF when they get off. EduOS records only these taps at named stops; it does not use GPS or track anyone\'s location.'),
+      const Notice('Tap ON BOARD when a rider gets on and OFF when they get off. EduOS records these taps at named stops. '
+          'While your run is open, it sends this bus\'s location so families get the arrival notices you set; it never sends a rider\'s location.'),
     ]);
   }
 }

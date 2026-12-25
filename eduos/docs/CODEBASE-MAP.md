@@ -530,12 +530,18 @@ as the web app.
 - **Offline:** `lib/core/offline_queue.dart` keeps writes on the phone and only ever replays them for the
   account that made them. They're deleted after 24 hours or at sign-out. Only three kinds of write can wait
   there: safety roll call, bus check-ins and attendance. Health writes never can.
+- **Bus location (TRN-GPS slice 2):** `driver_route_screen.dart` and `lib/core/bus_location_sharing.dart`. While
+  the assigned driver's own run is open and the Route tab is on screen, the phone sends the bus's position to
+  `POST /api/transport/runs/:runId/bus-location` (at most every 15 seconds and 25 metres, rounded to about 11 metres,
+  never queued) and keeps the screen on. It pauses when the app leaves the screen, and stops at Finish run, Stop
+  sharing, any refusal from the server, and after 3 hours; never for a substitute's run. Foreground location only:
+  `eduos/test/trn-gps-foreground-only.test.js` reads the Android manifest and `Info.plist`.
 - **Bus incident reports:** a driver reports a breakdown, delay, collision or road hazard from the Route
   tab, and the principal or superintendent follows it up and closes it from Transport
   (`bus_incident_screens.dart`, and `incidentPanel` in the web app). They need a connection and never wait
   in the offline queue.
-- **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg and rive (for the
-  mascot).
+- **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg, rive (for the
+  mascot), video_player, and geolocator's Android and Apple parts (for TRN-GPS).
 - **Drills and school plans (SAFE-10):** `safety_drills_screen.dart`, and `VIEWS.drills` / `VIEWS.plans` on the
   web, open from the Safety screen: leaders schedule, complete and cancel drills and see the counts; leaders and
   teachers read plans, and only leaders publish and approve them.
