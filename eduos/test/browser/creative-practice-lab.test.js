@@ -30,8 +30,11 @@ test("creative practice labs set up independently, work with keyboard and reset 
       for (let i = 0; i < 100 && !await page.eval("document.querySelector('#lab-title')?.textContent"); i++) await sleep(50);
       assert.equal(await page.eval("document.querySelector('#workspace').hidden"), true);
       await page.eval("document.querySelector('#start').focus()");
-      for (const type of ["rawKeyDown", "keyUp"])
-        await page.send("Input.dispatchKeyEvent", { type, key: "Enter", windowsVirtualKeyCode: 13 });
+      assert.equal(await page.eval("document.activeElement.id"), "start");
+      // Enter activates a native button through its keypress default action.
+      const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+      await page.send("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r", unmodifiedText: "\r" });
+      await page.send("Input.dispatchKeyEvent", { ...enter, type: "keyUp" });
       assert.equal(await page.eval("document.querySelector('#workspace').hidden"), false);
       assert.equal(await page.eval("document.activeElement.tagName"), "SELECT");
       return page;
@@ -91,5 +94,12 @@ test("creative practice labs set up independently, work with keyboard and reset 
       }
       assert.deepEqual(page.errors, []);
     }
+    const invalid = await Page.open(chrome.port);
+    t.after(() => invalid.close());
+    await invalid.send("Page.navigate", { url: url + "constructor" });
+    for (let i = 0; i < 100 && !await invalid.eval("document.querySelector('#lab-intro') && document.readyState === 'complete'"); i++) await sleep(50);
+    assert.equal(await invalid.eval("document.querySelector('#lab').hidden"), true);
+    assert.equal(await invalid.eval("document.querySelector('#workspace').hidden"), true);
+    assert.deepEqual(invalid.errors, []);
     assert.ok(requests.every(([method,path]) => method === "GET" && (files.has(path.replace(/^\/app\//,"")) || path === "/favicon.ico")));
   });

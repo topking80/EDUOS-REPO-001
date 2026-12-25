@@ -194,7 +194,6 @@ function timeline(workspace) {
     }), output); draw();
 }
 
-const builders = { rive, unity, timeline };
 const requested = new URLSearchParams(location.search).get("lab");
 if (Object.hasOwn(instructions, requested)) {
   const info = instructions[requested], panel = by("lab"), workspace = by("workspace");
@@ -207,7 +206,10 @@ if (Object.hasOwn(instructions, requested)) {
     if (new URLSearchParams(new URL(a.href).search).get("lab") === requested) a.setAttribute("aria-current", "page");
   const start = by("start");
   start.onclick = () => {
-    workspace.replaceChildren(); workspace.hidden = false; builders[requested](workspace);
+    workspace.replaceChildren(); workspace.hidden = false;
+    if (requested === "rive") rive(workspace);
+    else if (requested === "unity") unity(workspace);
+    else if (requested === "timeline") timeline(workspace);
     const first = workspace.querySelector("select");
     start.textContent = "Reset workspace"; status("Workspace ready. Your previous practice in this tab was cleared.");
     first?.focus();
