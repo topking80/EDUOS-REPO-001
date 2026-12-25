@@ -166,6 +166,9 @@ let lrn13 = false, ceSent = [];
 let ops07 = false, purchaseSent = [];
 // TRN-01: when set, the school has an active route with three stops (one has a rider) and a retired route.
 let trn01 = false, routeEditSent = [];
+// TRN-ETA slice A: when set, rt1 has an open run (run-eta). The driver's own run read carries trnetaPresets (null leaves it out,
+// as the server does for a substitute); trnetaSub makes the driver rt1's substitute; trnetaRefuse answers a preset save with that status.
+let trneta = false, trnetaPresets = null, trnetaSub = false, trnetaRefuse = 0, trnetaSent = [];
 // TRN-06 slice 4: when set, the district warns (trn06Check "warn") or refuses ("require") a rider without a current decision; Alice A (st1)
 // has a waiting request and no decision, Bob B (st2) rides North with a "not eligible" one and a second look. trn06Trail lists each eligibility read.
 let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
@@ -425,6 +428,12 @@ function mockApi(role, pathname, failWebhookLoads = false) {
   }
   // A real server answers 404 for a bus eligibility path it has no answer for (not this account's, or TRN-06 not deployed), never an empty list.
   if (pathname.startsWith("/api/transport/eligibility/")) return null;
+  if (trneta) switch (pathname) {
+    case "/api/transport/substitute-handoffs": return { data: trnetaSub ? [{ id: "h1", route_id: "rt1", service_date: "2026-12-22", substitute_user_id: "u-driver", status: "active" }] : [] };
+    case "/api/transport/today": return { data: { routes: [{ id: "rt1", name: "North", bus_label: "Bus 12", direction: "am", school_id: "s1", school_name: "Maple", stops: [],
+      run: { id: "run-eta", route_id: "rt1", status: "in_progress", started_at: now, completed_at: null, ...(role === "driver" && trnetaPresets ? { arrivalAlertMinutes: trnetaPresets } : {}) },
+      counts: { onBoard: 0, expected: 0, alighted: 0, notRiding: 0 } }] } };
+  }
   if (trn01) switch (pathname) {
     case "/api/substitute-coverage/shifts": return { data: ["s1", "s2"].map(schoolId => ({
       id: "shift-" + schoolId, schoolId, roleNeeded: "bus_driver", status: "assigned", shiftDate: "2026-12-22", shiftWindow: "full_day", substituteUserId: "u-driver"
@@ -1778,6 +1787,13 @@ function startServer() {
           const rider = pathname.endsWith("/riders"), refused = rider && trn06Check === "require";
           res.writeHead(refused ? 409 : req.method === "POST" ? 201 : 200, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "eligibility_required" } : { data: rider ? { id: "ra1", warning: "no_current_eligibility" } : { id: "x16" } })); });
+      }
+      if (trneta && pathname === "/api/transport/runs/run-eta/arrival-alerts" && req.method === "PUT") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { const body = JSON.parse(raw || "{}"); trnetaSent.push({ role: state.role, ...body });
+          if (!trnetaRefuse) trnetaPresets = body.minutes;
+          res.writeHead(trnetaRefuse || 200, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify(trnetaRefuse ? { error: trnetaRefuse === 409 ? "run_not_in_progress" : "not_your_run" } : { data: { minutes: body.minutes } })); });
       }
       if (trn01 && (pathname.startsWith("/api/transport/routes") || pathname.startsWith("/api/transport/substitute-handoffs/")) && ["POST", "PATCH", "PUT"].includes(req.method)) {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -4973,6 +4989,65 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`sro bus status: ${page.errors[0].split("\n")[0]}`);
       if (routeEditSent.length !== 11) failures.push(`routes and stops: ${routeEditSent.length} writes, expected 11`);
     } finally { page?.close(); trn01 = false; }
+  }
+  // TRN-ETA slice A: the driver sets the open run's arrival notices (sorted, at most three, [] turns them off), a refusal changes
+  // nothing; a substitute and a school leader see no picker. Passes axe.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const card = `document.querySelector('main section[aria-label="Arrival notices"]')`;
+    const now = text => waitFor(`(${card}?.innerText || "").includes(${jsLiteral(text)})`);
+    const saveWith = async (ids, n) => {
+      await page.eval(`(() => { for (const b of ${card}.querySelectorAll("input[type=checkbox]")) if (b.checked !== ${jsLiteral(ids)}.includes(b.id)) b.click();
+        [...${card}.querySelectorAll("button")].find(b => b.textContent === "Save arrival notices").click(); })()`);
+      for (let i = 0; i < 50 && trnetaSent.length < n; i++) await new Promise(r => setTimeout(r, 100));
+    };
+    const open = async role => {
+      state.role = role; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${role === "driver" ? "route" : "transport"}` });
+      await page.mainText();
+    };
+    trneta = true; trnetaPresets = [5]; trnetaSub = false; trnetaRefuse = 0; trnetaSent = [];
+    try {
+      await open("driver");
+      if (!(await now("Now: when the bus is about 5 minutes away."))) failures.push("driver: no arrival notices picker on the open run");
+      else {
+        const t = await page.eval(`${card}.innerText`);
+        for (const w of ["2 minutes", "5 minutes", "10 minutes", "Pick up to three before you drive", "They never see the bus's location."]) if (!t.includes(w)) failures.push(`driver arrival notices: "${w}" is missing`);
+        if (await page.eval(`[...${card}.querySelectorAll("label.choice")].some(l => l.getBoundingClientRect().height < 44)`)) failures.push("driver arrival notices: a choice is under 44px");
+        await axeScan(page, "driver: arrival notices", a11y);
+        await saveWith(["eta-10", "eta-2", "eta-5"], 1);
+        if (JSON.stringify(trnetaSent[0]) !== JSON.stringify({ role: "driver", minutes: [2, 5, 10] })) failures.push(`driver save: ${JSON.stringify(trnetaSent[0])}`);
+        if (!(await now("Now: when the bus is about 2, 5 and 10 minutes away."))) failures.push("driver save: the new choice isn't shown");
+        await saveWith([], 2);
+        if (JSON.stringify(trnetaSent[1]) !== JSON.stringify({ role: "driver", minutes: [] })) failures.push(`driver turn off: ${JSON.stringify(trnetaSent[1])}`);
+        if (!(await now("Now: off. Families get no arrival notices for this run."))) failures.push("driver turn off: still shows notices");
+        trnetaRefuse = 409;
+        await saveWith(["eta-5"], 3);
+        if (JSON.stringify(trnetaSent[2]) !== JSON.stringify({ role: "driver", minutes: [5] })) failures.push(`driver refused save: ${JSON.stringify(trnetaSent[2])}`);
+        if (!(await waitFor(`document.getElementById("toast").textContent.includes("Arrival notices weren't changed.")`))) failures.push("driver refused save: no error");
+        if (await page.eval(`document.getElementById("eta-5").checked || !${card}.innerText.includes("Now: off.")`)) failures.push("driver refused save: the screen changed");
+        trnetaRefuse = 0;
+      }
+      if (await page.eval(`document.querySelector("main").innerText.includes("does not use GPS")`)) failures.push("driver route: still says EduOS does not use GPS");
+      if (page.errors.length) failures.push(`driver arrival notices: ${page.errors[0].split("\n")[0]}`);
+      page.close();
+
+      // Negative: a substitute's run read carries no presets; the picker is gone and the screen says why.
+      trnetaSub = true; trnetaPresets = null;
+      await open("driver");
+      if (!(await waitFor(`document.querySelector("main").innerText.includes("Arrival notices are off for substitute runs.")`))) failures.push("substitute: no notice that arrival notices are off");
+      if (await page.eval(`!!${card}`)) failures.push("substitute: sees the arrival notices picker");
+      await axeScan(page, "substitute: arrival notices off", a11y);
+      page.close();
+
+      // Negative: a school leader sees the run on Transport with no picker.
+      trnetaSub = false; trnetaPresets = [5];
+      await open("principal");
+      if (!(await waitFor(`document.querySelector("main h2")?.textContent === "Transport status"`))) failures.push("principal: Transport didn't open");
+      else if (await page.eval(`!!${card} || !!document.getElementById("eta-5")`)) failures.push("principal: sees the arrival notices picker");
+      if (trnetaSent.length !== 3) failures.push(`arrival notices: ${trnetaSent.length} writes, expected 3`);
+    } finally { page?.close(); trneta = false; trnetaPresets = null; trnetaSub = false; trnetaRefuse = 0; }
   }
   // TRN-06 slice 4: a principal answers a family's request (three decisions, the address, a paper request), puts the learner
   // on a bus (the district's "warn" answer, then "require"'s refusal) and takes a rider without a current decision off; the

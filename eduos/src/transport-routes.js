@@ -344,6 +344,12 @@ export function registerTransportRoutes(app) {
           const ids = [...new Set(out.flatMap(d => d.stops.flatMap(s => (s.riders || []).map(r => r.studentId))))];
           const photos = new Map(ids.length ? (await rows(client, `SELECT student_id,asset_id,alt_text FROM eduos_student_photos_for($1::uuid[])`, [ids])).map(p => [p.student_id, { assetId: p.asset_id, alt: p.alt_text }]) : []);
           for (const d of out) for (const s of d.stops) for (const r of s.riders || []) r.photo = photos.get(r.studentId) ?? null;
+          // TRN-ETA: the run's arrival-notice presets, only on a run whose driver and route driver are both this driver
+          // (the same test as driversOpenRun), so a substitute or a reassigned driver never gets the field.
+          const runIds = out.map(d => d.run?.id).filter(Boolean);
+          const presets = new Map(runIds.length ? (await rows(client, `SELECT x.id,x.arrival_alert_minutes FROM transport_runs x JOIN transport_routes r ON r.id=x.route_id
+              WHERE x.id=ANY($1::uuid[]) AND x.driver_user_id=$2 AND r.driver_user_id=$2`, [runIds, a.userId])).map(p => [p.id, p.arrival_alert_minutes.map(Number)]) : []);
+          for (const d of out) if (d.run && presets.has(d.run.id)) d.run.arrivalAlertMinutes = presets.get(d.run.id);
           await audit(client, req, "read", "transport_manifest", null, `routes=${out.length}`);
           return { role: a.role, routes: out };
         }

@@ -167,6 +167,9 @@ describe("TRN-04 substitute driver handoff", { skip: !PG_URL }, () => {
     const started = await start();
     assert.equal(started.status, 201, JSON.stringify(started.body));
     const path = `/api/transport/runs/${started.body.data.id}`;
+    // TRN-ETA: the substitute's run read carries no arrival-notice presets.
+    const subRun = (await api("driver")("GET", "/api/transport/today")).body.data.routes.find(r => r.id === route).run;
+    assert.equal(subRun.id, started.body.data.id); assert.equal(Object.hasOwn(subRun, "arrivalAlertMinutes"), false);
     assert.equal((await api("driver")("POST", path + "/bus-location", { lat: 1, lng: 2 })).status, 403);
     assert.equal((await api("driver")("PUT", path + "/arrival-alerts", { minutes: [5] })).status, 403);
     assert.deepEqual(await sub("SELECT * FROM eduos_transport_arrival_recipients($1,$2)", [started.body.data.id, stop]), []);

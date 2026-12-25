@@ -7569,10 +7569,11 @@ VIEWS.route = async () => {
   state.routeId = pick.id;
   const r = pick;
   const out = [];
+  const substitute = handoffs ? handoffs.data.some(x => x.route_id === r.id && x.status === "active") : null;
   if (routes.length > 1) out.push(seg(routes.map(x => [x.id, x.direction === "am" ? "Morning" : "Afternoon"]), r.id, id => { state.routeId = id; go("route", { push: false }); }));
   out.push(h("section", { class: "card hero", "aria-label": r.name }, h("p", { class: "muted small" }, r.school_name), h("h2", {}, `${r.bus_label} · ${r.name}`),
-    !handoffs ? h("p", {}, "Couldn't check substitute coverage. Reload to try again.") :
-      handoffs.data.some(x => x.route_id === r.id && x.status === "active") ? h("strong", {}, "You’re covering this route as a substitute for this school day.") : null,
+    substitute === null ? h("p", {}, "Couldn't check substitute coverage. Reload to try again.") :
+      substitute ? h("strong", {}, "You’re covering this route as a substitute for this school day.") : null,
     h("div", { class: "counter" }, stat(r.counts.onBoard, "ON BOARD"), stat(r.counts.expected, "expected"), stat(r.counts.alighted, "dropped off"))));
   if (!r.run) {
     out.push(h("button", { class: "btn primary block big", type: "button", onclick: async () => {
@@ -7599,6 +7600,9 @@ VIEWS.route = async () => {
       } }, "Post-trip inspection")));
   }
   const live = r.run?.status === "in_progress";
+  // TRN-ETA: set at the start of the run. The server sends the presets only on this driver's own run, never a substitute's.
+  if (live && substitute) out.push(h("p", { class: "notice" }, "Arrival notices are off for substitute runs."));
+  if (live && substitute === false && Array.isArray(r.run.arrivalAlertMinutes)) out.push(arrivalNotices(r.run));
   const checkin = async (rider, stop, event) => {
     try {
       const sent = await api.post(`/api/transport/runs/${r.run.id}/checkins`, { studentId: rider.studentId, stopId: stop.id, event });
@@ -7621,9 +7625,41 @@ VIEWS.route = async () => {
     catch (e) { toast(e.body?.error === "riders_still_on_board" ? `${e.body.onBoard} rider(s) still on board. Check everyone off first.` : "Couldn't finish the run."); }
   } }, "Finish run"));
   out.push(await incidentPanel(routes, () => go("route", { push: false })));
-  out.push(h("p", { class: "notice" }, "Tap ON BOARD when a rider gets on and OFF when they get off. EduOS records only these taps at named stops; it does not use GPS or track anyone's location."));
+  out.push(h("p", { class: "notice" }, "Tap ON BOARD when a rider gets on and OFF when they get off. EduOS records these taps at named stops. While your run is open, the EduOS phone app sends this bus's location so families get the arrival notices you set; it never sends a rider's location."));
   return out;
 };
+// TRN-ETA: up to three preset arrival notices for the driver's own open run (PUT .../arrival-alerts). Families get only the notice.
+const ARRIVAL_CHOICES = [2, 5, 10];
+const ARRIVAL_ERRORS = { 409: "This run isn't open any more. Arrival notices weren't changed.", 403: "EduOS didn't accept arrival notices for this run. Nothing changed.", 429: "Too many taps, wait a moment." };
+function arrivalNotices(run) {
+  const byNumber = (a, b) => a - b, saved = [...run.arrivalAlertMinutes].sort(byNumber);
+  const words = m => m.length < 2 ? m.join("") : `${m.slice(0, -1).join(", ")} and ${m.at(-1)}`;
+  const boxes = [...new Set([...ARRIVAL_CHOICES, ...saved])].sort(byNumber).map(m => h("input", { type: "checkbox", id: `eta-${m}`, value: m, checked: saved.includes(m) }));
+  const limit = () => { const n = boxes.filter(b => b.checked).length; for (const b of boxes) b.disabled = !b.checked && n >= 3; };
+  for (const b of boxes) b.addEventListener("change", limit);
+  limit();
+  const save = h("button", { class: "btn primary", type: "submit" }, "Save arrival notices");
+  return h("section", { class: "card stack", "aria-label": "Arrival notices" }, h("h2", {}, "Arrival notices"),
+    h("p", {}, saved.length ? `Now: when the bus is about ${words(saved)} minutes away.` : "Now: off. Families get no arrival notices for this run."),
+    h("form", { class: "stack", onsubmit: async ev => {
+      ev.preventDefault();
+      const minutes = boxes.filter(b => b.checked).map(b => Number(b.value)).sort(byNumber);
+      save.disabled = true;
+      try {
+        await api.put(`/api/transport/runs/${run.id}/arrival-alerts`, { minutes });
+        toast(minutes.length ? "Arrival notices saved." : "Arrival notices turned off.");
+        go("route", { push: false });
+      } catch (e) {
+        if (e.status === 401) throw e;
+        for (const b of boxes) b.checked = saved.includes(Number(b.value));
+        limit(); save.disabled = false;
+        toast(ARRIVAL_ERRORS[e.status] || (navigator.onLine ? "Couldn't save arrival notices. Try again." : "Saving arrival notices needs a connection."));
+      }
+    } }, h("fieldset", { class: "choices" }, h("legend", {}, "Pick up to three before you drive"),
+      boxes.map(b => h("label", { class: "choice", for: b.id }, b, h("span", {}, `${b.value} minutes`)))),
+    h("p", { class: "small muted" }, "Families who turned on arrival notices get one message when the bus is about this many minutes from their stop. They never see the bus's location."),
+    save));
+}
 function onBoardList(r, stop, checkin) {
   const on = r.stops.flatMap(s => s.riders || []).filter(x => x.status === "boarded");
   if (!on.length) return h("p", { class: "small muted" }, "No riders on board.");
