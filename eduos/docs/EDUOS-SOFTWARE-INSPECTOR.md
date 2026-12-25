@@ -145,6 +145,10 @@ Each slice must be separately scoped to the current main branch and must not beg
 - **INF-18C:** `architecture.js`, routes and gates, SQL tables, row security, policies, grants, and path references from clients and tests.
 - **INF-18D:** `trace.js`, `--feature <name>` writes the evidence report and reconstruction brief.
 
+## Separate local PR walkthrough
+
+An optional, independently invoked commit-pair entry point (`tools/software-inspector/pr-walkthrough.js`) uses fixed read-only Git object commands to compare two existing full commit IDs; the inventory CLI and its child-process prohibition remain unchanged. It makes no network request, does not execute target code, and refuses missing local objects instead of fetching. The report is an offline, static HTML table of changed paths, base/head evidence links, literal import references among changed files and unknowns. Tests are paths, not coverage. It does not relax the Graphify adoption hold or add an upstream package. See the [local walkthrough instructions](../tools/software-inspector/README.md#local-commit-pair-walkthrough) for bounds and limitations.
+
 ## Completion evidence
 
 INF-18 is complete only when the required slices are merged, focused and CI tests pass, a maintainer can reproduce a feature trace from source references, output remains secret-safe and read-only, and the documented limitations are understood. A merged CLI or generated report alone is not completion.
