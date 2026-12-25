@@ -129,6 +129,7 @@ import { startPsCredentialReminders } from "./ps-credential-reminders.js";
 import { startCoxReminders } from "./cox-reminders.js";
 import { startEmergencyContactCheckReminders } from "./emergency-contact-check-reminders.js";
 import { startStudentPhotoMissingNotices } from "./student-photo-missing-notices.js";
+import { startPhysicalExpiryNotices } from "./physical-expiry-notices.js";
 import { registerHistoryTransferRoutes } from "./history-transfer-routes.js";
 import { registerHistoryImportRoutes, HISTORY_IMPORT_PATHS } from "./history-import-routes.js";
 import { registerPolicyBundleRoutes } from "./policy-bundle-routes.js";
@@ -2576,6 +2577,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
     startCoxReminders();
     startEmergencyContactCheckReminders();
     startStudentPhotoMissingNotices();
+    startPhysicalExpiryNotices();
     if(config.nodeTier==="school"&&process.env.EDEN_AGENT!=="off")startAgent();
   });
   // Outlast proxy and client idle timeouts to avoid closing sockets as they are reused.

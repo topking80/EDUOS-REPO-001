@@ -2200,6 +2200,9 @@ GRANT EXECUTE ON FUNCTION eduos_rtp_rules(), eduos_rtp_save_rules(text[],text[])
   eduos_rtp_family(uuid), eduos_rtp_held(uuid), eduos_rtp_step(uuid,date), eduos_rtp_lift(uuid,text,text,integer,text),
   eduos_rtp_note_link(uuid,text), eduos_open_rtp_note(text), eduos_rtp_notice_targets(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_rtp_guard(), eduos_rtp_coach_of(uuid), eduos_retention_feature_rtp_holds(jsonb) FROM eduos_app;
+-- 400 (ATH-07): the job's 30-day expiry notice. The function refuses any signed-in session; the stamps have no grant.
+REVOKE ALL ON physical_expiry_notices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_physical_expiry_stage(timestamptz, integer) TO eduos_app;
 
 -- 385 (TRN-06 slice 1): bus eligibility rules and decisions. The tables have no grants; these definers are the only way in.
 GRANT EXECUTE ON FUNCTION eduos_trn_elig_learner(uuid), eduos_trn_elig_rules(), eduos_trn_elig_save_rules(jsonb,text[],text[],boolean,text),

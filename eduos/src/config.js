@@ -217,6 +217,8 @@ export const config = {
   coxReminderIntervalSeconds: Number(process.env.COX_REMINDER_INTERVAL_SECONDS ?? 3600),
   contactCheckReminderIntervalSeconds: Number(process.env.CONTACT_CHECK_REMINDER_INTERVAL_SECONDS ?? 3600),
   photoMissingNoticeIntervalSeconds: Number(process.env.PHOTO_MISSING_NOTICE_INTERVAL_SECONDS ?? 21600),
+  // ATH-07: how often the API tells families, nurses and trainers about a physical that expires within 30 days (0 = off).
+  physicalExpiryNoticeIntervalSeconds: Number(process.env.PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS ?? 3600),
   capsuleReleaseIntervalSeconds: Number(process.env.CAPSULE_RELEASE_INTERVAL_SECONDS ?? 300),
   // Native mobile app sign-in (RFC 8252). Comma-separated redirect URIs the
   // EduOS app may return to after district sign-in, e.g.
@@ -439,6 +441,7 @@ intIn("PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS", config.psCredentialReminderInte
 intIn("COX_REMINDER_INTERVAL_SECONDS", config.coxReminderIntervalSeconds, 0, 86400);
 intIn("CONTACT_CHECK_REMINDER_INTERVAL_SECONDS", config.contactCheckReminderIntervalSeconds, 0, 86400);
 intIn("PHOTO_MISSING_NOTICE_INTERVAL_SECONDS", config.photoMissingNoticeIntervalSeconds, 0, 86400);
+intIn("PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS", config.physicalExpiryNoticeIntervalSeconds, 0, 86400);
 intIn("CAPSULE_RELEASE_INTERVAL_SECONDS", config.capsuleReleaseIntervalSeconds, 0, 86400);
 intIn("HISTORY_PRESERVE_INTERVAL_SECONDS", config.historyPreserveIntervalSeconds, 0, 604800);
 intIn("DONATION_SCHEDULE_INTERVAL_SECONDS", config.donationScheduleIntervalSeconds, 0, 604800);

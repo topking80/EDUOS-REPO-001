@@ -58,7 +58,7 @@ These steps work through the API and have no screen, or have one on the web only
 
 | ID | What is missing |
 |---|---|
-| ATH-07 | **Work left.** [Section 8 of its requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md) has the guardian and the nurse or trainer told 30 days before a physical expires. Nothing in `src/` or `db/` sends that notice; only the on-screen warning exists. Every other criterion has a passing test. |
+| ATH-07 | **A run on `main`.** At `514cea54` nothing sent the notice that [section 8 of its requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md) asks for 30 days before a physical expires. It is built now (db/400, `physical-expiry-notices.test.js`). Every other criterion had a passing test in this check, so the row is Verified once that test passes on `main`. |
 | APP-13 | **Test missing.** Its named test is "work order open → assign → close, with a non-maintenance role denied". No real-database test calls `POST /api/school-operations/:domain/:id/assign`. Opening, closing and the refusals are tested. |
 | LRN-04 | **Test missing.** No browser test opens the curriculum-unit card on the web course page. The server and phone screens are tested. |
 | LRN-06 | **Test missing.** No test proves that a learner's extra time applies to their own version of an assignment. Retakes on a version are tested. |
