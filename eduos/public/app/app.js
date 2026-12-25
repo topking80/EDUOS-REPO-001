@@ -11899,7 +11899,7 @@ async function federalDistrictsCard(s) {
   const list = h("ul", { class: "list", "aria-live": "polite" });
   const more = h("button", { class: "btn small", type: "button" }, "Show more");
   const q = h("input", { id: "fd-q", type: "search", maxlength: 120, autocomplete: "off" });
-  let query = "", next = null;
+  let query = "", next = null, generation = 0, loading = false;
   const row = x => h("li", { class: "row wrap" }, h("div", { class: "grow" },
       x.website ? h("a", { href: x.website, target: "_blank", rel: "noopener noreferrer" }, x.name) : h("b", {}, x.name),
       h("p", { class: "small muted" }, [x.city, x.website ? pageHost(x.website) : "No secure website listed"].filter(Boolean).join(" · "))));
@@ -11910,15 +11910,35 @@ async function federalDistrictsCard(s) {
     next = d.nextOffset; more.hidden = next == null;
   };
   const load = async append => {
-    const d = (await safe(api.get(`/api/directory/districts?state=${s.code}&offset=${append ? next : 0}${query ? `&q=${encodeURIComponent(query)}` : ""}`)))?.data;
-    if (!d) return toast("Couldn't load districts. Try again.");
-    show(d, append);
+    if (append && (loading || next == null)) return;
+    const request = ++generation;
+    // A new search owns the list, even if an older search or page arrives last.
+    const current = () => request === generation && list.isConnected;
+    if (!append) {
+      query = q.value.trim(); next = null; more.hidden = true;
+      list.replaceChildren(h("li", { class: "muted" }, "Loading…"));
+    }
+    loading = true; more.disabled = true; list.setAttribute("aria-busy", "true");
+    try {
+      const d = (await safe(api.get(`/api/directory/districts?state=${s.code}&offset=${append ? next : 0}${query ? `&q=${encodeURIComponent(query)}` : ""}`)))?.data;
+      if (!current()) return;
+      if (!d) {
+        if (!append) list.replaceChildren(h("li", { class: "muted" }, "Couldn't load districts. Search again."));
+        else toast("Couldn't load districts. Try again.");
+        return;
+      }
+      show(d, append);
+    } catch (err) {
+      if (current()) throw err;
+    } finally {
+      if (current()) { loading = false; more.disabled = false; list.removeAttribute("aria-busy"); }
+    }
   };
   more.onclick = () => load(true);
   show(first, false);
   return h("section", { class: "card", "aria-label": `All districts in ${s.name}` }, h("h3", {}, `All districts in ${s.name}`),
     h("p", { class: "small muted" }, `From the federal NCES list, ${first.release.reportingYear}. Websites open in a new tab; EduOS sends these sites nothing.`),
-    h("form", { class: "row wrap", role: "search", onsubmit: e => { e.preventDefault(); query = q.value.trim(); load(false); } },
+    h("form", { class: "row wrap", role: "search", onsubmit: e => { e.preventDefault(); return load(false); } },
       h("div", { class: "grow" }, h("label", { for: "fd-q" }, "Search districts"), q), h("button", { class: "btn", type: "submit" }, "Search")),
     list, more);
 }
@@ -16456,10 +16476,12 @@ async function addStateEntry(d, sec) {
 }
 VIEWS.licenses = async () => {
   const filter = state.licFilter || "soon";
+  const page = state.licPage || 1;
   const q = filter === "soon" ? "?expiringWithin=90" : filter === "unverified" ? "?status=self_reported" : "";
-  const list = (await api.get(`/api/licenses${q}`)).data;
+  const reply = await api.get(`/api/licenses${q}${page > 1 ? `${q ? "&" : "?"}page=${page}` : ""}`);
+  const list = reply.data, hasMore = reply.pagination?.hasMore === true;
   const supt = state.me.role === "superintendent";
-  const seg = (key, label) => h("button", { class: `btn small${filter === key ? " primary" : ""}`, type: "button", "aria-pressed": String(filter === key), onclick: () => openView("licenses", { licFilter: key }) }, label);
+  const seg = (key, label) => h("button", { class: `btn small${filter === key ? " primary" : ""}`, type: "button", "aria-pressed": String(filter === key), onclick: () => openView("licenses", { licFilter: key, licPage: 1 }) }, label);
   return [back("me", "Account"), h("h2", {}, "Staff licenses"),
     h("p", { class: "small muted" }, supt ? "Licenses staff recorded on their profiles. Check each against the state's lookup (see the State index), then mark it." : "Licenses recorded by people who work at your school. The district verifies them."),
     h("div", { class: "btns", role: "group", "aria-label": "Show" }, seg("soon", "Expiring within 90 days"), seg("unverified", "Not verified yet"), seg("all", "All")),
@@ -16470,7 +16492,12 @@ VIEWS.licenses = async () => {
       supt ? h("div", { class: "btns" },
         h("button", { class: "btn small primary", type: "button", "aria-label": `Verified: ${l.name}, ${l.state}`, onclick: () => verifyLicense(l, "verified") }, "Verified"),
         h("button", { class: "btn small", type: "button", "aria-label": `Couldn't verify: ${l.name}, ${l.state}`, onclick: () => verifyLicense(l, "not_verified") }, "Couldn't verify")) : null)))
-      : empty(filter === "soon" ? "No licenses expire in the next 90 days." : "No licenses here."))];
+      : empty(page > 1 ? "No licenses on this page." : filter === "soon" ? "No licenses expire in the next 90 days." : "No licenses here.")),
+    page > 1 || hasMore ? h("section", { class: "card", "aria-label": "License pages" },
+      h("p", { class: "small muted", role: "status" }, `Page ${page}${hasMore ? " · More licenses available" : ""}`),
+      h("div", { class: "btns" },
+        page > 1 ? h("button", { class: "btn small", type: "button", onclick: () => openView("licenses", { licPage: page - 1 }) }, "Previous page") : null,
+        hasMore ? h("button", { class: "btn small", type: "button", onclick: () => openView("licenses", { licPage: page + 1 }) }, "Next page") : null)) : null];
 };
 async function verifyLicense(l, decision) {
   const note = await dialogForm(decision === "verified" ? `Verify ${l.name}'s license` : `Couldn't verify ${l.name}'s license`, () => {

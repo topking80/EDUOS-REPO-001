@@ -31,10 +31,10 @@ function fixture(today, instant) {
     HttpError, sendError: (res, _, err) => res.status(err.status || 500).json({ error: err.message }),
     STATE_NAME: { TX: "Texas" }, CATEGORIES: { agency: "Agency" }, JURISDICTIONS: [], ENTRIES: {}, NATIONAL: [], curatedFor: () => [] };
   runInNewContext(source.replace(/^import .*;$/gm, "").replace("export function registerStateRoutes", "function registerStateRoutes") + "\nregisterStateRoutes(app);", ctx);
-  const request = async (method, body = {}) => {
+  const request = async (method, body = {}, route) => {
     const result = {};
     const res = { setHeader: noop, status(n) { result.status = n; return this; }, json(b) { result.body = b; } };
-    const path = method === "get" ? "/api/states/:code" : "/api/states/:code/entries";
+    const path = route ?? (method === "get" ? "/api/states/:code" : "/api/states/:code/entries");
     await handlers.get(method + " " + path)({ actor, params: { code: "TX" }, body }, res, noop);
     return result;
   };
@@ -70,4 +70,26 @@ test("state entry form uses the district date for both default and maximum", asy
   const date = fields.find(f => f.attrs?.id === "se-c");
   assert.equal(date.attrs.value, "2026-12-19");
   assert.equal(date.attrs.max, "2026-12-19");
+});
+
+test("state, category and link validation rejects malformed values before queries", async () => {
+  const { request, calls } = fixture("2026-12-24", "2026-12-24T12:00:00Z");
+  const entry = { category: "agency", title: "Fixture source", url: "https://example.invalid", verifiedOn: "2026-12-24" };
+  const license = { stateCode: "TX", number: "Fixture", type: "Teaching" };
+  for (const invalid of ["constructor", "__proto__", ["TX"], 1]) {
+    assert.equal((await request("put", { stateCode: invalid }, "/api/district/state")).status, 400);
+    assert.equal((await request("post", { ...license, stateCode: invalid }, "/api/licenses")).status, 400);
+    assert.equal((await request("put", { ...license, stateCode: invalid }, "/api/licenses/:id")).status, 400);
+  }
+  for (const category of ["constructor", "__proto__", ["agency"], 1]) {
+    const rejected = await request("post", { ...entry, category });
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.error, "invalid_state_entry");
+  }
+  for (const invalid of ["HTTPS://example.invalid", " https://example.invalid ", "https://example.invalid\n", "https://example.invalid/a b", ["https://example.invalid"]]) {
+    assert.equal((await request("post", { ...entry, url: invalid })).status, 400);
+    assert.equal((await request("post", { ...entry, sourceUrl: invalid })).status, 400);
+  }
+  assert.equal(calls.length, 0, "invalid values never reach the database");
+  assert.equal((await request("post", { ...entry, sourceUrl: "https://example.invalid/source?q=1" })).status, 201);
 });

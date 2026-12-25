@@ -91,12 +91,28 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
   it("the superintendent sets the state and adds sourced entries; others cannot", async () => {
     assert.equal((await as("p1")("PUT", "/api/district/state", { stateCode: "TX" })).status, 403);
     assert.equal((await as("supt1")("PUT", "/api/district/state", { stateCode: "XX" })).body.error, "invalid_state");
+    for (const stateCode of ["constructor", "__proto__", ["TX"]]) {
+      const invalid = await as("supt1")("PUT", "/api/district/state", { stateCode });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error, "invalid_state");
+    }
     ok(await as("supt1")("PUT", "/api/district/state", { stateCode: "TX" }));
     assert.equal(ok(await as("t1")("GET", "/api/states")).districtState, "TX");
     const bad = { category: "licensing", title: "Certificate lookup", url: "http://example.org/x", verifiedOn: today };
     assert.equal((await as("supt1")("POST", "/api/states/TX/entries", bad)).body.error, "invalid_state_entry", "https only");
     assert.equal((await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/x", verifiedOn: inDays(3) })).status, 400, "not checked in the future");
     assert.equal((await as("t1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/x" })).status, 403);
+    const validEntry = { ...bad, url: "https://example.org/x", verifiedOn: "2024-02-29" };
+    for (const patch of [
+      { category: "constructor" }, { category: ["agency"] },
+      { url: "HTTPS://example.org/x" }, { url: "https://example.org/a b" },
+      { sourceUrl: " https://example.org/" }, { sourceUrl: ["https://example.org/"] }
+    ]) {
+      const invalid = await as("supt1")("POST", "/api/states/TX/entries", { ...validEntry, ...patch });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error, "invalid_state_entry");
+    }
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM district_state_entries")).rows[0].n, 0);
     for (const verifiedOn of ["2025-13-01", "2025-02-29"]) {
       const rejected = await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", verifiedOn });
       assert.equal(rejected.status, 400, verifiedOn);
@@ -143,7 +159,17 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
       assert.equal(rejected.status, 400, key);
       assert.equal(rejected.body.error, "invalid_license");
     }
+
+    for (const stateCode of ["constructor", "__proto__"]) {
+      const invalid = await as("t1")("POST", "/api/licenses", { ...record, stateCode });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error, "invalid_license");
+    }
     lic = ok(await as("t1")("POST", "/api/licenses", record), 201);
+    const invalidStateEdit = await as("t1")("PUT", `/api/licenses/${lic.id}`, { ...record, stateCode: "constructor" });
+    assert.equal(invalidStateEdit.status, 400);
+    assert.equal(invalidStateEdit.body.error, "invalid_license");
+
     assert.equal(lic.issuedOn, "2024-02-29");
     const rejectedEdit = await as("t1")("PUT", `/api/licenses/${lic.id}`, { ...record, expiresOn: "2025-13-01" });
     assert.equal(rejectedEdit.status, 400);
@@ -191,5 +217,28 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
       FROM generate_series(-1000,91) n WHERE n <= 0 OR n >= 90`, [ID.d1, USERS.t1[0]]);
     const list = ok(await as("supt1")("GET", "/api/licenses?expiringWithin=90"));
     assert.deepEqual(list.map(l => [l.number, l.daysLeft]), [["TX-0", 0], ["TX-90", 90]]);
+  });
+
+  it("pages all matching staff licenses with stable ties and district isolation", async () => {
+    await admin.query(`INSERT INTO educator_licenses(district_id,user_id,state_code,license_number,license_type,expires_on)
+      SELECT $1,$2,'TX','PAGING-' || n,'Teaching',(now() AT TIME ZONE 'UTC')::date + 5
+      FROM generate_series(1,1001) n`, [ID.d2, USERS.supt2[0]]);
+    const expected = (await admin.query("SELECT id FROM educator_licenses WHERE district_id=$1 ORDER BY id", [ID.d2])).rows.map(r => r.id);
+    assert.equal(expected.length, 1001);
+    for (const filter of ["", "status=self_reported", "expiringWithin=90"]) {
+      const join = filter ? filter + "&" : "";
+      const first = await as("supt2")("GET", `/api/licenses?${join}page=1`);
+      const second = await as("supt2")("GET", `/api/licenses?${join}page=2`);
+      assert.equal(ok(first).length, 1000);
+      assert.deepEqual(first.body.pagination, { page: 1, hasMore: true });
+      assert.equal(ok(second).length, 1);
+      assert.deepEqual(second.body.pagination, { page: 2, hasMore: false });
+      assert.deepEqual([...first.body.data, ...second.body.data].map(l => l.id), expected);
+    }
+    const invalid = await as("supt2")("GET", "/api/licenses?page=0");
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.body.error, "invalid_page");
+    assert.equal((await as("t1")("GET", "/api/licenses?page=2")).status, 403);
+    assert.ok(ok(await as("supt1")("GET", "/api/licenses?page=2")).every(l => !expected.includes(l.id)));
   });
 });
