@@ -19,11 +19,27 @@ const _errors = {
   'stop_not_found': 'That stop isn\'t on the route any more.',
   'route_has_riders': 'This route still has riders. Move them to another route first.',
   'invalid_route': 'Check the route\'s name and bus, then try again.',
-  'invalid_stop': 'Check the stop\'s name and time, then try again.',
+  'invalid_stop': 'Check the stop\'s name, time and location, then try again.',
   'invalid_stop_order': 'The route\'s stops changed while you were saving. Reload and try again.',
   'retire_reason_required': 'Say why the route is being retired, in up to 500 characters.',
 };
 const _commentHint = 'A note for staff about the route. Don\'t name riders or students.';
+const _placeHint = 'Type the stop\'s latitude and longitude, for example from a map app. Arrival notices for this stop start once it has a location.';
+
+/// A stop's typed location (TRN-ETA); both null means none.
+typedef _Place = ({double? lat, double? lng});
+
+/// Both blank clears the location; otherwise both must be numbers in range. Returns the place or what to fix.
+(_Place?, String?) _readPlace(String latText, String lngText) {
+  final la = latText.trim(), lo = lngText.trim();
+  if (la.isEmpty && lo.isEmpty) return ((lat: null, lng: null), null);
+  if (la.isEmpty || lo.isEmpty) return (null, 'Type both the latitude and the longitude, or clear both.');
+  final lat = double.tryParse(la), lng = double.tryParse(lo);
+  if (lat == null || lng == null || !lat.isFinite || !lng.isFinite || lat.abs() > 90 || lng.abs() > 180) {
+    return (null, 'Type a latitude from -90 to 90 and a longitude from -180 to 180.');
+  }
+  return ((lat: lat, lng: lng), null);
+}
 
 /// The optional comment for a change body (db/352): sent only when one is typed.
 Map<String, Object?> _comment(String c) => c.isEmpty ? const {} : {'comment': c};
@@ -61,12 +77,14 @@ Future<void> _write(BuildContext context, Future<Object?> Function() call, Strin
 }
 
 /// A name, a second field (a bus, or an optional time) and an optional comment in one dialog. Returns null when cancelled.
-Future<(String, String, String)?> _twoFields(BuildContext context,
+/// With [location] (the stop editor) it also asks for the stop's latitude and longitude and returns them fourth.
+Future<(String, String, String, _Place?)?> _twoFields(BuildContext context,
     {required String title, required String first, String firstValue = '', int firstMax = 120,
-    required String second, String secondValue = '', int secondMax = 40, bool secondIsTime = false, required String action}) {
+    required String second, String secondValue = '', int secondMax = 40, bool secondIsTime = false, _Place? location, required String action}) {
   final a = TextEditingController(text: firstValue), b = TextEditingController(text: secondValue), note = TextEditingController();
-  String? error;
-  return showDialog<(String, String, String)>(
+  final lat = TextEditingController(text: location?.lat?.toString() ?? ''), lng = TextEditingController(text: location?.lng?.toString() ?? '');
+  String? error, placeError;
+  return showDialog<(String, String, String, _Place?)>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
@@ -80,6 +98,30 @@ Future<(String, String, String)?> _twoFields(BuildContext context,
             keyboardType: secondIsTime ? TextInputType.datetime : null,
             decoration: InputDecoration(labelText: second, helperText: secondIsTime ? '24-hour, like 07:30' : null, errorText: error),
           ),
+          if (location != null) ...[
+            TextField(
+              controller: lat,
+              keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
+              decoration: const InputDecoration(labelText: 'Latitude (optional)'),
+            ),
+            TextField(
+              controller: lng,
+              keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
+              decoration: InputDecoration(labelText: 'Longitude (optional)', errorText: placeError, errorMaxLines: 2),
+            ),
+            const Text(_placeHint),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () {
+                  lat.clear();
+                  lng.clear();
+                  setState(() => placeError = null);
+                },
+                child: const Text('Clear location'),
+              ),
+            ),
+          ],
           TextField(
             controller: note,
             maxLength: 500,
@@ -94,12 +136,18 @@ Future<(String, String, String)?> _twoFields(BuildContext context,
             onPressed: () {
               final x = a.text.trim(), y = b.text.trim();
               if (x.isEmpty) return;
+              final (place, placeProblem) = location == null ? (null, null) : _readPlace(lat.text, lng.text);
               if (!secondIsTime && y.isEmpty) {
                 setState(() => error = 'Enter a bus.');
               } else if (secondIsTime && y.isNotEmpty && !_time.hasMatch(y)) {
                 setState(() => error = 'Enter a time like 07:30, or leave it blank.');
+              } else if (placeProblem != null) {
+                setState(() {
+                  error = null;
+                  placeError = placeProblem;
+                });
               } else {
-                Navigator.pop(context, (x, y, note.text.trim()));
+                Navigator.pop(context, (x, y, note.text.trim(), place));
               }
             },
             child: Text(action),
@@ -132,7 +180,8 @@ class RouteStopsEntry extends StatelessWidget {
 }
 
 /// Every route at the school (the district, for the superintendent), and a way to add one.
-/// Stops carry place names and times only: no rider is named and no location is asked for.
+/// Stops carry place names, times and a location typed by hand for arrival notices (TRN-ETA): no rider is named.
+/// Lists say only whether a stop has a location; the numbers show in the stop's edit dialog.
 /// The API and the database decide every rule; this screen only asks.
 class RouteStopsScreen extends StatefulWidget {
   const RouteStopsScreen({super.key});
@@ -215,7 +264,7 @@ class _RouteStopsScreenState extends State<RouteStopsScreen> {
           final school = schools.any((s) => s['id'] == _school) ? _school : strOrNull(schools.firstOrNull?['id']);
           return ListView(padding: const EdgeInsets.all(16), children: [
             SectionCard(title: 'Routes', children: [
-              const Text('Nothing changes while today\'s run is under way. Stops show place names and times only.'),
+              const Text('Nothing changes while today\'s run is under way. Stops show place names, times and whether a location is set.'),
               if (routes.isEmpty) EmptyState(superintendent ? 'No routes are set up yet.' : 'No routes yet. Add one below.'),
               for (final r in routes)
                 ListTile(
@@ -327,12 +376,20 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
   }
 
   Future<void> _editStop(Json stop) async {
+    final _Place cur = (lat: (stop['lat'] as num?)?.toDouble(), lng: (stop['lng'] as num?)?.toDouble());
     final got = await _twoFields(context,
         title: 'Edit the stop', first: 'Stop name', firstValue: str(stop['name']),
-        second: 'Time (optional)', secondValue: str(stop['time']), secondMax: 5, secondIsTime: true, action: 'Save stop');
+        second: 'Time (optional)', secondValue: str(stop['time']), secondMax: 5, secondIsTime: true, location: cur, action: 'Save stop');
     if (got == null || !mounted) return;
-    await _write(context, () => _api.patch('$_base/stops/${stop['id']}', {'name': got.$1, 'time': got.$2.isEmpty ? null : got.$2, ..._comment(got.$3)}), 'Stop saved.',
-        'Couldn\'t save the stop. Try again.', _refresh);
+    final place = got.$4 ?? cur;
+    // The location goes only when it changed: both numbers, or both null to clear it.
+    final moved = place.lat != cur.lat || place.lng != cur.lng;
+    await _write(context, () => _api.patch('$_base/stops/${stop['id']}', {
+          'name': got.$1,
+          'time': got.$2.isEmpty ? null : got.$2,
+          if (moved) ...{'lat': place.lat, 'lng': place.lng},
+          ..._comment(got.$3),
+        }), 'Stop saved.', 'Couldn\'t save the stop. Try again.', _refresh);
   }
 
   Future<void> _move(List<Json> stops, int i, int by) async {
@@ -422,7 +479,7 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text('${i + 1}. ${str(s['name'])}'),
-                  subtitle: Text([strOrNull(s['time']) ?? 'No time', if (s['is_school'] == true) 'School'].join(' · ')),
+                  subtitle: Text([strOrNull(s['time']) ?? 'No time', if (s['is_school'] == true) 'School', s['lat'] == null ? 'No location' : 'Location set'].join(' · ')),
                 ),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   Semantics(
