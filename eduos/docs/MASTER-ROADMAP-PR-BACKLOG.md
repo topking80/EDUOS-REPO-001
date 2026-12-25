@@ -594,7 +594,7 @@ AI assistants never make consequential decisions about learners.
 | 8.1 | LRN-01 | Resource catalog completion | Agent | Merged: standards alignment #608, screens #731, reviewed manifest #886 | 0 |
 | 8.2 | LRN-02 | State standards mapping | Agent | Merged: #606, screens #729 | 0 |
 | 8.3 | LRN-03 | Curriculum alignment | Agent | Merged: #609, screens #736 | 0 |
-| 8.4 | LRN-04 | Curriculum authoring and publishing | Agent | Merged: #712, #717, #725, #727, #730, #735 | 0 |
+| 8.4 | LRN-04 | Curriculum authoring and publishing | Agent | Merged: #712, #717, #725, #727, #730, #735, #905, #907; browser acceptance #1022 passed on main, [acceptance check](MASTER-ROADMAP-ACCEPTANCE.md) | 0 |
 | 8.5 | LRN-05 | Lesson and assessment libraries completion | Agent | Merged: #614, screens #738 | 0 |
 | 8.6 | LRN-06 | Differentiated instruction | Agent | ENG-04 brief agreed with the owner (23 December 2026). Merged: server #866, web #877, Flutter #882, follow-ups #884, #891. A version's own quiz questions and new assignments stay on the web | 0 |
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first | Extra time and read-aloud exist (`db/014`); plans are not built | 1 decision |

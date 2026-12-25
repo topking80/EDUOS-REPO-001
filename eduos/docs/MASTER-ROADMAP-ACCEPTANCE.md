@@ -1,10 +1,12 @@
 # Master roadmap: acceptance check
 
-This file shows why a roadmap row is **Verified**, or what it still needs. It covers the 45 rows of the [master roadmap](MASTER-ROADMAP.md) that were built but not Verified on 25 December 2026. 25 passed and 20 did not. ATH-07 passed later the same day, once its last piece was merged (#1006), so 26 rows are Verified here and 19 are not. The 30 rows that were already Verified, and the Partial and Planned rows, were not checked again here.
+This file shows why a roadmap row is **Verified**, or what it still needs. It covers the 45 rows of the [master roadmap](MASTER-ROADMAP.md) that were built but not Verified on 25 December 2026. 25 passed and 20 did not. ATH-07 passed later the same day, once its last piece was merged (#1006), and LRN-04 passed after #1022, so 27 rows are Verified here and 18 are not. The 30 rows that were already Verified, and the Partial and Planned rows, were not checked again here.
 
-**Run:** every test named below, apart from ATH-07's, passed, with none skipped, in the [`ci` run 51685320042](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51685320042) on `main` at `514cea54`. The four integration jobs ran 1,922 tests against real PostgreSQL as the runtime role: 1,922 passed, 0 failed, 0 skipped. The browser smoke ran in the unit job with Chrome and axe required, and the Flutter job ran on Linux.
+**Run:** every test named below, apart from ATH-07's and LRN-04's, passed, with none skipped, in the [`ci` run 51685320042](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51685320042) on `main` at `514cea54`. The four integration jobs ran 1,922 tests against real PostgreSQL as the runtime role: 1,922 passed, 0 failed, 0 skipped. The browser smoke ran in the unit job with Chrome and axe required, and the Flutter job ran on Linux.
 
 **ATH-07's run:** its tests passed in the [`ci` run 51714176912](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51714176912) on `main` at `b1226fc9`, which includes #1006. The four integration jobs passed 1,932 tests, with 0 failed and 0 skipped. The browser smoke with axe and the Flutter job passed too.
+
+**LRN-04's run:** the [CI run 51809660075](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51809660075) on `main` at `dd1c2e8b6027` includes #1022. The four integration shards passed 1,934 tests with no failures or skips; the curriculum-unit suite passed in shard 3. The named browser test passed with Chrome and axe in the unit job, and the curriculum test passed in the Linux Flutter job. The optional MarkItDown benchmark remains an idea, not an LRN-04 delivery criterion.
 
 ## What a row had to show
 
@@ -39,6 +41,7 @@ Integration files are in `test/integration/`, Flutter files in `mobile/flutter/t
 | ATH-15 | Participation and safety counts, with counts under 10 hidden | `athletic-participation-reports.test.js` | Browser | `participation_report_test.dart` |
 | LRN-02 | Every criterion in [its acceptance file](LRN-02-ACCEPTANCE.md) | `state-standards-mapping.test.js` | Browser | `state_standards_test.dart` |
 | LRN-03 | Every criterion in [its acceptance file](LRN-03-ACCEPTANCE.md) | `course-curriculum-alignments.test.js` | Browser | `course_coverage_test.dart` |
+| LRN-04 | Draft, submit, school review and independent district publication; versions, standards, syllabus/outline policy, reviewed lesson handoff and cross-role/school/district denials | `curriculum-units.test.js` | Browser (LRN-04 curriculum units open from Courses for staff, not pupils; #1022) | `teacher_screens_test.dart` (courses: a teacher sends a curriculum unit for review and can't publish) |
 | LRN-05 | Every criterion in [its acceptance file](LRN-05-ACCEPTANCE.md) | `assessment-bank.test.js` | Browser | `question_bank_test.dart` |
 | LRN-08 | Every criterion in [its acceptance file](LRN-08-ACCEPTANCE.md) | `intervention-progress.test.js` | Browser | `support_plan_measures_test.dart` |
 | LRN-13 | The contract and retention rules in [its acceptance file](LRN-13-ACCEPTANCE.md) | `continuing-education.test.js` | Browser | `continuing_education_test.dart` |
@@ -63,7 +66,6 @@ These steps work through the API and have no screen, or have one on the web only
 | ID | What is missing |
 |---|---|
 | APP-13 | **Test missing.** Its named test is "work order open → assign → close, with a non-maintenance role denied". No real-database test calls `POST /api/school-operations/:domain/:id/assign`. Opening, closing and the refusals are tested. |
-| LRN-04 | **Test missing.** No browser test opens the curriculum-unit card on the web course page. The server and phone screens are tested. |
 | LRN-06 | **Test missing.** No test proves that a learner's extra time applies to their own version of an assignment. Retakes on a version are tested. |
 | SEC-09 | **Test missing.** [Its plan](SEC-09-QUANTUM-SAFE-REQUIREMENTS.md) asks for browser and Flutter tests of the words "signed with the older method". Neither exists, and the words appear only on the web. Every signature, sealing and key criterion has a passing test. |
 | LRN-01 | **Review left.** The district's review of the resource manifest (#886) and its checksums are outstanding. The criteria in its acceptance file pass. |
