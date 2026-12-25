@@ -23,6 +23,7 @@ import 'route_stops_screen.dart';
 import 'rulebooks_screen.dart';
 import 'school_assets_screen.dart';
 import 'team_registrations_screen.dart';
+import 'transport_work_orders_screen.dart';
 
 /// Tab id -> work-queue domain. Operations (vice principal) covers every domain.
 const opsTabDomains = {'guidance': 'counseling', 'healthoffice': 'health_office', 'facilities': 'facilities', 'meals': 'meal_service'};
@@ -379,6 +380,7 @@ class TransportScreen extends StatelessWidget {
       builder: (context, routes, _) => ListView(padding: const EdgeInsets.all(16), children: [
         Semantics(header: true, child: Text('Transport status', style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 8),
+        const TransportWorkOrdersEntry(),
         const RouteStopsEntry(),
         const BusEligibilityEntry(), // TRN-06 slice 5: read only for the school's transport managers
         if (const {'principal', 'superintendent'}.contains(app.me?.role))
