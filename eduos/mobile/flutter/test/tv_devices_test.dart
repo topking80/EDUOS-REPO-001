@@ -213,6 +213,11 @@ void main() {
     expect(lockTitle, findsNothing);
     expect(find.byTooltip('Account'), findsOneWidget);
     expect(find.text('Lock now', skipOffstage: false), findsNothing);
+    // Backgrounding cancels the idle timer rearmed by unlocking.
+    app.onBackgrounded();
+    await tester.pumpAndSettle();
+    expect(app.locked, isTrue);
+    expect(lockTitle, findsOneWidget);
   });
 
   testWidgets('background lock dismisses a pushed modal and its settings route', (tester) async {
@@ -249,5 +254,10 @@ void main() {
     expect(find.byTooltip('Account'), findsOneWidget);
     expect(find.text('Choose a PIN', skipOffstage: false), findsNothing);
     expect(find.text('Lock now', skipOffstage: false), findsNothing);
+    // Backgrounding cancels the idle timer rearmed by unlocking.
+    app.onBackgrounded();
+    await tester.pumpAndSettle();
+    expect(app.locked, isTrue);
+    expect(lockTitle, findsOneWidget);
   });
 }
