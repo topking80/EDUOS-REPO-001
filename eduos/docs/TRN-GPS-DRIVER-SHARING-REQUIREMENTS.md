@@ -363,3 +363,7 @@ reminders). Build order, one reviewed pull request each:
 Slice 2 (in review): the driver's phone shares as section 7 says, in `driver_route_screen.dart` and
 `lib/core/bus_location_sharing.dart`, with the Dart tests in `mobile/flutter/test/bus_location_sharing_test.dart`
 (section 11 rows 1 to 11 and 13) and `test/trn-gps-foreground-only.test.js` (row 12).
+
+Step 3, the preset picker (in review): on the driver's own open run, the phone and web Route screens offer 2, 5 and 10
+minutes (up to three, saved with one button before driving) through `PUT .../arrival-alerts`, `GET /api/transport/today`
+returns `arrivalAlertMinutes` only when the run's and the route's driver are the caller, and substitute runs say notices are off.
