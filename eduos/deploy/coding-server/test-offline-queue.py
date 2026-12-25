@@ -1,0 +1,156 @@
+import concurrent.futures
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPT = Path(__file__).with_name("offline-queue.py")
+BASE, FIRST, SECOND, THIRD = ("1" * 40, "2" * 40, "3" * 40, "4" * 40)
+
+
+class QueueTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.queue = self.root / "queue"
+        self.queue.mkdir()
+        self.report = self.root / "check.txt"
+        self.report.write_text("synthetic test results\n")
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), str(self.queue), *args],
+                              capture_output=True, text=True)
+
+    def ok(self, *args):
+        result = self.run_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)["tasks"]
+
+    def refuse(self, *args):
+        before = (self.queue / "queue.json").read_bytes() if (self.queue / "queue.json").is_file() else None
+        result = self.run_cli(*args)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        after = (self.queue / "queue.json").read_bytes() if (self.queue / "queue.json").is_file() else None
+        self.assertEqual(before, after)
+
+    def enqueue(self, task="SRV-06", branch="offline/srv06"):
+        return self.ok("enqueue", task, BASE, branch)
+
+    def record(self, commit, *checks):
+        args = [arg for check in checks for arg in ("--check", check)]
+        return ("record", "SRV-06", commit, *args, "--evidence", str(self.report))
+
+    def test_restart_retry_and_passed_record(self):
+        self.assertEqual(self.enqueue()["SRV-06"]["state"], "queued")
+        self.assertEqual(self.ok("list")["SRV-06"]["base"], BASE)
+        first = self.ok(*self.record(FIRST, "unit=fail"))["SRV-06"]
+        self.assertEqual(first["state"], "failed")
+        second = self.ok(*self.record(SECOND, "unit=pass", "browser=skip"))["SRV-06"]
+        self.assertEqual(second["state"], "incomplete")
+        third = self.ok(*self.record(THIRD, "unit=pass", "browser=pass"))["SRV-06"]
+        self.assertEqual(third["state"], "passed")
+        self.assertEqual([a["commit"] for a in third["attempts"]], [FIRST, SECOND, THIRD])
+        self.assertEqual(third["attempts"][-1]["evidence_sha256"], hashlib.sha256(self.report.read_bytes()).hexdigest())
+        self.assertEqual(self.ok("list")["SRV-06"], third)
+        self.assertNotIn("synthetic test results", (self.queue / "queue.json").read_text())
+
+    def test_idempotent_enqueue_and_record(self):
+        self.enqueue()
+        self.enqueue()
+        self.ok(*self.record(FIRST, "unit=pass"))
+        before = (self.queue / "queue.json").read_bytes()
+        self.ok(*self.record(FIRST, "unit=pass"))
+        self.ok("enqueue", "SRV-06", BASE, "offline/srv06")
+        self.assertEqual(before, (self.queue / "queue.json").read_bytes())
+        self.refuse(*self.record(SECOND, "unit=pass"))
+
+    def test_conflicting_task_or_branch_refused(self):
+        self.enqueue()
+        self.refuse("enqueue", "SRV-06", SECOND, "offline/srv06")
+        self.refuse("enqueue", "SRV-06", BASE, "offline/other")
+        self.refuse("enqueue", "SRV-07", BASE, "offline/srv06")
+
+    def test_invalid_input_and_checks_refused(self):
+        self.refuse("enqueue", "../task", BASE, "offline/foo")
+        self.refuse("enqueue", "SRV-06", "main", "offline/foo")
+        self.refuse("enqueue", "SRV-06", BASE, "main")
+        self.refuse("enqueue", "SRV-06", BASE, "offline/foo..bar")
+        self.refuse(*self.record(FIRST, "unit=pass"))
+        self.enqueue()
+        self.refuse(*self.record(BASE, "unit=pass"))
+        self.refuse(*self.record(FIRST, "unit=unknown"))
+        self.refuse(*self.record(FIRST, "unit=pass", "unit=fail"))
+        self.refuse(*self.record(FIRST, "sensitive value=pass"))
+
+    def test_evidence_missing_empty_or_symlink_refused(self):
+        self.enqueue()
+        self.report.unlink()
+        self.refuse(*self.record(FIRST, "unit=pass"))
+        self.report.touch()
+        self.refuse(*self.record(FIRST, "unit=pass"))
+        self.report.unlink()
+        self.report.symlink_to(self.queue / "queue.json")
+        self.refuse(*self.record(FIRST, "unit=pass"))
+
+    def test_corrupt_queue_never_overwritten(self):
+        self.enqueue()
+        path = self.queue / "queue.json"
+        path.write_text('{"version":1,"tasks":')
+        self.refuse("list")
+        self.refuse("enqueue", "SRV-07", BASE, "offline/srv07")
+
+    def test_duplicate_json_keys_refused(self):
+        self.enqueue()
+        path = self.queue / "queue.json"
+        path.write_text('{"version":1,"tasks":{},"tasks":{}}')
+        self.refuse("list")
+        self.refuse("enqueue", "SRV-07", BASE, "offline/srv07")
+
+    def test_interrupted_replace_preserves_previous_queue(self):
+        self.enqueue()
+        spec = importlib.util.spec_from_file_location("queue_under_test", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        before = (self.queue / "queue.json").read_bytes()
+        data = module.read_queue(self.queue)
+        data["tasks"]["SRV-07"] = {"base": BASE, "branch": "offline/srv07", "state": "queued", "attempts": []}
+        with patch.object(module.os, "replace", side_effect=OSError("interrupted before rename")):
+            with self.assertRaises(OSError):
+                module.save_queue(self.queue, data)
+        self.assertEqual(before, (self.queue / "queue.json").read_bytes())
+        (self.queue / ".queue-orphan").write_text("incomplete earlier process")
+        self.assertEqual(list(self.ok("list")), ["SRV-06"])
+
+    def test_concurrent_enqueues_do_not_lose_work(self):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
+            results = list(workers.map(lambda n: self.run_cli("enqueue", f"SRV-{n}", BASE, f"offline/task-{n}"), range(10, 18)))
+        for result in results:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(set(self.ok("list")), {f"SRV-{n}" for n in range(10, 18)})
+
+    def test_stale_attempt_replay_refused(self):
+        self.enqueue()
+        self.ok(*self.record(FIRST, "unit=fail"))
+        self.ok(*self.record(SECOND, "unit=skip"))
+        self.refuse(*self.record(FIRST, "unit=fail"))
+
+    def test_symlinked_queue_refused(self):
+        self.enqueue()
+        path = self.queue / "queue.json"
+        existing = path.read_bytes()
+        path.unlink()
+        outside = self.root / "outside.json"
+        outside.write_bytes(existing)
+        path.symlink_to(outside)
+        self.refuse("enqueue", "SRV-07", BASE, "offline/srv07")
+        self.assertEqual(outside.read_bytes(), existing)
+
+
+if __name__ == "__main__":
+    unittest.main()
