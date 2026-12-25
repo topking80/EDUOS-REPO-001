@@ -24,6 +24,8 @@ Give every character, setting and prop a stable name and revision. Record immuta
 - Rendered video and interactive rigs are different deliverables. For a silent rendered lesson sample, reuse the existing offline motion export and its captions/transcript path; no promise of a universal renderer. For a Rive interactive avatar, use the [Rive authoring checklist](../../eduos/docs/RIVE-AUTHORING-CHECKLIST.md); preserve existing artboard/state/action contracts and verify runtime and reduced-motion behavior separately. The 3D static GLB preflight is not an animation validator.
 - Prepare captions, written/print equivalent and static still from the exact candidate. Use high-contrast, legible timing; no autoplay or flashing/prolonged distracting effects. Do not use motion to obscure urgent information or imply accessibility parity without testing. If a human subject/teacher reviewer or tool is unavailable, the result remains a draft.
 
+- For original non-combat Mascot Wars or lesson effect candidates, use the [pixel effects local sprite-sheet practice](../../eduos/docs/CREATIVE-PRACTICE-LABS.md#pixel-effects-add-on). Record frame dimensions/count, actual PNG and JSON placement metadata, original artwork rights and independent review; Unity import and Rive runtime behavior remain separately unverified.
+
 ## Handoff
 
 Return script and shot-sheet revisions, asset IDs/rights/hashes, actual duration/frame ranges, caption/transcript and still, local tool/version and render status, failed or unverified checks, independent verification evidence and the next human approval. No student assignment, public display, purchasing, production deployment or external sharing by this skill.
