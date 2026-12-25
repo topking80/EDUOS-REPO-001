@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -91,6 +92,79 @@ void main() {
   group('Offline queue speed', () {
     QueuedWrite mark(String key, String student, String status) => QueuedWrite(path: '/api/attendance',
         body: {'studentId': student, 'eventDate': '2026-11-16', 'status': status}, idempotencyKey: key, queuedAt: DateTime.now(), owner: owner);
+
+    test('concurrent enqueues preserve both distinct marks in memory and storage', () async {
+      final kv = MemoryKeyValueStore();
+      final q = OfflineQueue(kv);
+      await Future.wait([q.enqueue(mark('a', 'ada', 'present')), q.enqueue(mark('b', 'ben', 'absent'))]);
+      for (final queue in [q, OfflineQueue(kv)]) {
+        expect((await queue.entries()).map((e) => e.idempotencyKey), ['a', 'b']);
+      }
+    });
+
+    test('enqueue during replay is durable and does not resurrect a sent mark', () async {
+      final kv = _GatedWrites();
+      final q = OfflineQueue(kv);
+      await q.enqueue(mark('a', 'ada', 'present'));
+      final sending = Completer<void>(), finishSend = Completer<void>();
+      final replay = q.flush(owner, (w) async {
+        if (w.idempotencyKey != 'a') return ReplayOutcome.retryLater;
+        sending.complete();
+        await finishSend.future;
+        return ReplayOutcome.done;
+      });
+      await sending.future;
+      kv.gateNextWrite = true;
+      final enqueue = q.enqueue(mark('b', 'ben', 'absent'));
+      await kv.writeStarted.future;
+      finishSend.complete();
+      // Give replay its opportunity to remove the acknowledged write before
+      // the delayed keystore write finishes.
+      await Future<void>.delayed(Duration.zero);
+      kv.finishWrite.complete();
+      await enqueue;
+      final result = await replay;
+      expect([result.sent, result.remaining], [1, 1]);
+      for (final queue in [q, OfflineQueue(kv)]) {
+        expect((await queue.entries()).map((e) => e.idempotencyKey), ['b']);
+      }
+    });
+
+    test('clear waits for a pending keystore write and erases it durably', () async {
+      final kv = _GatedWrites()..gateNextWrite = true;
+      final q = OfflineQueue(kv);
+      final enqueue = q.enqueue(mark('a', 'ada', 'present'));
+      await kv.writeStarted.future;
+      final clear = q.clear();
+      await Future<void>.delayed(Duration.zero);
+      kv.finishWrite.complete();
+      await Future.wait([enqueue, clear]);
+      expect(await q.length, 0);
+      expect(await OfflineQueue(kv).length, 0);
+      expect(kv.values.containsKey(OfflineQueue.storageKey), isFalse);
+    });
+
+    test('clear overlapping an active replay keeps the queue empty', () async {
+      final kv = MemoryKeyValueStore();
+      final q = OfflineQueue(kv);
+      await q.enqueue(mark('a', 'ada', 'present'));
+      await q.enqueue(mark('b', 'ada', 'absent'));
+      final started = Completer<void>(), finish = Completer<void>();
+      final seen = <String>[];
+      final replay = q.flush(owner, (w) async {
+        seen.add(w.idempotencyKey);
+        if (!started.isCompleted) started.complete();
+        await finish.future;
+        return ReplayOutcome.done;
+      });
+      await started.future;
+      await q.clear();
+      finish.complete();
+      await replay;
+      expect(seen, ['a']);
+      expect(await q.length, 0);
+      expect(await OfflineQueue(kv).length, 0);
+    });
 
     test('a repeated tap is kept once; a change and a change back are both kept', () async {
       final q = OfflineQueue(MemoryKeyValueStore());
@@ -468,5 +542,21 @@ class _CountingReads extends MemoryKeyValueStore {
   Future<String?> read(String key) {
     onRead();
     return super.read(key);
+  }
+}
+
+class _GatedWrites extends MemoryKeyValueStore {
+  bool gateNextWrite = false;
+  final writeStarted = Completer<void>();
+  final finishWrite = Completer<void>();
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (gateNextWrite) {
+      gateNextWrite = false;
+      writeStarted.complete();
+      await finishWrite.future;
+    }
+    await super.write(key, value);
   }
 }
