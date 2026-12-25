@@ -6418,6 +6418,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         failures.push(`homeschool remove access: no revoke with the reason (${aud01Access.join("; ")})`);
       if (!(await waitFor(`(document.getElementById("toast")?.textContent || "").includes("Gwen Ortiz can no longer see Alice Ortiz")`)))
         failures.push("homeschool remove access: no confirmation after removing");
+      // The revoke toast appears before the async render has refreshed Activity.
+      // Closing this page before its second audit GET races the exact-count assertion below.
+      for (let i = 0; i < 100 && aud01Trail.filter(x => x === "homeschool /api/homeschool/audit").length < 2; i++)
+        await new Promise(r => setTimeout(r, 100));
+      if (aud01Trail.filter(x => x === "homeschool /api/homeschool/audit").length !== 2)
+        failures.push("homeschool activity: expected one audit reload after removing access");
       if (page.errors.length) failures.push(`homeschool activity: ${page.errors[0].split("\n")[0]}`);
       page.close();
 
