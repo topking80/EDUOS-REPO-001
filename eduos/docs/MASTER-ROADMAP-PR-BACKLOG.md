@@ -10,7 +10,7 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 - **Sensitive features** (health, discipline, eligibility, money, minors' media, location) start with an ENG-04 scope agreed with the owner.
 - **Never built:** the blocked capabilities in `AGENTS.md`.
 
-**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Checked against `main` at `f1313ca8` (merge #990), 24 December 2026. Older dated snapshots, queues and merge logs are in [the roadmap history](MASTER-ROADMAP-HISTORY.md) and are not current.
+**The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Checked against `main` at `f1313ca8` (merge #990), 24 December 2026; #991, #992 and #994 and the [acceptance check](MASTER-ROADMAP-ACCEPTANCE.md) were added at `514cea54` on 25 December. Older dated snapshots, queues and merge logs are in [the roadmap history](MASTER-ROADMAP-HISTORY.md) and are not current.
 
 ## How many PRs are left
 
@@ -39,21 +39,20 @@ END {for(k in s){t+=s[k]; print s[k] "\t" k}; print t "\tTotal"}
 ' MASTER-ROADMAP-PR-BACKLOG.md COX-DIR-ROADMAP.md | sort -k2
 ```
 
-On 24 December 2026, at the commit above:
+On 25 December 2026, at `514cea54`:
 
 | Where it stands | Count |
 |---|---|
-| Open now (#991, #992) | 2 |
-| Ready to build | 41 |
+| Ready to build | 42 |
 | Source audit first | 19 |
 | Owner decision first | 57 |
 | Waiting for another row or a safety gate | 27 |
 | Ideas nobody has agreed to | 10 |
-| **This file** | **156** |
+| **This file** | **155** |
 | COX and DIR, planned ([their roadmap](COX-DIR-ROADMAP.md)) | 12 |
 | COX and DIR, needing the owner's approval | 22 |
 | Mascot Wars, one PR per planned row below | 70 |
-| **All** | **260** |
+| **All** | **259** |
 
 ## Rows that may be the same work
 
@@ -387,7 +386,7 @@ The owner's 23 December 2026 caption-based research report covers Saraev Archive
 | 0.4 | TRN-07 | Vehicle inspections against real PostgreSQL as the runtime role | — | `transport-vehicle-inspections.test.js` | Agent | Merged #420 | 0 |
 | 0.5 | TRN-02 | Driver schedules (which runs a driver covers on which days) | 0.1 | schedule integration test with conflicts and negatives | Agent | Merged #427 | 0 |
 | 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + `operations_screens_test.dart` | Agent (owner review) | Merged #581: route driver, weekly plans and coverage screens on the Transport tab (web) and Manage bus drivers (Flutter); no API, database or permission change | 0 |
-| 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | API only (#357, `db/215`): no web or Flutter code sends or reads the position. [Requirements](TRN-GPS-DRIVER-SHARING-REQUIREMENTS.md) answered by the owner (#990). In review: ending the family read of the position (#992). Left: the phone sharing. Both need the separate review `AGENTS.md` asks for | 1 open, 1 ready |
+| 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | API only (#357, `db/215`): no web or Flutter code sends or reads the position. [Requirements](TRN-GPS-DRIVER-SHARING-REQUIREMENTS.md) answered by the owner (#990). The family read of the position is gone (#992). Left: the phone sharing, which needs the separate review `AGENTS.md` asks for | 1 ready |
 | 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control; #441 corrected an arrival exception note but did not deliver the screens | 0.7 | browser + Dart tests | Owner | API (#358, #441, #497) and the guardian on/off switch (#963, #965) merged. Families get only the notices, no map or position (owner, 24 December). Left, after 0.7: the driver's preset picker, then typed stop locations | 2 gated |
 | 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser smoke + `dismissal_crew_screen_test.dart` | Agent (owner review) | Merged #582: principal names and removes crew members and the superintendent views a school's crew (Transport tab, web and Flutter); SROs, counselors and secretaries get a Dismissal tab. #583: once reunification starts, a named crew member opens the pick-up line from the Safety screen. #589: school secretaries get Staffing, Dismissal and Messages in Flutter; gift accounts stay on the web | 0 |
 
@@ -405,7 +404,7 @@ The owner's 23 December 2026 caption-based research report covers Saraev Archive
 | 1.8 | APP-03 | Teacher intervention and reporting views | OPS-14 | integration test | Agent (API), Owner (screens) | No reporting view on `main`. Teacher referrals and plan measures came with OPS-14 (#362, #363) and LRN-08 (#621, #756): check what is still missing first | 1 audit |
 | 1.9 | APP-01 | Learner-facing accommodations view | LRN-07 | integration test | ENG-04 first | A learner sees their extra quiz time and read-aloud setting on Grades and before a quiz; no fuller accommodations view | 1 decision |
 | 1.10 | APP-02 | Multi-child family finance and Flutter activities parity | — | Dart test | Owner | Merged on the phone: trips, programs and replies #964, enrollment #978, tickets. Left: finance across children, and Clubs & Sports on the phone (only learners have that tab) | 2 ready |
-| 1.11 | APP-14 | IT access reviews (API) and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) | Merged: access reviews API #429; Flutter Apps, Classroom devices and Data links #616. In review: deciding schools' app requests on the phone (#991). Left: the access-review decision screens (no client calls the window, standing or decision routes) | 1 open, 1 ready |
+| 1.11 | APP-14 | IT access reviews (API) and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) | Merged: access reviews API #429; Flutter Apps, Classroom devices and Data links #616; deciding schools' app requests on the phone #991. Left: the access-review decision screens (no client calls the window, standing or decision routes) | 1 ready |
 | 1.12 | APP-15 | Substitute shift submission, lead confirmation and handoff PII screening | OPS-02 | integration test | Agent | Merged #443. Production rollout evidence remains | 0 |
 
 ## Wave 2: school and district operations
@@ -563,7 +562,7 @@ National administration never takes over a state association's eligibility or sa
 | 7.2 | ATH-04 | Conferences, leagues, regions, divisions | Agent | Merged: API and database #596, web and Flutter screens #691 | 0 |
 | 7.3 | ATH-05 | Sport-specific rulebooks | Agent | Merged: API and database #598, web and Flutter screens #697 | 0 |
 | 7.4 | ATH-06 | Eligibility and transfer verification completion | ENG-04 first | Slip and rule checks exist (`src/sports-eligibility-routes.js`); transfer verification is not built | 1 decision |
-| 7.5 | ATH-07 | Physical and medical clearance | Agent | [ATH-07 requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md). All five slices merged: #842, #853, #864, #914, #915; the learner's own status #969. Lifting a hold stays on the web | 0 |
+| 7.5 | ATH-07 | Physical and medical clearance | Agent | [ATH-07 requirements](ATH-07-PHYSICAL-CLEARANCE-REQUIREMENTS.md). All five slices merged: #842, #853, #864, #914, #915; the learner's own status #969. Lifting a hold stays on the web. Left: the notice to the guardian and the nurse or trainer 30 days before a physical expires (section 8 of the requirements) | 1 ready |
 | 7.6 | ATH-08 | Officials registration and assignment | Agent | Merged: API and database #597, web and Flutter screens #698. Linking an official to a staff account stays API-only | 0 |
 | 7.7 | ATH-09 | Team registration completion | Agent | Merged: API and database #599, web and Flutter screens #706. Naming the head coach stays API-only | 0 |
 | 7.8 | ATH-10 | Schedules and results completion | Agent | Merged: API and database #600, web and Flutter screens #713. Naming a registered opponent and championship games stay API-only | 0 |

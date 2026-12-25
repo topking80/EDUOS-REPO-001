@@ -582,6 +582,7 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/MASTER-ROADMAP.md` | The one roadmap, Phases 0 to 9, with status |
 | `eduos/docs/COX-DIR-ROADMAP.md` | Classroom Exchange (COX) and National District Directory (DIR) slices, with status |
 | `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work, one row for each piece, with its status, tests and the number of PRs left |
+| `eduos/docs/MASTER-ROADMAP-ACCEPTANCE.md` | Which roadmap rows passed their acceptance tests, in which run, and what each other built row still needs |
 | `eduos/docs/MASTER-ROADMAP-HISTORY.md` | Older dated snapshots, queues and slice logs from both files; not current |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
 | `eduos/docs/SRV-01-CODING-SERVER-DESIGN.md` | Approved design (with `SRV-01-BUILD-PLAN.md`) for the EdOS coding server installer |
