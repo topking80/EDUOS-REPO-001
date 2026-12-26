@@ -159,7 +159,7 @@ export function registerDistrictAlertRoutes(app) {
 
   app.get("/api/school-safety-notices", requireSession, limiter, requirePermission("safety", "read"), async (req, res, next) => {
     try {
-      const notices = await withTenantTransaction(req.actor, async c => (await rows(c, "SELECT * FROM eduos_school_notices_for_me()")).map(x => ({ id: x.id, createdAt: x.created_at, message: "Your school received an administrative notice." })));
+      const notices = await withTenantTransaction(req.actor, async c => (await rows(c, "SELECT DISTINCT id, created_at FROM eduos_school_notices_for_me() ORDER BY created_at")).map(x => ({ id: x.id, createdAt: x.created_at, message: "Your school received an administrative notice." })));
       res.setHeader("Cache-Control", "no-store"); res.json({ data: { notices } });
     } catch (e) { fail(res, next, e); }
   });

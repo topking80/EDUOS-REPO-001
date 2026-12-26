@@ -6157,7 +6157,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       }
       await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent.includes("Expiring")).click()`);
       const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
-      await waitFor(`[...document.querySelectorAll("main button[aria-pressed=true]")].some(b => b.textContent.includes("Expiring"))`);
+      if (!(await waitFor(`[...document.querySelectorAll("main button[aria-pressed=true]")].some(b => b.textContent.includes("Expiring"))`))) failures.push("superintendent #/licenses: Expiring isn't chosen when pressed");
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/states` });
       await page.mainText();
       await waitFor(`!!document.querySelector("main button.linkrow")`);

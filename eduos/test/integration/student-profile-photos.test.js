@@ -145,6 +145,14 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
     const manifest = (await as("photo-driver")("GET", "/api/transport/today")).body.data;
     assert.equal(manifest.routes[0].stops[0].riders[0].photo.assetId, approved);
     assert.equal((await photo("other-driver", approved)).status, 404, "a driver of another route");
+    // Each limit on "their own active run, today" on its own, then back.
+    const during = async (change, undo, why) => {
+      await admin.query(change); assert.equal((await photo("photo-driver", approved)).status, 404, why);
+      await admin.query(undo); assert.equal((await photo("photo-driver", approved)).status, 302, `${why}: put back`);
+    };
+    await during(`UPDATE transport_runs SET service_date=service_date-1 WHERE id='${runId}'`, `UPDATE transport_runs SET service_date=service_date+1 WHERE id='${runId}'`, "a run left open from yesterday");
+    await during(`UPDATE transport_runs SET driver_user_id='${D2}' WHERE id='${runId}'`, `UPDATE transport_runs SET driver_user_id='${D1}' WHERE id='${runId}'`, "someone else is driving this run");
+    await during(`UPDATE transport_rider_assignments SET revoked_at=now() WHERE route_id='${route}'`, `UPDATE transport_rider_assignments SET revoked_at=NULL WHERE route_id='${route}'`, "the rider was taken off the route");
     await admin.query("UPDATE transport_runs SET status='completed', completed_at=now() WHERE id=$1", [runId]);
     assert.equal((await photo("photo-driver", approved)).status, 404, "after the run ends");
     assert.equal((await as("photo-driver")("GET", "/api/transport/today")).body.data.routes[0].stops[0].riders[0].photo, null);

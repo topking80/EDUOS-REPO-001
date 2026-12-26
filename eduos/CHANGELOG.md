@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- A school safety notice sent to several schools showed once for each school to the superintendent, and to a parent with children at more than one of them. It shows once. New tests prove that extra time follows a learner's own version of a quiz (LRN-06), that a file signed the older way says so on screen (SEC-09), that a bus driver sees a rider's photo only on their own run today, and that a supply request can't be linked to another school's purchase.
 - A family could read a bus's live position during a run. Families now get only the preset arrival notices; the driver, the school's leaders and the superintendent keep the position (TRN-GPS, migration 398).
 - Saving notification preferences and confirming a phone number failed on every request, and text messages could not be turned on. All three work.
 - Due-work notices for school operations could not be sent to anyone but the person sending them.

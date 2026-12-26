@@ -1,6 +1,7 @@
 // SAFE-06 slice 2: school extensions, peer notices, weather lifecycle and district calendar notices.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
@@ -46,6 +47,7 @@ describe("SAFE-06 slice 2 against PostgreSQL runtime role", { skip }, () => {
     }
     assert.equal((await start({ code: "intruder", isDrill: false, expiresAt: expiry() })).status, 400);
     const created = await start({ code: "weather", isDrill: false, schoolIds: [ID.s1], expiresAt: expiry(3000) }); assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal((await as("p1")("GET", "/api/district-alerts")).body.data.alerts.length, 1, "shown until it expires");
     await new Promise(resolve => setTimeout(resolve, 3200));
     assert.equal((await as("p1")("GET", "/api/district-alerts")).body.data.alerts.length, 0);
     await runtime("supt1", async c => {
@@ -84,6 +86,11 @@ describe("SAFE-06 slice 2 against PostgreSQL runtime role", { skip }, () => {
     assert.equal((await as("p2")("POST", `/api/school-safety-messages/${made.body.data.id}/retire`)).status, 404, "other school cannot see the message");
     assert.equal((await as("p1")("POST", "/api/school-safety-notices", { code: "water_service", schoolIds: [ID.s2] })).status, 400);
     assert.equal((await as("p1")("POST", "/api/school-safety-notices", { code: "weather", schoolIds: [ID.s1] })).status, 400, "a notice cannot target only its sender school");
+    const owner = new pg.Client(db.adminUrl); await owner.connect(); const s3 = randomUUID();
+    try { await owner.query("INSERT INTO schools(id,district_id,name) VALUES($1,$2,'S3')", [s3, ID.d1]); } finally { await owner.end(); }
+    const both = await as("p1")("POST", "/api/school-safety-notices", { code: "weather", schoolIds: [ID.s2, s3] }); assert.equal(both.status, 201, JSON.stringify(both.body));
+    assert.equal((await as("supt1")("GET", "/api/school-safety-notices")).body.data.notices.filter(n => n.id === both.body.data.id).length, 1, "a notice to two schools is listed once");
+    assert.equal((await as("p1")("POST", `/api/school-safety-notices/${both.body.data.id}/clear`)).status, 200);
     assert.equal((await as("p1")("POST", "/api/school-safety-notices", { code: "water_service", schoolIds: [ID.sd2] })).status, 400);
   });
 
