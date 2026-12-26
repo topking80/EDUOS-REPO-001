@@ -44,6 +44,8 @@ export function registerDistrictAlertRoutes(app) {
         }
         if (a.role === "principal") {
           out.schoolMessages = (await rows(c, "SELECT * FROM eduos_school_message_catalog() WHERE school_id=$1", [a.schoolId])).map(x => ({ id: x.id, code: x.code, label: x.label, active: x.active }));
+          out.fixedMessages = DISTRICT_ALERT_CODES.map(code => ({ code, title: DISTRICT_ALERT_LABEL[code] }));
+          out.peerSchools = await rows(c, "SELECT id, name FROM schools WHERE district_id=$1 AND id<>$2 ORDER BY name", [a.districtId, a.schoolId]);
         }
         return out;
       });
@@ -159,8 +161,12 @@ export function registerDistrictAlertRoutes(app) {
 
   app.get("/api/school-safety-notices", requireSession, limiter, requirePermission("safety", "read"), async (req, res, next) => {
     try {
-      const notices = await withTenantTransaction(req.actor, async c => (await rows(c, "SELECT DISTINCT id, created_at FROM eduos_school_notices_for_me() ORDER BY created_at")).map(x => ({ id: x.id, createdAt: x.created_at, message: "Your school received an administrative notice." })));
-      res.setHeader("Cache-Control", "no-store"); res.json({ data: { notices } });
+      const data = await withTenantTransaction(req.actor, async c => ({
+        notices: (await rows(c, "SELECT DISTINCT id, created_at FROM eduos_school_notices_for_me() ORDER BY created_at")).map(x => ({ id: x.id, createdAt: x.created_at, message: "Your school received an administrative notice." })),
+        // Only the sending school's principal or vice principal gets rows (db/404).
+        sent: (await rows(c, "SELECT * FROM eduos_school_notices_sent()")).map(x => ({ id: x.id, code: x.code, createdAt: x.created_at, schools: x.schools }))
+      }));
+      res.setHeader("Cache-Control", "no-store"); res.json({ data });
     } catch (e) { fail(res, next, e); }
   });
 

@@ -7,8 +7,13 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Added
+
+- The Flutter apps draw the person's built-in theme (Gold, Classic, Midnight or Slate) and let them choose among those the district allows, on Account and on a pupil's Help tab. They now follow the school's appearance setting (dark by default, as on the web) instead of always being light (UI-EDOS-THEMES-01).
+
 ### Fixed
 
+- School operations reminders (a task due within a day, overdue or escalated) never went out unless a leader's app asked for them, and no screen did. The API now sends them in the app every hour (`SCHOOL_OPS_REMINDER_INTERVAL_SECONDS`, 0 turns it off) to the assigned person, or to the school's principal and vice principal when nobody is assigned, once for each task and kind. The switches on the Account page now count: a reminder someone turned off was still sent to them. Work that came due more than a week ago is left out, so an upgrade doesn't send a school its backlog.
 - A bus stop's typed latitude and longitude could be read by any session that reads the stop (a family, a learner, a teacher or a driver) by querying the database directly, though the API never returned them. The runtime role can no longer select those two columns; the stop editors read them through `eduos_transport_stop_locations` and arrival notices use distances from `eduos_transport_arrival_distances`, so the API's output is unchanged. Setting, changing or clearing a stop's location now adds a route History entry that says only "location set", "location changed" or "location cleared" (TRN-ETA, migration 403).
 - The arrival alert job never told anyone: row-level security hid every handoff from it, and no deployment step started it. School leaders now get the alert when a learner's arrival waits 10 minutes for staff or 15 for the first attendance mark, once the new `arrival-alerts` job is scheduled (README, step 7).
 - A bus run left open after the driver went off duty kept taking the bus's position until the school day ended. The server now refuses positions 3 hours after the run started (`sharing_time_up`), and the driver's phone shows its finish-the-run message (TRN-GPS).

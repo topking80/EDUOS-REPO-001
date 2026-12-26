@@ -475,7 +475,7 @@ The rule is asymmetric: granting/approving a consent requires fresh verification
 | 2 | Governed preference API and persistence | **#551 merged** | — | 0 |
 | 3 | Database enforcement of district theme policy (`db/283`) | **#553 merged** | — | 0 |
 | 4 | District theme-policy editor API | **#554 merged** | — | 0 |
-| 5 | Web and Flutter picker/rendering | Not built: no client calls the theme routes | The web picker and rendering; the Flutter picker and rendering | 2 ready |
+| 5 | Web and Flutter picker/rendering | Flutter picker and rendering built; device builds not checked | The web picker and rendering (in review) | 1 open |
 
 ## Cross-cutting Help Desk: HD
 
@@ -567,7 +567,7 @@ HSP-00 and HSP-02–HSP-07 are **Verified** (#414) and are not rebuilt.
 | 4.5 | TRN-09 | Per-run rider accountability in an emergency | SAFE-01 | `transport-accountability.test.js` | Agent | Merged: counts-only API #478, web and Flutter card #623 (no names, stops, times or location). Left: rider names at reunification, which the owner wants scoped with TRN-GOV | 1 decision |
 | 4.6 | TRN-10 | Accessible transportation accommodations | LRN-07 | integration test | ENG-04 first | Not built | 1 decision |
 | 4.7 | SAFE-01–05 | Name the existing tests against each acceptance criterion | — | existing safety integration tests | Agent (docs + tests) | Merged #485 (`docs/SAFETY-ACCEPTANCE.md`) | 0 |
-| 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | `district-safety-alerts.test.js`, `district-communication.test.js` | Agent | Merged: #532, #552 (`db/282`), #593 (`db/296`), #693 (`db/328`), #708 (`db/331`); screens #607, #632, #974, #979. Left to build: screens for school messages and school-to-school notices (no client calls those routes). Left for the owner: push and SMS delivery and the private-school declaration | 1 ready, 1 decision |
+| 4.8 | SAFE-06 | District-wide and cross-school emergency communication | — | `district-safety-alerts.test.js`, `district-communication.test.js` | Agent | Merged: #532, #552 (`db/282`), #593 (`db/296`), #693 (`db/328`), #708 (`db/331`); screens #607, #632, #974, #979. Web cards for school messages and school-to-school notices are built. Left to build: the same on the phone. Left for the owner: push and SMS delivery and the private-school declaration | 1 ready, 1 decision |
 | 4.9 | SAFE-08 | Emergency contact verification (who verified, when; family confirms) | — | `emergency-contact-checks.test.js`, `emergency-contact-check-lapse.test.js`, `emergency-contact-check-reminders.test.js` | Agent | Merged: #473, #524, #541, #559 (`db/267`, `db/276`, `db/279`, `db/286`), web and Flutter screens #618 (times only, never the contacts) | 0 |
 | 4.10 | SAFE-09 | General incident documentation and follow-up | — | integration test | ENG-04 first | Not built; only emergency incidents have a record | 1 decision |
 | 4.11 | SAFE-10 | Drill scheduling, compliance evidence, school plans | — | `safety-drill-schedule.test.js`, `safety-school-plans.test.js` | Agent | Merged: #470, #480, #519 (`db/266`, `db/269`, `db/274`), web and Flutter screens #619. The counts report is not compliance certification | 0 |
