@@ -21,7 +21,11 @@ export function loadConfig() {
     oidcHttpTimeoutMs: Number(env.MC_OIDC_HTTP_TIMEOUT_MS || 10000),
     sessionHours: Math.min(Math.max(Number(env.MC_SESSION_HOURS || 8), 1), 24),
     rateLimitPerMinute: Number(env.MC_RATE_LIMIT_PER_MINUTE || 300),
+    loginRateLimitPer15m: Number(env.MC_LOGIN_RATE_LIMIT_PER_15M || 100),
+    changeRateLimitPerMinute: Number(env.MC_CHANGE_RATE_LIMIT_PER_MINUTE || 60),
+    trustedProxyIps: (env.MC_TRUSTED_PROXY_IPS || "").split(",").map(x => x.trim()).filter(Boolean),
   };
+  for (const k of ["rateLimitPerMinute", "loginRateLimitPer15m", "changeRateLimitPerMinute"]) if (!Number.isInteger(cfg[k]) || cfg[k] < 1) throw new Error(`${k} must be a whole number of 1 or more`);
   if (cfg.nodeEnv === "production" && !cfg.secureCookies) throw new Error("MC_PUBLIC_ORIGIN must be https in production");
   if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535) throw new Error("MC_PORT is invalid");
   return cfg;
