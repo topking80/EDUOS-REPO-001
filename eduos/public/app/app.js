@@ -8162,9 +8162,60 @@ async function safetyLeadsCard() {
   await draw();
   return card;
 }
+// SAFE-06: administrative notices between schools, and a school's own short messages.
+// A notice never starts an incident; receiving schools see only that one arrived.
+async function schoolNoticesCards() {
+  const box = h("div", { class: "stack" });
+  const draw = async () => {
+    const d = (await safe(api.get("/api/school-safety-notices")))?.data;
+    const mine = (await safe(api.get("/api/district-alerts")))?.data;
+    if (mine) state.districtAlerts = mine;
+    const school = mine?.peerSchools && d.sent ? mine : null; // the server sends these to principals and vice principals only
+    const act = async (request, done, failed) => {
+      try { await request(); toast(done); } catch (e) { toast(e.status === 409 ? "That message already exists." : failed); }
+      await draw();
+    };
+    if (!d?.notices) return box.replaceChildren(h("section", { class: "card", "aria-label": "School notices to and from schools" }, h("p", { role: "alert" }, "Couldn't load the notices. Try again.")));
+    const clear = n => h("button", { class: "btn small", type: "button", "aria-label": `Clear notice from ${fmtDay(n.createdAt)} ${fmtTime(n.createdAt)}`,
+      onclick: () => act(() => api.post(`/api/school-safety-notices/${n.id}/clear`, {}), "Notice cleared.", "Couldn't clear it.") }, "Clear");
+    const received = d.notices.length ? h("section", { class: "card", "aria-label": "Notices from other schools" }, h("h2", {}, "Notices from other schools"),
+      h("ul", { class: "list" }, d.notices.map(n => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("p", {}, n.message), h("p", { class: "small muted" }, `${fmtDay(n.createdAt)} ${fmtTime(n.createdAt)}`)),
+        mine?.canSend ? clear(n) : null)))) : null;
+    if (!school) return box.replaceChildren(...[received].filter(Boolean));
+    const messages = [...school.fixedMessages, ...school.schoolMessages.filter(m => m.active).map(m => ({ code: m.code, title: m.label }))];
+    const titles = new Map([...school.fixedMessages, ...school.schoolMessages.map(m => ({ code: m.code, title: m.label }))].map(m => [m.code, m.title]));
+    const pick = h("select", { id: "sn-msg" }, messages.map(m => h("option", { value: m.code }, m.title)));
+    const boxes = school.peerSchools.map(s => ({ school: s, input: h("input", { type: "checkbox", class: "check", value: s.id }) }));
+    const label = h("input", { id: "sm-label", required: true, minlength: 2, maxlength: 60 });
+    box.replaceChildren(...[received,
+      h("section", { class: "card stack", "aria-label": "Send a notice to other schools" }, h("h2", {}, "Send a notice to other schools"),
+        h("p", { class: "small muted" }, "They see that they received an administrative notice. It never starts an emergency there."),
+        school.peerSchools.length ? h("form", { class: "stack", onsubmit: e => {
+          e.preventDefault();
+          const schoolIds = boxes.filter(b => b.input.checked).map(b => b.school.id);
+          if (!schoolIds.length) return toast("Choose at least one school.");
+          act(() => api.post("/api/school-safety-notices", { code: pick.value, schoolIds }), "Notice sent.", "Couldn't send it.");
+        } }, h("label", { for: "sn-msg" }, "Message"), pick, h("fieldset", { class: "caps" }, h("legend", {}, "Send to"), boxes.map(b => h("label", { class: "check" }, b.input, b.school.name))),
+          h("button", { class: "btn primary", type: "submit" }, "Send notice")) : empty("There is no other school in the district."),
+        d.sent.length ? [h("h3", {}, "Sent and not cleared"), h("ul", { class: "list" }, d.sent.map(n => h("li", { class: "row wrap" },
+          h("div", { class: "grow" }, h("b", {}, titles.get(n.code) || "Notice"), h("p", { class: "small muted" }, `${fmtDay(n.createdAt)} ${fmtTime(n.createdAt)} · ${n.schools} ${n.schools === 1 ? "school" : "schools"}`)), clear(n))))] : null),
+      h("section", { class: "card stack", "aria-label": "Your school's messages" }, h("h2", {}, "Your school's messages"),
+        school.schoolMessages.some(m => m.active) ? h("ul", { class: "list" }, school.schoolMessages.filter(m => m.active).map(m => h("li", { class: "row" }, h("span", { class: "grow" }, m.label),
+          h("button", { class: "btn small", type: "button", "aria-label": `Retire message: ${m.label}`, onclick: () => act(() => api.post(`/api/school-safety-messages/${m.id}/retire`, {}), "Message retired.", "Couldn't retire it.") }, "Retire")))) : empty("No messages of your own yet."),
+        h("form", { class: "stack", onsubmit: e => {
+          e.preventDefault();
+          const text = label.value.trim(), slug = text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+          const code = (/^[a-z]/.test(slug) && slug.length > 1 ? slug : `m_${slug}`).slice(0, 48);
+          act(() => api.post("/api/school-safety-messages", { code, label: text }), "Message added. District leaders are told.", "Couldn't add it. Leave out names, rooms and addresses.");
+        } }, h("label", { for: "sm-label" }, "New message (no names, rooms or addresses)"), label, h("button", { class: "btn", type: "submit" }, "Add message")))].filter(Boolean));
+  };
+  await draw();
+  return box;
+}
+
 VIEWS.safety = async () => {
   const list = liveIncidents();
-  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), await safetyLeadsCard(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
+  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), await safetyLeadsCard(), await schoolNoticesCards(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
   const role = state.me.role, out = [];
   for (const i of list) {
     out.push(sosBanner(i));
