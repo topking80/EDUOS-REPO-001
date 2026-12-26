@@ -34,7 +34,7 @@ describe("arrival alert job", { skip, concurrency: false }, () => {
 
   it("tells the school's principal, and the superintendents once it is urgent, each time once", async () => {
     const urgent = await handoff(ID.alice, "pending", 40), unmarked = await handoff(ID.bob, "received", 20);
-    assert.deepEqual(await dispatch({ db: runtime }), { alertsCreated: 0, notificationRows: 0 }, "the API's own role can't run the job");
+    await assert.rejects(dispatch({ db: runtime }), { code: "42501" }, "the API's own role can't run the job");
     assert.equal((await dispatch({ db: owner })).alertsCreated, 2);
     assert.deepEqual(await heard(urgent), people("p1", "supt1", "supt1b"), "waiting 40 minutes: not another school or district, a teacher or a family");
     assert.deepEqual(await heard(unmarked), people("p1"), "received 20 minutes ago with no attendance mark");
