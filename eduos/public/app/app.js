@@ -4901,7 +4901,7 @@ function announceForm(scope) {
     } catch (err) { toast(err.status === 429 ? "Too many posts, try again shortly." : "Couldn't post. Check the title and message."); }
   } },
     h("label", { for: title.id }, "Title"), title, h("label", { for: body.id }, "Message"), body,
-    h("p", { class: "small muted" }, scope === "class" ? "Goes to your roster's families and students, in the app." : "Goes to everyone at your school, in the app."),
+    h("p", { class: "small muted" }, scope === "class" ? "Goes to your roster's families and students, in the app." : "Goes to teachers, families, students and bus drivers at your school, in the app."),
     h("button", { class: "btn primary", type: "submit" }, "Post"));
   return form;
 }

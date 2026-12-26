@@ -302,7 +302,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           MaterialBanner(content: Text(app.notice!), actions: [TextButton(onPressed: app.clearNotice, child: const Text('Dismiss'))]),
         Expanded(
           child: safetyLock
-              ? SafetyScreen(onOpenPickup: reunification && (role == 'parent' || tabs.any((t) => t.id == 'pickup')) ? () => _go('pickup') : null)
+              ? SafetyScreen(onOpenPickup: reunification && tabs.any((t) => t.id == 'pickup') ? () => _go('pickup') : null)
               : _tabs(current, role),
         ),
       ])),

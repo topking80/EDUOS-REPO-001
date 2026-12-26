@@ -145,7 +145,7 @@ class _AssociationMembershipsScreenState extends State<AssociationMembershipsScr
       activities = objs((await app.api.get('/api/activities'))['data']);
     } on ApiException catch (e) {
       if (e.isUnauthorized) rethrow;
-      activities = const []; // a vice principal can't list activities: sports show as a count
+      activities = const []; // without the list, sports show as a count
     }
     final sports = activities.where((a) => str(a['kind']) == 'sport' && str(a['schoolId'], schoolId) == schoolId).toList();
     return _Data(schools: schools, schoolId: schoolId, director: director, sports: sports, memberships: memberships);

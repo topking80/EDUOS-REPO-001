@@ -549,10 +549,14 @@ Future<Map<String, Object?>?> collectVehicleInspection(BuildContext context, {re
                           ButtonSegment(value: false, label: Text('Fail')),
                         ],
                         selected: checks[entry.key] == null ? <bool>{} : <bool>{checks[entry.key]!},
-                        onSelectionChanged: (selection) => setDialogState(() {
-                          checks[entry.key] = selection.first;
-                          validation = null;
-                        }),
+                        onSelectionChanged: (selection) {
+                          // Tapping the chosen answer again sends an empty selection: keep the answer.
+                          if (selection.isEmpty) return;
+                          setDialogState(() {
+                            checks[entry.key] = selection.first;
+                            validation = null;
+                          });
+                        },
                       ),
                     ]),
                   ),

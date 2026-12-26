@@ -406,7 +406,7 @@ installs on a phone from `/app/`.
 The Flutter app is the native version of the same tabs, for Android, iOS and Windows. It calls the same API
 as the web app.
 
-- **Tabs:** `lib/app/role_tabs.dart` keeps the same tabs, order and labels as `ROLE_TABS` in the web app.
+- **Tabs:** `lib/app/role_tabs.dart` follows `ROLE_TABS` in the web app, with a few tabs that only one of the two apps has.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
 - **Teacher shared materials (APP-03):** `shared_materials_screen.dart`, from School day → Colleagues.
   Teachers browse, search and preview district-shared lessons and units through the existing read-only

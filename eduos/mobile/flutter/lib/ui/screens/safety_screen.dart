@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'bus_run_accountability_card.dart';
 import 'roll_call_card.dart';
+import 'room_status_card.dart';
 import 'safety_board.dart';
 import 'staff_pickup_screen.dart';
 
@@ -49,6 +50,9 @@ class SafetyScreen extends StatelessWidget {
               ],
             ]),
           if (role == 'pupil') const Notice('Stay with your teacher. Your phone does not need to do anything.'),
+          // SAFE-01: every adult in a room says how it stands; leads and the SRO see every room first.
+          if (const {'principal', 'superintendent', 'sro'}.contains(role)) RoomBoardCard(key: ValueKey('rooms-${i.id}'), incidentId: i.id),
+          if (roomReporterRoles.contains(role) && !app.readOnly) RoomStatusCard(key: ValueKey('my-room-${i.id}'), incident: i),
           if (role == 'teacher') ...[
             RollCallCard(key: ValueKey('rollcall-${i.id}'), incident: i),
             if (i.reunification)

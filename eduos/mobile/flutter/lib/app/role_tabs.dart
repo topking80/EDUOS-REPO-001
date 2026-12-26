@@ -13,7 +13,7 @@ class RoleTab {
 const _mealCounts = RoleTab('meals', 'Meal counts', Icons.restaurant, native: true);
 const _schoolNotices = RoleTab('school-notices', 'School notices', Icons.event_note_outlined, native: true);
 
-/// Same tabs, order and labels as ROLE_TABS in public/app/app.js.
+/// Close to ROLE_TABS in public/app/app.js, not the same: each app has a few tabs the other reaches another way.
 /// Phase 1: the parent app. Phase 2: bus driver route, teacher class
 /// register and safety roll call (the offline-critical staff screens).
 /// Phase 3: school leaders: overview, pick-up desk + approvals, safety

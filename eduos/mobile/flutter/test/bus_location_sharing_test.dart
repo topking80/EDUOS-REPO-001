@@ -227,6 +227,10 @@ void main() {
       await tester.tap(pass);
       await tester.pumpAndSettle();
     }
+    // Tapping the chosen answer again keeps it, and throws nothing.
+    await tester.tap(find.text('Pass').at(8));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     await tester.tap(find.text('Submit inspection'));
     await tester.pumpAndSettle();
     expect(find.text(busLocationExplanation), findsOneWidget, reason: 'one plain sentence before the system prompt');
