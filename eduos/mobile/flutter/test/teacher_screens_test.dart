@@ -179,6 +179,14 @@ void main() {
     }
   });
 
+  testWidgets('a dashboard that fails to load says so, and never looks like a quiet day', (tester) async {
+    final fake = FakeServer({'GET /api/teacher/dashboard': (_) => http.Response('{"error":"internal_error"}', 500)});
+    await launch(tester, fake);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Alerts and safety'), findsNothing);
+    expect(fake.sent('GET', '/api/staff-workspace'), isEmpty);
+  });
+
   testWidgets('dashboard uses unified /api/teacher/dashboard payload when available', (tester) async {
     final fake = FakeServer({
       'GET /api/teacher/dashboard': (_) => {'data': {

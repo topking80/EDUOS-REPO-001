@@ -206,7 +206,14 @@ class TeacherDashboardScreen extends StatelessWidget {
       }
     }
 
-    final unified = await get('/api/teacher/dashboard');
+    // Only a server without this endpoint gets the older reads. Any other failure is shown with Retry:
+    // those reads carry no alerts, so they would look like a quiet day.
+    Map<String, Object?>? unified;
+    try {
+      unified = await api.get('/api/teacher/dashboard');
+    } on ApiException catch (e) {
+      if (e.status != 404) rethrow;
+    }
     if (unified != null && obj(unified['data']).isNotEmpty) {
       return _TeacherDashboardData.fromDashboard(obj(unified['data']));
     }
