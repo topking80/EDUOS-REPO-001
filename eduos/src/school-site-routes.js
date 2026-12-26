@@ -23,8 +23,8 @@ const urlOk = v => {
   try { return new URL(v).protocol === "https:"; } catch { return false; }
 };
 
-const shape = r => ({
-  id: r.id, schoolId: r.school_id, title: r.title, url: r.url, status: r.status, proposedAt: r.proposed_at,
+const shape = (r, a) => ({
+  id: r.id, mine: r.proposed_by === a.userId, schoolId: r.school_id, title: r.title, url: r.url, status: r.status, proposedAt: r.proposed_at,
   ...(r.provider ? { provider: r.provider } : {}),
   ...(r.notes ? { notes: r.notes } : {}),
   ...(r.decision_note ? { decisionNote: r.decision_note } : {}),
@@ -44,7 +44,7 @@ export function registerSchoolSiteRoutes(app) {
       const data = await withTenantTransaction(a, async client => {
         const r = await one(client, "INSERT INTO school_external_sites(district_id,title,url,provider,notes) VALUES($1,$2,$3,$4,$5) RETURNING *", [a.districtId, title, b.url, provider, notes]);
         await audit(client, req, "create", "school_external_site", r.id);
-        return shape(r);
+        return shape(r, a);
       });
       res.status(201).json({ data });
     } catch (e) {
@@ -61,7 +61,7 @@ export function registerSchoolSiteRoutes(app) {
         // Row security shows everyone the approved sites of their school, a proposer their own, and a leader their school's (the district's, for the superintendent).
         // shortcut: newest 200 only, no paging; add a `before` cursor when a district nears it.
         const list = await rows(client, "SELECT * FROM school_external_sites WHERE district_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY proposed_at DESC LIMIT 200", [a.districtId, status ?? null]);
-        return list.map(shape);
+        return list.map(r => shape(r, a));
       });
       res.setHeader("Cache-Control", "no-store");
       res.json({ data });
@@ -92,7 +92,7 @@ export function registerSchoolSiteRoutes(app) {
         } else throw new HttpError(409, "wrong_status");
         const r = await one(client, "UPDATE school_external_sites SET status=$3, decision_note=COALESCE($4, decision_note) WHERE id=$1 AND district_id=$2 RETURNING *", [req.params.id, a.districtId, to, note]);
         await audit(client, req, action, "school_external_site", r.id, `status=${r.status}`);
-        return shape(r);
+        return shape(r, a);
       });
       res.json({ data });
     } catch (e) {

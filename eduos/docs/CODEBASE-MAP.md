@@ -467,7 +467,9 @@ as the web app.
   acts as one) or the superintendent add, rename and retire routes, add, edit, reorder (Move up / Move down) and retire
   stops, and read a route's history. The web Transport tab has the same "Routes and stops" card. Stops show place
   names, times and whether a location is set; no rider is named. A stop's latitude and longitude, typed by hand in the
-  stop's edit form (TRN-ETA arrival notices), go only to these managers. A route or stop change can carry a staff
+  stop's edit form (TRN-ETA arrival notices), go only to these managers: the runtime role can't select them, `db/403`'s
+  definers return them to the managers and give the run's driver only distances, and the history says a location was
+  set, changed or cleared, never the numbers. A route or stop change can carry a staff
   comment, kept in the history row (`db/352`: the API sets `app.route_change_comment` for the transaction and the
   history triggers copy it); retiring a route needs one, the reason.
 - **Bus maintenance (TRN-07):** `transport_work_orders_screen.dart` in Transport shows existing open, completed

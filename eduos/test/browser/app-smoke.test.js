@@ -446,6 +446,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "rt0", name: "Old South", bus_label: "Bus 3", direction: "pm", school_id: "s1", driver_user_id: null, driver_name: null, status: "retired", stops: [] }] };
     case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
     case "/api/transport/routes/rt1/history": return { data: [
+      { id: "c3", kind: "stop_edited", stopId: "sp1", changes: { location: "set" }, changedAt: now, changedBy: "Smoke Test" },
       { id: "c2", kind: "stops_reordered", stopId: "sp2", changes: { position: { from: 3, to: 2 } }, changedAt: now, changedBy: "Smoke Test" },
       { id: "c1", kind: "route_edited", stopId: null, changes: { name: { from: "Northside", to: "North" } }, comment: "Matches the new subdivision", changedAt: now, changedBy: "Smoke Test" }] };
   }
@@ -2705,6 +2706,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const want of ["My teams", "Falcons Soccer", "you're the coach", "Home game", "Away trip", "1 signed, 1 waiting", "#9 Alice A", "Eligible", "Not enough records", "Slip signed", "Slip waiting", "Opener: vs Hawks 2–1", "Your teams at Hill Primary"])
         if (!t.includes(want)) failures.push(`my teams: missing "${want}"`);
       await axeScan(page, "teacher #/teams", a11y);
+      // One panel at a time: pressing twice, or another button, replaces what's open.
+      const panels = await page.eval(`(() => { const card = document.querySelector('section[aria-label="Falcons Soccer"]'), slot = card.lastElementChild, press = name => card.querySelector('button[aria-label="' + name + ': Falcons Soccer"]').click();
+        press("Eligibility"); press("Eligibility"); const one = slot.children.length; press("Permission slips"); return one + "," + slot.children.length; })()`);
+      if (panels !== "1,1") failures.push(`my teams: panels stack up (${panels})`);
       // COACH-02: plans on My teams, the plan editor, and the coaching library.
       if (!(await page.eval(`document.getElementById("main").innerText`)).includes("Practice plan · Soccer · 2 items · 15 min")) failures.push("my teams: plan list missing");
       await page.eval(`document.querySelector('[aria-label="Open plan: Tuesday practice"]').click()`);
@@ -2883,6 +2888,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const end = Date.now() + 8000; Date.now() < end && !text.includes("Outside learning sites"); await new Promise(r => setTimeout(r, 100))) text = await page.mainText();
       for (const w of ["Outside learning sites", "Fraction games", "IXL", "Waiting for a decision", "Reading practice", "never stores a password", "Suggest a site"])
         if (!text.includes(w)) failures.push(`outside learning sites: "${w}" is missing`);
+      if (await page.eval(`!!document.querySelector('button[aria-label="Withdraw Reading practice"]')`)) failures.push("outside learning sites: a principal can withdraw another person's suggestion");
       await axeScan(page, "outside learning sites", a11y);
       if (page.errors.length) failures.push(`outside learning sites: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
@@ -5175,6 +5181,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           else {
             if (!(await page.eval(`${card}.innerText.includes("Route renamed from Northside to North")`))) failures.push("principal route history: the rename is missing");
             if (!(await page.eval(`${card}.innerText.includes("Comment: Matches the new subdivision")`))) failures.push("principal route history: the comment is missing");
+            if (!(await page.eval(`${card}.innerText.includes("Stop Oak St location set")`))) failures.push("principal route history: the location change is missing");
             await axeScan(page, "principal: route history", a11y);
           }
 

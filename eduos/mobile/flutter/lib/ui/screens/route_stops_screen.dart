@@ -48,7 +48,7 @@ String _label(Json r) => '${str(r['bus_label'])} · ${str(r['name'])}';
 String _when(Object? direction) => direction == 'am' ? 'Morning' : 'Afternoon';
 String _hhmm(Object? t) => t == null ? 'no time' : (str(t).length > 5 ? str(t).substring(0, 5) : str(t)); // '07:20:00' -> '07:20'
 
-/// What one history row says. Changes carry names, times and positions only (db/265, db/285).
+/// What one history row says. Changes carry names, times, positions and a location's set/changed/cleared only (db/265, db/285, db/403).
 String _changeText(Json c, String? stopName) {
   final x = obj(c['changes']);
   final stop = stopName == null ? 'A stop' : 'Stop $stopName';
@@ -57,6 +57,7 @@ String _changeText(Json c, String? stopName) {
     if (x.containsKey('name')) '${c['stopId'] == null ? 'Route' : 'Stop'} renamed from ${str(name['from'])} to ${str(name['to'])}',
     if (x.containsKey('bus_label')) 'Bus changed from ${str(bus['from'])} to ${str(bus['to'])}',
     if (x.containsKey('time')) '$stop time changed from ${_hhmm(time['from'])} to ${_hhmm(time['to'])}',
+    if (x.containsKey('location')) '$stop location ${str(x['location'])}', // set, changed or cleared; never the numbers (db/403)
     if (c['kind'] == 'retired') 'Route retired',
     if (c['kind'] == 'stop_added') '$stop added at position ${str(position['to'])}',
     if (c['kind'] == 'stop_retired') '$stop retired from position ${str(position['from'])}',
