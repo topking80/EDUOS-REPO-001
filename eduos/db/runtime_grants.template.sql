@@ -434,8 +434,7 @@ REVOKE DELETE, TRUNCATE ON staff_absence_requests, staff_shift_assignments, subs
 -- Audit 37.4.0 item 3: row-level-security policy helpers.
 -- Every function referenced by an RLS policy, plus the SECURITY INVOKER
 -- functions those helpers call, is granted to the runtime role explicitly
--- instead of relying on PostgreSQL's default PUBLIC EXECUTE. This is additive:
--- PUBLIC EXECUTE is NOT revoked here (see AUDIT-37.4.0-ADDENDUM-2.md).
+-- because the top of this file revokes PostgreSQL's default PUBLIC EXECUTE.
 -- test/integration/postgres.test.js (H2b) fails if a policy helper lacks an
 -- explicit grant.
 GRANT EXECUTE ON FUNCTION
