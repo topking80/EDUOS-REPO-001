@@ -6,6 +6,7 @@
 //   GET  /api/students/:id/profile-photo          the approved photo, and the pending one for those who may see it
 //   POST /api/students/:id/profile-photo/decision a linked guardian approves or rejects the pending photo
 //   GET/PUT /api/students/:id/profile-photo/withdrawal a linked guardian withdraws or restores the photo (takes effect when no emergency is active)
+//   GET /api/users/:id/profile-photo, POST .../decision, POST .../withdraw   an adult's own photo (slice 7a, db/406)
 //   (upload: POST /api/students/:id/profile-photo, in history-media-routes.js, through the same scan and re-encode;
 //    show:   GET /api/history/photos/:assetId)
 //
@@ -121,6 +122,45 @@ export function registerStudentPhotoRoutes(app, providers = historyMedia()) {
         return r;
       });
       res.json({ data: { status: out.status } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  // PHOTO-01 slice 7a (db/406): an adult's own photo. You confirm and withdraw it yourself; the database refuses any other id.
+  app.get("/api/users/:id/profile-photo", requireSession, limiter, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_user_id" });
+    try {
+      const out = await withTenantTransaction(req.actor, c => one(c, `SELECT eduos_user_photo_status($1) AS out`, [req.params.id]));
+      res.setHeader("Cache-Control", "no-store");
+      if (!out?.out) return res.status(404).json({ error: "not_found" });
+      res.json({ data: out.out });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/users/:id/profile-photo/decision", requireSession, limiter, requireCsrf, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_user_id" });
+    const decision = req.body?.decision;
+    if (decision !== "approve" && decision !== "reject") return res.status(400).json({ error: "invalid_decision" });
+    try {
+      const out = await withTenantTransaction(req.actor, async c => {
+        const r = (await one(c, `SELECT eduos_user_photo_decide($1,$2) AS out`, [req.params.id, decision])).out;
+        if (r.error) throw new HttpError(DECISION_ERRORS[r.error] || 400, r.error);
+        await audit(c, req, decision, "user_profile_photo", r.assetId, null);
+        return r;
+      });
+      res.json({ data: { status: out.status } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/users/:id/profile-photo/withdraw", requireSession, limiter, requireCsrf, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_user_id" });
+    try {
+      const ok = await withTenantTransaction(req.actor, async c => {
+        const done = (await one(c, `SELECT eduos_user_photo_withdraw($1) AS ok`, [req.params.id])).ok;
+        if (done) await audit(c, req, "withdraw", "user_profile_photo", req.params.id, null);
+        return done;
+      });
+      if (!ok) return res.status(404).json({ error: "not_found" });
+      res.json({ data: { withdrawn: true } });
     } catch (e) { sendError(res, next, e); }
   });
 }

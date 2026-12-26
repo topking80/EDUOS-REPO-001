@@ -1647,6 +1647,12 @@ REVOKE ALL ON student_photo_withdrawals FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_student_photo_withdraw(uuid, boolean), eduos_student_photo_withdrawn(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_student_photo_place_open(uuid, text) FROM eduos_app;
 
+-- PHOTO-01 slice 7a (db/406): an adult's own profile photo. Definer-only table; every read and write goes through these functions.
+REVOKE ALL ON user_profile_photos FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_user_photo_begin(uuid, uuid, text, text, bigint, text, text, text), eduos_user_photo_set(uuid, text, bigint, text, text, int, int),
+  eduos_user_photo_decide(uuid, text), eduos_user_photo_withdraw(uuid), eduos_user_photo_get(uuid), eduos_user_photo_status(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_user_photo_reader(uuid, uuid) FROM eduos_app;
+
 -- PHOTO-01 slice 5 (db/326): the weekly missing-photo notice. Owner job; the ledger table has no direct grant.
 REVOKE ALL ON student_photo_missing_notices FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_photo_missing_due(integer), eduos_photo_missing_stage(uuid, uuid) TO eduos_app;

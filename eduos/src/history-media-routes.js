@@ -7,6 +7,7 @@
 //   POST /api/family/children/:studentId/history-contributions/:contributionId/photos  (MEDIA-02, the guardian)
 //   POST /api/history/capsules/:id/photos            (MEDIA-03, the capsule's owner, while a draft)
 //   POST /api/students/:id/profile-photo?alt=       (PHOTO-01, a principal or vice principal; a guardian approves)
+//   POST /api/users/:id/profile-photo?alt=          (PHOTO-01 slice 7a, your own photo)
 //   GET  /api/history/photos/:assetId                -> 302 to a 60-second private link (history, capsule and profile photos)
 //        (?format=json -> {data: {url, expiresIn: 60}} instead)
 //
@@ -38,7 +39,9 @@ const TARGETS = {
   contribution: { begin: "eduos_history_contribution_photo_begin", set: "eduos_history_contribution_photo_set" },
   capsule: { begin: "eduos_capsule_photo_begin", set: "eduos_capsule_photo_set" },
   // PHOTO-01: a student's profile photo (db/280). Not a history photo: no checksum job, its own storage prefix.
-  profile: { begin: "eduos_student_photo_begin", set: "eduos_student_photo_set", prefix: "profile", label: "profile_photo" }
+  profile: { begin: "eduos_student_photo_begin", set: "eduos_student_photo_set", prefix: "profile", label: "profile_photo" },
+  // PHOTO-01 slice 7a: an adult's own profile photo (db/406). The begin function returns the person under studentId, as the student's does.
+  adult: { begin: "eduos_user_photo_begin", set: "eduos_user_photo_set", prefix: "profile-adult", label: "adult_profile_photo" }
 };
 
 let shared = null;
@@ -144,6 +147,8 @@ export function registerHistoryMediaRoutes(app, providers = historyMedia()) {
   app.post("/api/history/capsules/:id/photos", requireSession, limiter, requireCsrf, raw, acceptPhoto("capsule", "id"));
   // PHOTO-01: a student's profile photo, by the school's principal or vice principal; a guardian approves it before it shows.
   app.post("/api/students/:id/profile-photo", requireSession, limiter, requireCsrf, raw, acceptPhoto("profile", "id"));
+  // PHOTO-01 slice 7a: your own photo (the id must be yours; the database refuses any other).
+  app.post("/api/users/:id/profile-photo", requireSession, limiter, requireCsrf, raw, acceptPhoto("adult", "id"));
 
   // ?format=json answers {data: {url, expiresIn}} instead of redirecting, for
   // clients that can't send the session with an image request (the Roku
@@ -157,7 +162,8 @@ export function registerHistoryMediaRoutes(app, providers = historyMedia()) {
         (await one(c, `SELECT * FROM eduos_history_media_get($1,'read')`, [req.params.assetId]))
         || (await one(c, `SELECT * FROM eduos_history_contribution_photo_get($1)`, [req.params.assetId]))
         || (await one(c, `SELECT * FROM eduos_capsule_photo_get($1)`, [req.params.assetId]))
-        || one(c, `SELECT * FROM eduos_student_photo_get($1)`, [req.params.assetId]));
+        || (await one(c, `SELECT * FROM eduos_student_photo_get($1)`, [req.params.assetId]))
+        || one(c, `SELECT * FROM eduos_user_photo_get($1)`, [req.params.assetId]));
       if (!m || m.scan_status !== "clean" || m.processing_status !== "processed") return res.status(404).json({ error: "photo_not_found" });
       const link = storage.readUrl(m.storage_key, 60);
       res.setHeader("Cache-Control", "no-store");

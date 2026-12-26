@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- PHOTO-01 slice 7a: an adult's own profile photo (`db/406`, `POST /api/users/:id/profile-photo`, `GET .../profile-photo`, `POST .../decision`, `POST .../withdraw`). A staff member, driver or guardian adds and confirms their own photo and can withdraw it at any time. The school's principal or vice principal sees it, and a rider's family sees the assigned driver's only while that driver's run is in progress. Display only. Not built: the pickup crew seeing a guardian, the missing-photo notice for adults, and the family's transport view does not yet carry the driver's id. Screens are the owner's.
 - The Flutter apps draw the person's built-in theme (Gold, Classic, Midnight or Slate) and let them choose among those the district allows, on Account and on a pupil's Help tab. They now follow the school's appearance setting (dark by default, as on the web) instead of always being light (UI-EDOS-THEMES-01).
 
 ### Fixed
