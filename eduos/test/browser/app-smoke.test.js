@@ -7062,7 +7062,9 @@ test("OPS-10 meal accounts respect role boundaries and show signed activity", { 
     }
     const calls = await page.eval("calls");
     assert.deepEqual(calls.filter(([path]) => path.includes("eligibility")).map(([path]) => path),
-      ["principal", "superintendent"].includes(role) ? ["/api/meal-service/eligibility/c1"] : [], role + " category reads");
+      // The superintendent's correction reloads the account panel, so the category is read again.
+      role === "principal" ? ["/api/meal-service/eligibility/c1"] : role === "superintendent" ? Array(2).fill("/api/meal-service/eligibility/c1") : [],
+      role + " category reads");
     assert.deepEqual(calls.filter(([, body]) => body), correction ? [["/api/meal-service/accounts/c1/corrections", { amountCents: -250, reason: "Receipt" }]]
       : role === "lunch_staff" ? [["/api/meal-service/accounts/c1/deposits", { amountCents: 1025, note: "Receipt" }]] : []);
     if (correction) {
