@@ -30,6 +30,20 @@ Requires Python 3, Git and enough temporary disk space to unpack the repository.
 
 This checks byte integrity and the self-contained Git bundle, not authenticity, apt/npm/Flutter/container dependency closure, or the offline installer itself. Those gates still need testing. The synthetic regression suite is run by `eduos/test/coding-server.test.js`.
 
+## Node/npm cache rehearsal (SRV-02d)
+
+On the trusted connected build machine, collect the pinned Node/npm distribution separately and populate a dedicated npm cache from the approved repository's lockfile using `npm ci --ignore-scripts --no-audit --no-fund --cache /path/to/prepared-cache` in a disposable checkout. Do not include the user's home directory, npm configuration, credentials or logs in the payload. Package the cache's `_cacache` directory under the manifest's npm category. Repeat for each required lockfile.
+
+After verifying the payload manifest and Git bundle, rehearse the locked install on the intended Linux platform, in a disposable environment with networking disabled:
+
+```sh
+python3 eduos/deploy/coding-server/offline-npm-check.py /path/to/trusted/checkout/eduos /path/to/prepared-cache
+```
+
+This copies only the two package manifest files and the prepared npm content cache into a temporary directory. It uses npm's offline mode with lifecycle scripts, audit and funding lookups disabled and empty configuration paths. The source checkout and cache remain unchanged. Missing required cached packages fail the rehearsal. The test fixture in `eduos/test/coding-server.test.js` creates a synthetic local tarball, installs from its prepared cache and checks that missing content fails, with no registry download.
+
+This is a cache-install rehearsal for the trusted registry-based lockfile, not an air-gap or authenticity proof. It needs a separately pinned, installed Node/npm binary, temporary disk space for a copy of the cache, and the intended network-disabled environment. npm can omit optional packages; native/lifecycle builds, platform-specific optional dependencies, the full EdOS lockfile cache and Node distribution provenance still need actual target acceptance. It does not collect packages or enable the offline installer.
+
 ## Acceptance
 
 1. Fresh BIOS and UEFI VM installation with WAN disconnected, including first boot.

@@ -88,3 +88,59 @@ test("SRV-02d: offline preflight verifies a complete pinned bundle and rejects c
   });
   assert.equal(result.status, 0, result.error?.message || result.stdout + result.stderr);
 });
+
+test("SRV-02d: locked npm install rehearses from copied cache and refuses missing content", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "edos-npm-fixture-"));
+  try {
+    const home = path.join(tmp, "home"), dep = path.join(tmp, "dep");
+    const cache = path.join(tmp, "cache"), project = path.join(tmp, "project");
+    for (const p of [home, dep, cache, project]) fs.mkdirSync(p);
+    const env = { PATH: process.env.PATH, HOME: home,
+      NPM_CONFIG_USERCONFIG: path.join(home, "user.npmrc"),
+      NPM_CONFIG_GLOBALCONFIG: path.join(home, "global.npmrc") };
+    const runNpm = args => spawnSync("npm", [...args, "--offline", "--ignore-scripts",
+      "--no-audit", "--no-fund", "--cache", cache], { cwd: tmp, env, encoding: "utf8", timeout: 60_000 });
+    fs.writeFileSync(path.join(dep, "package.json"), JSON.stringify({
+      name: "synthetic-offline-dep", version: "1.0.0",
+      scripts: { install: "node -e \"process.exit(97)\"" },
+    }));
+    fs.writeFileSync(path.join(dep, "index.js"), "module.exports = 42;\n");
+    const packed = runNpm(["pack", "./dep", "--pack-destination", tmp, "--json"]);
+    assert.equal(packed.status, 0, packed.stderr);
+    const [{ filename, integrity }] = JSON.parse(packed.stdout);
+    const add = runNpm(["cache", "add", path.join(tmp, filename)]);
+    assert.equal(add.status, 0, add.stderr);
+    const pkg = { name: "synthetic-app", version: "1.0.0",
+      dependencies: { "synthetic-offline-dep": "1.0.0" } };
+    const lock = { name: pkg.name, version: pkg.version, lockfileVersion: 3, requires: true,
+      packages: { "": pkg, "node_modules/synthetic-offline-dep": {
+        version: "1.0.0", integrity,
+        resolved: "https://registry.npmjs.org/synthetic-offline-dep/-/synthetic-offline-dep-1.0.0.tgz",
+        hasInstallScript: true,
+      } } };
+    fs.writeFileSync(path.join(project, "package.json"), JSON.stringify(pkg));
+    fs.writeFileSync(path.join(project, "package-lock.json"), JSON.stringify(lock));
+    const cacheFiles = root => fs.readdirSync(root, { recursive: true }).sort().filter(name =>
+      fs.statSync(path.join(root, name)).isFile()).map(name =>
+      [name, fs.readFileSync(path.join(root, name)).toString("base64")]);
+    const before = cacheFiles(cache);
+    const check = source => spawnSync("python3", [path.join(dir, "offline-npm-check.py"), project, source],
+      { env, encoding: "utf8", timeout: 120_000 });
+    const good = check(cache);
+    assert.equal(good.status, 0, good.error?.message || good.stdout + good.stderr);
+    assert.match(good.stdout, /locked install succeeded/);
+    assert.deepEqual(cacheFiles(cache), before);
+    assert.deepEqual(fs.readdirSync(project).sort(), ["package-lock.json", "package.json"]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(project, "package-lock.json"), "utf8")), lock);
+    const empty = path.join(tmp, "empty");
+    fs.mkdirSync(path.join(empty, "_cacache"), { recursive: true });
+    const bad = check(empty);
+    assert.notEqual(bad.status, 0, bad.stdout);
+    assert.match(bad.stderr, /ENOTCACHED/);
+    assert.doesNotMatch(bad.stdout, /locked install succeeded/);
+    assert.deepEqual(cacheFiles(cache), before);
+    assert.deepEqual(fs.readdirSync(project).sort(), ["package-lock.json", "package.json"]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
