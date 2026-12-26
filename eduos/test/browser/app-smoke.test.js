@@ -1413,6 +1413,13 @@ function startServer() {
           : { adult, students: [{ studentId: "c1", name: "Alice A", eligible: true, custodyOrder: true, flagDetail: "Fridays only" }, { studentId: "c2", name: "Ben B", eligible: true }] });
       }
     }
+    // HSP-03b school groups: one group where the person only reads and one they manage (state.psGroups).
+    if (state.psGroups && pathname.startsWith("/api/private-school/operators")) {
+      const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
+      if (pathname === "/api/private-school/operators") return reply([{ operator_id: "op1", role: "operator_owner", operator_name: "Northstar" }, { operator_id: "op2", role: "group_auditor", operator_name: "Audit Group" }]);
+      if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
+      return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
+    }
     // APP-02: the family picker can still show a child whose per-view records no longer include them.
     if (state.childFilter && state.role === "parent" && req.method === "GET") {
       const f = state.childFilter, all = mockApi("parent", "/api/home").data.children;
@@ -7762,6 +7769,27 @@ test("OPS-11: a program pick-up names the adult, and refuses what the pass check
     assert.equal(text.includes("\nRelease"), release, `${moveCase}: release button: ${text}`);
     assert.deepEqual(page.errors.filter(e => !/403/.test(String(e))), [], moveCase);
   }
+});
+
+test("HSP-03b: a school administrator sees their school groups and removes the school only after a second press", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "private_school";
+  state.psGroups = { removed: [] };
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html` });
+  await page.mainText(); await new Promise(r => setTimeout(r, 800));
+  const card = () => page.eval(`document.querySelector('section[aria-label="School groups"]').innerText`);
+  const text = await card();
+  for (const s of ["Northstar · Owner", "Audit Group · Auditor", "Remove this school from Northstar"]) assert.ok(text.includes(s), `missing ${s}: ${text}`);
+  assert.ok(!text.includes("school from Audit Group"), "an auditor is offered a change");
+  const press = () => page.eval(`[...document.querySelectorAll('section[aria-label="School groups"] button')].find(b => /remove/i.test(b.textContent)).click()`);
+  await press(); await new Promise(r => setTimeout(r, 200));
+  assert.equal(state.psGroups.removed.length, 0, "one press removed the school");
+  await press(); await new Promise(r => setTimeout(r, 500));
+  assert.deepEqual(state.psGroups.removed, ["/api/private-school/operators/op1/schools/ps1"]);
+  assert.deepEqual(page.errors, []);
 });
 
 // LIB-01: the library services with no screen until now. The principal reads the insights and suggestions, approves, declines
