@@ -144,6 +144,23 @@ describe("software inspector inventory", () => {
     assert.deepEqual([...of("caller"), ...of("test-reference")].map(f => [f.evidence.path, f.status]), [["public/app.js", "inferred"], ["test/r.test.js", "inferred"]]);
   });
 
+
+  it("excludes every registering file for a shared path but keeps other caller and test evidence once", () => {
+    const tree = {
+      "src/a.js": 'app.get("/api/shared", requireSession, h);\napp.post("/api/shared", requireSession, h);',
+      "src/b.js": 'router.get("/api/shared", requireSession, h);\n',
+      "public/app.js": 'api("/api/shared");\napi("/api/shared");\n',
+      "test/shared.test.js": 'get("/api/shared");\n',
+    };
+    const files = Object.keys(tree).map(path => ({ path, language: "javascript" }));
+    const contents = new Map(Object.entries(tree).map(([path, text]) => [path, Buffer.from(text)]));
+    const findings = architecture(files, contents);
+    assert.equal(findings.filter(f => f.type === "route").length, 3);
+    assert.deepEqual(findings.filter(f => ["caller", "test-reference"].includes(f.type))
+      .map(f => [f.type, f.evidence.path, f.evidence.lines[0], f.status]),
+      [["caller", "public/app.js", 1, "inferred"], ["test-reference", "test/shared.test.js", 1, "inferred"]]);
+  });
+
   it("traces one feature with a location on every fact and asks about what it did not find", () => {
     const tree = {
       "src/pets.js": 'app.get("/api/pets", requireSession, async () => {});\napp.post("/api/pets/:id", requireSession, requireCsrf, async () => {});\n',
