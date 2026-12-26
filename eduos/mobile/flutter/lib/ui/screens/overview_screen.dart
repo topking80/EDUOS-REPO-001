@@ -186,7 +186,7 @@ class _AnnounceFormState extends State<_AnnounceForm> {
         'scope': 'school',
         'title': _title.text.trim(),
         'body': _body.text.trim(),
-        'audience': ['teacher', 'parent', 'pupil', 'driver'],
+        'audience': ['staff', 'parent', 'pupil'],
       });
       if (!mounted) return;
       toast(context, 'Posted to ${integer(obj(r.data)['recipients'])} people');
@@ -204,7 +204,7 @@ class _AnnounceFormState extends State<_AnnounceForm> {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         TextField(controller: _title, maxLength: 120, decoration: const InputDecoration(labelText: 'Title')),
         TextField(controller: _body, maxLength: 4000, minLines: 3, maxLines: 8, decoration: const InputDecoration(labelText: 'Message')),
-        Text('Goes to teachers, families, students and bus drivers at your school, in the app.', style: Theme.of(context).textTheme.bodySmall),
+        Text('Goes to all staff, families and students at your school, in the app.', style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 8),
         FilledButton(onPressed: _busy ? null : _post, child: const Text('Post')),
       ]);
