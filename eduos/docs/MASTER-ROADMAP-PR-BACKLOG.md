@@ -636,7 +636,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 | 10.1 | INF-05 | Synthetic [restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05); the real-environment drill is the owner's | Owner (environment and evidence) | Merged #888 | 0 |
 | 10.2 | INF-16 | Deployment rollback procedure and test: script and `docs/ROLLBACK.md`; a rehearsal on the real environment remains | Agent (scripts), Owner (environment) | Merged #916 | 0 |
 | 10.3 | INF-11 | Performance and load tests: load run (`npm run test:load`); district-size and target-hardware runs remain | Agent | Merged #917 | 0 |
-| 10.4 | INF-17 | Monitoring and SLOs completion | Agent | Alert rules, objectives and their tests exist (`eduos/monitoring/`, `docs/SLOS.md`); what "completion" needs is not written down | 1 audit |
+| 10.4 | INF-17 | Monitoring and SLOs completion | Agent (owner approval for staging, CI workflow and routing) | [Completion evidence gates](SLOS.md#inf-17-completion-evidence-release-hold) documented; existing SLO/federation rule evaluation, queue syntax/lints and report regressions pass on main. Left: actual queue alert evaluation, isolated alert pipeline and human response drill, approved target scrape/report evidence and district routing decisions. No production readiness claim. | 1 decision |
 | 10.5 | INF-04 | Disaster recovery verification | Owner | Recovery rehearsal on a separate cluster #602; a real drill remains | 0 |
 | 10.6 | INF-01 | Multi-region deployment | Owner | No design on `main` | 1 decision |
 | 10.7 | INF-02 | Automated district provisioning | Agent | Only the one-district bootstrap script (`src/bootstrap-district.js`) | 1 audit |
