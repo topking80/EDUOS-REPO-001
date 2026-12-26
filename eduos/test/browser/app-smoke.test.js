@@ -1399,6 +1399,20 @@ function startServer() {
       return res.end(JSON.stringify(code === 503 ? { error: "unavailable" } : code === 404 ? { error: "fee_not_set" } : feeRead === "fee" ? { data: { amountCents: 5000 } }
         : { data: [{ studentId: "c1", name: "Alice A", waivedCents: 2000, owedCents: 3000 }, { studentId: "c9", name: "Not Mine", waivedCents: 100, owedCents: 4900 }] }));
     }
+    // OPS-11 drop-off and pick-up: a program that meets every day, its roll, and the pass check (state.moveCase).
+    if (state.moveCase) {
+      const reply = (code, data) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(code < 400 ? { data } : { error: data })); };
+      if (pathname === "/api/programs") return reply(200, [{ id: "pg1", school_id: "s1", title: "Homework club", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], starts_at: "15:00", ends_at: "16:30", capacity: 20, enrolled: 2, status: "published" }]);
+      if (pathname === "/api/activities/pg1/roll") return reply(200, { date: "2026-12-01", learners: [{ studentId: "c1", name: "Alice A", status: "present" }, { studentId: "c2", name: "Ben B" }] });
+      if (pathname === "/api/activities/pg1/missing-alerts") return reply(200, { alerts: [] });
+      if (pathname === "/api/activities/pg1/movements") return reply(200, { date: "2026-12-01", movements: [] });
+      if (pathname === "/api/pickup/verify") {
+        if (state.moveCase === "forbidden") return reply(403, "forbidden");
+        const adult = { name: "Gran A", relationship: "Grandmother", kind: "authorized" };
+        return reply(200, state.moveCase === "blocked" ? { blocked: true, instructions: "Send the adult to the office.", adult, students: [] }
+          : { adult, students: [{ studentId: "c1", name: "Alice A", eligible: true, custodyOrder: true, flagDetail: "Fridays only" }, { studentId: "c2", name: "Ben B", eligible: true }] });
+      }
+    }
     // APP-02: the family picker can still show a child whose per-view records no longer include them.
     if (state.childFilter && state.role === "parent" && req.method === "GET") {
       const f = state.childFilter, all = mockApi("parent", "/api/home").data.children;
@@ -7659,6 +7673,33 @@ test("OPS-11: a family is told when the fee or a waiver couldn't be read", { ski
     const text = await page.eval(`document.querySelector('section[aria-label="Before and after school"]').innerText + "\\n"`);
     for (const s of shows) assert.ok(text.includes(s), `${feeCase}: missing ${s}: ${text}`);
     for (const s of hides) assert.ok(!text.includes(s), `${feeCase}: shows ${s}: ${text}`);
+  }
+});
+
+test("OPS-11: a program pick-up names the adult, and refuses what the pass check refuses", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "principal";
+  for (const [moveCase, shows, release] of [
+    ["ok", ["Gran A", "Custody order for Alice A: Fridays only", "I checked the custody order", "matches Gran A"], true],
+    ["blocked", ["DO NOT RELEASE", "Send the adult to the office."], false],
+    ["forbidden", ["Ask the office to release."], false],
+  ]) {
+    state.moveCase = moveCase;
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+    await page.mainText(); await new Promise(r => setTimeout(r, 800));
+    await page.eval(`document.querySelector('[aria-label$="roll: Homework club"]').click()`);
+    await new Promise(r => setTimeout(r, 500));
+    await page.eval(`(() => { const f = document.querySelector('form[aria-label="Pick-up: Homework club"]'); f.querySelector("input").value = "ABCD1234"; f.requestSubmit(); })()`);
+    await new Promise(r => setTimeout(r, 500));
+    const text = await page.eval(`document.querySelector('form[aria-label="Pick-up: Homework club"]').innerText`);
+    for (const s of shows) assert.ok(text.includes(s), `${moveCase}: missing ${s}: ${text}`);
+    // Ben B has no present mark on the roll, so is never offered.
+    assert.ok(!text.includes("Ben B"), `${moveCase}: offers a child who isn't here`);
+    assert.equal(text.includes("\nRelease"), release, `${moveCase}: release button: ${text}`);
+    assert.deepEqual(page.errors.filter(e => !/403/.test(String(e))), [], moveCase);
   }
 });
 
