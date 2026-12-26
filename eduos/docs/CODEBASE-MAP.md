@@ -24,6 +24,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Database | `eduos/db/` | Numbered PostgreSQL migrations plus the grants template |
 | Web app | `eduos/public/app/` | Plain JavaScript, installable on a phone at `/app/`; includes artwork-backed state/territory picker, territory home and Select a District screens (sheets 132-144) routed to closest real pages |
 | Flutter app | `eduos/mobile/flutter/` | Native app for Android, iOS and Windows |
+| Artwork design references | `eduos/artwork/chatgpt-library/`, `eduos/artwork/batch-e/` | Existing source sheets and proposed editable artwork designs; [Batch E registry](../artwork/batch-e/ART-ROADMAP.md). Reference-only, not runtime screens. |
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
 | Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight and durable local task queue; made-up data only |
