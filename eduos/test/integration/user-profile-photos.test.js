@@ -10,13 +10,14 @@ import net from "node:net";
 import pg from "pg";
 import sharp from "sharp";
 import { signS3 } from "../../src/s3-storage.js";
+import { newPassCode, normalizePassCode, hashPassCode } from "../../src/safety-model.js";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const S3 = { region: "us-east-1", accessKeyId: `TEST${crypto.randomBytes(6).toString("hex").toUpperCase()}`, secretAccessKey: crypto.randomBytes(24).toString("base64url"), bucket: "eduos-media" };
 
 describe("PHOTO-01 slice 7a: an adult's own profile photo against real PostgreSQL", { skip }, () => {
-  let db, idp, server, admin, s3, clam, s = {}, photoId;
+  let db, idp, server, admin, s3, clam, s = {}, photoId, paPhoto;
   const objects = new Map();
   const as = name => client(server.base, s[name]);
   const png = () => sharp({ create: { width: 200, height: 200, channels: 3, background: "#8a5" } }).png().toBuffer();
@@ -106,8 +107,41 @@ describe("PHOTO-01 slice 7a: an adult's own profile photo against real PostgreSQ
     const r = await upload("pa", PA, await png(), "A parent in a blue coat");
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal((await decide("pa", PA, "approve")).status, 200);
+    paPhoto = r.body.data.assetId;
     assert.equal((await photo("p1", r.body.data.assetId)).status, 302, "the leader of Alice's school");
     for (const who of ["p2", "t1", "pb", "supt1"]) assert.equal((await photo(who, r.body.data.assetId)).status, 404, who);
+  });
+
+  it("the named dismissal crew sees a guardian's photo only for a pass verified today at their school", async () => {
+    const crew = { sro: ["a0000000-0000-4000-8000-0000000007c1", "photo7-sro"], sroOff: ["a0000000-0000-4000-8000-0000000007c2", "photo7-sro-unnamed"] };
+    for (const [id, sub] of Object.values(crew)) {
+      await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES($1,$2,$3,$3,$4)", [id, idp.issuer, sub, `${sub}@test.invalid`]);
+      await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'sro',true)", [id, ID.d1, ID.s1]);
+    }
+    const owner = new pg.Client(db.ownerUrl); await owner.connect();
+    try { await owner.query("INSERT INTO school_dismissal_crew(district_id,school_id,user_id,role,added_by) VALUES($1,$2,$3,'sro',$4)", [ID.d1, ID.s1, crew.sro[0], USERS.p1[0]]); }
+    finally { await owner.end(); }
+    for (const [n, [, sub]] of Object.entries(crew)) s[n] = await login(server.base, idp, sub, { email: `${sub}@test.invalid`, email_verified: true });
+    const adult = (await admin.query(`INSERT INTO pickup_adults(district_id,school_id,student_id,user_id,full_name,relationship,kind,status,requested_by,decided_at)
+        VALUES($1,$2,$3,$4,'Pat Parent','Parent','guardian','approved',$5,now()) RETURNING id`, [ID.d1, ID.s1, ID.alice, PA, USERS.p1[0]])).rows[0].id;
+    const norm = normalizePassCode(newPassCode());
+    await admin.query(`INSERT INTO pickup_tags(district_id,school_id,adult_id,code_hash,code_hint,issued_by,expires_at) VALUES($1,$2,$3,$4,$5,$6,now()+interval '1 day')`,
+      [ID.d1, ID.s1, adult, hashPassCode(norm), norm.slice(-2), USERS.p1[0]]);
+    assert.equal((await photo("sro", paPhoto)).status, 404, "before any pass is verified");
+    assert.equal((await as("sroOff")("POST", "/api/pickup/verify", { code: norm })).status, 403, "a crew-less SRO cannot verify");
+    const v = await as("sro")("POST", "/api/pickup/verify", { code: norm });
+    assert.equal(v.status, 200, JSON.stringify(v.body));
+    assert.equal(v.body.data.adult.photo.assetId, paPhoto, "the pass screen carries the guardian's photo");
+    assert.equal((await photo("sro", paPhoto)).status, 302);
+    for (const who of ["sroOff", "t1", "pb", "tp"]) assert.equal((await photo(who, paPhoto)).status, 404, who);
+    // pickup_events is append-only; move its day as the superuser with the guard off, then back on
+    await admin.query("ALTER TABLE pickup_events DISABLE TRIGGER USER");
+    await admin.query("UPDATE pickup_events SET service_date = service_date - 1");
+    assert.equal((await photo("sro", paPhoto)).status, 404, "a pass verified another day shows nothing");
+    await admin.query("UPDATE pickup_events SET service_date = service_date + 1");
+    await admin.query("ALTER TABLE pickup_events ENABLE TRIGGER USER");
+    await admin.query("UPDATE pickup_adults SET status='revoked' WHERE id=$1", [adult]);
+    assert.equal((await photo("sro", paPhoto)).status, 404, "a guardian no longer approved");
   });
 
   it("a driver's photo shows to a rider's family only while the driver's run is in progress", async () => {
@@ -124,6 +158,9 @@ describe("PHOTO-01 slice 7a: an adult's own profile photo against real PostgreSQ
     assert.equal((await photo("pa", id)).status, 404, "no run yet");
     await admin.query("INSERT INTO transport_runs(id,district_id,school_id,route_id,service_date,driver_user_id,status) VALUES($1,$2,$3,$4,eduos_school_today($3),$5,'in_progress')", [RUN, ID.d1, ID.s1, ROUTE, DRIVER]);
     assert.equal((await photo("pa", id)).status, 302, "Alice's guardian, run in progress");
+    const riderOf = async who => (await as(who)("GET", "/api/transport/today")).body.data.riders.find(x => x.id === ID.alice);
+    assert.equal((await riderOf("pa")).driverPhoto.assetId, id, "the family transport view carries the driver's photo");
+    assert.equal((await riderOf("pa")).driver_user_id, undefined, "never the driver's id");
     for (const who of ["pb", "pu", "t1", "tp", "supt1"]) assert.equal((await photo(who, id)).status, 404, `${who} is not a rider's guardian`);
     assert.equal((await photo("p1", id)).status, 302, "the school's leader");
     await admin.query("UPDATE transport_rider_assignments SET revoked_at=now() WHERE route_id=$1", [ROUTE]);
@@ -131,6 +168,7 @@ describe("PHOTO-01 slice 7a: an adult's own profile photo against real PostgreSQ
     await admin.query("UPDATE transport_rider_assignments SET revoked_at=NULL WHERE route_id=$1", [ROUTE]);
     await admin.query("UPDATE transport_runs SET status='completed', completed_at=now() WHERE id=$1", [RUN]);
     assert.equal((await photo("pa", id)).status, 404, "the run has ended");
+    assert.equal((await riderOf("pa")).driverPhoto, null, "no driver photo once the run has ended");
   });
 
   it("an adult withdraws their photo at any time and only their own", async () => {

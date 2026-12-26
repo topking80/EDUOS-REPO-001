@@ -40,7 +40,7 @@ test("web portrait is decorative-safe: initials hidden from assistive tech, phot
 });
 
 // Slice 7a (db/406): an adult's own photo.
-const adultSql = read("../db/406_user_profile_photos.sql");
+const adultSql = read("../db/406_user_profile_photos.sql") + read("../db/407_user_photo_pickup_family.sql");
 test("adult photos: display only, no grants, forced RLS, state changes need CSRF", () => {
   const code = [adultSql, routes].join("\n").split("\n").filter(l => !/^\s*(--|\/\/)/.test(l)).join("\n");
   assert.doesNotMatch(code, /face|embedding|biometric|similarity|recogni[sz]/i);

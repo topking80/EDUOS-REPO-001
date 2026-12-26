@@ -1653,6 +1653,10 @@ GRANT EXECUTE ON FUNCTION eduos_user_photo_begin(uuid, uuid, text, text, bigint,
   eduos_user_photo_decide(uuid, text), eduos_user_photo_withdraw(uuid), eduos_user_photo_get(uuid), eduos_user_photo_status(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_user_photo_reader(uuid, uuid) FROM eduos_app;
 
+-- PHOTO-01 slice 7b (db/407): the pickup crew sees an authorized guardian; a rider's family can ask for the driver's photo.
+GRANT EXECUTE ON FUNCTION eduos_user_photos_for(uuid[]), eduos_pickup_adult_photo(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_user_photo_at_pickup(uuid) FROM eduos_app;
+
 -- PHOTO-01 slice 5 (db/326): the weekly missing-photo notice. Owner job; the ledger table has no direct grant.
 REVOKE ALL ON student_photo_missing_notices FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_photo_missing_due(integer), eduos_photo_missing_stage(uuid, uuid) TO eduos_app;

@@ -124,3 +124,5 @@ Slices 1–6 are on `main` (students; driver on the active run, `db/313`; pickup
 3. **Guardians' photos** are seen by the school's leaders, and by the pickup crew only at pickup for guardians authorized for that child. 4. **An adult may withdraw their own photo at any time**, with no approval. 5. **A photo is required for an adult.** Assumed reading (needs a yes): withdrawal is allowed, and an adult with no photo, withdrawn or never added, gets the same neutral missing-photo notice as a student; nothing blocks sign-in.
 
 **Slice 7a built (`db/406`):** own photo, confirm, withdraw; leaders' view; the family's view of the assigned driver on an active run. **Left for 7b:** the pickup crew seeing an authorized guardian, the missing-photo notice for adults, and the driver's id on the family transport view so the family screen can ask for the photo.
+
+**Slice 7b built (`db/407`):** the pickup crew sees an authorized guardian's photo on the pass screen (`adult.photo`) for a pass verified today; the family transport view carries `driverPhoto` while the run is in progress. **Left (7c):** the missing-photo notice for adults.
