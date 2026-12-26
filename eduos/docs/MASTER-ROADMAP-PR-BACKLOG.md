@@ -430,7 +430,7 @@ Owner requested adding all three candidates from the [GitHub Now reference](http
 | 1.8 | APP-03 | Teacher intervention and reporting views | OPS-14 | integration test | Agent (API), Owner (screens) | No reporting view on `main`. Teacher referrals and plan measures came with OPS-14 (#362, #363) and LRN-08 (#621, #756): check what is still missing first | 1 audit |
 | 1.9 | APP-01 | Learner-facing accommodations view | LRN-07 | integration test | ENG-04 first | A learner sees their extra quiz time and read-aloud setting on Grades and before a quiz; no fuller accommodations view | 1 decision |
 | 1.10 | APP-02 | Multi-child family finance and Flutter activities parity | — | Dart test | Owner | Merged on the phone: trips, programs and replies #964, enrollment #978, tickets. Left: finance across children, and Clubs & Sports on the phone (only learners have that tab) | 2 ready |
-| 1.11 | APP-14 | IT access reviews (API) and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) | Merged: access reviews API #429; Flutter Apps, Classroom devices and Data links #616; deciding schools' app requests on the phone #991. Left: the access-review decision screens (no client calls the window, standing or decision routes) | 1 ready |
+| 1.11 | APP-14 | IT access reviews (API) and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) | Merged: access reviews API #429; Flutter Apps, Classroom devices and Data links #616; deciding schools' app requests on the phone #991. Built: the web access-review decision screens on Staffing (standings, review windows, proposals signed off). Left: the phone's access-review screens | 1 ready |
 | 1.12 | APP-15 | Substitute shift submission, lead confirmation and handoff PII screening | OPS-02 | integration test | Agent | Merged #443. Production rollout evidence remains | 0 |
 
 ## Wave 2: school and district operations
@@ -475,7 +475,7 @@ The rule is asymmetric: granting/approving a consent requires fresh verification
 | 2 | Governed preference API and persistence | **#551 merged** | — | 0 |
 | 3 | Database enforcement of district theme policy (`db/283`) | **#553 merged** | — | 0 |
 | 4 | District theme-policy editor API | **#554 merged** | — | 0 |
-| 5 | Web and Flutter picker/rendering | Flutter picker and rendering built; device builds not checked | The web picker and rendering (in review) | 1 open |
+| 5 | Web and Flutter picker/rendering | Web picker (#1077) and Flutter picker (#1082) built; the web District themes editor for the superintendent and IT (#1079, in review); device builds not checked | — | 1 open |
 
 ## Cross-cutting Help Desk: HD
 
