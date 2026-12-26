@@ -125,4 +125,6 @@ Slices 1–6 are on `main` (students; driver on the active run, `db/313`; pickup
 
 **Slice 7a built (`db/406`):** own photo, confirm, withdraw; leaders' view; the family's view of the assigned driver on an active run. **Left for 7b:** the pickup crew seeing an authorized guardian, the missing-photo notice for adults, and the driver's id on the family transport view so the family screen can ask for the photo.
 
-**Slice 7b built (`db/407`):** the pickup crew sees an authorized guardian's photo on the pass screen (`adult.photo`) for a pass verified today; the family transport view carries `driverPhoto` while the run is in progress. **Left (7c):** the missing-photo notice for adults.
+**Slice 7b built (`db/407`):** the pickup crew sees an authorized guardian's photo on the pass screen (`adult.photo`) for a pass verified today; the family transport view carries `driverPhoto` while the run is in progress.
+
+**Slice 7c built (`db/408`):** the weekly neutral notice to an adult with no photo. Slice 7 is complete for a user's own photo (feature A). **Not built:** feature B (a photo of a listed pickup adult who has no account), which needs its own consent step.
