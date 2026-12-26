@@ -305,6 +305,18 @@ const C = [
     policy: "https://kotlinlang.org/docs/contribute.html",
     description: "Trace a conditional expression that selects a fictional label.",
   },
+  // Link-only CTE reference reviewed 2026-12-26; no hardware exercise.
+  {
+    id: "plc-bit-logic",
+    title: "Bit Instructions",
+    org: "Rockwell Automation · Studio 5000 Logix Designer",
+    subject: "Career and technical education",
+    kind: "Teacher PLC logic reference",
+    rights: "Link only · original paper activity; no equipment, software or account required",
+    url: "https://www.rockwellautomation.com/en-us/docs/studio-5000-logix-designer/38-01/contents-ditamap/instruction-set/bit-instructions1.html",
+    policy: "https://www.rockwellautomation.com/en-us/company/about-us/legal-notices.html",
+    description: "Trace Boolean ladder logic with fictional bits, not physical devices.",
+  },
   {
     id: "sql-select",
     title: "SQL: Querying a Table",
@@ -565,6 +577,15 @@ const samples = {
     student: "Trace: val count = 5; val label = if (count >= 6) \"Full\" else \"Room\". What is label for 5, 6 and 9? Make a decision table on paper. No real inventory, account or code execution.",
     exit: "What changes at count=6 if the comparison is > 6?",
     key: "5 Room, 6 Full, 9 Full. With >6, 6 is Room. Credit correct decision table and boundary reasoning.",
+  },
+  "plc-bit-logic": {
+    title: "PLC concepts: Trace two virtual indicators",
+    grade: "10",
+    objective: "Predict XIC and XIO results from a Boolean bit and explain how a false incoming rung condition affects either instruction.",
+    plan: "5 min: Review 0 and 1 as false and true. 10 min: Model a paper rung with a true incoming condition. 20 min: Students trace a virtual indicator table and compare results for both bit values. 10 min: Peer-check, explain the false incoming condition and complete the exit ticket.",
+    student: "Paper simulation only. XIC tests whether a bit is 1; XIO tests whether it is 0. An instruction also needs a true incoming rung condition to produce a true result. Draw a table with columns: incoming condition, bit, XIC result, XIO result. Fill rows (1,0), (1,1), (0,0), (0,1). For three imaginary steps with incoming condition 1 and bit sequence 1,0,1, list each virtual indicator's results. Use words or 0/1; no colour is required. Do not connect to machinery, wire equipment, install software or use an account.",
+    exit: "A fictional bit is 0 and the incoming rung condition is 0. What are both instruction results? Explain why testing the bit alone is not enough.",
+    key: "Rows in order (XIC, XIO): (0,1), (1,0), (0,0), (0,0). Sequence XIC 1,0,1; XIO 0,1,0. Exit: both 0 because the incoming rung condition is false. Credit correct table, sequence and explanation. These are Boolean instruction results, not physical contact or equipment states.",
   },
   "sql-select": {
     title: "SQL: Filter a fictional supply table",
