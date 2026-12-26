@@ -166,6 +166,26 @@ def apply(args, data):
     return True
 
 
+def verify_evidence(args, data):
+    required = args.required_check
+    if (len(required) > 32 or len(set(required)) != len(required)
+            or any(not CHECK.fullmatch(name) for name in required)):
+        raise ValueError("required checks must be unique valid names")
+    record = data["tasks"].get(args.task)
+    if not record or record["state"] != "passed":
+        raise ValueError("task has no passing attempt")
+    attempt = record["attempts"][-1]
+    if attempt["commit"] != args.commit:
+        raise ValueError("tested commit does not match expected commit")
+    if set(attempt["checks"]) != set(required):
+        raise ValueError("recorded check set does not match expected checks")
+    if digest_evidence(args.evidence) != attempt["evidence_sha256"]:
+        raise ValueError("test report digest does not match recorded evidence")
+    # The digest only binds supplied bytes to this record, not test authenticity.
+    return {"task": args.task, "commit": attempt["commit"], "checks": sorted(required),
+            "evidence_sha256": attempt["evidence_sha256"], "state": "matches_recorded_evidence"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("queue", type=Path, help="dedicated local queue directory")
@@ -179,6 +199,11 @@ def main():
     record.add_argument("commit")
     record.add_argument("--check", action="append", required=True)
     record.add_argument("--evidence", type=Path, required=True)
+    verify = commands.add_parser("verify-evidence")
+    verify.add_argument("task")
+    verify.add_argument("commit")
+    verify.add_argument("--required-check", action="append", required=True)
+    verify.add_argument("--evidence", type=Path, required=True)
     commands.add_parser("list")
     args = parser.parse_args()
     try:
@@ -189,9 +214,12 @@ def main():
         with os.fdopen(regular_fd(root / ".lock", os.O_CREAT | os.O_RDWR), "rb+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             data = read_queue(root)
-            if apply(args, data):
-                save_queue(root, data)
-            print(json.dumps(data, sort_keys=True))
+            if args.command == "verify-evidence":
+                print(json.dumps(verify_evidence(args, data), sort_keys=True))
+            else:
+                if apply(args, data):
+                    save_queue(root, data)
+                print(json.dumps(data, sort_keys=True))
     except (OSError, ValueError, TypeError, KeyError) as error:
         print(f"queue refused: {error}", file=sys.stderr)
         return 1
