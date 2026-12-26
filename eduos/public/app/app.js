@@ -3261,6 +3261,24 @@ async function substituteCoverageView(date) {
         }
       }, "Release"));
     }
+    if (kind === "mine" && Date.parse(shift.endsAt) <= Date.now() &&
+        ["claimed", "assigned"].includes(shift.status)) {
+      buttons.push(h("button", {
+        class: "btn primary",
+        type: "button",
+        onclick: async () => {
+          try {
+            await api.post(`/api/substitute-coverage/shifts/${shift.id}/submit`, {});
+            toast("Shift sent to the school office to confirm.");
+          } catch (error) {
+            toast(error.body?.error === "shift_not_submittable"
+              ? "This shift was already sent or closed."
+              : "Could not send this shift.");
+          }
+          refresh();
+        }
+      }, "Mark as done"));
+    }
     if (lead && kind === "all" && shift.status === "open") {
       const substituteSelect = h("select", {
         "aria-label": "Eligible substitute",
@@ -3282,7 +3300,7 @@ async function substituteCoverageView(date) {
         people.find(staffMember => staffMember.userId === person.userId)?.displayName || "Staff member")));
       buttons.push(h("label", {}, h("span", {}, "Eligible substitute"), substituteSelect));
     }
-    if (lead && !["completed", "cancelled"].includes(shift.status)) {
+    if (lead && !["submitted", "completed", "cancelled"].includes(shift.status)) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
@@ -3296,7 +3314,7 @@ async function substituteCoverageView(date) {
         }
       }, "Cancel"));
     }
-    if (lead && ["claimed", "assigned"].includes(shift.status)) {
+    if (lead && ["claimed", "assigned", "submitted"].includes(shift.status)) {
       const endsAt = Date.parse(shift.endsAt);
       const completeDisabled = !Number.isFinite(endsAt) || endsAt > Date.now();
       buttons.push(h("button", {
@@ -3325,8 +3343,8 @@ async function substituteCoverageView(date) {
       h("p", {class:"small muted"}, `${fmtTime(shift.startsAt)}–${fmtTime(shift.endsAt)}`),
       shift.locationLabel ? h("p", {}, shift.locationLabel) : null,
       shift.handoffNotes ? h("p", {class:"small muted"}, shift.handoffNotes) : null,
-      shift.status && Date.parse(shift.endsAt) <= Date.now() &&
-        ["claimed", "assigned"].includes(shift.status) && !lead
+      !lead && (shift.status === "submitted" || kind !== "mine" &&
+        ["claimed", "assigned"].includes(shift.status) && Date.parse(shift.endsAt) <= Date.now())
         ? h("p", {class:"small muted"}, "Awaiting completion by the school office")
         : null,
       shiftActions(shift, kind))))
