@@ -13265,7 +13265,7 @@ async function facilityPlanningPanels() {
     } }, "Create due work orders");
     const lead = SCHEDULE_LEADS.includes(role);
     out.push(h("section", { class: "card stack", "aria-label": "Preventive maintenance" }, h("h2", {}, "Preventive maintenance"),
-      h("p", { class: "small muted" }, district ? "Every school's repeating facilities jobs. School leads keep them." : "Repeating facilities jobs. When one is due, create its work order."),
+      h("p", { class: "small muted" }, district ? "Every school's repeating facilities jobs. School leads keep them." : "Repeating facilities jobs. When one is due, its work order opens within the hour, or now with Create due work orders."),
       lead ? form : null, lead ? runDue : null,
       !list ? empty("Schedules couldn't load.") : list.length ? h("ul", { class: "list" }, list.map(x => h("li", { class: "row wrap" },
         h("div", { class: "grow" }, h("b", {}, x.summary), h("br"), h("span", { class: "small muted" },
