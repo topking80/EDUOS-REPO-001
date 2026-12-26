@@ -6985,7 +6985,7 @@ test("OPS-10 meal accounts respect role boundaries and show signed activity", { 
     const view = await page.eval(`(async () => {
       const original = window.fetch;
       window.calls = [];
-      let balanceCents = -325, category = "reduced";
+      let balanceCents = -325, category = "reduced", since = "2026-09-01";
       window.prices = [{ service: "lunch", category: "paid", priceCents: 325 }];
       window.fetch = async (path, init) => {
         if (path === "/api/csrf") return Response.json({ csrfToken: "smoke" });
@@ -6995,8 +6995,8 @@ test("OPS-10 meal accounts respect role boundaries and show signed activity", { 
         if (path.includes("account-learners?")) return Response.json({ data: [{ id: "c1", displayName: "Alice A" }] });
         if (path.includes("/prices?")) return Response.json({ data: { current: prices } });
         if (path.includes("/eligibility/")) {
-          if (init.method === "PUT") category = JSON.parse(init.body).category;
-          return Response.json({ data: { studentId: "c1", category, recorded: true, startsOn: init.method === "PUT" ? "2026-12-26" : "2026-09-01", changed: true } });
+          if (init.method === "PUT") { category = JSON.parse(init.body).category; since = "2026-12-26"; }
+          return Response.json({ data: { studentId: "c1", category, recorded: true, startsOn: since, changed: true } });
         }
         if (path.includes("/prices/") && init.method === "PUT") {
           const b = JSON.parse(init.body);
