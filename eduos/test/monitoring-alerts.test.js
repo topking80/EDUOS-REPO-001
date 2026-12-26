@@ -112,3 +112,9 @@ test("queue guidance reflects available notification adapters without implying e
   assert.match(runbook, /\x60accepted\x60 is not (confirmed )?delivery/i);
   assert.doesNotMatch(runbook, /currently ships.*off.*log.*only/is);
 });
+
+// promtool runs the cases; this fails when an alert has none.
+test("every queue and API alert has a synthetic firing case", async () => {
+  const [rules, cases] = await Promise.all([read("../monitoring/eduos-alerts.yml"), read("../monitoring/eduos-alerts.test.yml")]);
+  for (const [, name] of rules.matchAll(/^      - alert: (\w+)$/gm)) assert.ok(cases.includes(`alertname="${name}"`), `${name} has no firing case`);
+});

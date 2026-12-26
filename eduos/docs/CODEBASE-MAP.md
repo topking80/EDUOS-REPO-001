@@ -246,7 +246,8 @@ within 60 days or have expired (HSP-10, `PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS
 The API starts `src/cox-reminders.js` for Classroom Exchange. It also queues command notices from
 `src/classroom-exchange-routes.js`. Migration 371 selects active recipients and records reminder delivery.
 The API also runs the school operations reminders in `src/school-operations-notification-routes.js`: work due within a day,
-overdue or escalated, told once in the app to the assigned person or the school's leads (`SCHOOL_OPS_REMINDER_INTERVAL_SECONDS`).
+overdue or escalated, told once in the app to the assigned person or the school's leads (`SCHOOL_OPS_REMINDER_INTERVAL_SECONDS`). The same timer first opens the work orders of due schedules (`runDueSchedules` in
+`src/school-operations-automation-routes.js`).
 
 The API starts `src/physical-expiry-notices.js`, which tells a learner's guardians, the school nurse and, for a current
 athlete, the trainer 30 days before a sports physical expires (ATH-07, migration 400, `PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS`).
