@@ -2,7 +2,6 @@
 // under Messages, or under Alerts for a coach and a school officer.
 import 'package:eduos_mobile_branding/ui/screens/alerts_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/messages_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'operations_screens_test.dart' show FakeServer, Handler, launch, now, openTab;
