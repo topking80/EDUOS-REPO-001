@@ -33,6 +33,8 @@ describe("attendance replay receipt integrity against real PostgreSQL", { skip }
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
     await roster(ID.alice);
+    // Without a district context eduos_school_today() answers in UTC, a day ahead of the school every evening.
+    await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
     const date = (await admin.query("SELECT t::text AS today,(t+1)::text AS tomorrow FROM eduos_school_today($1) AS t", [ID.s1])).rows[0];
     today = date.today; tomorrow = date.tomorrow; observed = new Date(Date.now() - 60_000).toISOString();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
