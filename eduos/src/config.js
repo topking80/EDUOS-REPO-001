@@ -216,6 +216,8 @@ export const config = {
   psCredentialReminderIntervalSeconds: Number(process.env.PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS ?? 3600),
   coxReminderIntervalSeconds: Number(process.env.COX_REMINDER_INTERVAL_SECONDS ?? 3600),
   contactCheckReminderIntervalSeconds: Number(process.env.CONTACT_CHECK_REMINDER_INTERVAL_SECONDS ?? 3600),
+  // OPS-01: how often the API sends in-app reminders for school operations work that is due (0 = off).
+  schoolOpsReminderIntervalSeconds: Number(process.env.SCHOOL_OPS_REMINDER_INTERVAL_SECONDS ?? 3600),
   photoMissingNoticeIntervalSeconds: Number(process.env.PHOTO_MISSING_NOTICE_INTERVAL_SECONDS ?? 21600),
   // ATH-07: how often the API tells families, nurses and trainers about a physical that expires within 30 days (0 = off).
   physicalExpiryNoticeIntervalSeconds: Number(process.env.PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS ?? 3600),
@@ -440,6 +442,7 @@ intIn("CREDENTIAL_REMINDER_INTERVAL_SECONDS", config.credentialReminderIntervalS
 intIn("PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS", config.psCredentialReminderIntervalSeconds, 0, 86400);
 intIn("COX_REMINDER_INTERVAL_SECONDS", config.coxReminderIntervalSeconds, 0, 86400);
 intIn("CONTACT_CHECK_REMINDER_INTERVAL_SECONDS", config.contactCheckReminderIntervalSeconds, 0, 86400);
+intIn("SCHOOL_OPS_REMINDER_INTERVAL_SECONDS", config.schoolOpsReminderIntervalSeconds, 0, 86400);
 intIn("PHOTO_MISSING_NOTICE_INTERVAL_SECONDS", config.photoMissingNoticeIntervalSeconds, 0, 86400);
 intIn("PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS", config.physicalExpiryNoticeIntervalSeconds, 0, 86400);
 intIn("CAPSULE_RELEASE_INTERVAL_SECONDS", config.capsuleReleaseIntervalSeconds, 0, 86400);

@@ -195,7 +195,7 @@ import { registerMissingAlertRoutes } from "./missing-alert-routes.js";
 import { registerWellbeingRoutes } from "./wellbeing-routes.js";
 import { registerUnifiedSchoolOperationsRoutes } from "./unified-school-operations-routes.js";
 import { registerSchoolOperationsAutomationRoutes } from "./school-operations-automation-routes.js";
-import { registerSchoolOperationsNotificationRoutes } from "./school-operations-notification-routes.js";
+import { registerSchoolOperationsNotificationRoutes, startSchoolOperationsReminders } from "./school-operations-notification-routes.js";
 import { registerNotificationRoutes } from "./notify-routes.js";
 import { registerStaffDailyWorkspaceRoutes } from "./staff-daily-workspace-routes.js";
 import { registerStaffManagementRoutes } from "./staff-management-routes.js";
@@ -2579,6 +2579,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
     startEmergencyContactCheckReminders();
     startStudentPhotoMissingNotices();
     startPhysicalExpiryNotices();
+    startSchoolOperationsReminders();
     if(config.nodeTier==="school"&&process.env.EDEN_AGENT!=="off")startAgent();
   });
   // Outlast proxy and client idle timeouts to avoid closing sockets as they are reused.
