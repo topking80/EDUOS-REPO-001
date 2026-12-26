@@ -98,7 +98,7 @@ class _DriverRouteScreenState extends State<DriverRouteScreen> {
           }
           // The server lists only today's runs; share for the driver's open one.
           final open = routes.where((r) => r.run?.live ?? false).firstOrNull;
-          if (mounted) _sharing.follow(open?.run?.id, substitute: open == null ? false : substitutes?.contains(open.id));
+          if (mounted) _sharing.follow(open?.run?.id, substitute: open == null ? false : substitutes?.contains(open.id), endsAt: open?.run?.sharingEndsAt);
           return (routes, substitutes);
         },
         builder: (context, data, reload) {
