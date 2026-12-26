@@ -67,7 +67,9 @@ python3 eduos/deploy/coding-server/offline-queue.py "$HOME/eduos-offline-queue" 
 python3 eduos/deploy/coding-server/offline-queue.py "$HOME/eduos-offline-queue" list
 ```
 
-Use the actual full commit IDs and test results; the example is not test evidence. Specify every applicable check, including failures and skips. The queue stores test statuses and a digest of the nonempty local report, not its content; keep the actual report separately. It does not execute tests or verify commit ancestry or report authenticity. A `passed` record describes the supplied checks, not approval to sync or merge.
+Use the actual full commit IDs and test results; the example is not test evidence. Specify every applicable check. Use `browser=skip` for a deliberately skipped check and `browser=unavailable` when a missing tool prevents the check from running. Record the reason in the report. Either leaves the attempt incomplete unless a check failed, in which case the attempt is failed. Only an all-pass retry with the required checks can clear the evidence and review handoff checks.
+
+Older queue readers reject records containing `unavailable`. Update readers before recording this outcome. The queue stores test statuses and a digest of the nonempty local report, not its content; keep the actual report separately. It does not execute tests or verify commit ancestry or report authenticity. A `passed` record describes the supplied checks, not approval to sync or merge.
 
 Before handing off to a separate reviewer, independently obtain the exact tested commit and complete applicable check list.
 Re-read the saved report against the passing queue record without writing that record:
