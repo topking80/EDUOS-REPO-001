@@ -61,6 +61,7 @@ Take the first option that fully works:
 - **Flutter**: every role tab needs a native screen (`phase7_reliability_test.dart`). Health and other sensitive writes never go in the offline queue.
 - **Notifications** to families or staff about health, safety or discipline carry no sensitive words. The details stay in EduOS.
 - **Tests that fail by chance.** `eduos_school_today()` answers in UTC until the session sets `app.district_id`, so a test can pass all morning and fail every evening. Make one step wait for the other step, never for a `sleep`. In the browser smoke test, find a card by a heading only it has: Staffing has two cards titled "Substitute coverage".
+- **A new setting on a config object** needs adding to every test that builds that object by hand. Grep the tests for a neighbouring setting: `test/integration/boundary-provider-fixture.js` builds its own Master Control config.
 
 ## Running the tests
 
