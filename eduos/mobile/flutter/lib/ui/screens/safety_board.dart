@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'safety_drills_screen.dart';
 import 'safety_leads_screen.dart';
+import 'school_safety_notices_screen.dart';
 import 'staff_pickup_screen.dart';
 
 const kindText = {'lockdown': 'LOCKDOWN', 'shelter': 'SHELTER IN PLACE', 'evacuate': 'EVACUATE', 'hold': 'HOLD IN ROOMS'};
@@ -342,6 +343,11 @@ class _SafetyCenterScreenState extends State<SafetyCenterScreen> {
             ]),
           ),
         const Notice('A person starts every alert. EduOS has no cameras, location tracking, facial recognition or threat scoring.'),
+        // SAFE-06: notices between schools, and a principal's own messages.
+        FilledButton.tonal(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SchoolSafetyNoticesScreen())),
+          child: const Text('Notices between schools'),
+        ),
         // SAFE-10: drills for leaders (safety:lead); plans for leaders and teachers (safety:initiate).
         if (app.canLeadSafety || planReaders.contains(app.me?.role))
           SectionCard(title: 'Drills and plans', children: [
