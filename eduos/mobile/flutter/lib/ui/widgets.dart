@@ -213,14 +213,14 @@ void toast(BuildContext context, String message) {
 }
 
 /// Confirmation dialog. Returns true when confirmed.
-Future<bool> confirm(BuildContext context, {required String title, String? text, String action = 'OK', bool danger = false}) async {
+Future<bool> confirm(BuildContext context, {required String title, String? text, String action = 'OK', String dismiss = 'Cancel', bool danger = false}) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(title),
       content: text == null ? null : Text(text),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(dismiss)),
         FilledButton(
           style: danger ? FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error) : null,
           onPressed: () => Navigator.pop(context, true),
