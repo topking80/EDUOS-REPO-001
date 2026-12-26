@@ -24,6 +24,8 @@ describe("arrival alert job", { skip, concurrency: false }, () => {
     await seed(db.adminUrl, "http://127.0.0.1:9");
     admin = new pg.Client(db.adminUrl); await admin.connect();
     await setDaytimeSchoolZone(admin); // so "today" and 40 minutes ago are the same school day
+    // Without a district context eduos_school_today() answers in UTC, which can be another day at the school.
+    await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
     owner = new pg.Pool({ connectionString: db.ownerUrl });
     runtime = new pg.Pool({ connectionString: db.appUrl });
     // The job's module reads its configuration when it loads.
