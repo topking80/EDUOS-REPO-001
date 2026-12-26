@@ -1359,14 +1359,14 @@ function startServer() {
     const { pathname, searchParams } = new URL(req.url, "http://x");
     // UI-EDOS-THEMES-01: the district's theme policy and the person's saved theme, refused the way the API refuses them.
     const tt = state.themeTest;
-    if (tt && (pathname === "/api/branding/current" || pathname === "/api/me/preferences" || pathname === "/api/district/theme-policy")) {
+    if (tt && (pathname === "/api/branding/current" || (pathname === "/api/me/preferences" && req.method === "PUT") || pathname === "/api/district/theme-policy")) {
       const json = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
       if (req.method === "GET" && pathname === "/api/branding/current") {
         const b = BRAND(state.role);
         return json(200, { data: { ...b.data, preferences: { ...b.data.preferences, selectedTheme: tt.saved }, themePolicy: tt.policy } });
       }
       const district = ["superintendent", "it_admin"].includes(state.role);
-      if (req.method === "GET") { tt.policyReads.push(state.role); return district ? json(200, { data: tt.policy }) : json(403, { error: "district_administrator_required" }); }
+      if (req.method === "GET" && pathname === "/api/district/theme-policy") { tt.policyReads.push(state.role); return district ? json(200, { data: tt.policy }) : json(403, { error: "district_administrator_required" }); }
       let raw = ""; req.on("data", c => { raw += c; });
       return req.on("end", () => {
         const body = JSON.parse(raw || "{}");
@@ -8345,6 +8345,13 @@ test("UI-EDOS-THEMES-01 theme picker, rendering, forced theme and the district t
   page = await open("pupil", "help", '!!document.querySelector("#pref-theme-slate")');
   assert.equal(await theme(page), "slate");
   assert.equal(await page.eval('document.querySelector("#pref-theme-slate").checked'), true);
+  // Saving other settings leaves the saved theme alone: no selectedTheme is sent unless the person picked another one.
+  const before = tt.prefPuts.length;
+  await page.eval('document.querySelector("#pref-motion").click(); document.querySelector("#pref-motion").form.requestSubmit()');
+  assert.ok(await until(page, `/Saved/.test(document.getElementById("toast").textContent)`), "saved without a theme change");
+  assert.equal(tt.prefPuts.length, before + 1);
+  assert.equal("selectedTheme" in tt.prefPuts.at(-1), false);
+  assert.deepEqual(page.errors, []);
   page.close();
 
   // The superintendent edits the district's policy on the Account screen; the body is what the API expects.

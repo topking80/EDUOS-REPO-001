@@ -14495,7 +14495,8 @@ function displaySettings() {
   const themes = fixed ? [] : allowed.map(id => h("input", { type: "radio", name: "pref-theme", id: `pref-theme-${id}`, value: id, checked: id === current }));
   const save = async e => {
     e.preventDefault();
-    const selectedTheme = themes.find(x => x.checked)?.value;
+    // Sent only when the person picked another theme, so saving text size or contrast never trips a policy change made since.
+    const picked = themes.find(x => x.checked)?.value, selectedTheme = picked && picked !== effectiveTheme(state.brand) ? picked : undefined;
     try {
       const r = (await api.req("PUT", "/api/me/preferences", { textSize: size.find(x => x.checked)?.value || "standard", theme: contrast.checked ? "high_contrast" : "school", reduceMotion: motion.checked,
         readingSpacing: spacing.checked, readAloud: aloud.checked, ...(selectedTheme ? { selectedTheme } : {}) })).data;

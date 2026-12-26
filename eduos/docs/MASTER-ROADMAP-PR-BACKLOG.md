@@ -462,7 +462,7 @@ The rule is asymmetric: granting/approving a consent requires fresh verification
 | 2 | Governed preference API and persistence | **#551 merged** | — | 0 |
 | 3 | Database enforcement of district theme policy (`db/283`) | **#553 merged** | — | 0 |
 | 4 | District theme-policy editor API | **#554 merged** | — | 0 |
-| 5 | Web and Flutter picker/rendering | Not built: no client calls the theme routes | The web picker and rendering; the Flutter picker and rendering | 2 ready |
+| 5 | Web and Flutter picker/rendering | Web picker, rendering and district editor built (PR pending); Flutter not built | The Flutter picker and rendering | 1 ready |
 
 ## Cross-cutting Help Desk: HD
 
