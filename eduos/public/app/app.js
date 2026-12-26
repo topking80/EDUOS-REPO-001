@@ -1827,9 +1827,12 @@ async function accessReviewPanel() {
       await load(true);
     } catch (e) {
       if (state.me !== me) return;
-      toast(ARV_ERR[e?.body?.error] || writeFailedText(e) || "That didn't work. Try again.");
-      // The account changed under this screen: show where it stands now.
-      if ([404, 409].includes(e?.status)) await load(true);
+      // No answer, or a gateway's 5xx, can come after the server saved the change: say the outcome is unknown and
+      // show where the account stands now, so nobody suspends someone twice or opens a second review.
+      const lost = !(e instanceof ApiError) || e.status >= 500;
+      toast(lost ? "We couldn't confirm whether that was saved. The list now shows where it stands; check it before trying again."
+        : ARV_ERR[e?.body?.error] || writeFailedText(e) || "That didn't work. Try again.");
+      if (lost || [404, 409].includes(e.status)) await load(true);
     } finally { pending = false; if (btn?.isConnected) btn.disabled = false; }
   };
 
@@ -4514,6 +4517,68 @@ async function leadProgramsCard() {
 const ROLL_MARKS = [["present", "Present"], ["late", "Late"], ["excused", "Excused"], ["absent", "Absent"]];
 const ALERT_REPLY = { with_me: "They're with me", on_the_way: "They're on the way", unknown_whereabouts: "I don't know where they are" };
 
+// OPS-11 slice 4: drop-off and pick-up at a program or trip. The pass is checked
+// with the pick-up desk's own route, so the adult is named and a do-not-release
+// flag shows before anyone is released; the server repeats every check.
+const MOVE_ERRORS = { child_not_on_activity_today: "Someone is no longer on today's list. Open the roll again.", already_recorded: "That was already recorded.",
+  child_not_present_at_activity: "Mark the child present on the roll first.", adult_not_authorized_for_student: "This adult isn't approved for that child.",
+  custody_order_acknowledgement_required: "Confirm the custody order first.", release_blocked: "Blocked. Do not release.", safety_incident_live: "An alert is in effect. Releases are paused.",
+  unknown_pass: "Pass not recognised. Do not release." };
+async function movementsPanel(activity, box, learners) {
+  const path = `/api/activities/${activity.id}`;
+  const got = (await safe(api.get(`${path}/movements`)))?.data;
+  if (!got) return box.replaceChildren(h("p", { role: "alert" }, "Couldn't load drop-offs and pick-ups. Open the roll again."));
+  const done = kind => new Map(got.movements.filter(m => m.kind === kind).map(m => [m.studentId, m.at]));
+  const dropped = done("drop_off"), picked = done("pick_up");
+  const fail = e => toast(MOVE_ERRORS[e?.body?.error] || "Couldn't save that. Please try again.");
+  const tick = (id, text, checked) => { const input = h("input", { type: "checkbox", class: "check", id: `mv-${activity.id}-${id}`, checked }); return [input, h("div", { class: "row" }, input, h("label", { class: "grow", for: input.id }, text))]; };
+  const chosen = list => list.filter(([, input]) => input.checked).map(([id]) => id);
+
+  const toDrop = learners.filter(k => !dropped.has(k.studentId) && !picked.has(k.studentId)).map(k => [k.studentId, ...tick(`d-${k.studentId}`, k.name, false)]);
+  const here = learners.filter(k => ["present", "late"].includes(k.status) && !picked.has(k.studentId));
+  const code = h("input", { id: `mv-code-${activity.id}`, autocomplete: "off", required: true, maxlength: 64 });
+  const result = h("div", { class: "stack", role: "status" });
+  const check = async e => {
+    e.preventDefault();
+    result.replaceChildren();
+    const pass = code.value.trim();
+    let v;
+    try { v = (await api.post("/api/pickup/verify", { code: pass })).data; }
+    catch (err) { return result.replaceChildren(h("p", { role: "alert" }, err.status === 404 ? MOVE_ERRORS.unknown_pass : err.status === 403 ? "Your role can't check passes. Ask the office to release." : "Couldn't check the pass. Do not release.")); }
+    if (v.blocked) return result.replaceChildren(h("section", { class: "card verify bad", role: "alert" }, h("h4", {}, "DO NOT RELEASE"), h("p", {}, v.instructions)));
+    const theirs = v.students.filter(s => here.some(k => k.studentId === s.studentId));
+    const can = theirs.filter(s => s.eligible).map(s => [s.studentId, ...tick(`p-${s.studentId}`, s.name, true)]);
+    if (!can.length) return result.replaceChildren(h("p", { role: "alert" }, `${v.adult.name}: nobody here can be released on this pass.`));
+    const custodyOrders = theirs.filter(s => s.eligible && s.custodyOrder);
+    const custody = custodyOrders.length ? tick("custody", "I checked the custody order allows this release", false) : null;
+    const idOk = tick("id", `I checked a photo ID and it matches ${v.adult.name}`, false);
+    result.replaceChildren(...[h("p", {}, h("b", {}, v.adult.name), ` · ${v.adult.relationship}`), ...can.map(([, , row]) => row),
+      custodyOrders.map(s => h("p", { class: "flag" }, h("strong", {}, `Custody order for ${s.name}: `), s.flagDetail || "check the documents on file")),
+      custody?.[1], idOk[1],
+      h("button", { class: "btn small primary", type: "button", onclick: async () => {
+        const studentIds = chosen(can);
+        if (!studentIds.length) return toast("Choose who is going home.");
+        if (custody && !custody[0].checked) return toast("Confirm the custody order first.");
+        if (!idOk[0].checked) return toast("Check the photo ID first.");
+        try { await api.post(`${path}/pickups`, { code: pass, studentIds, idChecked: true, ...(custody ? { custodyAcknowledged: true } : {}) }); toast("Pick-up recorded."); await movementsPanel(activity, box, learners); }
+        catch (err) { fail(err); }
+      } }, "Release")].flat().filter(Boolean));
+  };
+
+  box.replaceChildren(...[
+    h("h4", {}, "Drop-off and pick-up"),
+    got.movements.length ? h("ul", { class: "list small", "aria-label": "Recorded today" }, got.movements.map(m => h("li", { class: "row" }, h("span", { class: "grow" }, m.name), h("span", {}, `${m.kind === "drop_off" ? "Dropped off" : "Picked up"} ${fmtTime(m.at)}`)))) : null,
+    toDrop.length ? h("form", { class: "stack", "aria-label": `Drop-off: ${activity.title}`, onsubmit: async e => {
+      e.preventDefault();
+      const studentIds = chosen(toDrop);
+      if (!studentIds.length || studentIds.length > 10) return toast("Choose 1 to 10 children.");
+      try { await api.post(`${path}/drop-offs`, { studentIds }); toast("Drop-off recorded."); await movementsPanel(activity, box, learners); }
+      catch (err) { fail(err); }
+    } }, h("fieldset", { class: "caps" }, h("legend", {}, "Dropped off now"), toDrop.map(([, , row]) => row)), h("button", { class: "btn small", type: "submit" }, "Record drop-off")) : null,
+    here.length ? h("form", { class: "stack", "aria-label": `Pick-up: ${activity.title}`, onsubmit: check },
+      h("label", { for: code.id }, "Pass code (type it or use a handheld scanner)"), code, h("button", { class: "btn small", type: "submit" }, "Check pass"), result) : null].filter(Boolean));
+}
+
 async function rollPanel(activity, box) {
   const path = `/api/activities/${activity.id}`;
   try {
@@ -4524,6 +4589,7 @@ async function rollPanel(activity, box) {
       return [k, select];
     });
     const open = actList(alerts?.data?.alerts);
+    const moves = h("div", { class: "stack" });
     box.replaceChildren(...[
       open.length ? h("ul", { class: "list small", "aria-label": "Missing today" }, open.map(a => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, a.name)),
         chip("absent", a.parentStatus ? `Parent: ${ALERT_REPLY[a.parentStatus] || a.parentStatus}` : a.escalatedAt ? "No answer, school told" : a.notifiedAt ? "Parent told" : "Not checked in")))) : null,
@@ -4535,7 +4601,9 @@ async function rollPanel(activity, box) {
         try { await api.put(`${path}/roll`, { marks: marks.slice(0, 200) }); toast("Roll saved."); await rollPanel(activity, box); }
         catch (err) { toast(err?.body?.error === "child_not_on_activity_today" ? "Someone is no longer on today's list. Open the roll again." : "Couldn't save the roll."); }
       } }, ...picks.map(([k, select]) => h("label", { class: "row wrap" }, h("span", { class: "grow" }, k.name), select)),
-        h("button", { class: "btn small primary", type: "submit" }, "Save roll")) : empty("Nobody is expected today.")].filter(Boolean));
+        h("button", { class: "btn small primary", type: "submit" }, "Save roll")) : empty("Nobody is expected today."),
+      picks.length ? moves : null].filter(Boolean));
+    if (picks.length) await movementsPanel(activity, moves, actList(roll.data.learners));
   } catch (e) { toast(e?.body?.error === "roll_forbidden" ? "You're not assigned to this one." : "Couldn't open the roll."); }
 }
 const rollButton = (activity, box) => h("button", { class: "btn small", type: "button", "aria-label": `Today's roll: ${activity.title}`, onclick: () => rollPanel(activity, box) }, "Today's roll");

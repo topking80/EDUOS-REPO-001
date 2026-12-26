@@ -54,5 +54,7 @@ Tests: `eduos/test/federation-competition.test.js`.
 - Automatic alignment or classification calculations; associations decide these.
 - Brackets generated from seeds.
 - Tie-breaker rules (association-specific; to be referenced as rule versions).
-- Officials assignment.
+- Officials assignment by an association in this registry.
 - Athlete-level data of any kind (SPORT-05, purpose-limited exchange with education tenants).
+
+Districts have since built their own officials, contests, results, championships and participation reports (ATH-08, ATH-10 to ATH-12 and ATH-15 in `eduos/docs/MASTER-ROADMAP.md`). Those run in the EduOS database under their own rules, not this checker's, so don't read the rules above as a description of them.
