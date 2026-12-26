@@ -4088,6 +4088,7 @@ const TRIP_STATUS = { planned: ["expected", "Planned"], approved: ["present", "A
 const TRIP_ANSWER = { asked: ["expected", "Waiting for a parent"], granted: ["present", "Permission given"], declined: ["absent", "Declined"] };
 const TRIP_ERRORS = { invalid_field_trip: "Check the date and times: today or later, and back after you leave.", trip_not_open: "This trip is no longer open.",
   trip_already_decided: "This trip can't be changed that way any more.", permission_exists: "That family has already been asked.",
+  bus_already_linked: "That bus is already on this trip.", bus_not_linked: "That bus isn't on this trip.", route_not_found: "That bus route isn't active at this school.",
   signing_verification_required: "That sign-in was for a different answer or has expired. Press the button again to sign in." };
 const tripWhen = t => `${t.destination} · ${fmtDay(t.trip_date)}, ${t.departs_at} to ${t.returns_at}`;
 const tripFail = e => toast(TRIP_ERRORS[e?.body?.error] || "Couldn't save that. Please try again.");
@@ -4137,6 +4138,25 @@ async function leadTripsCard() {
         } }, "Ask parents")) : null);
   };
   const decide = (t, decision) => tripSend(() => api.post(`/api/field-trips/${t.id}/decision`, { decision }), decision === "approve" ? "Trip approved." : "Trip cancelled.");
+  // TRN-GPS (db/404): on an approved trip's date, a linked bus shares its position until 1 hour after the trip is back.
+  const buses = async (t, box, focusRoute) => {
+    const list = actList((await safe(api.get(`/api/field-trips/${t.id}/buses`), { data: [] }))?.data);
+    const toggle = async b => {
+      try {
+        await (b.linked ? api.del(`/api/field-trips/${t.id}/buses/${b.route_id}`) : api.post(`/api/field-trips/${t.id}/buses`, { routeId: b.route_id }));
+        toast(b.linked ? "Bus taken off the trip." : "Bus added to the trip."); buses(t, box, b.route_id);
+      } catch (e) { tripFail(e); }
+    };
+    box.replaceChildren(h("section", { class: "stack", "aria-label": `Buses for ${t.title}` }, h("h4", {}, "Buses"),
+      h("p", { class: "small muted" }, "On the trip's day, once it's approved, a bus on this trip shares its location until 1 hour after you're back. Other runs stop after 3 hours."),
+      list.length ? h("ul", { class: "list" }, list.map(b => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, h("b", {}, b.bus_label), h("p", { class: "small muted" }, `${b.name} · ${b.direction === "am" ? "Morning" : "Afternoon"}`)),
+        b.linked ? chip("present", "On this trip") : null,
+        h("button", { class: `btn small${b.linked ? "" : " primary"}`, type: "button", "aria-label": `${b.linked ? "Take off" : "Add"} ${b.bus_label} ${b.linked ? "from" : "to"} ${t.title}`,
+          "data-route": b.route_id, onclick: () => toggle(b) }, b.linked ? "Take off" : "Add")))) : empty("This school has no active bus routes. Add one in Transport first.")));
+    // Keep keyboard focus on the bus just changed.
+    if (focusRoute) box.querySelector(`[data-route="${focusRoute}"]`)?.focus();
+  };
   const field = (id, label, attrs) => { const input = h(attrs.rows ? "textarea" : "input", { id, ...attrs }); return [input, h("label", { for: id }, label)]; };
   const [title, titleLabel] = field("trip-title", "Trip name", { required: true, minlength: 2, maxlength: 160 });
   const [place, placeLabel] = field("trip-place", "Destination", { required: true, minlength: 2, maxlength: 200 });
@@ -4153,6 +4173,7 @@ async function leadTripsCard() {
         h("div", { class: "row wrap" },
           t.status === "planned" && t.trip_date >= localDay() ? h("button", { class: "btn small primary", type: "button", "aria-label": `Approve ${t.title}`, onclick: () => decide(t, "approve") }, "Approve") : null,
           h("button", { class: "btn small", type: "button", "aria-label": `Permissions: ${t.title}`, onclick: () => panel(t, box) }, "Permissions"),
+          t.status !== "cancelled" && t.trip_date >= localDay() ? h("button", { class: "btn small", type: "button", "aria-label": `Buses: ${t.title}`, onclick: () => buses(t, box) }, "Buses") : null,
           state.me.schoolId ? volunteersButton(t, box) : null,
           t.status === "approved" && t.trip_date === localDay() ? rollButton(t, box) : null,
           t.status === "cancelled" ? null : h("button", { class: "btn small", type: "button", "aria-label": `Cancel trip ${t.title}`, onclick: async () => {

@@ -413,16 +413,19 @@ class RouteStop {
 }
 
 class RunInfo {
-  const RunInfo({required this.id, required this.status, this.completedAt, this.arrivalAlertMinutes});
+  const RunInfo({required this.id, required this.status, this.completedAt, this.arrivalAlertMinutes, this.sharingEndsAt});
   static RunInfo? fromJson(Object? v) {
     final j = obj(v);
     if (j['id'] == null) return null;
     final presets = j['arrivalAlertMinutes'];
     return RunInfo(id: str(j['id']), status: str(j['status']), completedAt: date(j['completed_at']),
-        arrivalAlertMinutes: presets is List ? [for (final m in presets) integer(m)] : null);
+        arrivalAlertMinutes: presets is List ? [for (final m in presets) integer(m)] : null, sharingEndsAt: date(j['sharingEndsAt']));
   }
   final String id, status;
   final DateTime? completedAt;
+
+  /// TRN-GPS: when the server stops taking this bus's position; sent only on the driver's own run, else null.
+  final DateTime? sharingEndsAt;
 
   /// TRN-ETA presets; the server sends them only on the driver's own run (never a substitute's), else null.
   final List<int>? arrivalAlertMinutes;

@@ -152,7 +152,8 @@ Every point below stays inside the `AGENTS.md` rule in section 2.
   `run_not_found` or `app_session_required` (a principal finished the run, the
   route was reassigned, the day changed); the driver signs out or the session
   ends; the driver leaves the run screen; or sharing has run 3 hours in one run
-  (question 5), when the app asks the driver to finish the run.
+  (question 5), or until the server's `sharingEndsAt` on a linked field trip's
+  day (section 10), when the app asks the driver to finish the run.
 - **What the driver sees.** While sharing, a banner at the top of the run
   screen: "Sharing bus location for this run · last sent 10:42". When paused:
   "Location paused" with the reason (no signal, permission off, precise
@@ -245,6 +246,21 @@ Every point below stays inside the `AGENTS.md` rule in section 2.
   3-hour stop (question 5) is the guard in this PR; a server-side cap would be
   a separate TRN-GPS change. (Built after the owner's answer of 25 December 2026:
   the server refuses positions 3 hours after the run's start, `sharing_time_up`.)
+- **Field trip exception (owner, 26 December 2026, "Link the trip").** The
+  school's principal, a vice principal acting as one, or the superintendent puts
+  bus routes on a field trip (`db/404_trngps_field_trip_buses.sql`; web Field
+  trips "Buses", phone "Trips and programs"). On the trip's date, while the trip
+  is approved, a linked route's run takes the bus's position until 1 hour after
+  the trip's planned return in the school's time zone, or 3 hours from the run's
+  start if that is later. Daily runs, a run on another date, a planned or
+  cancelled trip's run and an unlinked route keep the 3 hours. Every run still
+  ends by itself: a trip returns the same day. The server sends the end to the
+  run's own driver only, as `sharingEndsAt` on `GET /api/transport/today`, and
+  the phone stops itself then (3 hours from its first position if the server
+  sends none). Leads link and unlink only while the trip is planned or approved
+  and hasn't passed; the route's own driver reads its links; nothing about a
+  link reaches a family. Tests: `test/integration/field-trip-buses.test.js`,
+  `mobile/flutter/test/bus_location_sharing_test.dart`.
 - **No named-minor tracking.** No learner device is read. A guardian who could
   read the live bus position while their child is checked on board would in
   effect see the child's location, which is why question 1 proposes removing

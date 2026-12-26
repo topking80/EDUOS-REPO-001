@@ -107,6 +107,7 @@ export const DELETE_OK = {
   assignment_co_teachers: "an assignment owner removes a co-teacher",
   course_groups: "LRN-06 (db/374): the course's teacher deletes its groups when the course ends (the owner's decision); versions and work stay",
   course_group_members: "LRN-06 (db/374): the course's teacher moves a learner to another group or takes them out; one group per learner per course",
+  field_trip_buses: "TRN-GPS (db/404): a lead takes a bus off a trip that is still open; the audit log keeps who linked and unlinked it",
 };
 
 describe("SEC-02 row-security coverage for student records", { skip }, () => {
