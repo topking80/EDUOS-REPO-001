@@ -52,3 +52,41 @@ test("links and accents meet AA whichever surface limits contrast", () => {
     }
   }
 });
+
+// UI-EDOS-THEMES-01: the app's theme comes from the district's policy, the saved choice and the generated tokens.
+const tokenCss = asset("app/eduos-tokens.css").toString();
+const THEME_TOKENS = Object.fromEntries([...tokenCss.matchAll(/(--eduos-theme-[a-z-]+): ("[^"]*");/g)].map(m => [m[1], ` ${m[2]}`]));
+function themeFor(brand, tokens = THEME_TOKENS) {
+  const documentElement = { dataset: {}, style: { setProperty() {} } };
+  const seen = [];
+  const context = { document: { documentElement, querySelector: () => null }, brand,
+    getComputedStyle: () => ({ getPropertyValue: name => { if (name === "--bg") seen.push(documentElement.dataset.theme); return tokens[name] || ""; } }) };
+  runInNewContext(branding + "\napplyBranding(brand);", context);
+  return { theme: documentElement.dataset.theme, seen };
+}
+const withPolicy = (selectedTheme, allowed, forced = null) => ({ preferences: { theme: "school", selectedTheme }, themePolicy: { allowed, forced } });
+
+test("the theme follows the district's policy and the saved choice", () => {
+  assert.deepEqual(Object.keys(THEME_TOKENS).sort(), ["--eduos-theme-default", "--eduos-theme-ids", "--eduos-theme-label-classic",
+    "--eduos-theme-label-gold", "--eduos-theme-label-midnight", "--eduos-theme-label-slate"]);
+  assert.equal(themeFor(withPolicy("classic", ["gold", "classic", "midnight", "slate"])).theme, "classic");
+  assert.equal(themeFor(withPolicy("classic", ["gold", "classic"], "gold")).theme, "gold", "a forced theme wins over the saved one");
+  assert.equal(themeFor(withPolicy("slate", ["gold", "classic"])).theme, "gold", "a disallowed saved theme falls back to the default");
+  assert.equal(themeFor(withPolicy("slate", ["classic", "midnight"])).theme, "classic", "or to the first allowed theme when Gold isn't allowed");
+  // The surfaces the school's colours are checked against are read after the theme is set.
+  assert.deepEqual(themeFor(withPolicy("midnight", ["gold", "midnight"])).seen, ["midnight"]);
+});
+
+test("unknown, stale or missing theme data fails safely to the default", () => {
+  assert.equal(themeFor(null).theme, "gold", "signed out or no branding");
+  assert.equal(themeFor({ preferences: { selectedTheme: "classic" } }).theme, "gold", "no policy: nothing saved is trusted");
+  assert.equal(themeFor(withPolicy("neon", ["gold", "neon"])).theme, "gold");
+  assert.equal(themeFor(withPolicy("classic", ["classic", "gold"], "neon")).theme, "classic", "an unknown forced theme is ignored");
+  assert.equal(themeFor(withPolicy("classic", ["classic"], "slate")).theme, "classic", "a forced theme that isn't allowed is ignored, as on the server");
+  assert.equal(themeFor(withPolicy('x"]{', ['x"]{'])).theme, "gold");
+  assert.equal(themeFor(withPolicy("classic", ["classic"]), {}).theme, "gold", "without the generated tokens the page stays on Gold");
+});
+
+test("signing out puts the page back on the default theme", () => {
+  assert.match(app, /function renderSignIn\(\) \{\n {2}state\.discardGuide\?\.\(\);\n {2}document\.documentElement\.dataset\.theme = defaultTheme\(\);/);
+});

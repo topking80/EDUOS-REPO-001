@@ -58,6 +58,9 @@ The working tokens (Gold is the default; Classic, Midnight and Slate provide par
 | `--on-accent` | `#211807` | text on the Gold dark accent |
 | `--ink` | `#f0d28a` | Gold dark readable emphasis and links |
 
+- **The built-in theme** (`html[data-theme]`: gold, classic, midnight or slate) is each person's choice
+  within the district's policy, set by `app.js` from `/api/branding/current`. Its palettes are generated
+  into the tokens; never copy a theme's colours or names into `app.js`.
 - **A school's colours arrive at run time** (`/api/branding/current`) and
   replace `--school`, `--accent` and `--ink`. `app.js` adjusts them so text
   keeps WCAG AA on the surface it sits on: never hard-code a school colour.

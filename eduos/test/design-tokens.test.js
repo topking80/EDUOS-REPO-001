@@ -68,6 +68,10 @@ it("the built-in theme catalogue has a shared Gold default and complete semantic
     assert.ok(dart.includes(`static const ${id} = EduOsThemePalette(`), `Flutter palette missing: ${id}`);
   }
   assert.ok(dart.includes("static const defaultThemeId = 'gold';"));
+  // UI-EDOS-THEMES-01: the web app reads the ids and names from the generated CSS, never from a copy in app.js.
+  assert.ok(css.includes('--eduos-theme-ids: "gold classic midnight slate";'));
+  for (const [id, theme] of Object.entries(tokens.themes.builtIn)) assert.ok(css.includes(`--eduos-theme-label-${id}: "${theme.label}";`), `web name missing: ${id}`);
+  assert.doesNotMatch(fs.readFileSync("public/app/app.js", "utf8"), /EdOS (Gold|Classic|Midnight|Slate)/);
 });
 
 it("theme validation rejects an unknown default and missing semantic roles", () => {
@@ -77,6 +81,9 @@ it("theme validation rejects an unknown default and missing semantic roles", () 
   const missingRole = structuredClone(tokens);
   delete missingRole.themes.builtIn.gold.dark.school;
   assert.throws(() => validateThemes(missingRole), /missing dark semantic roles/);
+  const quotedLabel = structuredClone(tokens);
+  quotedLabel.themes.builtIn.gold.label = 'Gold"; } html { color: red';
+  assert.throws(() => validateThemes(quotedLabel), /invalid theme definition: gold/);
 });
 
 it("Flutter exposes both appearance palettes and uses Gold for its default brand theme", () => {

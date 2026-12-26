@@ -23,6 +23,11 @@
   --tab-h: 68px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --eduos-theme-default: "gold";
+  --eduos-theme-ids: "gold classic midnight slate";
+  --eduos-theme-label-gold: "EdOS Gold";
+  --eduos-theme-label-classic: "EdOS Classic";
+  --eduos-theme-label-midnight: "EdOS Midnight";
+  --eduos-theme-label-slate: "EdOS Slate";
 }
 html[data-theme="gold"] { --bg: #11100d; --surface: #1b1914; --surface-2: #29251b; --line: #4a402c; --text: #f8f2e5; --muted: #c9bea7; --danger: #ff8f82; --ok: #79d6a1; --warn: #f5cf72; --school: #b8862b; --on-school: #171208; --accent: #e7b94f; --on-accent: #211807; --ink: #f0d28a; }
 html[data-theme="gold"][data-appearance="light"] { --bg: #f7f4ec; --surface: #fffdf8; --surface-2: #eee7d8; --line: #d8c9a8; --text: #292315; --muted: #625943; --danger: #b42318; --ok: #1b7a46; --warn: #8a5300; --school: #8a5a10; --on-school: #ffffff; --accent: #c28b25; --on-accent: #1c1508; --ink: #765018; }
