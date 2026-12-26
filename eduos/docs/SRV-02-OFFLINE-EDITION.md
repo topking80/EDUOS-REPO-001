@@ -1,6 +1,6 @@
 # SRV-02 — Offline coding server readiness
 
-Status: proposed; no offline installation or model performance verified.
+Status: Partial — local payload/evidence/selection helpers merged; no offline installation or local model performance verified. [Master roadmap](MASTER-ROADMAP.md#cross-cutting-developer-infrastructure--edos-coding-server) and [numbered Batch I backlog (23–41)](MASTER-ROADMAP-PR-BACKLOG.md#batch-i-offline-coding-server) are the canonical status and remaining-work register. This file defines the scope and acceptance gates.
 
 Keep SRV-01 online installer unchanged. Offline Edition is a separate, manually built amd64 artifact. Build on a connected trusted machine; installation and normal coding must not require WAN. Use synthetic data only.
 
@@ -12,7 +12,8 @@ Keep SRV-01 online installer unchanged. Offline Edition is a separate, manually 
 - SRV-05: offline unit, database, browser and security tests; record skipped checks explicitly.
 - SRV-06: durable local queue with task ID, base SHA, branch, commit SHA, test evidence and state; atomic updates and restart recovery.
 - SRV-07: separate credential-bearing sync process; push only approved task branches, no force push, create draft PR idempotently, stop on divergence; never merge.
-- SRV-08: independent online review, normal CI and human approval.
+- SRV-08: independent online review, normal CI and human approval. The merged local review handoff checks exact branch/base/commit, check set and report digest only; review remains pending.
+- SRV-09: assemble the separate pinned offline ISO, exercise a fresh disconnected BIOS/UEFI virtual-machine installation and record owner-controlled Dell evidence.
 
 ## Offline artifact contract
 

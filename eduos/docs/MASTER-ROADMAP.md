@@ -563,6 +563,25 @@ Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exce
 EduOS is not nationally complete until every role has a working application; features have owners and acceptance criteria; tenant boundaries are independently tested; integrations have documented permissions and data-sharing rules; supported mobile platforms have production-tested builds; national jurisdictions have verified configurations; state associations retain governance; offline operations and disaster recovery are tested on actual hardware; deployment, rollback and support are rehearsed; and independent security and accessibility reviews are complete.
 
 
+## Cross-cutting developer infrastructure — EdOS coding server
+
+The developer-only [Offline Edition](SRV-02-OFFLINE-EDITION.md) is a separate artifact from the owner-approved SRV-01 online installer. It is not Master Control, EDEN, a school node, CI runner or a production host. Use synthetic data only. The owner controls physical disk erasure, Dell installation, credentials, model selection and production deployment. Release remains HOLD.
+
+| ID | Capability | Status | Evidence on `main` / acceptance remaining |
+|---|---|---|---|
+| SRV-ROADMAP | Register the Offline Edition sequence and evidence gates (Batch I23) | Documentation registration only | [Numbered backlog](MASTER-ROADMAP-PR-BACKLOG.md#batch-i-offline-coding-server) and [Offline Edition](SRV-02-OFFLINE-EDITION.md); no implementation or installation acceptance implied. |
+| SRV-01 | Existing online EdOS Server installer | Partial | [Approved design](SRV-01-CODING-SERVER-DESIGN.md), [build plan](SRV-01-BUILD-PLAN.md), #976. VM checks partly performed; actual Dell install and remaining online acceptance gated. |
+| SRV-02 | Offline payload and pinned dependencies | Partial | Manifest, self-contained Git bundle, verify/restore and preflight (#1025); locked npm cache rehearsal (#1062). Ubuntu dependency closure, full Node/npm cache and binaries (SRV-02d), Flutter/Android cache (SRV-02e), Docker/PostgreSQL payload (SRV-02f) remain. |
+| SRV-03 | Local inference | Planned / Missing | Separately approved licensed model/runtime, local-only no cloud fallback, target CPU/RAM and performance evidence. |
+| SRV-04 | Isolated local coding worker | Partial | Local operator-ordered candidate selection #1066, `deploy/coding-server/offline-queue.py`, `test/coding-server-selection.test.js`; worker isolation, branch/commit automation and integration remain. |
+| SRV-05 | Offline acceptance and security runner | Partial | Synthetic local repository/test/queue journey #1048; full EdOS unit, database, browser, Flutter and security checks offline, with honest failure/skip receipts, still needed. |
+| SRV-06 | Durable offline task queue | Partial | Local queue #1028 and evidence recheck #1055, `deploy/coding-server/offline-queue.py`, `test/coding-server-queue.test.js`; actual worker integration and restart/recovery evidence remain. |
+| SRV-07 | Controlled GitHub synchronization | Planned / Missing | Separate credential-bearing sync, safe dry run, duplicate PR prevention, divergence stop, no force-push or merge; no credentials in worker or image. |
+| SRV-08 | Independent review handoff | Partial | #1065 local exact-commit/ancestry/check-set/digest verification in `deploy/coding-server/offline-review-handoff.py`; local receipt is pending review, not online approval. Independent review, actual CI and human release approval remain. |
+| SRV-09 | Offline image and disconnected installation | Planned / Missing | Separate ISO assembly and fresh network-disabled BIOS/UEFI VM install followed by owner-controlled Dell proof. No production, hardware or installer readiness claimed. |
+
+These are scoped rows as of `7677f3c2` (26 December 2026; through #1067). Existing slices are present on main; newest merged-main CI was still running when this audit was prepared. **None** of the SRV capabilities is labeled Verified. See the existing [eight acceptance gates](SRV-02-OFFLINE-EDITION.md#acceptance). Scope and ordering are in the numbered backlog, with existing IDs kept unchanged.
+
 ## Cross-cutting Help Desk and AI support — 10 December 2026
 
 | ID | Scope | Status | Evidence / next work |
