@@ -40,4 +40,4 @@ html[data-theme="slate"][data-appearance="light"] { --bg: #f1f4f6; --surface: #f
 html[data-appearance="light"]:not([data-theme]) { --bg: #f7f4ec; --surface: #fffdf8; --surface-2: #eee7d8; --line: #d8c9a8; --text: #292315; --muted: #625943; --danger: #b42318; --ok: #1b7a46; --warn: #8a5300; --school: #8a5a10; --on-school: #ffffff; --accent: #c28b25; --on-accent: #1c1508; --ink: #765018; }
 html[data-contrast="more"] { --muted: #dfe6f3; --line: #9aa6c2; }
 html[data-contrast="more"][data-appearance="light"] { --muted: #1f2b3d; --line: #5d6b80; }
-@media (prefers-contrast: more) { html:not([data-contrast]) { --muted: #dfe6f3; --line: #9aa6c2; } }
+@media (prefers-contrast: more) { html:not([data-contrast]) { --muted: #dfe6f3; --line: #9aa6c2; } html:not([data-contrast])[data-appearance="light"] { --muted: #1f2b3d; --line: #5d6b80; } }

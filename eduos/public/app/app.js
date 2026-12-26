@@ -9453,8 +9453,10 @@ async function districtThemePolicyCard() {
       const allowed = boxes.filter(b => b.checked).map(b => b.value);
       if (!allowed.length) { toast("Allow at least one theme."); boxes[0].focus(); return; }
       if (forced.value && !allowed.includes(forced.value)) { toast("Allow the theme you chose for everyone, or choose None."); forced.focus(); return; }
+      const brand = state.brand, me = state.me;
       try {
         const out = (await api.put("/api/district/theme-policy", { allowed, forced: forced.value || null })).data;
+        if (state.brand !== brand || state.me !== me) return;
         if (state.brand) { state.brand.themePolicy = out; applyBranding(state.brand); }
         toast("Saved. People see the change the next time EduOS opens."); go("me", { push: false });
       } catch (err) { toast(THEME_ERRORS[err.body?.error] || writeFailedText(err) || "Couldn't save the themes. Try again."); } } },
@@ -14497,9 +14499,12 @@ function displaySettings() {
     e.preventDefault();
     // Sent only when the person picked another theme, so saving text size or contrast never trips a policy change made since.
     const picked = themes.find(x => x.checked)?.value, selectedTheme = picked && picked !== effectiveTheme(state.brand) ? picked : undefined;
+    // A reply that lands after a profile switch belongs to the old profile: don't apply it over the new one.
+    const brand = state.brand, me = state.me;
     try {
       const r = (await api.req("PUT", "/api/me/preferences", { textSize: size.find(x => x.checked)?.value || "standard", theme: contrast.checked ? "high_contrast" : "school", reduceMotion: motion.checked,
         readingSpacing: spacing.checked, readAloud: aloud.checked, ...(selectedTheme ? { selectedTheme } : {}) })).data;
+      if (state.brand !== brand || state.me !== me) return;
       if (state.brand) { state.brand.preferences = r; applyBranding(state.brand); } else applyDisplayPrefs(r);
       toast("Saved. These settings follow you to every device you sign in on.");
     } catch (err) { toast(THEME_ERRORS[err.body?.error] || "Couldn't save your settings."); }

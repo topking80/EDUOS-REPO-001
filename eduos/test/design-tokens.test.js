@@ -96,3 +96,11 @@ it("Flutter exposes both appearance palettes and uses Gold for its default brand
   assert.ok(brandTheme.includes("this.primary = EduOsTokens.themePrimary"));
   assert.ok(brandTheme.includes("this.surface = EduOsTokens.themeSurface"));
 });
+
+it("the device's contrast setting outranks a theme's light palette", () => {
+  // html[data-theme=x][data-appearance=light] is (0,2,1); the media rule must match that and come after it.
+  const css = buildCss(load());
+  const media = css.slice(css.indexOf("@media (prefers-contrast: more)"));
+  assert.match(media, /html:not\(\[data-contrast\]\)\[data-appearance="light"\] \{ [^}]+\}/);
+  assert.ok(css.indexOf("@media (prefers-contrast: more)") > css.lastIndexOf('html[data-theme='), "the media rule comes after every theme rule");
+});
