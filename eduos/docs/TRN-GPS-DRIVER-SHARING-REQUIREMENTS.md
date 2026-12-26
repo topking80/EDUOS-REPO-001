@@ -1,6 +1,6 @@
 # TRN-GPS driver location sharing on the phone: requirements (ENG-04)
 
-Status: **owner answered all 8 questions on 24 December 2026 ("Use all 9", with one HSP-10 question); slice 1 is removing the family read of the bus position.** Each change to TRN-GPS still goes in its own reviewed pull request.
+Status: **owner answered all 8 questions on 24 December 2026 ("Use all 9", with one HSP-10 question); family-read removal (#992), phone sharing (#1005), iOS foreground-only setting (#1010) and server-side 3-hour cap (#1045) are merged.** Real-device and operational acceptance remain unverified; each change to TRN-GPS still goes in its own reviewed pull request.
 
 The owner chose "a written plan first" on 24 December 2026, because `AGENTS.md`
 says any change to active-run bus-level GPS (TRN-GPS) must be separately
@@ -8,7 +8,7 @@ reviewed. This brief covers only the EduOS phone app sending the bus position
 during the driver's own active run, so the merged arrival notices (TRN-ETA)
 can fire. The open questions at the end each carry a suggested answer.
 
-## 1. Problem
+## 1. Original problem (before the phone-sharing slice)
 
 The API and database for the bus position (TRN-GPS, #357) and for driver-set
 arrival notices (TRN-ETA, #358) are merged, but nothing sends a position. No
@@ -361,7 +361,7 @@ reminders). Build order, one reviewed pull request each:
    3 hours, at most every 15 seconds and 25 metres, rounded to about 11 metres, refused for substitute drivers.
 3. The driver's preset picker, then typed stop locations (question 8).
 
-Slice 2 (in review): the driver's phone shares as section 7 says, in `driver_route_screen.dart` and
+Slice 2 (merged, #1005; iOS foreground-only setting #1010): the driver's phone shares as section 7 says, in `driver_route_screen.dart` and
 `lib/core/bus_location_sharing.dart`, with the Dart tests in `mobile/flutter/test/bus_location_sharing_test.dart`
 (section 11 rows 1 to 11 and 13) and `test/trn-gps-foreground-only.test.js` (row 12).
 
@@ -371,4 +371,4 @@ Step 3, the preset picker (merged, #1016): on the driver's own open run, the pho
 minutes (up to three, saved with one button before driving) through `PUT .../arrival-alerts`, `GET /api/transport/today`
 returns `arrivalAlertMinutes` only when the run's and the route's driver are the caller, and substitute runs say notices are off.
 
-Server-side 3-hour limit (in review): `POST .../bus-location` answers 409 `sharing_time_up` once a run started more than 3 hours ago, whether or not the phone restarted; the phone shows "Sharing stopped after 3 hours. Tap Finish run when the run is over." Presets and check-ins are not affected.
+Server-side 3-hour limit (merged, #1045): `POST .../bus-location` answers 409 `sharing_time_up` once a run started more than 3 hours ago, whether or not the phone restarted; the phone shows "Sharing stopped after 3 hours. Tap Finish run when the run is over." Presets and check-ins are not affected.
