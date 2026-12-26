@@ -64,7 +64,8 @@ class EduContext {
 }
 
 class Brand {
-  const Brand({this.schoolName, this.districtName, this.primaryHex, this.accentHex, this.display = const DisplayPrefs()});
+  const Brand({this.schoolName, this.districtName, this.primaryHex, this.accentHex, this.display = const DisplayPrefs(),
+      this.themeId = 'gold', this.allowedThemes = const [], this.themeForced = false, this.appearance = 'light'});
   factory Brand.fromJson(Json j) {
     final b = obj(j['branding']);
     return Brand(
@@ -73,12 +74,27 @@ class Brand {
       primaryHex: strOrNull(b['primary']),
       accentHex: strOrNull(b['accent']),
       display: DisplayPrefs.fromJson(obj(j['preferences'])),
+      // The server has already applied the district's policy to selectedTheme.
+      themeId: str(obj(j['preferences'])['selectedTheme'], 'gold'),
+      allowedThemes: switch (obj(j['themePolicy'])['allowed']) { final List<Object?> l => [...l.whereType<String>()], _ => const [] },
+      themeForced: strOrNull(obj(j['themePolicy'])['forced']) != null,
+      appearance: str(b['appAppearance'], 'dark'), // the web's default
     );
   }
   final String? schoolName, districtName, primaryHex, accentHex;
   final DisplayPrefs display;
   String get placeName => schoolName ?? districtName ?? 'EduOS';
-  Brand withDisplay(DisplayPrefs d) => Brand(schoolName: schoolName, districtName: districtName, primaryHex: primaryHex, accentHex: accentHex, display: d);
+  /// The chosen built-in palette and what the district allows (UI-EDOS-THEMES-01).
+  final String themeId;
+  final List<String> allowedThemes;
+  final bool themeForced;
+
+  /// The school's choice: 'dark', 'light' or 'device'.
+  final String appearance;
+  Brand withDisplay(DisplayPrefs d) => _with(d, themeId);
+  Brand withTheme(String id) => _with(display, id);
+  Brand _with(DisplayPrefs d, String theme) => Brand(schoolName: schoolName, districtName: districtName, primaryHex: primaryHex,
+      accentHex: accentHex, display: d, themeId: theme, allowedThemes: allowedThemes, themeForced: themeForced, appearance: appearance);
 }
 
 /// Student app Phase E: the person's display settings, kept with their account

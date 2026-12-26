@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
+import '../theme_picker.dart';
 import '../widgets.dart';
 
 /// Student app Phase E: who to ask, where help with work is, the school's
@@ -84,6 +85,7 @@ class StudentHelpScreen extends StatelessWidget {
             for (final r in resources) _resource(r),
           ]),
           const _RemindersCard(),
+          const ThemePickerCard(),
           const _DisplayCard(),
           const Notice('There\'s no student-to-student messaging in EduOS. If anything here worries you, tell an adult at school.'),
         ]);

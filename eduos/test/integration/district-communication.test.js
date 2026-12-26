@@ -74,6 +74,11 @@ describe("SAFE-06 slice 2 against PostgreSQL runtime role", { skip }, () => {
     const peer = await as("p1")("POST", "/api/school-safety-notices", { code: "water_service", schoolIds: [ID.s2] }); assert.equal(peer.status, 201); peerNoticeId = peer.body.data.id;
     const visible = await as("p2")("GET", "/api/school-safety-notices"); assert.equal(visible.body.data.notices.length, 1); assert.equal(visible.body.data.notices[0].message, "Your school received an administrative notice.");
     assert.equal((await as("p1")("GET", "/api/school-safety-notices")).body.data.notices.length, 0);
+    // The sending school finds its own notice again, to clear it; nobody else gets the sent list.
+    const sentBy = async who => (await as(who)("GET", "/api/school-safety-notices")).body.data.sent;
+    for (const who of ["p1", "vp1"]) assert.deepEqual((await sentBy(who)).map(n => [n.id, n.code, n.schools]), [[peerNoticeId, "water_service", 1]], who);
+    for (const who of ["p2", "supt1", "t1", "pa", "pu"]) assert.deepEqual(await sentBy(who), [], who);
+    for (const who of ["t1", "p2"]) await runtime(who, async c => assert.equal((await c.query("SELECT * FROM eduos_school_notices_sent()")).rowCount, 0, who));
     assert.equal((await as("p2")("POST", `/api/school-safety-notices/${visible.body.data.notices[0].id}/clear`)).status, 403);
     assert.equal((await as("p1")("POST", `/api/school-safety-notices/${visible.body.data.notices[0].id}/clear`)).status, 200);
     assert.equal((await as("p2")("GET", "/api/school-safety-notices")).body.data.notices.length, 0);

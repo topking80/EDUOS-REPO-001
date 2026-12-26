@@ -2236,3 +2236,6 @@ GRANT INSERT (district_id, school_id, bus_label, inspection_id, title, detail, o
 GRANT UPDATE (status, resolution) ON transport_work_orders TO eduos_app;
 REVOKE DELETE, TRUNCATE ON transport_work_orders FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_transport_work_order_guard() FROM eduos_app;
+
+-- 404 (SAFE-06): a school's own uncleared notices (the function checks the sender).
+GRANT EXECUTE ON FUNCTION eduos_school_notices_sent() TO eduos_app;
