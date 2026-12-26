@@ -174,6 +174,8 @@ let trneta = false, trnetaPresets = null, trnetaSub = false, trnetaRefuse = 0, t
 let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // OPS-08: when set, the school has supply requests (waiting, approved, declined; one at another school), one live and one
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
+// APP-15: one finished shift, as src/substitute-coverage-routes.js answers it: { status, sent, refuse }.
+let app15 = null;
 let ops08 = false, ops08Sent = [], ops08Trail = [];
 // SAFE-06 / pick-up: when set, the district has one safety lead (Vera Vice) and three principals or vice principals who could be one
 // (Pat Principal listed twice, as one is at two schools; Owen Oak's membership has just ended, so naming him is refused), and Maple
@@ -1843,6 +1845,18 @@ function startServer() {
           const rider = pathname.endsWith("/riders"), refused = rider && trn06Check === "require";
           res.writeHead(refused ? 409 : req.method === "POST" ? 201 : 200, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "eligibility_required" } : { data: rider ? { id: "ra1", warning: "no_current_eligibility" } : { id: "x16" } })); });
+      }
+      if (app15 && pathname.startsWith("/api/substitute-coverage/shifts")) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (req.method === "POST") {
+          app15.sent.push(`${state.role} ${pathname}`);
+          const to = app15.refuse ? null : { submit: "submitted", complete: "completed" }[pathname.split("/").pop()];
+          if (!to) return reply(409, { error: "shift_not_submittable" });
+          app15.status = to; return reply(200, { data: { id: "cs1", status: to } });
+        }
+        const mode = new URL(req.url, "http://x").searchParams.get("mode"), at = h => new Date(Date.now() - h * 3600000).toISOString();
+        return reply(200, { data: mode === (state.role === "principal" ? "all" : "mine") ? [{ id: "cs1", schoolId: "s1", absentUserId: "u-abs", requestedBy: "u-lead",
+          substituteUserId: "u1", shiftDate: at(8).slice(0, 10), shiftWindow: "full_day", startsAt: at(8), endsAt: at(1), roleNeeded: "teacher", status: app15.status }] : [] });
       }
       if (trneta && pathname === "/api/transport/runs/run-eta/arrival-alerts" && req.method === "PUT") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -6980,6 +6994,49 @@ test("OPS-16: operations counts open for school and district leaders only, as th
     assert.equal(await page.eval(`!!document.querySelector('[aria-label="Operations counts"]')`), false, role);
     assert.equal(await asked(page), false, role);
   }
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// APP-15: after a shift ends the substitute marks it as done, and a leader then confirms it. Once sent it offers neither
+// person a button the server refuses. Passes axe.
+test("APP-15: a substitute marks a finished shift as done and a leader confirms it", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); app15 = null; });
+  const chrome = await startChrome(t), a11y = [];
+  app15 = { status: "assigned", sent: [], refuse: true };
+  let page;
+  const open = async role => {
+    state.role = role;
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/staffing` });
+    await page.mainText();
+  };
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const card = `[...document.querySelectorAll("main section.card")].find(s => s.querySelector("h2")?.textContent === "Substitute coverage")`;
+  const shift = `${card}?.querySelector("ul.list li.item")`;
+  const button = label => `[...(${shift}?.querySelectorAll("button") || [])].find(b => b.textContent === ${jsLiteral(label)})`;
+
+  await open("teacher");
+  assert.ok(await waitFor(`!!${button("Mark as done")}`), "teacher: a finished shift can't be marked as done");
+  await axeScan(page, "teacher: finished shift", a11y);
+  await page.eval(`${button("Mark as done")}.click()`);
+  assert.ok(await waitFor(`document.body.innerText.includes("This shift was already sent or closed.")`), "teacher: a refusal isn't said in words");
+  app15.refuse = false;
+  assert.ok(await waitFor(`!!${button("Mark as done")}`));
+  await page.eval(`${button("Mark as done")}.click()`);
+  assert.ok(await waitFor(`${shift}?.innerText.includes("Awaiting completion by the school office")`), "teacher: the sent shift doesn't say who it waits for");
+  assert.equal(await page.eval(`!!${button("Mark as done")}`), false, "teacher: a sent shift can be sent again");
+  assert.deepEqual(page.errors, [], "teacher");
+
+  await open("principal");
+  assert.ok(await waitFor(`!!${button("Complete")} && !${button("Complete")}.disabled`), "principal: a sent shift can't be confirmed");
+  assert.equal(await page.eval(`!!${button("Cancel")}`), false, "principal: offered a cancel the server refuses");
+  await axeScan(page, "principal: sent shift", a11y);
+  await page.eval(`${button("Complete")}.click()`);
+  assert.ok(await waitFor(`${shift} && !${button("Complete")}`), "principal: a completed shift still asks");
+  assert.deepEqual(app15.sent, ["teacher /api/substitute-coverage/shifts/cs1/submit", "teacher /api/substitute-coverage/shifts/cs1/submit",
+    "principal /api/substitute-coverage/shifts/cs1/complete"]);
+  assert.deepEqual(page.errors, [], "principal");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 

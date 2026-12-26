@@ -81,6 +81,7 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
             'substitute_double_booked' =>
               'You already have a shift at that time.',
             'shift_not_completable' => 'This shift is not ready to complete.',
+            'shift_not_submittable' => 'This shift was already sent or closed.',
             _ when e.isOffline => 'You\'re offline. This needs a connection.',
             _ => 'Could not update coverage.',
           });
@@ -184,11 +185,7 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
                           if (strOrNull(x['handoffNotes']) != null)
                             Text(str(x['handoffNotes'])),
                           if (x['status'] != null) StatusChip(str(x['status'])),
-                          if (!lead &&
-                              isMine &&
-                              ends != null &&
-                              available &&
-                              ['claimed', 'assigned'].contains(x['status']))
+                          if (!lead && x['status'] == 'submitted')
                             const Text(
                                 'Awaiting completion by the school office'),
                           Wrap(spacing: 8, children: [
@@ -210,6 +207,17 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
                                           const {},
                                           'Shift released.'),
                                   child: const Text('Release')),
+                            if (isMine &&
+                                available &&
+                                ['claimed', 'assigned'].contains(x['status']))
+                              FilledButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _write(
+                                          '/api/substitute-coverage/shifts/${x['id']}/submit',
+                                          const {},
+                                          'Shift sent to the school office to confirm.'),
+                                  child: const Text('Mark as done')),
                             if (isRequest && x['status'] == 'open')
                               OutlinedButton(
                                   onPressed: _busy
@@ -245,8 +253,8 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
                                           }
                                         }),
                             if (lead &&
-                                x['status'] != 'cancelled' &&
-                                x['status'] != 'completed')
+                                !['submitted', 'cancelled', 'completed']
+                                    .contains(x['status']))
                               OutlinedButton(
                                   onPressed: _busy
                                       ? null
@@ -256,7 +264,8 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
                                           'Shift cancelled.'),
                                   child: const Text('Cancel')),
                             if (lead &&
-                                ['claimed', 'assigned'].contains(x['status']))
+                                ['claimed', 'assigned', 'submitted']
+                                    .contains(x['status']))
                               FilledButton.tonal(
                                   onPressed: _busy || !available
                                       ? null
