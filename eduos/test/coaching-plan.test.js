@@ -26,3 +26,16 @@ test("co-written plans merge drill by drill", () => {
   assert.deepEqual(mergeDraft("practice", base, { ...base, items: [D({ minutes: 1 }), base.items[1]] }, { ...base, items: [D({ minutes: 2 }), base.items[1]] }).conflicts, ["items[0].minutes"]);
   assert.deepEqual(missingForCourse("practice", { ...base, sport: "" }), ["sport"]);
 });
+
+test("co-written practice and playbook reject a moved drill with a competing edit", () => {
+  for (const kind of ["practice", "playbook"]) {
+    const base = cleanDraftBody(kind, { title: "Tue", sport: "Soccer", items: [D(), D({ title: "Shooting" })] });
+    const moved = { ...base, items: [...base.items].reverse() };
+    const edited = { ...base, items: [D({ minutes: 15 }), base.items[1]] };
+    for (const [mine, theirs] of [[moved, edited], [edited, moved]]) {
+      const result = mergeDraft(kind, base, mine, theirs);
+      assert.deepEqual(result.conflicts, ["items"]);
+      assert.deepEqual(result.body.items, theirs.items);
+    }
+  }
+});
