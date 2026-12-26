@@ -145,6 +145,40 @@ describe("school operations authorization against real PostgreSQL", { skip }, ()
     assert.equal((await as("p2")("POST", path + "/run-due")).body.data.generatedCount, 1);
   });
 
+  it("the API's own run opens each due schedule's work order once, at its own school, for the leader who set it up", async () => {
+    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
+    Object.assign(process.env, env, { NODE_OPTIONS: "", DATABASE_URL: db.appUrl }); // the module reads its configuration when it loads
+    const { runDueSchedules } = await import("../../src/school-operations-automation-routes.js");
+    const runtime = new pg.Pool({ connectionString: db.appUrl, max: 1 }); // one connection, so a leaked setting would show
+    try {
+      await admin.query("UPDATE school_operation_schedules SET active=false");
+      const plan = async (who, { school = ID.s1, district = ID.d1, domain = "facilities", cadence = "weekly", next, active = true }) => (await admin.query(`INSERT INTO school_operation_schedules
+          (district_id,school_id,domain,kind,summary,cadence,next_run_at,created_by,active) VALUES($1,$2,$3,'inspection','Auto check',$4,$5,$6,$7) RETURNING id`,
+        [district, school, domain, cadence, next, staffId[who] || USERS[who][0], active])).rows[0].id;
+      const ago = days => new Date(Date.now() - days * 86400000);
+      const late = await plan("p1", { next: ago(30) }), vp = await plan("vp1", { next: ago(0.01), domain: "health_office" });
+      const two = await plan("p2", { school: ID.s2, next: ago(1) }), three = await plan("p3", { school: ID.sd2, district: ID.d2, next: ago(1) });
+      const later = await plan("p1", { next: ago(-1) }), paused = await plan("p1", { next: ago(1), active: false });
+      assert.equal((await runDueSchedules({ db: runtime })).created, 4);
+      const opened = async id => (await admin.query("SELECT district_id,school_id,created_by,status,assigned_to FROM school_service_work WHERE schedule_id=$1", [id])).rows;
+      for (const [id, district, school, by] of [[late, ID.d1, ID.s1, USERS.p1[0]], [vp, ID.d1, ID.s1, USERS.vp1[0]], [two, ID.d1, ID.s2, USERS.p2[0]], [three, ID.d2, ID.sd2, staffId.p3]])
+        assert.deepEqual(await opened(id), [{ district_id: district, school_id: school, created_by: by, status: "open", assigned_to: null }], "one order, though a month late");
+      for (const id of [later, paused]) assert.deepEqual(await opened(id), []);
+      const next = (await admin.query("SELECT min(next_run_at) AS n FROM school_operation_schedules WHERE id=ANY($1)", [[late, vp, two, three]])).rows[0].n;
+      assert.ok(next > new Date(), "each moves to its next turn");
+      assert.equal((await runDueSchedules({ db: runtime })).created, 0, "not twice");
+      const trail = (await admin.query("SELECT actor_user_id AS u,detail FROM audit_events WHERE resource_type='school_operation_schedules' AND detail LIKE '%automatic' ORDER BY detail,u")).rows;
+      assert.deepEqual(trail.map(r => r.detail), Array(4).fill("generated=1; automatic"));
+      assert.deepEqual(trail.map(r => r.u).sort(), [USERS.p1[0], USERS.vp1[0], USERS.p2[0], staffId.p3].sort());
+      // A monthly job set for the 31st keeps to the end of a short month.
+      const month = await plan("p1", { cadence: "monthly", next: new Date("2025-01-31T12:00:00Z") });
+      assert.equal((await runDueSchedules({ db: runtime })).created, 1);
+      assert.equal((await admin.query("SELECT next_run_at AS n FROM school_operation_schedules WHERE id=$1", [month])).rows[0].n.getUTCDate(), 28);
+      // The pool goes back without the leader's settings.
+      assert.equal((await runtime.query("SELECT coalesce(current_setting('app.user_id',true),'') AS u")).rows[0].u, "");
+    } finally { await runtime.end(); }
+  });
+
   it("APP-13: a facilities work order opens, is assigned within its school, and closes", async () => {
     const opened = await add("maint1", "facilities", { kind: "repair", summary: "Repair classroom cabinet" });
     assert.equal(opened.status, 201, JSON.stringify(opened.body));

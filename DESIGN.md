@@ -184,7 +184,8 @@ that flashes. The mascot animates only when motion isn't reduced.
 - No React or other front-end framework: the web app is plain JavaScript
   (`AGENTS.md`). No third-party CSS frameworks, icon fonts or font hosts.
 - No `localStorage` in the web app, no camera (`getUserMedia`), no GPS
-  tracking of drivers (the PR template's governance rules).
+  tracking of students, and none of drivers off duty or in the background. The
+  one exception is the bus itself during an active run (TRN-GPS, `AGENTS.md`).
 - No dark patterns: no pre-ticked consent, no hidden opt-outs, no countdowns
   that pressure a family.
 

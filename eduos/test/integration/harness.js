@@ -151,8 +151,9 @@ export async function startServer(env, cwd = ROOT) {
     child.stdout.on("data", onData); child.stderr.on("data", onData);
     child.on("exit", code => reject(new Error(`server exited (${code}): ${out}`)));
   });
-  servers.push({ log: () => out });
-  return { base: `http://127.0.0.1:${port}`, child, log: () => out, stop: () => new Promise(r => { if (child.exitCode !== null || child.signalCode !== null) return r(); child.removeAllListeners("exit"); child.on("exit", r); child.kill(); }) };
+  const base = `http://127.0.0.1:${port}`;
+  servers.push({ base, log: () => out });
+  return { base, child, log: () => out, stop: () => new Promise(r => { if (child.exitCode !== null || child.signalCode !== null) return r(); child.removeAllListeners("exit"); child.on("exit", r); child.kill(); }) };
 }
 
 // express-rate-limit logs (rather than throws) when a limiter is misconfigured,
@@ -182,7 +183,7 @@ export async function login(base, idp, sub, extraClaims = {}, previousCookie = n
     redirect: "manual", headers: { cookie: [stateCookie, previousCookie].filter(Boolean).join("; ") }
   });
   const cookie = pickCookie(cb, `${cookieName}=`);
-  if (cb.status !== 303 || !cookie) return { status: cb.status, body: await cb.text() };
+  if (cb.status !== 303 || !cookie) return { status: cb.status, body: await cb.text(), log: () => servers.find(s => s.base === base)?.log().slice(-600) };
   const csrf = (await (await fetch(`${base}/api/csrf`, { headers: { cookie } })).json()).csrfToken;
   return { status: cb.status, cookie, csrf, state };
 }
@@ -205,6 +206,8 @@ export async function verifySigning(base, idp, session, sub, request, { as = sub
 }
 
 export function client(base, session) {
+  // A failed login() would otherwise show up later as a 401 that names no cause.
+  if (session?.status && !session.cookie) throw new Error(`sign-in failed (${session.status}): ${session.body}\n${session.log?.() ?? ""}`);
   return async (method, path, body) => {
     const headers = { cookie: session.cookie };
     if (method !== "GET") headers["x-csrf-token"] = session.csrf;

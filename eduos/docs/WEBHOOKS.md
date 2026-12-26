@@ -54,11 +54,12 @@ not create a webhook event or send a test delivery.
 - **Registration.** One active subscription per URL per district, and at most
   `max_active_webhooks` (district setting); both are enforced by PostgreSQL,
   so concurrent requests can't get past them.
-- **Retries.** A timeout, network error, HTTP 408, 5xx or 429 is retried with back-off
-  (15 s, 30 s, 60 s … at most an hour). If the receiver sends `Retry-After`
+- **Retries.** Any delivery that doesn't get a 2xx answer is retried with back-off
+  (15 s, 30 s, 60 s … at most an hour), a refusal such as HTTP 400 or 404 included. A
+  delivery the server blocks itself (an address it won't call) is not retried. If the receiver sends `Retry-After`
   (seconds or an HTTP date) on a 408, 429 or 503, the next attempt waits at least
   that long, capped at an hour.
-  - After `max_attempts` the job is a dead letter.
+  - After `max_attempts` (5 by default) the job is a dead letter.
   - A domain that doesn't exist gets one retry.
   - After 10 failures in a row the subscription is disabled.
 
