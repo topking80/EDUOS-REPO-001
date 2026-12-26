@@ -8170,12 +8170,12 @@ async function schoolNoticesCards() {
     const d = (await safe(api.get("/api/school-safety-notices")))?.data;
     const mine = (await safe(api.get("/api/district-alerts")))?.data;
     if (mine) state.districtAlerts = mine;
-    const school = mine?.peerSchools && d.sent ? mine : null; // the server sends these to principals and vice principals only
     const act = async (request, done, failed) => {
       try { await request(); toast(done); } catch (e) { toast(e.status === 409 ? "That message already exists." : failed); }
       await draw();
     };
     if (!d?.notices) return box.replaceChildren(h("section", { class: "card", "aria-label": "School notices to and from schools" }, h("p", { role: "alert" }, "Couldn't load the notices. Try again.")));
+    const school = mine?.peerSchools && d.sent ? mine : null; // the server sends these to principals and vice principals only
     const clear = n => h("button", { class: "btn small", type: "button", "aria-label": `Clear notice from ${fmtDay(n.createdAt)} ${fmtTime(n.createdAt)}`,
       onclick: () => act(() => api.post(`/api/school-safety-notices/${n.id}/clear`, {}), "Notice cleared.", "Couldn't clear it.") }, "Clear");
     const received = d.notices.length ? h("section", { class: "card", "aria-label": "Notices from other schools" }, h("h2", {}, "Notices from other schools"),
