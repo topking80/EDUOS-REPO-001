@@ -20,6 +20,9 @@ const _reasons = {
   'other': 'Other'
 };
 const _refused = 'You don’t have access to this action.';
+// A learner's meal category can reveal a family's income: only the district and
+// the learner's principal read it (db/230), on that learner's panel only.
+const _categories = {'free': 'Free', 'reduced': 'Reduced', 'paid': 'Paid'};
 
 String _learner(Json row) {
   final name = [
@@ -93,6 +96,7 @@ class _CafeteriaScreenState extends State<CafeteriaScreen> {
           _Register(
               key: ValueKey(_accounts),
               staff: role == 'lunch_staff',
+              principal: role == 'principal',
               district: district,
               accounts: _accounts),
       ])),
@@ -104,10 +108,11 @@ class _Register extends StatefulWidget {
   const _Register(
       {super.key,
       this.staff = false,
+      this.principal = false,
       this.district = false,
       this.accounts = false,
       this.family = false});
-  final bool staff, district, accounts, family;
+  final bool staff, principal, district, accounts, family;
   @override
   State<_Register> createState() => _RegisterState();
 }
@@ -135,6 +140,7 @@ class _RegisterState extends State<_Register> {
     _search.dispose();
     _amount.dispose();
     _note.dispose();
+    _price.dispose();
     _date.dispose();
     super.dispose();
   }
@@ -261,12 +267,15 @@ class _RegisterState extends State<_Register> {
 
   final _amount = TextEditingController();
   final _note = TextEditingController();
-  Json? _selected, _account;
+  final _price = TextEditingController();
+  Json? _selected, _account, _category;
   List<Json>? _prices;
   bool _correction = false;
+  String _priceService = 'lunch', _priceCategory = 'reduced';
+  String? _newCategory;
 
   void _clearAccount() {
-    _selected = _account = null;
+    _selected = _account = _category = _newCategory = null;
     _amount.clear();
     _note.clear();
     _correction = false;
@@ -289,7 +298,119 @@ class _RegisterState extends State<_Register> {
 
   Future<void> _loadAccount() async {
     _account = null;
-    _account = obj((await AppScope.read(context).api.get(_path))['data']);
+    final api = AppScope.read(context).api;
+    _account = obj((await api.get(_path))['data']);
+    if (widget.district || widget.principal) await _loadCategory();
+  }
+
+  Future<void> _loadCategory() async {
+    _category = _newCategory = null;
+    try {
+      _category = obj((await AppScope.read(context)
+          .api
+          .get('/api/meal-service/eligibility/$_studentId'))['data']);
+    } on ApiException {
+      _category = const {};
+    }
+  }
+
+  Future<void> _loadPrices() async {
+    final path = Uri(
+        path: '/api/meal-service/prices',
+        queryParameters: widget.district ? {'schoolId': _school} : null);
+    final data =
+        obj((await AppScope.read(context).api.get(path.toString()))['data']);
+    _prices = objs(data['current']);
+  }
+
+  // Status 0 or a gateway's 5xx can come after the server saved the change: say the
+  // outcome is unknown and read it again, so nobody saves it twice on a guess.
+  Future<void> _saved(String what, Future<void> Function() write,
+      Future<void> Function() reload, String done) async {
+    try {
+      await write();
+    } on ApiException catch (e) {
+      final unknown = e.isOffline || e.status >= 500;
+      if (!unknown && e.status != 409) rethrow;
+      try {
+        await reload();
+      } on ApiException {
+        // The message below already says to check before trying again.
+      }
+      _status = unknown
+          ? 'We couldn\'t confirm whether the $what was saved. Check it before trying again.'
+          : 'Someone changed the $what at the same time. It now shows where it stands.';
+      return;
+    }
+    await reload();
+    _status = done;
+  }
+
+  void _savePrice() => _run(() async {
+        final input = _price.text.trim();
+        final cents = RegExp(r'^[0-9]{1,3}(\.[0-9]{1,2})?$').hasMatch(input)
+            ? (double.parse(input) * 100).round()
+            : -1;
+        if (cents < 0 || cents > 10000) {
+          _status = 'Enter a price from 0 to 100 dollars.';
+          return;
+        }
+        await _saved(
+            'price',
+            () => AppScope.read(context).api.put(
+                    '/api/meal-service/prices/${Uri.encodeComponent(_school)}',
+                    {
+                      'service': _priceService,
+                      'category': _priceCategory,
+                      'priceCents': cents
+                    }),
+            _loadPrices,
+            'Price saved. It applies from today.');
+        if (_status.startsWith('Price saved')) _price.clear();
+      });
+
+  void _saveCategory() => _run(() async {
+        final pick = _newCategory;
+        if (pick == null || pick == _category?['category']) {
+          _status = 'Choose a different meal category first.';
+          return;
+        }
+        await _saved(
+            'meal category',
+            () => AppScope.read(context).api.put(
+                '/api/meal-service/eligibility/$_studentId',
+                {'category': pick}),
+            _loadCategory,
+            'Meal category saved. It applies from today.');
+      });
+
+  List<Widget> _categoryPanel() {
+    final c = _category;
+    if (c == null || !(widget.district || widget.principal)) return const [];
+    if (c.isEmpty) {
+      return const [
+        Text('Meal category unavailable. Choose the learner again.')
+      ];
+    }
+    final current = str(c['category']);
+    return [
+      Text(c['recorded'] == true
+          ? 'Meal category: ${_categories[current]} · since ${str(c['startsOn']).split('T').first}'
+          : 'Meal category: ${_categories[current]} · none recorded, so meals use the paid price'),
+      if (widget.district) ...[
+        // Keyed on the saved value, so the picker shows it again after a reload.
+        KeyedSubtree(
+            key: ValueKey('category-$current'),
+            child: _choice(
+                'Meal category',
+                _categories,
+                _newCategory ?? current,
+                (v) => setState(() => _newCategory = v))),
+        OutlinedButton(
+            onPressed: _busy ? null : _saveCategory,
+            child: const Text('Save category')),
+      ],
+    ];
   }
 
   void _recordEntry() => _run(() async {
@@ -389,15 +510,7 @@ class _RegisterState extends State<_Register> {
                               _status = 'Choose a school.';
                               return;
                             }
-                            final path = Uri(
-                                path: '/api/meal-service/prices',
-                                queryParameters: widget.district
-                                    ? {'schoolId': _school}
-                                    : null);
-                            final data = obj((await AppScope.read(context)
-                                .api
-                                .get(path.toString()))['data']);
-                            _prices = objs(data['current']);
+                            await _loadPrices();
                           }),
                   child: const Text('School meal prices')),
               if (_prices?.isEmpty == true)
@@ -405,6 +518,26 @@ class _RegisterState extends State<_Register> {
               for (final p in _prices ?? <Json>[])
                 Text(
                     '${_services[p['service']]} · ${p['category']} · ${money(p['priceCents'])}'),
+              if (widget.district && _prices != null) ...[
+                const Text('Free meals always cost \$0.00.'),
+                _choice('Meal', _services, _priceService,
+                    (v) => setState(() => _priceService = v)),
+                _choice(
+                    'Category',
+                    const {'reduced': 'Reduced', 'paid': 'Paid'},
+                    _priceCategory,
+                    (v) => setState(() => _priceCategory = v)),
+                TextField(
+                    controller: _price,
+                    enabled: !_busy,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration:
+                        const InputDecoration(labelText: 'Price in dollars')),
+                FilledButton(
+                    onPressed: _busy ? null : _savePrice,
+                    child: const Text('Save price')),
+              ],
             ],
             if (account != null)
               TextButton(
@@ -434,6 +567,7 @@ class _RegisterState extends State<_Register> {
                 title:
                     '${_learner(_selected!)} · Balance ${money(account['balanceCents'])}',
                 children: [
+                  ..._categoryPanel(),
                   if (widget.staff || widget.district) ...[
                     if (widget.district)
                       _choice(
