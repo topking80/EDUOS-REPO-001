@@ -1357,6 +1357,32 @@ function startServer() {
   const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://x");
+    // UI-EDOS-THEMES-01: the district's theme policy and the person's saved theme, refused the way the API refuses them.
+    const tt = state.themeTest;
+    if (tt && (pathname === "/api/branding/current" || pathname === "/api/me/preferences" || pathname === "/api/district/theme-policy")) {
+      const json = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+      if (req.method === "GET" && pathname === "/api/branding/current") {
+        const b = BRAND(state.role);
+        return json(200, { data: { ...b.data, preferences: { ...b.data.preferences, selectedTheme: tt.saved }, themePolicy: tt.policy } });
+      }
+      const district = ["superintendent", "it_admin"].includes(state.role);
+      if (req.method === "GET") { tt.policyReads.push(state.role); return district ? json(200, { data: tt.policy }) : json(403, { error: "district_administrator_required" }); }
+      let raw = ""; req.on("data", c => { raw += c; });
+      return req.on("end", () => {
+        const body = JSON.parse(raw || "{}");
+        if (pathname === "/api/district/theme-policy") {
+          tt.policyPuts.push({ role: state.role, body });
+          if (!district) return json(403, { error: "district_administrator_required" });
+          tt.policy = { allowed: body.allowed, forced: body.forced };
+          return json(200, { data: tt.policy });
+        }
+        tt.prefPuts.push(body);
+        if (body.selectedTheme !== undefined && tt.policy.forced && body.selectedTheme !== tt.policy.forced) return json(403, { error: "theme_forced" });
+        if (body.selectedTheme !== undefined && !tt.policy.allowed.includes(body.selectedTheme)) return json(422, { error: "theme_not_allowed" });
+        if (body.selectedTheme !== undefined) tt.saved = body.selectedTheme;
+        return json(200, { data: { ...body, selectedTheme: tt.policy.forced || tt.saved } });
+      });
+    }
     // APP-02: the family picker can still show a child whose per-view records no longer include them.
     if (state.childFilter && state.role === "parent" && req.method === "GET") {
       const f = state.childFilter, all = mockApi("parent", "/api/home").data.children;
@@ -8249,4 +8275,104 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
     page.close();
   }
   assert.deepEqual([...violations], []);
+});
+
+// UI-EDOS-THEMES-01 slice 3: the web app renders the person's effective theme, offers only the district's allowed
+// themes by their token names, shows a forced theme read-only, and gives district administrators the policy editor.
+test("UI-EDOS-THEMES-01 theme picker, rendering, forced theme and the district theme editor", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const tokensCss = fs.readFileSync(new URL("eduos-tokens.css", APP_DIR), "utf8");
+  const darkBg = id => new RegExp(`html\\[data-theme="${id}"\\] \\{ --bg: (#[0-9a-f]{6});`).exec(tokensCss)[1];
+  const label = id => new RegExp(`--eduos-theme-label-${id}: "([^"]+)";`).exec(tokensCss)[1];
+  const tt = state.themeTest = { policy: { allowed: ["gold", "classic", "midnight"], forced: null }, saved: "classic", prefPuts: [], policyPuts: [], policyReads: [] };
+  const chrome = await startChrome(t);
+  const a11y = [];
+  const open = async (role, hash, ready) => {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` });
+    await page.mainText();
+    for (let i = 0; i < 100 && !(await page.eval(ready)); i++) await new Promise(r => setTimeout(r, 100));
+    assert.ok(await page.eval(ready), `${role} ${hash}: ${ready}`);
+    return page;
+  };
+  const until = async (page, js) => { for (let i = 0; i < 50 && !(await page.eval(js)); i++) await new Promise(r => setTimeout(r, 100)); return page.eval(js); };
+  const theme = page => page.eval("document.documentElement.dataset.theme");
+  const bg = page => page.eval('getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()');
+
+  // A pupil's saved, allowed theme renders; the picker lists only the allowed themes, by their token names.
+  let page = await open("pupil", "help", '!!document.querySelector("#pref-theme-classic")');
+  assert.equal(await theme(page), "classic");
+  assert.equal(await bg(page), darkBg("classic"));
+  assert.deepEqual(await page.eval('[...document.querySelectorAll("input[name=pref-theme]")].map(i => [i.value, i.checked, i.labels[0].textContent.trim()])'),
+    [["gold", false, label("gold")], ["classic", true, label("classic")], ["midnight", false, label("midnight")]]);
+  assert.equal(await page.eval('document.querySelector("input[name=pref-theme]").closest("fieldset").querySelector("legend").textContent'), "Theme");
+  await axeScan(page, "pupil: display settings with themes", a11y);
+  // Saving sends selectedTheme with the panel's other settings, and the page changes theme; high contrast stays separate.
+  await page.eval('document.querySelector("#pref-theme-midnight").click(); document.querySelector("#pref-contrast").click(); document.querySelector("#pref-theme-midnight").form.requestSubmit()');
+  assert.ok(await until(page, 'document.documentElement.dataset.theme === "midnight"'), "theme applied after saving");
+  assert.equal(tt.prefPuts.at(-1).selectedTheme, "midnight");
+  assert.equal(tt.prefPuts.at(-1).theme, "high_contrast");
+  assert.equal(await page.eval("document.documentElement.dataset.contrast"), "more");
+  assert.equal(await bg(page), darkBg("midnight"));
+  await axeScan(page, "pupil: midnight theme, high contrast", a11y);
+  // The district narrowed its list after the screen loaded: the API's 422 is shown, and the theme stays.
+  tt.policy = { allowed: ["gold"], forced: null };
+  await page.eval('document.querySelector("#pref-theme-classic").click(); document.querySelector("#pref-theme-classic").form.requestSubmit()');
+  assert.ok(await until(page, '/doesn\'t allow that theme/.test(document.getElementById("toast").textContent)'), "422 explained");
+  assert.equal(await theme(page), "midnight");
+  assert.deepEqual(page.errors, []);
+  page.close();
+
+  // A forced theme wins over the saved one and is shown read-only; saving then sends no selectedTheme.
+  tt.policy = { allowed: ["gold", "classic", "midnight"], forced: "gold" };
+  page = await open("pupil", "help", '!!document.querySelector("#pref-theme-fixed")');
+  assert.equal(await theme(page), "gold");
+  assert.equal(await page.eval('document.querySelectorAll("input[name=pref-theme]").length'), 0);
+  assert.match(await page.eval('document.querySelector("#pref-theme-fixed").textContent'), new RegExp(`Theme: ${label("gold")}.*district chose this theme`));
+  await axeScan(page, "pupil: forced theme", a11y);
+  const puts = tt.prefPuts.length;
+  await page.eval('document.querySelector("#pref-motion").form.requestSubmit()');
+  assert.ok(await until(page, `/Saved/.test(document.getElementById("toast").textContent)`), "saved with a forced theme");
+  assert.equal(tt.prefPuts.length, puts + 1);
+  assert.equal("selectedTheme" in tt.prefPuts.at(-1), false);
+  assert.deepEqual(page.errors, []);
+  page.close();
+
+  // A stale saved theme the district no longer allows falls back to the district's first allowed theme when Gold isn't allowed.
+  tt.policy = { allowed: ["slate", "classic"], forced: null }; tt.saved = "midnight";
+  page = await open("pupil", "help", '!!document.querySelector("#pref-theme-slate")');
+  assert.equal(await theme(page), "slate");
+  assert.equal(await page.eval('document.querySelector("#pref-theme-slate").checked'), true);
+  page.close();
+
+  // The superintendent edits the district's policy on the Account screen; the body is what the API expects.
+  tt.policy = { allowed: ["gold", "classic", "midnight"], forced: null }; tt.saved = "classic";
+  page = await open("superintendent", "me", '!!document.querySelector("#dtp-forced")');
+  assert.deepEqual(await page.eval('[...document.querySelectorAll("input[id^=dtp-allow-]")].map(i => [i.value, i.checked, i.labels[0].textContent.trim()])'),
+    ["gold", "classic", "midnight", "slate"].map(id => [id, id !== "slate", label(id)]));
+  assert.equal(await page.eval('document.querySelector("#dtp-forced").value'), "");
+  assert.equal(await page.eval('document.querySelector("#dtp-forced option").textContent'), "None");
+  await axeScan(page, "superintendent: district themes", a11y);
+  await page.eval('document.querySelectorAll("input[id^=dtp-allow-]").forEach(i => { i.checked = false; }); document.querySelector("#dtp-forced").form.requestSubmit()');
+  assert.ok(await until(page, '/at least one theme/.test(document.getElementById("toast").textContent)'), "needs one allowed theme");
+  assert.equal(tt.policyPuts.length, 0);
+  await page.eval(`(() => { document.querySelectorAll("input[id^=dtp-allow-]").forEach(i => { i.checked = true; }); const s = document.querySelector("#dtp-forced"); s.value = "slate"; s.form.requestSubmit(); })()`);
+  assert.ok(await until(page, 'document.documentElement.dataset.theme === "slate"'), "forced theme applied to the superintendent too");
+  assert.deepEqual(tt.policyPuts, [{ role: "superintendent", body: { allowed: ["gold", "classic", "midnight", "slate"], forced: "slate" } }]);
+  assert.deepEqual(page.errors, []);
+  page.close();
+
+  // District IT sees the editor too; other roles never see it and never ask for the policy.
+  page = await open("it_admin", "me", '!!document.querySelector("#dtp-forced")');
+  page.close();
+  for (const role of ["principal", "teacher", "parent", "pupil"]) {
+    page = await open(role, "me", '/Account/.test(document.getElementById("main").innerText)');
+    assert.equal(await page.eval('!!document.querySelector("[aria-label=\'District themes\'], #dtp-forced")'), false, role);
+    assert.deepEqual(page.errors, [], role);
+    page.close();
+  }
+  assert.deepEqual([...new Set(tt.policyReads)].sort(), ["it_admin", "superintendent"]);
+  assert.deepEqual([...a11y], []);
 });

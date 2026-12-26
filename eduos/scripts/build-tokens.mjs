@@ -30,7 +30,8 @@ export function validateThemes(tokens) {
   const roles = ["bg", "surface", "surface-2", "line", "text", "muted", "danger", "ok", "warn", "school", "on-school", "accent", "on-accent", "ink"];
   for (const id of ids) {
     const theme = tokens.themes.builtIn[id];
-    if (!/^[a-z][a-z0-9-]*$/.test(id) || !theme.label) throw new Error(`invalid theme definition: ${id}`);
+    // The label is written into the generated CSS as a quoted string, so it must not hold a quote, a backslash or a line break.
+    if (!/^[a-z][a-z0-9-]*$/.test(id) || typeof theme.label !== "string" || !/^[^"\\\n]{1,40}$/.test(theme.label)) throw new Error(`invalid theme definition: ${id}`);
     for (const mode of ["dark", "light"]) {
       const palette = theme[mode];
       if (!palette || roles.some(role => typeof palette[role] !== "string")) throw new Error(`theme ${id} is missing ${mode} semantic roles`);
@@ -51,7 +52,9 @@ export function buildCss(tokens) {
   for (const [k, v] of Object.entries(tokens.brand)) lines.push(`  --eduos-${k}: ${v};`);
   for (const [k, v] of Object.entries(defaultTheme.dark)) lines.push(`  --${k}: ${cssValue(tokens, v)};`);
   for (const [k, v] of Object.entries(tokens.web.size)) lines.push(`  --${k}: ${v};`);
-  lines.push(`  --font: ${tokens.web.font};`, `  --eduos-theme-default: "${tokens.themes.default}";`, "}");
+  // UI-EDOS-THEMES-01: the web app reads the theme ids and names from here, so they are never hand-copied into app.js.
+  lines.push(`  --font: ${tokens.web.font};`, `  --eduos-theme-default: "${tokens.themes.default}";`, `  --eduos-theme-ids: "${ids.join(" ")}";`,
+    ...ids.map(id => `  --eduos-theme-label-${id}: "${tokens.themes.builtIn[id].label}";`), "}");
   for (const id of ids) {
     const theme = tokens.themes.builtIn[id];
     lines.push(`html[data-theme="${id}"] { ${decl(theme.dark)} }`);

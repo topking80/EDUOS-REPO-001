@@ -147,6 +147,31 @@ function applyDisplayPrefs(p) {
   if (["large", "larger"].includes(p?.textSize)) d.text = p.textSize; else delete d.text;
   if (p?.readingSpacing) d.spacing = "more"; else delete d.spacing;
 }
+// UI-EDOS-THEMES-01: the built-in themes' ids, names and default come from the generated tokens
+// (design-tokens/eduos-tokens.json -> eduos-tokens.css); which ones a person may use comes from the district's policy.
+function tokenString(name) {
+  const v = typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement).getPropertyValue(name).trim() : "";
+  return /^"([^"\\]+)"$/.exec(v)?.[1] || "";
+}
+const themeIds = () => tokenString("--eduos-theme-ids").split(" ").filter(id => /^[a-z][a-z0-9-]*$/.test(id));
+const themeLabel = id => themeIds().includes(id) ? tokenString(`--eduos-theme-label-${id}`) : "";
+// Missing tokens (the stylesheet didn't load) leave the page on its :root palette, which is Gold.
+const defaultTheme = () => tokenString("--eduos-theme-default") || "gold";
+// The district's policy as the server sends it (/api/branding/current), kept to themes this app knows.
+// Like the server's normalizeThemePolicy: a forced theme counts only when it is also allowed.
+function themeChoices(b) {
+  const known = themeIds(), p = b?.themePolicy;
+  const allowed = (Array.isArray(p?.allowed) ? p.allowed : []).filter(id => known.includes(id));
+  return { allowed, forced: allowed.includes(p?.forced) ? p.forced : null };
+}
+// Forced theme, else the saved theme if the district allows it, else the default (or the district's first
+// allowed theme when the default isn't allowed). An unknown or stale saved id falls back the same way.
+function effectiveTheme(b) {
+  const { allowed, forced } = themeChoices(b), saved = b?.preferences?.selectedTheme, fallback = defaultTheme();
+  if (forced) return forced;
+  if (allowed.includes(saved)) return saved;
+  return !allowed.length || allowed.includes(fallback) ? fallback : allowed[0];
+}
 // db/187: Read aloud buttons on reading content when the person turned them on.
 const readAloudOn = () => Boolean(state.brand?.preferences?.readAloud);
 function applyBranding(b) {
@@ -159,6 +184,8 @@ function applyBranding(b) {
   const prefersLight = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: light)").matches;
   const light = mode === "light" || (mode === "device" && prefersLight);
   document.documentElement.dataset.appearance = light ? "light" : "dark";
+  // Set before the surfaces are read below, so the school's colours are checked against this theme's page and cards.
+  document.documentElement.dataset.theme = effectiveTheme(b);
   applyDisplayPrefs(b?.preferences);
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? toHex(primary) : "#0b0f19");
   if (mode === "device" && !applyBranding.watching && typeof matchMedia === "function") {
@@ -9410,6 +9437,32 @@ async function districtPlaceCard() {
     h("p", { class: clock.ok === false ? "notice" : "small muted", role: clock.ok === false ? "alert" : null }, clock.summary || "Not checked yet."),
     clock.checkedAt ? h("p", { class: "small muted" }, `Last checked ${new Date(clock.checkedAt).toLocaleString()}.`) : null);
 }
+// UI-EDOS-THEMES-01: which built-in themes people in the district may pick, and an optional theme for everyone.
+// Superintendent and IT administrator, the roles GET/PUT /api/district/theme-policy accept (isDistrictRole).
+async function districtThemePolicyCard() {
+  if (!["superintendent", "it_admin"].includes(state.me.role)) return null;
+  const r = (await safe(api.get("/api/district/theme-policy")))?.data;
+  const ids = themeIds();
+  if (!r || !Array.isArray(r.allowed) || !ids.length) return null;
+  const boxes = ids.map(id => h("input", { type: "checkbox", id: `dtp-allow-${id}`, value: id, checked: r.allowed.includes(id) }));
+  const forced = h("select", { id: "dtp-forced", "aria-describedby": "dtp-forced-hint" }, h("option", { value: "", selected: !r.forced }, "None"),
+    ids.map(id => h("option", { value: id, selected: id === r.forced }, themeLabel(id))));
+  return h("section", { class: "card", "aria-label": "District themes" }, h("h3", {}, "District themes"),
+    h("p", { class: "small muted" }, "Choose the themes people in the district can pick for themselves. High contrast, text size, spacing and reduced motion stay each person's own choice."),
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      const allowed = boxes.filter(b => b.checked).map(b => b.value);
+      if (!allowed.length) { toast("Allow at least one theme."); boxes[0].focus(); return; }
+      if (forced.value && !allowed.includes(forced.value)) { toast("Allow the theme you chose for everyone, or choose None."); forced.focus(); return; }
+      try {
+        const out = (await api.put("/api/district/theme-policy", { allowed, forced: forced.value || null })).data;
+        if (state.brand) { state.brand.themePolicy = out; applyBranding(state.brand); }
+        toast("Saved. People see the change the next time EduOS opens."); go("me", { push: false });
+      } catch (err) { toast(THEME_ERRORS[err.body?.error] || writeFailedText(err) || "Couldn't save the themes. Try again."); } } },
+      h("fieldset", {}, h("legend", {}, "Themes people can choose"), h("div", { class: "row wrap" }, boxes.map(b => h("label", { class: "inline", for: b.id }, b, ` ${themeLabel(b.value)}`)))),
+      h("label", { for: forced.id }, "Theme for everyone"), forced,
+      h("p", { class: "small muted", id: "dtp-forced-hint" }, "Choose None to let people pick from the themes allowed above."),
+      h("button", { class: "btn primary", type: "submit" }, "Save themes")));
+}
 async function classShareSettingsCard() {
   if (state.me.role !== "superintendent") return null;
   const r = (await safe(api.get("/api/class-share/settings")))?.data;
@@ -14425,6 +14478,11 @@ async function notificationsCard() {
       async on => { try { await api.put("/api/transport/arrival-alerts/preference", { enabled: on }); toast(on ? "Bus arrival notices on." : "Bus arrival notices off."); return true; }
         catch { toast("Couldn't save. Try again."); return false; } })));
 }
+// UI-EDOS-THEMES-01: the API's refusals when the district's theme policy changed after this screen loaded.
+const THEME_ERRORS = { theme_forced: "Your district chose a theme for everyone, so yours can't be changed. Reload to see it.",
+  theme_not_allowed: "Your district doesn't allow that theme any more. Reload to see the themes you can choose.",
+  invalid_theme_policy: "Choose at least one theme, and pick a theme for everyone only from the ones you allow.",
+  district_administrator_required: "Only the superintendent or district IT can change the district's themes." };
 function displaySettings() {
   const p = state.brand?.preferences || {};
   const size = ["standard", "large", "larger"].map(v => h("input", { type: "radio", name: "pref-size", id: `pref-size-${v}`, value: v, checked: (p.textSize || "standard") === v }));
@@ -14432,18 +14490,25 @@ function displaySettings() {
   const motion = h("input", { type: "checkbox", id: "pref-motion", checked: Boolean(p.reduceMotion) });
   const spacing = h("input", { type: "checkbox", id: "pref-spacing", checked: Boolean(p.readingSpacing) });
   const aloud = h("input", { type: "checkbox", id: "pref-aloud", checked: Boolean(p.readAloud) });
+  // UI-EDOS-THEMES-01: a choice only among the themes the district allows; a forced (or only) theme is shown, not offered.
+  const { allowed, forced } = themeChoices(state.brand), fixed = forced || (allowed.length === 1 ? allowed[0] : null), current = effectiveTheme(state.brand);
+  const themes = fixed ? [] : allowed.map(id => h("input", { type: "radio", name: "pref-theme", id: `pref-theme-${id}`, value: id, checked: id === current }));
   const save = async e => {
     e.preventDefault();
+    const selectedTheme = themes.find(x => x.checked)?.value;
     try {
       const r = (await api.req("PUT", "/api/me/preferences", { textSize: size.find(x => x.checked)?.value || "standard", theme: contrast.checked ? "high_contrast" : "school", reduceMotion: motion.checked,
-        readingSpacing: spacing.checked, readAloud: aloud.checked })).data;
-      if (state.brand) state.brand.preferences = r;
-      applyDisplayPrefs(r); toast("Saved. These settings follow you to every device you sign in on.");
-    } catch { toast("Couldn't save your settings."); }
+        readingSpacing: spacing.checked, readAloud: aloud.checked, ...(selectedTheme ? { selectedTheme } : {}) })).data;
+      if (state.brand) { state.brand.preferences = r; applyBranding(state.brand); } else applyDisplayPrefs(r);
+      toast("Saved. These settings follow you to every device you sign in on.");
+    } catch (err) { toast(THEME_ERRORS[err.body?.error] || "Couldn't save your settings."); }
   };
   return h("section", { class: "card", "aria-label": "Make EduOS easier to read" }, h("h3", {}, "Make EduOS easier to read"),
       h("form", { class: "stack", onsubmit: save },
         h("fieldset", {}, h("legend", {}, "Text size"), h("div", { class: "row wrap" }, size.map((x, i) => h("label", { class: "inline", for: x.id }, x, ` ${["Standard", "Large", "Larger"][i]}`)))),
+        themes.length ? h("fieldset", {}, h("legend", {}, "Theme"), h("div", { class: "row wrap" }, themes.map(x => h("label", { class: "inline", for: x.id }, x, ` ${themeLabel(x.value)}`))))
+          : fixed ? h("div", { id: "pref-theme-fixed" }, h("p", {}, h("b", {}, "Theme: "), themeLabel(fixed)),
+            h("p", { class: "small muted" }, forced ? "Your district chose this theme for everyone, so it can't be changed here." : "This is the only theme your district allows.")) : null,
         h("label", { class: "inline", for: contrast.id }, contrast, " High contrast"),
         h("label", { class: "inline", for: motion.id }, motion, " Reduce motion"),
         h("label", { class: "inline", for: spacing.id }, spacing, " More space between lines and letters"),
@@ -15058,6 +15123,7 @@ VIEWS.me = async () => {
     staffHelp(),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
     await districtPlaceCard(),
+    await districtThemePolicyCard(),
     await languageCard(),
     await notificationsCard(),
     await reminderSettingsCard(),
@@ -16708,6 +16774,7 @@ window.addEventListener("offline", renderNetBar);
 
 function renderSignIn() {
   state.discardGuide?.();
+  document.documentElement.dataset.theme = defaultTheme(); // signed out: no one's saved theme shows
   document.getElementById("top").replaceChildren();
   document.getElementById("tabs").replaceChildren();
   put(h("section", { class: "signin" }, h("div", {}, h("div", { class: "logo", "aria-hidden": "true" }), h("h1", {}, "EduOS Mobile"),
