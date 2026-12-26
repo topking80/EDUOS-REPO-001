@@ -154,3 +154,67 @@ test("CLI reports incomplete uptime as no data and exits 2", async t => {
   assert.equal(up.met, null);
   assert.equal(up.events, 60);
 });
+
+for (const [name, kind, samples] of [
+  ["negative bad ratio", "ratio", ["-0.01"]],
+  ["ratio above one", "ratio", ["1.01"]],
+  ["empty numeric sample", "ratio", [""]],
+  ["negative event count", "traffic", ["-1"]],
+  ["infinite event count", "traffic", ["Infinity"]],
+  ["missing count", "traffic", []],
+  ["ambiguous multiple ratio samples", "ratio", ["0", "1"]],
+  ["malformed sample tuple", "ratio", ["tuple-fixture"]],
+]) {
+  test("invalid SLO sample: " + name + " is not a measurement", async t => {
+    const period = parsePeriod(["--days", "1"], new Date("2026-12-25T00:00:00Z"));
+    const ratio = reportQuery("availability", 1);
+    const traffic = reportTrafficQuery("availability", 1);
+    const ratios = new Set(SLOS.map(s => reportQuery(s.id, 1)));
+    t.mock.method(globalThis, "fetch", async url => {
+      const query = url.searchParams.get("query");
+      const values = query === (kind === "ratio" ? ratio : traffic) ? samples
+        : [ratios.has(query) ? "0" : query === reportTrafficQuery("uptime", 1) ? "1440" : "20.5"];
+      return Response.json({ status: "success", data: { resultType: "vector",
+        result: values.map(value => ({ metric: {}, value: value === "tuple-fixture" ? "x0" : [0, value] })) } });
+    });
+    const report = await buildReport({ base: "http://prometheus.invalid", period });
+    const row = report.slos.find(r => r.id === "availability");
+    assert.equal(row.met, null);
+    assert.equal(row.measured, null);
+    assert.equal(row.budgetUsed, null);
+    assert.equal(row.events, kind === "traffic" ? null : 20.5);
+    assert.ok(report.slos.filter(r => r.id !== "availability").every(r => r.met === true));
+    assert.match(toMarkdown(report), /Requests succeed \| 99\.9% \| no data \| no data \| No data/);
+  });
+}
+
+test("CLI exits 2 for an impossible bad ratio instead of printing over 100% availability", async t => {
+  const ratios = new Set(SLOS.map(s => reportQuery(s.id, 1)));
+  const server = http.createServer((req, res) => {
+    const query = new URL(req.url, "http://fixture.invalid").searchParams.get("query");
+    const value = query === reportQuery("availability", 1) ? "-0.01"
+      : ratios.has(query) ? "0" : query === reportTrafficQuery("uptime", 1) ? "1440" : "20.5";
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ status: "success", data: { resultType: "vector",
+      result: [{ metric: {}, value: [0, value] }] } }));
+  }).listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+  });
+  const script = new URL("../src/slo-report.js", import.meta.url).pathname;
+  const child = spawn(process.execPath, [script, "--days", "1", "--json"], {
+    env: { PATH: process.env.PATH, PROMETHEUS_URL: `http://127.0.0.1:${server.address().port}` },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let stdout = "", stderr = "";
+  child.stdout.on("data", chunk => { stdout += chunk; });
+  child.stderr.on("data", chunk => { stderr += chunk; });
+  const code = await new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  });
+  assert.equal(code, 2, stderr);
+  assert.equal(JSON.parse(stdout).slos.find(r => r.id === "availability").met, null);
+});
