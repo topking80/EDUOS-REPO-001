@@ -43,6 +43,7 @@ for (const [name, mutate, expected] of [
   ["database exposure", m => m.services.db.networks.edge_net = {}, /internal backend/],
   ["dev IdP", m => m.services.devidp = {}, /Unexpected service/],
   ["active job without profile", m => m.services.webhooks = {}, /Operator jobs must be opt-in/],
+  ["arrival alerts without profile", m => m.services["arrival-alerts"] = {}, /Operator jobs must be opt-in/],
   ["live email", m => m.services.app.environment.NOTIFY_EMAIL_ADAPTER = "smtp", /NOTIFY_EMAIL_ADAPTER/],
   ["live payments", m => m.services.app.environment.COMMERCE_LIVE_PAYMENTS_ENABLED = "true", /COMMERCE_LIVE_PAYMENTS_ENABLED/],
   ["webhook dispatch", m => m.services.app.environment.WEBHOOK_DISPATCH_INTERVAL_SECONDS = "60", /WEBHOOK_DISPATCH_INTERVAL_SECONDS/],

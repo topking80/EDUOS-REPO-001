@@ -337,6 +337,10 @@ demo logins and troubleshooting: `GETTING-STARTED.md`. `make down` stops it.
    Webhooks (`WEBHOOK_SIGNING_KEY`) are sent by the API on its own every
    `WEBHOOK_DISPATCH_INTERVAL_SECONDS` (default 60); scheduling
    `docker compose --profile ops run --rm webhooks` is optional (docs/WEBHOOKS.md).
+7. Schedule `docker compose --profile ops run --rm arrival-alerts` every five
+   minutes on school days. It tells school leaders when a learner's arrival is
+   still waiting for staff or for the first attendance mark; nothing else
+   starts it (ARRIVAL-ESCALATION-34.6.md).
 
 ### Without Docker
 Requirements: Node.js 22+, PostgreSQL 15+.
