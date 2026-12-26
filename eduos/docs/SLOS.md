@@ -114,7 +114,12 @@ monthly cron job, filed with the district's operations records.
 The report only queries the district's own Prometheus. It reads aggregate
 counters (no district, school, user or student labels exist), and it sends
 nothing anywhere else. Set `PROMETHEUS_TOKEN_FILE` if that Prometheus needs a
-bearer token. "No data" is never reported as met.
+bearer token. "No data" is never reported as met. The uptime report requires a
+minute-resolution query sample for the whole requested period (allowing an extra
+evaluation-boundary sample). This checks returned sample coverage, not proof of
+individual raw scrapes or Prometheus lookback behavior. Partial query coverage cannot establish uptime;
+no measured uptime or downtime estimate is reported for that objective. Request
+SLIs still measure the observed request counters, not an independent coverage guarantee.
 
 ## Limits
 
