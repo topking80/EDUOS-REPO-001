@@ -94,6 +94,8 @@ function setCookie(res, cfg, name, value, maxAgeSec) {
 export function createApp({ cfg, db, providers }) {
   const app = express();
   app.disable("x-powered-by");
+  // Behind a proxy, req.ip is the proxy's unless it is trusted, and everyone would share one address's limits.
+  if (cfg.trustedProxyIps.length) app.set("trust proxy", cfg.trustedProxyIps);
   app.use(helmet({ contentSecurityPolicy: { useDefaults: false, directives: {
     "default-src": ["'self'"], "script-src": ["'self'"], "style-src": ["'self'"], "img-src": ["'self'"], "connect-src": ["'self'"],
     "frame-ancestors": ["'none'"], "base-uri": ["'none'"], "form-action": ["'self'"], "object-src": ["'none'"] } } }));
@@ -114,6 +116,8 @@ export function createApp({ cfg, db, providers }) {
   // ---- sign-in -----------------------------------------------------------
   // ---- sign-in (FED-04: any active trusted provider; ?idp=<id>, default primary;
   // ?invite=<code> provisions the account on first sign-in) -------------------
+  app.use(["/mc/auth/login", "/mc/auth/callback"], rateLimit({ windowMs: 15 * 60_000, limit: cfg.loginRateLimitPer15m, standardHeaders: true, legacyHeaders: false,
+    message: "Too many sign-in attempts from this address. Try again in 15 minutes." }));
   const deny = (c, actor, reason, detail) => appendAudit(c, { actor, action: "sign_in", target_type: "session", decision: "denied", reason, detail });
   app.get("/mc/auth/login", async (req, res, next) => {
     try {
@@ -231,9 +235,12 @@ export function createApp({ cfg, db, providers }) {
   /**
    * One administrative change: decide (FED-02 engine), check the whole model
    * with the change applied, save, and audit, serialized with every other
-   * change. Denials and rejected changes are audited too.
+   * change. Denials and rejected changes are audited too. All of an account's
+   * changes, whatever they are, count toward one limit a minute.
    */
-  const change = (action, targetType, plan) => [requireOperator, async (req, res, next) => {
+  const changeLimiter = rateLimit({ windowMs: 60_000, limit: cfg.changeRateLimitPerMinute, keyGenerator: req => req.principal, standardHeaders: true, legacyHeaders: false,
+    message: { error: "too_many_changes" } });
+  const change = (action, targetType, plan) => [requireOperator, changeLimiter, async (req, res, next) => {
     try {
       const out = await db.tx(async c => {
         const model = await loadModel(c);

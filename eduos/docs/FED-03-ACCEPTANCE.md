@@ -27,5 +27,5 @@ Criteria are from `docs/architecture/federation/fed-03-master-control.md` (at th
 
 - The visibility rules of `GET nodes` and `GET nodes/:id` (a caller sees only nodes related to their roles; role holders show only with `audit.view` or a role-assigning capability there).
 - That two changes at once run one after the other (each change runs in a serialized transaction); no concurrency test exists.
-- The session cookie's attributes (`eduos_mc`, path `/mc`) and the `MC_RATE_LIMIT_PER_MINUTE` limiter.
+- The session cookie's attributes (`eduos_mc`, path `/mc`) and the `MC_RATE_LIMIT_PER_MINUTE` limiter. (The sign-in and per-account change limits are tested in `test/integration/master-control.test.js`.)
 - Re-delegation limits beyond the "not your authority" case (the FED-02 engine's own unit tests cover the engine).

@@ -152,13 +152,13 @@ regressions (#1052, #1058). Neither is a live alert or delivery receipt.
 
 | Gate | Remaining evidence and owner |
 | --- | --- |
-| Rule evaluation | Queue/API alert rules have static contract and syntax checks; add actual synthetic promtool evaluations for missing/failed scrape, backlog-read failure, threshold crossing and recovery. CI workflow wiring is a separate reviewed change. |
+| Rule evaluation | `monitoring/eduos-alerts.test.yml` evaluates every queue and API alert on synthetic series: missing and failed scrape, backlog-read failure, threshold crossing and recovery (`promtool test rules eduos-alerts.test.yml`, run from `monitoring/`; passed with promtool 3.5.0). CI does not run this file yet; that workflow wiring is a separate reviewed change. |
 | Private staging | Operator-approved synthetic-only staging scrape, exact candidate and target recorded. Prove internal authenticated scrape and bounded labels, zero forbidden personal/secret/raw-path labels; do not expose metrics publicly. |
 | Alert pipeline | Inject synthetic scrape loss, queue backlog/failure, latency/error and pool wait; capture fired and resolved states, expected grouping/deduplication and recovery. Use an isolated notification sink; no real SMS, email, webhook or emergency egress. Verify monitoring-pipeline failure is detectable. |
 | Operator response | Named operations owner and reviewer record timestamps, severity, response, containment, remediation and verified closure. District owner decides paging thresholds, quiet hours, escalation and routing; the warning rule alone is not proof of a page. |
 | Report evidence | Verify the exact deployment's complete observation window and underlying scrape coverage before using a period report. Incomplete, impossible, unknown or absent measurements must remain No data, not a pass. Independently review bounded error-budget and deployment policy; no contractual availability claim. |
 
-Keep INF-17 Partial until these artifacts exist for the approved target. Queue
-rule evaluation and all target-environment checks are unverified here. No
+Keep INF-17 Partial until these artifacts exist for the approved target. All
+target-environment checks are unverified here. No
 production connection, deployment, credentials, new notification channel or
 release authorization is implied by this checklist.
