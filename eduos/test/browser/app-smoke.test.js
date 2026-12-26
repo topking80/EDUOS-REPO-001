@@ -7012,17 +7012,18 @@ test("APP-15: a substitute marks a finished shift as done and a leader confirms 
     await page.mainText();
   };
   const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
-  const card = `[...document.querySelectorAll("main section.card")].find(s => s.querySelector("h2")?.textContent === "Substitute coverage")`;
+  // Staffing has two cards titled "Substitute coverage"; the shifts are in the one with these headings.
+  const card = `[...document.querySelectorAll("main section.card")].find(s => [...s.querySelectorAll("h3")].some(x => ["My assigned shifts", "All shifts"].includes(x.textContent)))`;
   const shift = `${card}?.querySelector("ul.list li.item")`;
   const button = label => `[...(${shift}?.querySelectorAll("button") || [])].find(b => b.textContent === ${jsLiteral(label)})`;
 
   await open("teacher");
   assert.ok(await waitFor(`!!${button("Mark as done")}`), "teacher: a finished shift can't be marked as done");
   await axeScan(page, "teacher: finished shift", a11y);
-  await page.eval(`${button("Mark as done")}.click()`);
+  await page.eval(`${card}.dataset.stale = "1"; ${button("Mark as done")}.click()`);
   assert.ok(await waitFor(`document.body.innerText.includes("This shift was already sent or closed.")`), "teacher: a refusal isn't said in words");
   app15.refuse = false;
-  assert.ok(await waitFor(`!!${button("Mark as done")}`));
+  assert.ok(await waitFor(`!!${button("Mark as done")} && !${card}.dataset.stale`), "teacher: the card didn't redraw after the refusal");
   await page.eval(`${button("Mark as done")}.click()`);
   assert.ok(await waitFor(`${shift}?.innerText.includes("Awaiting completion by the school office")`), "teacher: the sent shift doesn't say who it waits for");
   assert.equal(await page.eval(`!!${button("Mark as done")}`), false, "teacher: a sent shift can be sent again");
