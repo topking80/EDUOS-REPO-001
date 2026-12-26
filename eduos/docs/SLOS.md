@@ -65,8 +65,9 @@ fix.
 | `…BudgetBurnCreeping` | 3d and 6h | 1x | warning (ticket) | on course to miss the month |
 | `EduOSUptimeBudgetExhausted` | 30d | — | warning | the month's uptime budget is spent |
 
-Each exists for `Availability` and `Latency`. Outages themselves page through
-`EduOSScrapeUnavailable` in `eduos-alerts.yml`. Below 0.01 requests a second
+Each exists for `Availability` and `Latency`. `EduOSScrapeUnavailable` is a warning-level
+alert in `eduos-alerts.yml`; paging depends on the deployment's configured routing.
+Below 0.01 requests a second
 (36 an hour) the burn alerts stay quiet, so a few failures at 3 a.m. don't page
 anyone. `EduOSHttpServerErrorRatioHigh` still covers sustained errors.
 
@@ -137,3 +138,27 @@ from Prometheus increase calculations remain valid.
   from the counts. Counter resets are handled by `rate`/`increase`.
 - **Calendar.** The windows are 30 days around the clock. They don't follow
   school hours or holidays.
+
+## INF-17 completion evidence (release HOLD)
+
+The following separates repository checks from deployment evidence. At main
+`d7319d12d8a1b00fff7ae4f1e1de97db35db2373`, the
+[Prometheus CI job](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51892981584/job/160438627331)
+passed rule syntax validation for queue, SLO and federation rules and synthetic
+SLO/federation rule evaluation. The
+[unit job](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51892981584/job/160438627317)
+passed, including the incomplete-uptime and invalid-measurement report
+regressions (#1052, #1058). Neither is a live alert or delivery receipt.
+
+| Gate | Remaining evidence and owner |
+| --- | --- |
+| Rule evaluation | Queue/API alert rules have static contract and syntax checks; add actual synthetic promtool evaluations for missing/failed scrape, backlog-read failure, threshold crossing and recovery. CI workflow wiring is a separate reviewed change. |
+| Private staging | Operator-approved synthetic-only staging scrape, exact candidate and target recorded. Prove internal authenticated scrape and bounded labels, zero forbidden personal/secret/raw-path labels; do not expose metrics publicly. |
+| Alert pipeline | Inject synthetic scrape loss, queue backlog/failure, latency/error and pool wait; capture fired and resolved states, expected grouping/deduplication and recovery. Use an isolated notification sink; no real SMS, email, webhook or emergency egress. Verify monitoring-pipeline failure is detectable. |
+| Operator response | Named operations owner and reviewer record timestamps, severity, response, containment, remediation and verified closure. District owner decides paging thresholds, quiet hours, escalation and routing; the warning rule alone is not proof of a page. |
+| Report evidence | Verify the exact deployment's complete observation window and underlying scrape coverage before using a period report. Incomplete, impossible, unknown or absent measurements must remain No data, not a pass. Independently review bounded error-budget and deployment policy; no contractual availability claim. |
+
+Keep INF-17 Partial until these artifacts exist for the approved target. Queue
+rule evaluation and all target-environment checks are unverified here. No
+production connection, deployment, credentials, new notification channel or
+release authorization is implied by this checklist.
