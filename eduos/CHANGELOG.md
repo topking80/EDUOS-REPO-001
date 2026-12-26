@@ -13,6 +13,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- The Master Control console asked for reasons, notes and public keys in browser pop-ups, which screen readers and phones handle badly and which a browser can silently switch off. It now asks beside the button, with a label, and Cancel puts the button back.
 - Master Control had one request limit per address and none per account. Sign-in attempts are now limited to 100 per address in 15 minutes and changes to 60 per account a minute (`MC_LOGIN_RATE_LIMIT_PER_15M`, `MC_CHANGE_RATE_LIMIT_PER_MINUTE`). A server behind a proxy sets `MC_TRUSTED_PROXY_IPS`; without it, everyone shared the proxy's limit.
 - A substitute can mark a finished shift as done on the web and the phone. The server took it and told the school's leaders it was ready to confirm, but neither app had the button, and a leader's list offered no Complete for a shift sent that way.
 - School operations reminders (a task due within a day, overdue or escalated) never went out unless a leader's app asked for them, and no screen did. The API now sends them in the app every hour (`SCHOOL_OPS_REMINDER_INTERVAL_SECONDS`, 0 turns it off) to the assigned person, or to the school's principal and vice principal when nobody is assigned, once for each task and kind. The switches on the Account page now count: a reminder someone turned off was still sent to them. Work that came due more than a week ago is left out, so an upgrade doesn't send a school its backlog.
