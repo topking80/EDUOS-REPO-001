@@ -138,6 +138,12 @@ class QueueTests(unittest.TestCase):
             before = (self.queue / "queue.json").read_bytes()
             self.ok(*args)
             self.assertEqual((self.queue / "queue.json").read_bytes(), before)
+            recheck = self.run_cli("verify-evidence", "SRV-05", commit,
+                                   "--required-check", "unit", "--evidence", str(report))
+            self.assertEqual(recheck.returncode, expected_exit, recheck.stderr)
+            if status == "pass":
+                self.assertEqual(json.loads(recheck.stdout)["evidence_sha256"], digests[-1])
+            self.assertEqual((self.queue / "queue.json").read_bytes(), before)
 
         self.assertEqual([a["commit"] for a in state["attempts"]], commits)
         self.assertEqual([a["evidence_sha256"] for a in state["attempts"]], digests)
@@ -146,6 +152,58 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(run("git", "rev-parse", "refs/heads/main", cwd=restored), base)
         self.assertEqual(run("git", "remote", cwd=restored), "")
         self.assertEqual(run("git", "status", "--porcelain", cwd=restored), "")
+
+    def verify_args(self, commit=FIRST, required=("unit", "browser")):
+        args = [arg for check in required for arg in ("--required-check", check)]
+        return ("verify-evidence", "SRV-06", commit, *args, "--evidence", str(self.report))
+
+    def refuse_verify(self, reason, *args):
+        before = (self.queue / "queue.json").read_bytes()
+        result = self.run_cli(*args)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(reason, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(before, (self.queue / "queue.json").read_bytes())
+
+    def test_evidence_recheck_matches_pinned_commit_checks_and_report(self):
+        self.enqueue()
+        self.ok(*self.record(FIRST, "unit=pass", "browser=pass"))
+        before = (self.queue / "queue.json").read_bytes()
+        result = self.run_cli(*self.verify_args())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads(result.stdout)
+        self.assertEqual(receipt, {
+            "task": "SRV-06", "commit": FIRST, "checks": ["browser", "unit"],
+            "evidence_sha256": hashlib.sha256(self.report.read_bytes()).hexdigest(),
+            "state": "matches_recorded_evidence",
+        })
+        self.assertEqual(before, (self.queue / "queue.json").read_bytes())
+        self.assertNotIn("synthetic test results", result.stdout)
+
+    def test_evidence_recheck_refuses_incomplete_or_wrong_expected_scope(self):
+        self.enqueue()
+        self.refuse_verify("no passing attempt", *self.verify_args())
+        self.ok(*self.record(FIRST, "unit=pass", "browser=skip"))
+        self.refuse_verify("no passing attempt", *self.verify_args())
+        self.ok(*self.record(SECOND, "unit=pass", "browser=pass"))
+        self.refuse_verify("expected commit", *self.verify_args())  # stale commit
+        self.refuse_verify("expected checks", *self.verify_args(SECOND, ("unit",)))
+        self.refuse_verify("expected checks", *self.verify_args(SECOND, ("unit", "browser", "integration")))
+        self.refuse_verify("unique valid names", *self.verify_args(SECOND, ("unit", "unit")))
+        self.refuse_verify("unique valid names", *self.verify_args(SECOND, ("unit", "bad check")))
+
+    def test_evidence_recheck_refuses_altered_missing_or_symlinked_report(self):
+        self.enqueue()
+        self.ok(*self.record(FIRST, "unit=pass", "browser=pass"))
+        self.report.write_text("different synthetic test results")
+        self.assertEqual(self.ok("list")["SRV-06"]["state"], "passed")
+        self.refuse_verify("report digest", *self.verify_args())
+        self.report.unlink()
+        self.refuse_verify("queue refused:", *self.verify_args())
+        other = self.root / "original.txt"
+        other.write_text("synthetic test results\n")
+        self.report.symlink_to(other)
+        self.refuse_verify("queue refused:", *self.verify_args())
 
     def test_conflicting_task_or_branch_refused(self):
         self.enqueue()
