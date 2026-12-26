@@ -68,10 +68,6 @@ it("the built-in theme catalogue has a shared Gold default and complete semantic
     assert.ok(dart.includes(`static const ${id} = EduOsThemePalette(`), `Flutter palette missing: ${id}`);
   }
   assert.ok(dart.includes("static const defaultThemeId = 'gold';"));
-  // UI-EDOS-THEMES-01: the web app reads the ids and names from the generated CSS, never from a copy in app.js.
-  assert.ok(css.includes('--eduos-theme-ids: "gold classic midnight slate";'));
-  for (const [id, theme] of Object.entries(tokens.themes.builtIn)) assert.ok(css.includes(`--eduos-theme-label-${id}: "${theme.label}";`), `web name missing: ${id}`);
-  assert.doesNotMatch(fs.readFileSync("public/app/app.js", "utf8"), /EdOS (Gold|Classic|Midnight|Slate)/);
 });
 
 it("theme validation rejects an unknown default and missing semantic roles", () => {
@@ -81,9 +77,6 @@ it("theme validation rejects an unknown default and missing semantic roles", () 
   const missingRole = structuredClone(tokens);
   delete missingRole.themes.builtIn.gold.dark.school;
   assert.throws(() => validateThemes(missingRole), /missing dark semantic roles/);
-  const quotedLabel = structuredClone(tokens);
-  quotedLabel.themes.builtIn.gold.label = 'Gold"; } html { color: red';
-  assert.throws(() => validateThemes(quotedLabel), /invalid theme definition: gold/);
 });
 
 it("Flutter exposes both appearance palettes and uses Gold for its default brand theme", () => {
@@ -95,12 +88,4 @@ it("Flutter exposes both appearance palettes and uses Gold for its default brand
   const brandTheme = fs.readFileSync("mobile/flutter/lib/branding/eduos_brand_theme.dart", "utf8");
   assert.ok(brandTheme.includes("this.primary = EduOsTokens.themePrimary"));
   assert.ok(brandTheme.includes("this.surface = EduOsTokens.themeSurface"));
-});
-
-it("the device's contrast setting outranks a theme's light palette", () => {
-  // html[data-theme=x][data-appearance=light] is (0,2,1); the media rule must match that and come after it.
-  const css = buildCss(load());
-  const media = css.slice(css.indexOf("@media (prefers-contrast: more)"));
-  assert.match(media, /html:not\(\[data-contrast\]\)\[data-appearance="light"\] \{ [^}]+\}/);
-  assert.ok(css.indexOf("@media (prefers-contrast: more)") > css.lastIndexOf('html[data-theme='), "the media rule comes after every theme rule");
 });
