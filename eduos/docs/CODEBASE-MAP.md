@@ -552,7 +552,7 @@ as the web app.
   `POST /api/transport/runs/:runId/bus-location` (at most every 15 seconds and 25 metres, rounded to about 11 metres,
   never queued) and keeps the screen on. It pauses when the app leaves the screen, and stops at Finish run, Stop
   sharing, any refusal from the server, and at the run's `sharingEndsAt` from `GET /api/transport/today` (3 hours from
-  the run's start, or 1 hour after an approved field trip linked to the route is back, `db/404`; 3 hours from its first
+  the run's start, or 1 hour after an approved field trip linked to the route is back, `db/405`; 3 hours from its first
   position when the server sends none); never for a substitute's run. The same screen (and the web Route
   tab) lets the driver pick the run's arrival notices (TRN-ETA: 2, 5 or 10 minutes, `PUT .../arrival-alerts`), shown only on
   the driver's own open run, whose `GET /api/transport/today` read alone carries `arrivalAlertMinutes`. Foreground location only:

@@ -472,6 +472,19 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Saves the person's palette and applies it once the server confirms it.
+  /// False when the server didn't confirm the one asked for.
+  Future<bool> saveTheme(String id) async {
+    final who = me;
+    final r = await api.put('/api/me/preferences', {'selectedTheme': id});
+    // Signed out or switched profile while saving: the answer isn't for this one.
+    if (!identical(me, who) || brand == null) return true;
+    if (obj(r['data'])['selectedTheme'] != id) return false;
+    brand = brand!.withTheme(id);
+    notifyListeners();
+    return true;
+  }
+
   /// The profile, branding, the person's other profiles, safety status and
   /// unread count, requested together (one round trip in sequence).
   Future<void> _loadProfile() async {

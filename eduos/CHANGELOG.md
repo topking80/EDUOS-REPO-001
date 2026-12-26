@@ -7,6 +7,10 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Added
+
+- The Flutter apps draw the person's built-in theme (Gold, Classic, Midnight or Slate) and let them choose among those the district allows, on Account and on a pupil's Help tab. They now follow the school's appearance setting (dark by default, as on the web) instead of always being light (UI-EDOS-THEMES-01).
+
 ### Fixed
 
 - School operations reminders (a task due within a day, overdue or escalated) never went out unless a leader's app asked for them, and no screen did. The API now sends them in the app every hour (`SCHOOL_OPS_REMINDER_INTERVAL_SECONDS`, 0 turns it off) to the assigned person, or to the school's principal and vice principal when nobody is assigned, once for each task and kind. The switches on the Account page now count: a reminder someone turned off was still sent to them. Work that came due more than a week ago is left out, so an upgrade doesn't send a school its backlog.
@@ -32,7 +36,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
-- TRN-GPS field trips: the school's principal, a vice principal or the superintendent puts the school's buses on a field trip, under Buses on the trip (web Field trips, and the phone's Trips and programs). On the trip's date, once it is approved, a bus on the trip shares its location until 1 hour after the trip's planned return in the school's time zone, or 3 hours from the run's start if that is later; daily runs keep the 3 hours. A cancelled or planned trip, a run on another date and an unlinked bus get no extra time. The driver's phone stops itself at the end the server sends (`sharingEndsAt`, on `GET /api/transport/today`, for the run's own driver only). Migration 404 and the runtime grants template; tests `field-trip-buses.test.js`.
+- TRN-GPS field trips: the school's principal, a vice principal or the superintendent puts the school's buses on a field trip, under Buses on the trip (web Field trips, and the phone's Trips and programs). On the trip's date, once it is approved, a bus on the trip shares its location until 1 hour after the trip's planned return in the school's time zone, or 3 hours from the run's start if that is later; daily runs keep the 3 hours. A cancelled or planned trip, a run on another date and an unlinked bus get no extra time. The driver's phone stops itself at the end the server sends (`sharingEndsAt`, on `GET /api/transport/today`, for the run's own driver only). Migration 405 and the runtime grants template; tests `field-trip-buses.test.js`.
 - SAFE-01 on the phone: during a live incident, every staff role that can report a room on the web can now do it in the Flutter app (secured, not secured, needs help or moved out), with their shelter area for the hazard. Without a signal the report is kept on the phone and sent on reconnect. Principals, superintendents and school resource officers see the board of every room.
 - TRN-ETA: a principal or the superintendent can type a bus stop's latitude and longitude, or clear both, in the stop editor on the web and in the phone app, so arrival notices can fire for that stop. Only the stop editors read the numbers back; lists show "Location set" or "No location", and the audit names the field, not the coordinates. The runtime role may now update `transport_stops.lat` and `lng` (`runtime_grants.template.sql`; db/285's policy limits it to managers with no run in progress).
 - TRN-ETA: on their own open run, the bus driver picks the arrival notices families get (2, 5 or 10 minutes before the stop, up to three) on the Route screen, phone and web, and saves them with one button. Families get only the notice, never the bus's location. Substitute runs say notices are off. `GET /api/transport/today` returns the run's presets only to the driver who owns both the run and the route. The web Route screen no longer says EduOS doesn't use GPS.

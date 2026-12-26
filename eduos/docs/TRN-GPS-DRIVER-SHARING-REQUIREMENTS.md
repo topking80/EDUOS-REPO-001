@@ -248,7 +248,7 @@ Every point below stays inside the `AGENTS.md` rule in section 2.
   the server refuses positions 3 hours after the run's start, `sharing_time_up`.)
 - **Field trip exception (owner, 26 December 2026, "Link the trip").** The
   school's principal, a vice principal acting as one, or the superintendent puts
-  bus routes on a field trip (`db/404_trngps_field_trip_buses.sql`; web Field
+  bus routes on a field trip (`db/405_trngps_field_trip_buses.sql`; web Field
   trips "Buses", phone "Trips and programs"). On the trip's date, while the trip
   is approved, a linked route's run takes the bus's position until 1 hour after
   the trip's planned return in the school's time zone, or 3 hours from the run's

@@ -42,7 +42,7 @@ class PhoneBusLocationSource implements BusLocationSource {
 const busLocationMinGap = Duration(seconds: 15);
 const busLocationMinMoveM = 25.0;
 const busLocationMaxAccuracyM = 100.0;
-/// Used only when the server sends no sharingEndsAt (a server older than db/404).
+/// Used only when the server sends no sharingEndsAt (a server older than db/405).
 const busLocationMaxSharing = Duration(hours: 3);
 
 const busLocationExplanation = 'While your run is open, EduOS sends this bus\'s location so families get the arrival '
@@ -143,7 +143,7 @@ class BusLocationSharing extends ChangeNotifier with WidgetsBindingObserver {
   bool? _substitute;
 
   /// The server's sharing end for this run (GET /api/transport/today run.sharingEndsAt): 3 hours from the run's start,
-  /// or 1 hour after an approved field trip linked to the route is back (db/404).
+  /// or 1 hour after an approved field trip linked to the route is back (db/405).
   DateTime? _endsAt;
   bool _inFront = true, _tabOpen = true, _explained = false, _sending = false, _stoppedByDriver = false, _disposed = false;
   int _gen = 0;

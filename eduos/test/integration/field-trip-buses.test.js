@@ -1,4 +1,4 @@
-// TRN-GPS follow-up (owner, 26 December 2026, "Link the trip"; db/404): the school's leads put a bus route on a field
+// TRN-GPS follow-up (owner, 26 December 2026, "Link the trip"; db/405): the school's leads put a bus route on a field
 // trip. On the trip's date, while it is approved, that route's run takes the bus's position until 1 hour after the trip's
 // planned return in the school's time zone, or 3 hours from the run's start if that is later. Every other run, a
 // cancelled or planned trip's, or a run on another date keeps the 3 hours. Other roles and schools can't link, on the

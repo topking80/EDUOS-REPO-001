@@ -2448,7 +2448,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (!problem && tab === "activities" && ["parent", "principal"].includes(role) && !(text.includes("City Museum") && text.includes("09:00 to 14:00") && (role !== "parent" || text.includes("Museum day · Alice A"))))
           failures.push(`${role} #/activities: the field trip is missing or misread`);
         if (!problem && role === "principal" && tab === "activities") {
-          // TRN-GPS (db/404): the trip's Buses panel lists the school's routes with Add or Take off.
+          // TRN-GPS (db/405): the trip's Buses panel lists the school's routes with Add or Take off.
           await page.eval(`document.querySelector('button[aria-label="Buses: Museum day"]').click()`);
           let busText = "";
           for (let i = 0; i < 50 && !busText.includes("Bus 14"); i++) { await new Promise(r => setTimeout(r, 100)); busText = await page.eval(`document.getElementById("main")?.innerText || ""`); }

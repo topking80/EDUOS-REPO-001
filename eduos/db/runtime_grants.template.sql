@@ -359,7 +359,7 @@ REVOKE ALL ON FUNCTION eduos_trip_permission_verify() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_trip_signing_sha256(uuid, text) TO eduos_app;
 REVOKE DELETE, TRUNCATE ON field_trips, trip_permissions FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_field_trip_guard(), eduos_trip_permission_guard() FROM eduos_app;
--- 404 (TRN-GPS): a trip's buses. A lead links and unlinks a route (the policies limit it to an open trip at their school);
+-- 405 (TRN-GPS): a trip's buses. A lead links and unlinks a route (the policies limit it to an open trip at their school);
 -- linked_at is always the database's clock. Never updated.
 GRANT SELECT, DELETE ON field_trip_buses TO eduos_app;
 GRANT INSERT (district_id, school_id, activity_id, route_id, linked_by) ON field_trip_buses TO eduos_app;
@@ -2243,3 +2243,6 @@ GRANT INSERT (district_id, school_id, bus_label, inspection_id, title, detail, o
 GRANT UPDATE (status, resolution) ON transport_work_orders TO eduos_app;
 REVOKE DELETE, TRUNCATE ON transport_work_orders FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_transport_work_order_guard() FROM eduos_app;
+
+-- 404 (SAFE-06): a school's own uncleared notices (the function checks the sender).
+GRANT EXECUTE ON FUNCTION eduos_school_notices_sent() TO eduos_app;

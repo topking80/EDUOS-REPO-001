@@ -14,7 +14,7 @@
 //   GET  /api/field-trips/:id/buses                    a lead: the school's bus routes, each with linked true or false
 //   POST /api/field-trips/:id/buses                    {routeId}  (a lead; a planned or approved trip that hasn't passed)
 //   DELETE /api/field-trips/:id/buses/:routeId         (the same)
-// TRN-GPS (owner, 26 December 2026, db/404): on an approved trip's date, a linked route's run shares the bus's position
+// TRN-GPS (owner, 26 December 2026, db/405): on an approved trip's date, a linked route's run shares the bus's position
 // until 1 hour after the trip's planned return (src/transport-routes.js SHARING_ENDS).
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
@@ -149,7 +149,7 @@ export function registerFieldTripRoutes(app) {
     } catch (e) { refused(res, next, e); }
   });
 
-  // A lead's trip that is planned or approved and hasn't passed at its school (db/404's policies make the same test).
+  // A lead's trip that is planned or approved and hasn't passed at its school (db/405's policies make the same test).
   const openTripForBuses = async (c, a, id) => {
     const t = await findTrip(c, a, id);
     if (!t) throw new HttpError(404, "trip_not_found");
@@ -159,7 +159,7 @@ export function registerFieldTripRoutes(app) {
   };
   const busRefused = (res, next, e) => {
     if (e?.code === "23505") return res.status(409).json({ error: "bus_already_linked" });
-    // db/404's policies, after the checks below raced with a decision or midnight.
+    // db/405's policies, after the checks below raced with a decision or midnight.
     if (e?.code === "42501") return res.status(409).json({ error: "trip_not_open" });
     sendError(res, next, e);
   };

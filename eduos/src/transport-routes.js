@@ -41,7 +41,7 @@ async function requireEligibleDriver(client, actor, schoolId, userId) {
 }
 
 // TRN-GPS: when a run stops taking the bus's position. 3 hours from its start (owner, 25 December 2026). On a field trip's
-// date, a run on a route linked to the approved trip (db/404) shares until 1 hour after the trip's planned return in the
+// date, a run on a route linked to the approved trip (db/405) shares until 1 hour after the trip's planned return in the
 // school's time zone, if that is later (owner, 26 December 2026). A cancelled trip, or a run on another date, adds nothing.
 // Every run still ends: a trip returns the same day. Needs the run as x.
 const SHARING_ENDS = `greatest(x.started_at + interval '3 hours', (SELECT max(((t.trip_date + t.returns_at) AT TIME ZONE
