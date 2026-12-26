@@ -61,7 +61,7 @@ describe("HSP-04 slice 3a approved outside sites", { skip, concurrency: false },
     const r = await propose("t1", { provider: "Khan Academy", notes: "Units 1 to 3" });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.deepEqual([r.body.data.status, r.body.data.schoolId, r.body.data.url, r.body.data.provider], ["proposed", ID.s1, KHAN, "Khan Academy"]);
-    assert.deepEqual(Object.keys((await propose("t1", { url: "https://www.ixl.com/math" })).body.data).sort(), ["id", "proposedAt", "schoolId", "status", "title", "url"], "no null keys");
+    assert.deepEqual(Object.keys((await propose("t1", { url: "https://www.ixl.com/math" })).body.data).sort(), ["id", "mine", "proposedAt", "schoolId", "status", "title", "url"], "no null keys");
     assert.equal((await propose("tb", { url: KHAN.toUpperCase().replace("HTTPS", "https") })).status, 409, "the same address, whatever the case, is already listed");
 
     assert.equal((await list("t1")).length, 2);
@@ -85,6 +85,8 @@ describe("HSP-04 slice 3a approved outside sites", { skip, concurrency: false },
     const done = await step("p1", id, "decide", { decision: "approved", note: "Fits the Algebra I course." });
     assert.equal(done.status, 200, JSON.stringify(done.body));
     assert.deepEqual([done.body.data.status, done.body.data.decisionNote], ["approved", "Fits the Algebra I course."]);
+    assert.equal((await list("t1")).find(x => x.id === id).mine, true, "the proposer is told it's theirs");
+    assert.equal((await list("p1")).find(x => x.id === id).mine, false, "the principal is told it isn't theirs");
     assert.equal((await step("p1", id, "decide", { decision: "declined", note: "Changed my mind" })).status, 409, "decided once");
     for (const who of ["tb", "pa", "pu", "t1"]) assert.deepEqual((await list(who)).map(s => s.url), [KHAN], `${who} sees the approved site`);
     assert.equal((await list("p2")).length, 0, "another school sees none");

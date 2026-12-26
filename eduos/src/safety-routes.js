@@ -15,7 +15,7 @@ import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
 import { enqueueNotifications } from "./notify.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
-import { INCIDENT_KINDS, ROLLCALL_STATUSES, LIVE, KIND_LABEL, HAZARDS, audienceFor, incidentMessage, hazardMessage, alertTitle, familyTitle, confirmMatches, accountability } from "./safety-model.js";
+import { INCIDENT_KINDS, ROLLCALL_STATUSES, LIVE, KIND_LABEL, HAZARDS, audienceFor, incidentMessage, hazardMessage, alertTitle, familyTitle, confirmMatches, accountability, responderDetail } from "./safety-model.js";
 import { queuedAt, idempotencyKey, claimReplay } from "./offline-replay.js";
 import { ACTIVE_ALERTS, alertOut } from "./weather-routes.js";
 
@@ -468,7 +468,8 @@ export function registerSafetyRoutes(app) {
         await audit(client, req, "read", "safety_board", i.id, `enrolled=${enrolled}`);
         return { incident: { ...present(i, req.actor.role, req.actor.userId), debrief: i.debrief }, totals: { ...totals, released }, notifications,
           teachers: teachers.map(t => ({ name: t.display_name, roster: t.roster, submittedAt: t.submitted_at })),
-          missing: pick("missing"), injured: pick("injured"), extra: pick("extra"), unaccounted, events };
+          missing: pick("missing"), injured: pick("injured"), extra: pick("extra"), unaccounted,
+          events: events.map(e => e.event === "responders" ? { ...e, detail: responderDetail(e.detail) } : e) };
       });
       res.setHeader("Cache-Control", "no-store");
       res.json({ data });
