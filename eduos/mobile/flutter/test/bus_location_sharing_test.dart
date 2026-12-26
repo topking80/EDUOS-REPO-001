@@ -75,8 +75,9 @@ class FakeLocation implements BusLocationSource {
 }
 
 class FakeServer {
-  FakeServer({this.runStatus = 'in_progress', this.runId = run, this.substitute = false});
+  FakeServer({this.runStatus = 'in_progress', this.runId = run, this.substitute = false, this.sharingEndsAt});
   String? runStatus;
+  DateTime? sharingEndsAt;
   final String runId;
   final bool substitute;
   bool offline = false;
@@ -123,7 +124,9 @@ class FakeServer {
           'routes': [
             {
               'id': 'r1', 'name': 'North loop', 'bus_label': 'Bus 4', 'direction': 'am', 'school_name': 'Maple Elementary',
-              'run': runStatus == null ? null : {'id': runId, 'status': runStatus, 'completed_at': null},
+              'run': runStatus == null
+                  ? null
+                  : {'id': runId, 'status': runStatus, 'completed_at': null, if (sharingEndsAt != null) 'sharingEndsAt': sharingEndsAt!.toUtc().toIso8601String()},
               'counts': {'onBoard': 0, 'expected': 1, 'alighted': 0},
               'stops': [
                 {'id': homeStop, 'seq': 1, 'name': 'Elm & 9th', 'time': '07:42', 'is_school': false, 'riders': [
@@ -424,6 +427,51 @@ void main() {
     expect(location.listening, isFalse);
     expect(screenCalls.last, isFalse);
     expect(find.text('Resume sharing'), findsNothing);
+  });
+
+  testWidgets('row 11: a field trip run shares until the server\'s sharingEndsAt, past 3 hours, then stops itself', (tester) async {
+    const tripRun = 'aaaaaaaa-0000-4000-8000-000000000012';
+    final fake = FakeServer(runId: tripRun, sharingEndsAt: clock.add(const Duration(hours: 9)));
+    final location = FakeLocation();
+    await openRunScreen(tester, fake, location);
+    location.emit(fix(40.7128, -74.006));
+    await tester.pumpAndSettle();
+    await later(tester, location, 40.7200, by: const Duration(hours: 3, minutes: 1));
+    expect(fake.positions, hasLength(2), reason: 'the trip end is later than 3 hours');
+    expect(location.listening, isTrue);
+    await later(tester, location, 40.7300, by: const Duration(hours: 5, minutes: 58));
+    expect(fake.positions, hasLength(3), reason: 'a minute before the end');
+    await later(tester, location, 40.7400, by: const Duration(minutes: 2));
+    expect(fake.positions, hasLength(3), reason: 'nothing at or after the end');
+    expect(find.text(busLocationTimeUp), findsOneWidget);
+    expect(location.listening, isFalse);
+    expect(screenCalls.last, isFalse);
+    expect(find.text('Resume sharing'), findsNothing);
+  });
+
+  testWidgets('row 11: an end the server sends earlier than 3 hours stops sharing then', (tester) async {
+    const shortRun = 'aaaaaaaa-0000-4000-8000-000000000013';
+    final fake = FakeServer(runId: shortRun, sharingEndsAt: clock.add(const Duration(hours: 1)));
+    final location = FakeLocation();
+    await openRunScreen(tester, fake, location);
+    location.emit(fix(40.7128, -74.006));
+    await tester.pumpAndSettle();
+    await later(tester, location, 40.7200, by: const Duration(hours: 1));
+    expect(fake.positions, hasLength(1));
+    expect(find.text(busLocationTimeUp), findsOneWidget);
+    expect(location.listening, isFalse);
+  });
+
+  testWidgets('row 11: a run whose end has already passed never starts sharing', (tester) async {
+    const pastRun = 'aaaaaaaa-0000-4000-8000-000000000014';
+    final fake = FakeServer(runId: pastRun, sharingEndsAt: clock.subtract(const Duration(minutes: 1)));
+    final location = FakeLocation();
+    await openRunScreen(tester, fake, location);
+    expect(find.text(busLocationTimeUp), findsOneWidget);
+    expect(location.listening, isFalse);
+    location.emit(fix(40.7128, -74.006));
+    await tester.pumpAndSettle();
+    expect(fake.positions, isEmpty);
   });
 
   testWidgets('row 13: the banner and Stop / Resume button are labelled and at least 44px tall', (tester) async {

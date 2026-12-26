@@ -64,7 +64,6 @@ export function buildCss(tokens) {
   const { dark, light } = tokens.web.contrast;
   lines.push(`html[data-contrast="more"] { ${decl(dark)} }`,
     `html[data-contrast="more"][data-appearance="light"] { ${decl(light)} }`,
-    // The light rule must outrank html[data-theme][data-appearance="light"], so it names data-appearance too and comes last.
     `@media (prefers-contrast: more) { html:not([data-contrast]) { ${decl(dark)} } html:not([data-contrast])[data-appearance="light"] { ${decl(light)} } }`, "");
   return lines.join("\n");
 }

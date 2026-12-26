@@ -174,7 +174,13 @@ function effectiveTheme(b) {
 }
 // db/187: Read aloud buttons on reading content when the person turned them on.
 const readAloudOn = () => Boolean(state.brand?.preferences?.readAloud);
+const THEME_NAMES = Object.freeze({ gold: "EdOS Gold", classic: "EdOS Classic", midnight: "EdOS Midnight", slate: "EdOS Slate" });
+const selectedTheme = b => {
+  const value = b?.preferences?.selectedTheme;
+  return Object.hasOwn(THEME_NAMES, value) ? value : "gold";
+};
 function applyBranding(b) {
+  document.documentElement.dataset.theme = selectedTheme(b);
   const root = document.documentElement.style;
   const primary = hex(b?.branding?.primary) || hex("#2f6fbf");
   const accent = hex(b?.branding?.accent) || hex("#f6c445");
@@ -3288,6 +3294,24 @@ async function substituteCoverageView(date) {
         }
       }, "Release"));
     }
+    if (kind === "mine" && Date.parse(shift.endsAt) <= Date.now() &&
+        ["claimed", "assigned"].includes(shift.status)) {
+      buttons.push(h("button", {
+        class: "btn primary",
+        type: "button",
+        onclick: async () => {
+          try {
+            await api.post(`/api/substitute-coverage/shifts/${shift.id}/submit`, {});
+            toast("Shift sent to the school office to confirm.");
+          } catch (error) {
+            toast(error.body?.error === "shift_not_submittable"
+              ? "This shift was already sent or closed."
+              : "Could not send this shift.");
+          }
+          refresh();
+        }
+      }, "Mark as done"));
+    }
     if (lead && kind === "all" && shift.status === "open") {
       const substituteSelect = h("select", {
         "aria-label": "Eligible substitute",
@@ -3309,7 +3333,7 @@ async function substituteCoverageView(date) {
         people.find(staffMember => staffMember.userId === person.userId)?.displayName || "Staff member")));
       buttons.push(h("label", {}, h("span", {}, "Eligible substitute"), substituteSelect));
     }
-    if (lead && !["completed", "cancelled"].includes(shift.status)) {
+    if (lead && !["submitted", "completed", "cancelled"].includes(shift.status)) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
@@ -3323,7 +3347,7 @@ async function substituteCoverageView(date) {
         }
       }, "Cancel"));
     }
-    if (lead && ["claimed", "assigned"].includes(shift.status)) {
+    if (lead && ["claimed", "assigned", "submitted"].includes(shift.status)) {
       const endsAt = Date.parse(shift.endsAt);
       const completeDisabled = !Number.isFinite(endsAt) || endsAt > Date.now();
       buttons.push(h("button", {
@@ -3352,8 +3376,8 @@ async function substituteCoverageView(date) {
       h("p", {class:"small muted"}, `${fmtTime(shift.startsAt)}–${fmtTime(shift.endsAt)}`),
       shift.locationLabel ? h("p", {}, shift.locationLabel) : null,
       shift.handoffNotes ? h("p", {class:"small muted"}, shift.handoffNotes) : null,
-      shift.status && Date.parse(shift.endsAt) <= Date.now() &&
-        ["claimed", "assigned"].includes(shift.status) && !lead
+      !lead && (shift.status === "submitted" || kind !== "mine" &&
+        ["claimed", "assigned"].includes(shift.status) && Date.parse(shift.endsAt) <= Date.now())
         ? h("p", {class:"small muted"}, "Awaiting completion by the school office")
         : null,
       shiftActions(shift, kind))))
@@ -4115,6 +4139,7 @@ const TRIP_STATUS = { planned: ["expected", "Planned"], approved: ["present", "A
 const TRIP_ANSWER = { asked: ["expected", "Waiting for a parent"], granted: ["present", "Permission given"], declined: ["absent", "Declined"] };
 const TRIP_ERRORS = { invalid_field_trip: "Check the date and times: today or later, and back after you leave.", trip_not_open: "This trip is no longer open.",
   trip_already_decided: "This trip can't be changed that way any more.", permission_exists: "That family has already been asked.",
+  bus_already_linked: "That bus is already on this trip.", bus_not_linked: "That bus isn't on this trip.", route_not_found: "That bus route isn't active at this school.",
   signing_verification_required: "That sign-in was for a different answer or has expired. Press the button again to sign in." };
 const tripWhen = t => `${t.destination} · ${fmtDay(t.trip_date)}, ${t.departs_at} to ${t.returns_at}`;
 const tripFail = e => toast(TRIP_ERRORS[e?.body?.error] || "Couldn't save that. Please try again.");
@@ -4164,6 +4189,25 @@ async function leadTripsCard() {
         } }, "Ask parents")) : null);
   };
   const decide = (t, decision) => tripSend(() => api.post(`/api/field-trips/${t.id}/decision`, { decision }), decision === "approve" ? "Trip approved." : "Trip cancelled.");
+  // TRN-GPS (db/405): on an approved trip's date, a linked bus shares its position until 1 hour after the trip is back.
+  const buses = async (t, box, focusRoute) => {
+    const list = actList((await safe(api.get(`/api/field-trips/${t.id}/buses`), { data: [] }))?.data);
+    const toggle = async b => {
+      try {
+        await (b.linked ? api.del(`/api/field-trips/${t.id}/buses/${b.route_id}`) : api.post(`/api/field-trips/${t.id}/buses`, { routeId: b.route_id }));
+        toast(b.linked ? "Bus taken off the trip." : "Bus added to the trip."); buses(t, box, b.route_id);
+      } catch (e) { tripFail(e); }
+    };
+    box.replaceChildren(h("section", { class: "stack", "aria-label": `Buses for ${t.title}` }, h("h4", {}, "Buses"),
+      h("p", { class: "small muted" }, "On the trip's day, once it's approved, a bus on this trip shares its location until 1 hour after you're back. Other runs stop after 3 hours."),
+      list.length ? h("ul", { class: "list" }, list.map(b => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, h("b", {}, b.bus_label), h("p", { class: "small muted" }, `${b.name} · ${b.direction === "am" ? "Morning" : "Afternoon"}`)),
+        b.linked ? chip("present", "On this trip") : null,
+        h("button", { class: `btn small${b.linked ? "" : " primary"}`, type: "button", "aria-label": `${b.linked ? "Take off" : "Add"} ${b.bus_label} ${b.linked ? "from" : "to"} ${t.title}`,
+          "data-route": b.route_id, onclick: () => toggle(b) }, b.linked ? "Take off" : "Add")))) : empty("This school has no active bus routes. Add one in Transport first.")));
+    // Keep keyboard focus on the bus just changed.
+    if (focusRoute) box.querySelector(`[data-route="${focusRoute}"]`)?.focus();
+  };
   const field = (id, label, attrs) => { const input = h(attrs.rows ? "textarea" : "input", { id, ...attrs }); return [input, h("label", { for: id }, label)]; };
   const [title, titleLabel] = field("trip-title", "Trip name", { required: true, minlength: 2, maxlength: 160 });
   const [place, placeLabel] = field("trip-place", "Destination", { required: true, minlength: 2, maxlength: 200 });
@@ -4180,6 +4224,7 @@ async function leadTripsCard() {
         h("div", { class: "row wrap" },
           t.status === "planned" && t.trip_date >= localDay() ? h("button", { class: "btn small primary", type: "button", "aria-label": `Approve ${t.title}`, onclick: () => decide(t, "approve") }, "Approve") : null,
           h("button", { class: "btn small", type: "button", "aria-label": `Permissions: ${t.title}`, onclick: () => panel(t, box) }, "Permissions"),
+          t.status !== "cancelled" && t.trip_date >= localDay() ? h("button", { class: "btn small", type: "button", "aria-label": `Buses: ${t.title}`, onclick: () => buses(t, box) }, "Buses") : null,
           state.me.schoolId ? volunteersButton(t, box) : null,
           t.status === "approved" && t.trip_date === localDay() ? rollButton(t, box) : null,
           t.status === "cancelled" ? null : h("button", { class: "btn small", type: "button", "aria-label": `Cancel trip ${t.title}`, onclick: async () => {
@@ -14531,13 +14576,52 @@ async function notificationsCard() {
       async on => { try { await api.put("/api/transport/arrival-alerts/preference", { enabled: on }); toast(on ? "Bus arrival notices on." : "Bus arrival notices off."); return true; }
         catch { toast("Couldn't save. Try again."); return false; } })));
 }
-// UI-EDOS-THEMES-01: the API's refusals when the district's theme policy changed after this screen loaded.
-const THEME_ERRORS = { theme_forced: "Your district chose a theme for everyone, so yours can't be changed. Reload to see it.",
-  theme_not_allowed: "Your district doesn't allow that theme any more. Reload to see the themes you can choose.",
-  invalid_theme_policy: "Choose at least one theme, and pick a theme for everyone only from the ones you allow.",
-  district_administrator_required: "Only the superintendent or district IT can change the district's themes." };
+// UI-EDOS-THEMES-01: this changes only the person's permitted palette;
+// school branding and accessibility remain separate.
+function themePicker() {
+  const brand = state.brand, me = state.me;
+  const policy = brand?.themePolicy;
+  const allowed = Array.isArray(policy?.allowed) ? [...new Set(policy.allowed.filter(id => Object.hasOwn(THEME_NAMES, id)))] : [];
+  const current = selectedTheme(brand);
+  if (!allowed.length || !allowed.includes(current)) return null;
+  const locked = Boolean(policy.forced);
+  const select = h("select", { id: "pref-palette", disabled: locked },
+    allowed.map(id => h("option", { value: id, selected: id === current }, THEME_NAMES[id])));
+  const save = h("button", { class: "btn primary", type: "submit", disabled: locked }, "Save theme");
+  let pending = false;
+  const active = () => state.brand === brand && state.me === me;
+  const submit = async e => {
+    e.preventDefault();
+    if (!active() || pending || locked || !allowed.includes(select.value)) return;
+    const choice = select.value;
+    if (choice === selectedTheme(brand)) return;
+    pending = true;
+    select.disabled = save.disabled = true;
+    try {
+      const r = (await api.req("PUT", "/api/me/preferences", { selectedTheme: choice })).data;
+      if (!active()) return;
+      if (!r || r.selectedTheme !== choice) throw new Error("Theme not confirmed");
+      brand.preferences = { ...brand.preferences, selectedTheme: r.selectedTheme };
+      applyBranding(brand);
+      toast("Theme saved.");
+    } catch {
+      if (active()) {
+        select.value = selectedTheme(brand);
+        toast("Couldn't save the theme. Reload EduOS and try again.");
+      }
+    } finally {
+      pending = false;
+      select.disabled = save.disabled = locked;
+    }
+  };
+  return h("section", { class: "card", "aria-label": "EdOS theme" }, h("h3", {}, "EdOS theme"),
+    h("p", { class: "small muted" }, locked ? "Your district chooses the theme. Accessibility settings still apply." : "Choose a district-approved palette. Your school's colours and accessibility settings still apply."),
+    h("form", { class: "stack", onsubmit: submit }, h("label", { for: select.id }, "Colour palette"), select, locked ? null : save));
+}
+
 function displaySettings() {
-  const p = state.brand?.preferences || {};
+  const brand = state.brand, me = state.me;
+  const p = brand?.preferences || {};
   const size = ["standard", "large", "larger"].map(v => h("input", { type: "radio", name: "pref-size", id: `pref-size-${v}`, value: v, checked: (p.textSize || "standard") === v }));
   const contrast = h("input", { type: "checkbox", id: "pref-contrast", checked: p.theme === "high_contrast" });
   const motion = h("input", { type: "checkbox", id: "pref-motion", checked: Boolean(p.reduceMotion) });
@@ -14548,17 +14632,14 @@ function displaySettings() {
   const themes = fixed ? [] : allowed.map(id => h("input", { type: "radio", name: "pref-theme", id: `pref-theme-${id}`, value: id, checked: id === current }));
   const save = async e => {
     e.preventDefault();
-    // Sent only when the person picked another theme, so saving text size or contrast never trips a policy change made since.
-    const picked = themes.find(x => x.checked)?.value, selectedTheme = picked && picked !== effectiveTheme(state.brand) ? picked : undefined;
-    // A reply that lands after a profile switch belongs to the old profile: don't apply it over the new one.
-    const brand = state.brand, me = state.me;
+    if (state.brand !== brand || state.me !== me) return;
     try {
       const r = (await api.req("PUT", "/api/me/preferences", { textSize: size.find(x => x.checked)?.value || "standard", theme: contrast.checked ? "high_contrast" : "school", reduceMotion: motion.checked,
-        readingSpacing: spacing.checked, readAloud: aloud.checked, ...(selectedTheme ? { selectedTheme } : {}) })).data;
+        readingSpacing: spacing.checked, readAloud: aloud.checked })).data;
       if (state.brand !== brand || state.me !== me) return;
-      if (state.brand) { state.brand.preferences = r; applyBranding(state.brand); } else applyDisplayPrefs(r);
-      toast("Saved. These settings follow you to every device you sign in on.");
-    } catch (err) { toast(THEME_ERRORS[err.body?.error] || "Couldn't save your settings."); }
+      if (brand) brand.preferences = { ...r, selectedTheme: brand.preferences?.selectedTheme ?? r.selectedTheme };
+      applyDisplayPrefs(r); toast("Saved. These settings follow you to every device you sign in on.");
+    } catch { toast("Couldn't save your settings."); }
   };
   return h("section", { class: "card", "aria-label": "Make EduOS easier to read" }, h("h3", {}, "Make EduOS easier to read"),
       h("form", { class: "stack", onsubmit: save },
@@ -14601,6 +14682,7 @@ VIEWS.help = async () => {
         h("a", { class: "btn small secondary", href: r.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open: ${r.title}` }, "Open")))) : h("p", { class: "small muted" }, "Your school hasn't chosen digital resources yet."),
       h("button", { class: "btn", type: "button", onclick: () => go("library") }, icon("book"), "My library")),
     await remindersCard(),
+    themePicker(),
     displaySettings(),
     h("p", { class: "notice" }, "There's no student-to-student messaging in EduOS. If anything here worries you, tell an adult at school.")];
 };
@@ -15178,6 +15260,7 @@ VIEWS.me = async () => {
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
     staffHelp(),
+    themePicker(),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
     await districtPlaceCard(),
     await districtThemePolicyCard(),
@@ -16831,7 +16914,8 @@ window.addEventListener("offline", renderNetBar);
 
 function renderSignIn() {
   state.discardGuide?.();
-  document.documentElement.dataset.theme = defaultTheme(); // signed out: no one's saved theme shows
+  state.brand = null;
+  delete document.documentElement.dataset.theme;
   document.getElementById("top").replaceChildren();
   document.getElementById("tabs").replaceChildren();
   put(h("section", { class: "signin" }, h("div", {}, h("div", { class: "logo", "aria-hidden": "true" }), h("h1", {}, "EduOS Mobile"),
@@ -17852,6 +17936,8 @@ async function boot() {
     state.me = await api.get("/api/me");
   } catch (e) { if (e.status === 401) { await OQ.clear().catch(() => {}); return renderSignIn(); } put(empty(navigator.onLine ? "EduOS is unavailable right now." : "You're offline.")); return; }
   budgetCacheReset();
+  // The previous district's palette must not carry into a new context.
+  delete document.documentElement.dataset.theme;
   // HSP-01: a homeschool family session has its own workspace and no district data.
   if (state.me.tenantKind === "homeschool_family") return renderHomeschool();
   if (state.me.tenantKind === "private_school") return renderPrivateSchool();

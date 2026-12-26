@@ -174,6 +174,8 @@ let trneta = false, trnetaPresets = null, trnetaSub = false, trnetaRefuse = 0, t
 let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // OPS-08: when set, the school has supply requests (waiting, approved, declined; one at another school), one live and one
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
+// APP-15: one finished shift, as src/substitute-coverage-routes.js answers it: { status, sent, refuse }.
+let app15 = null;
 let ops08 = false, ops08Sent = [], ops08Trail = [];
 // SAFE-06 / pick-up: when set, the district has one safety lead (Vera Vice) and three principals or vice principals who could be one
 // (Pat Principal listed twice, as one is at two schools; Owen Oak's membership has just ended, so naming him is refused), and Maple
@@ -288,12 +290,14 @@ const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-000
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
-let appearance = "dark";
+let appearance = "dark", themeFixture = null;
 const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, districtName: "Riverside", mascot: null, publicKey: null,
   branding: { primary: "#1f4e79", secondary: "#2f6f73", accent: "#f2b134", font: "system", appAppearance: appearance, mascotUploadId: null,
     tiles: { preset: "bold", base: { shape: "square", bg: "cycle", glyphMode: "color", glyphColor: "auto", labelColor: "auto", badge: false }, overrides: {} } },
   // db/187: the pupil screens run with reading spacing and Read aloud on, so axe and the 320px reflow check cover them.
-  preferences: role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false } } });
+  preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
+    ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
+  ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
 let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
@@ -940,6 +944,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/volunteers/my-activities": return { data: [{ activityId: "pg1", title: "Homework club", kind: "program", meetsToday: true }] };
     case "/api/field-trips": return { data: [{ id: "t1", school_id: "s1", title: "Museum day", destination: "City Museum", trip_date: "2099-03-04", departs_at: "09:00", returns_at: "14:00", status: "approved", granted: 0, asked: 1, declined: 0 }] };
     case "/api/field-trips/t1/permissions": return { data: [{ id: "tp1", student_id: "c1", display_name: "Alice A", status: "asked" }] };
+    case "/api/field-trips/t1/buses": return { data: [{ route_id: "r1", name: "North", bus_label: "Bus 12", direction: "am", linked: true }, { route_id: "r2", name: "South", bus_label: "Bus 14", direction: "pm", linked: false }] };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
     // Student app Phase D: a learner's own loans for the Today card.
     // APP-09 (1.2a, 1.2b): the desk's holds, overdue books and the notices sent.
@@ -1878,6 +1883,18 @@ function startServer() {
           res.writeHead(refused ? 409 : req.method === "POST" ? 201 : 200, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "eligibility_required" } : { data: rider ? { id: "ra1", warning: "no_current_eligibility" } : { id: "x16" } })); });
       }
+      if (app15 && pathname.startsWith("/api/substitute-coverage/shifts")) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (req.method === "POST") {
+          app15.sent.push(`${state.role} ${pathname}`);
+          const to = app15.refuse ? null : { submit: "submitted", complete: "completed" }[pathname.split("/").pop()];
+          if (!to) return reply(409, { error: "shift_not_submittable" });
+          app15.status = to; return reply(200, { data: { id: "cs1", status: to } });
+        }
+        const mode = new URL(req.url, "http://x").searchParams.get("mode"), at = h => new Date(Date.now() - h * 3600000).toISOString();
+        return reply(200, { data: mode === (state.role === "principal" ? "all" : "mine") ? [{ id: "cs1", schoolId: "s1", absentUserId: "u-abs", requestedBy: "u-lead",
+          substituteUserId: "u1", shiftDate: at(8).slice(0, 10), shiftWindow: "full_day", startsAt: at(8), endsAt: at(1), roleNeeded: "teacher", status: app15.status }] : [] });
+      }
       if (trneta && pathname === "/api/transport/runs/run-eta/arrival-alerts" && req.method === "PUT") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { const body = JSON.parse(raw || "{}"); trnetaSent.push({ role: state.role, ...body });
@@ -2032,7 +2049,16 @@ function startServer() {
       // Student app Phase E: saving display settings answers with what was saved.
       if (pathname === "/api/me/preferences" && req.method === "PUT") {
         let raw = ""; req.on("data", c => { raw += c; });
-        return req.on("end", () => { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: JSON.parse(raw || "{}") })); });
+        return req.on("end", () => {
+          const data = JSON.parse(raw || "{}");
+          if (themeFixture && data.selectedTheme) {
+            if (themeFixture.forced || !themeFixture.allowed.includes(data.selectedTheme)) {
+              res.writeHead(403, { "content-type": "application/json" }); res.end(JSON.stringify({ error: "theme_forced" })); return;
+            }
+            themeFixture.selected = data.selectedTheme;
+          }
+          res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data }));
+        });
       }
       if (pathname === "/api/session/membership" && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2480,6 +2506,15 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push("principal #/activities: athletic director picker is missing");
         if (!problem && tab === "activities" && ["parent", "principal"].includes(role) && !(text.includes("City Museum") && text.includes("09:00 to 14:00") && (role !== "parent" || text.includes("Museum day · Alice A"))))
           failures.push(`${role} #/activities: the field trip is missing or misread`);
+        if (!problem && role === "principal" && tab === "activities") {
+          // TRN-GPS (db/405): the trip's Buses panel lists the school's routes with Add or Take off.
+          await page.eval(`document.querySelector('button[aria-label="Buses: Museum day"]').click()`);
+          let busText = "";
+          for (let i = 0; i < 50 && !busText.includes("Bus 14"); i++) { await new Promise(r => setTimeout(r, 100)); busText = await page.eval(`document.getElementById("main")?.innerText || ""`); }
+          const labels = await page.eval(`[...document.querySelectorAll('[aria-label="Buses for Museum day"] button')].map(b => b.getAttribute("aria-label"))`);
+          if (!busText.includes("On this trip") || labels.join("|") !== "Take off Bus 12 from Museum day|Add Bus 14 to Museum day")
+            failures.push("principal #/activities: the trip's Buses panel is missing or misread");
+        }
         if (!problem && tab === "activities" && ["parent", "principal"].includes(role) && !(text.includes("Homework club") && text.includes("Mon, Wed · 15:00 to 16:30") && (role !== "parent" || text.includes("Waiting for the school"))))
           failures.push(`${role} #/activities: the program is missing or misread`);
         if (!problem && role === "parent" && ["activities", "children"].includes(tab) && !text.includes("Alice A hasn't checked in at Homework club."))
@@ -5609,7 +5644,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // Student app Phase E: the pupil's Help page, and display settings applied once saved. Passes axe.
   {
     state.role = "pupil";
+    themeFixture = { allowed: ["gold", "midnight"], forced: null, selected: "gold" };
     const page = await Page.open(chrome.port);
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const wants = ["If you need help right now", "call or text 988", "Talk to an adult at school", "ask any of your teachers", "Check in with a counselor", "Help with your work",
       "hints, not answers", "School resources", "Make EduOS easier to read", "There's no student-to-student messaging"];
     try {
@@ -5618,14 +5655,37 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const end = Date.now() + 5000; Date.now() < end && !wants.every(w => text.includes(w)); await new Promise(r => setTimeout(r, 50))) text = await page.mainText();
       for (const w of wants) if (!text.includes(w)) failures.push(`pupil help: "${w}" is missing`);
       await axeScan(page, "pupil: help", a11y);
+      const palette = await page.eval(`(() => { const s = document.querySelector("#pref-palette"); return s ? { value: s.value, options: Array.from(s.options, o => o.value) } : null; })()`);
+      if (JSON.stringify(palette) !== JSON.stringify({ value: "gold", options: ["gold", "midnight"] })) failures.push(`pupil theme: unexpected picker ${JSON.stringify(palette)}`);
+      if (palette) {
+        await page.eval(`(() => { const s = document.querySelector("#pref-palette"); s.value = "midnight"; s.form.requestSubmit(); })()`);
+        if (!(await waitFor(`document.documentElement.dataset.theme === "midnight"`))) failures.push("pupil theme: did not render confirmed Midnight");
+        const colours = await page.eval(`(() => { const s = getComputedStyle(document.documentElement); return [s.getPropertyValue("--bg").trim(), s.getPropertyValue("--school").trim()]; })()`);
+        if (JSON.stringify(colours) !== JSON.stringify(["#0b1020", "#1f4e79"])) failures.push(`pupil theme: palette or school colours wrong ${JSON.stringify(colours)}`);
+        if (themeFixture.selected !== "midnight") failures.push("pupil theme: preference was not saved");
+        await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+        await axeScan(page, "pupil: Midnight theme (390px)", a11y);
+        await focusScan(page, "pupil: Midnight theme (390px)", a11y);
+      }
       await page.eval(`(() => { document.querySelector("#pref-size-larger").click(); document.querySelector("#pref-contrast").click(); document.querySelector("#pref-motion").click();
         document.querySelector("#pref-motion").form.requestSubmit(); })()`);
       let d = {};
       for (let i = 0; i < 50 && d.text !== "larger"; i++) { await new Promise(r => setTimeout(r, 100)); d = await page.eval(`({ ...document.documentElement.dataset })`); }
       if (d.text !== "larger" || d.contrast !== "more" || d.motion !== "reduce") failures.push(`pupil help: display settings not applied: ${JSON.stringify(d)}`);
       await axeScan(page, "pupil: help (larger text, high contrast)", a11y);
+      if (d.theme !== "midnight") failures.push("pupil theme: accessibility setting replaced the palette");
+      appearance = "light";
+      themeFixture.forced = "gold";
+      await page.send("Page.reload", {});
+      if (!(await waitFor(`document.documentElement.dataset.theme === "gold" && document.documentElement.dataset.appearance === "light" && document.querySelector("#pref-palette")?.disabled === true`)))
+        failures.push("pupil theme: forced Gold/light did not lock the picker");
+      await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "more" }] });
+      const hc = await page.eval(`getComputedStyle(document.documentElement).getPropertyValue("--muted").trim()`);
+      if (hc !== "#1f2b3d") failures.push(`pupil theme: device high contrast not applied in light palette: ${hc}`);
+      await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+      await axeScan(page, "pupil: forced Gold light theme", a11y);
       if (page.errors.length) failures.push(`pupil help: ${page.errors[0].split("\n")[0]}`);
-    } finally { page.close(); }
+    } finally { themeFixture = null; appearance = "dark"; page.close(); }
   }
   // Student app Phase D: a pupil's Home leads with Today at school. Passes axe.
   {
@@ -7014,6 +7074,50 @@ test("OPS-16: operations counts open for school and district leaders only, as th
     assert.equal(await page.eval(`!!document.querySelector('[aria-label="Operations counts"]')`), false, role);
     assert.equal(await asked(page), false, role);
   }
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// APP-15: after a shift ends the substitute marks it as done, and a leader then confirms it. Once sent it offers neither
+// person a button the server refuses. Passes axe.
+test("APP-15: a substitute marks a finished shift as done and a leader confirms it", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); app15 = null; });
+  const chrome = await startChrome(t), a11y = [];
+  app15 = { status: "assigned", sent: [], refuse: true };
+  let page;
+  const open = async role => {
+    state.role = role;
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/staffing` });
+    await page.mainText();
+  };
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  // Staffing has two cards titled "Substitute coverage"; the shifts are in the one with these headings.
+  const card = `[...document.querySelectorAll("main section.card")].find(s => [...s.querySelectorAll("h3")].some(x => ["My assigned shifts", "All shifts"].includes(x.textContent)))`;
+  const shift = `${card}?.querySelector("ul.list li.item")`;
+  const button = label => `[...(${shift}?.querySelectorAll("button") || [])].find(b => b.textContent === ${jsLiteral(label)})`;
+
+  await open("teacher");
+  assert.ok(await waitFor(`!!${button("Mark as done")}`), "teacher: a finished shift can't be marked as done");
+  await axeScan(page, "teacher: finished shift", a11y);
+  await page.eval(`${card}.dataset.stale = "1"; ${button("Mark as done")}.click()`);
+  assert.ok(await waitFor(`document.body.innerText.includes("This shift was already sent or closed.")`), "teacher: a refusal isn't said in words");
+  app15.refuse = false;
+  assert.ok(await waitFor(`!!${button("Mark as done")} && !${card}.dataset.stale`), "teacher: the card didn't redraw after the refusal");
+  await page.eval(`${button("Mark as done")}.click()`);
+  assert.ok(await waitFor(`${shift}?.innerText.includes("Awaiting completion by the school office")`), "teacher: the sent shift doesn't say who it waits for");
+  assert.equal(await page.eval(`!!${button("Mark as done")}`), false, "teacher: a sent shift can be sent again");
+  assert.deepEqual(page.errors, [], "teacher");
+
+  await open("principal");
+  assert.ok(await waitFor(`!!${button("Complete")} && !${button("Complete")}.disabled`), "principal: a sent shift can't be confirmed");
+  assert.equal(await page.eval(`!!${button("Cancel")}`), false, "principal: offered a cancel the server refuses");
+  await axeScan(page, "principal: sent shift", a11y);
+  await page.eval(`${button("Complete")}.click()`);
+  assert.ok(await waitFor(`${shift} && !${button("Complete")}`), "principal: a completed shift still asks");
+  assert.deepEqual(app15.sent, ["teacher /api/substitute-coverage/shifts/cs1/submit", "teacher /api/substitute-coverage/shifts/cs1/submit",
+    "principal /api/substitute-coverage/shifts/cs1/complete"]);
+  assert.deepEqual(page.errors, [], "principal");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 

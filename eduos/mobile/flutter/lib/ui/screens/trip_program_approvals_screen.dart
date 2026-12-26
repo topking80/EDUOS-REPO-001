@@ -1,6 +1,7 @@
 // OPS-10/OPS-11: the principal's (or superintendent's) answers on the phone:
-// approve or cancel a planned field trip, answer a request for a program place.
-// Planning trips and programs and asking parents stay on the web.
+// approve or cancel a planned field trip, put buses on it (TRN-GPS, db/405),
+// answer a request for a program place. Planning trips and programs and asking
+// parents stay on the web.
 
 import 'package:flutter/material.dart';
 
@@ -103,6 +104,10 @@ class _TripProgramApprovalsScreenState extends State<TripProgramApprovalsScreen>
                             },
                       child: const Text('Cancel trip'),
                     ),
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TripBusesScreen(trip: t))),
+                      child: Text('Buses', semanticsLabel: 'Buses: ${str(t['title'])}'),
+                    ),
                   ]),
                 ],
               ]),
@@ -119,6 +124,77 @@ class _TripProgramApprovalsScreenState extends State<TripProgramApprovalsScreen>
               ]),
             ]);
           },
+        ),
+      );
+}
+
+/// TRN-GPS (owner, 26 December 2026, db/405): the school's bus routes for one trip, each on or off it. On the trip's
+/// date, once it is approved, a bus on the trip shares its position until 1 hour after the trip is back.
+class TripBusesScreen extends StatefulWidget {
+  const TripBusesScreen({super.key, required this.trip});
+  final Json trip;
+
+  @override
+  State<TripBusesScreen> createState() => _TripBusesScreenState();
+}
+
+class _TripBusesScreenState extends State<TripBusesScreen> {
+  Key _key = UniqueKey();
+  bool _busy = false;
+
+  String get _tripId => Uri.encodeComponent(str(widget.trip['id']));
+  String get _path => '/api/field-trips/$_tripId/buses';
+
+  Future<void> _set(Json bus, bool on) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final api = AppScope.read(context).api;
+    try {
+      if (on) {
+        await api.post(_path, {'routeId': str(bus['route_id'])});
+      } else {
+        await api.delete('$_path/${Uri.encodeComponent(str(bus['route_id']))}');
+      }
+      if (mounted) toast(context, on ? 'Bus added to the trip.' : 'Bus taken off the trip.');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      toast(context, switch (e.error) {
+        'trip_not_open' => 'This trip is no longer open.',
+        'bus_already_linked' => 'That bus is already on this trip.',
+        'bus_not_linked' => 'That bus isn\'t on this trip.',
+        'route_not_found' => 'That bus route isn\'t active at this school.',
+        _ => e.isOffline ? 'You\'re offline. Nothing was saved.' : 'Couldn\'t save that.',
+      });
+    }
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _key = UniqueKey();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('Buses: ${str(widget.trip['title'])}')),
+        body: Loader<List<Json>>(
+          key: _key,
+          load: () async => objs((await AppScope.read(context).api.get(_path))['data']),
+          builder: (context, buses, reload) => ListView(padding: const EdgeInsets.all(16), children: [
+            SectionCard(title: 'Buses on this trip', children: [
+              const Text('On the trip\'s day, once it\'s approved, a bus on this trip shares its location until 1 hour after you\'re back. '
+                  'Other runs stop after 3 hours.'),
+              if (buses.isEmpty) const EmptyState('This school has no active bus routes. Add one on the web in Transport first.'),
+              for (final b in buses)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(str(b['bus_label'])),
+                  subtitle: Text('${str(b['name'])} · ${b['direction'] == 'am' ? 'Morning' : 'Afternoon'}'),
+                  value: b['linked'] == true,
+                  onChanged: _busy ? null : (on) => _set(b, on),
+                ),
+            ]),
+          ]),
         ),
       );
 }
