@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
+import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'activity_rolls_screen.dart';
@@ -334,7 +335,7 @@ class TeacherDashboardScreen extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.cloud_outlined),
                       title: Text(str(w['event'])),
-                      subtitle: Text([str(w['headline']), str(w['instruction']), w['expires'] != null ? 'Until ${str(w['expires'])}' : ''].where((x) => x.isNotEmpty).join(' · ')),
+                      subtitle: Text([str(w['headline']), str(w['instruction']), w['expires'] != null ? 'Until ${fmtDay(date(w['expires']))}, ${fmtTime(date(w['expires']))}' : ''].where((x) => x.isNotEmpty).join(' · ')),
                       trailing: StatusChip(str(w['level']) == 'warning' ? 'absent' : 'expected', text: str(w['level'], 'advisory')),
                     ),
                   if (data.waitingArrivals > 0 && data.pendingArrivals.isEmpty)
@@ -614,11 +615,14 @@ class TeacherDashboardScreen extends StatelessWidget {
                     leading: const Icon(Icons.assignment_ind_outlined),
                     title: Text(str(row['summary'])),
                     subtitle: Text([str(row['domain']).replaceAll('_', ' '), str(row['next_action'])].where((x) => x.isNotEmpty).join(' · ')),
+                    // The server refuses an acknowledgement from the person who left the handoff.
                     trailing: row['acknowledged_at'] == null
-                        ? TextButton(
-                            onPressed: () => _act(context, reload, '/api/staff-workspace/handoffs/${str(row['id'])}/acknowledge', ok: 'Handoff acknowledged.', fail: 'Could not acknowledge the handoff.'),
-                            child: const Text('Acknowledge'),
-                          )
+                        ? row['from_user_id'] == AppScope.read(context).me?.userId
+                            ? const StatusChip('expected', text: 'Left by you')
+                            : TextButton(
+                                onPressed: () => _act(context, reload, '/api/staff-workspace/handoffs/${str(row['id'])}/acknowledge', ok: 'Handoff acknowledged.', fail: 'Could not acknowledge the handoff.'),
+                                child: const Text('Acknowledge'),
+                              )
                         : const StatusChip('present', text: 'Acknowledged'),
                   ),
                 for (final ann in data.staffAnnouncements.take(2))

@@ -5,6 +5,7 @@ import 'package:eduos_mobile_branding/app/app_scope.dart';
 import 'package:eduos_mobile_branding/ui/screens/shared_materials_screen.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/format.dart';
+import 'package:eduos_mobile_branding/core/models.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/main.dart';
 import 'package:eduos_mobile_branding/app/role_tabs.dart';
@@ -250,6 +251,8 @@ void main() {
     expect(find.text('Alerts and safety'), findsOneWidget);
     expect(find.text('Weather advisories'), findsOneWidget);
     expect(find.text('Winter Weather Advisory'), findsOneWidget);
+    final until = date('2026-11-25T22:00:00-05:00');
+    expect(find.text('Snow expected this afternoon · Until ${fmtDay(until)}, ${fmtTime(until)}'), findsOneWidget, reason: 'in this phone\'s own time');
     expect(find.text('Bus 12 delayed'), findsOneWidget);
     expect(find.text('Attendance marked today: 20/24'), findsOneWidget);
     expect(find.text("Today's schedule"), findsOneWidget);
@@ -282,7 +285,8 @@ void main() {
           {'itemId': 'cli1', 'title': 'Morning Library Check', 'label': 'Unlock media cart', 'domain': 'library'},
         ]},
         'connections': {'unreadMessages': 0, 'pendingHandoffsCount': 1, 'recentHandoffs': [
-          {'id': 'h1', 'domain': 'library', 'summary': 'Cart ready', 'next_action': 'Shelve returns', 'acknowledged_at': null},
+          {'id': 'h1', 'from_user_id': 'u9', 'domain': 'library', 'summary': 'Cart ready', 'next_action': 'Shelve returns', 'acknowledged_at': null},
+          {'id': 'h2', 'from_user_id': 'u-t', 'domain': 'general', 'summary': 'Room 12 projector out', 'next_action': null, 'acknowledged_at': null},
         ], 'staffAnnouncements': []},
         'alerts': {'unreadNotifications': 1, 'notifications': [
           {'id': 'n1', 'kind': 'safety', 'title': 'Bus 12 delayed', 'body': 'Arriving at 8:10', 'read_at': null},
@@ -312,6 +316,7 @@ void main() {
     expect(fake.sent('POST', '/api/staff-workspace/checklists/cli1/complete'), hasLength(1));
     expect(find.text('Checklist item completed.'), findsOneWidget);
 
+    expect(find.text('Left by you'), findsOneWidget, reason: 'no Acknowledge on the teacher\'s own handoff');
     await tester.tap(find.text('Acknowledge'));
     await tester.pump();
     expect(fake.sent('POST', '/api/staff-workspace/handoffs/h1/acknowledge'), hasLength(1));

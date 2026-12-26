@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- Phone app, 4 small faults from the December audit: tapping the chosen answer again in the bus inspection no longer throws; a work order that closed after it was picked is no longer charged a part; a weather advisory's end shows in the phone's own time; and a teacher no longer gets an Acknowledge button on their own handoff, which the server always refused. On the phone and web, a principal's announcement now says exactly who gets it.
 - A family could read a bus's live position during a run. Families now get only the preset arrival notices; the driver, the school's leaders and the superintendent keep the position (TRN-GPS, migration 398).
 - Saving notification preferences and confirming a phone number failed on every request, and text messages could not be turned on. All three work.
 - Due-work notices for school operations could not be sent to anyone but the person sending them.
