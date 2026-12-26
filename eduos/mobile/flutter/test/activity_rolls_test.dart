@@ -45,7 +45,7 @@ void main() {
     });
     await tester.tap(find.text('Dropped off'));
     await tester.pumpAndSettle();
-    expect(find.text('That drop-off is already recorded.'), findsOneWidget);
+    expect(find.text('That is already recorded.'), findsOneWidget);
   });
 
   testWidgets("a teacher sees who is missing and saves today's roll", (tester) async {

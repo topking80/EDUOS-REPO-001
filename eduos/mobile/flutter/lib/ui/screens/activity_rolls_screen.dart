@@ -17,7 +17,13 @@ String _why(ApiException e) => e.isOffline
     : switch (e.error) {
         'roll_forbidden' => 'You\'re not assigned to this one.',
         'child_not_on_activity_today' => 'Someone isn\'t on today\'s list. Open it again.',
-        'already_recorded' => 'That drop-off is already recorded.',
+        'already_recorded' => 'That is already recorded.',
+        'child_not_present_at_activity' => 'Mark the child present on the roll first.',
+        'adult_not_authorized_for_student' => 'This adult isn\'t approved for that child.',
+        'custody_order_acknowledgement_required' => 'Confirm the custody order first.',
+        'release_blocked' => 'Blocked. Do not release.',
+        'safety_incident_live' => 'An alert is in effect. Releases are paused.',
+        'unknown_pass' => 'Pass not recognised. Do not release.',
         _ => 'That didn\'t work. Please try again.',
       };
 
@@ -246,7 +252,227 @@ class _RollScreenState extends State<RollScreen> {
                         ]),
                     ]),
                   if (canMark && learners.isNotEmpty) FilledButton(onPressed: _saving ? null : _save, child: const Text('Save roll')),
+                  if (!widget.volunteer && learners.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: OutlinedButton(
+                        // The list uses the saved marks, so only children the server has as present can be released.
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => MovementsScreen(path: _path, title: widget.title, learners: learners))),
+                        child: const Text('Drop-off and pick-up'),
+                      ),
+                    ),
                 ]),
+    );
+  }
+}
+
+/// Staff drop-off and pick-up at a program or trip (OPS-11). The pass is checked
+/// with the pick-up desk's own route, so the adult is named and a do-not-release
+/// flag shows before anyone is released; the server repeats every check.
+class MovementsScreen extends StatefulWidget {
+  const MovementsScreen({super.key, required this.path, required this.title, required this.learners});
+  final String path;
+  final String title;
+  final List<Json> learners;
+
+  @override
+  State<MovementsScreen> createState() => _MovementsScreenState();
+}
+
+class _MovementsScreenState extends State<MovementsScreen> {
+  final _code = TextEditingController();
+  List<Json>? _moves;
+  Json? _pass;
+  String _checked = '';
+  String? _problem;
+  final Set<String> _going = {};
+  bool _idOk = false, _custodyOk = false, _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = obj((await AppScope.read(context).api.get('${widget.path}/movements'))['data']);
+      if (mounted) setState(() => _moves = objs(res['movements']));
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _problem = _why(e));
+    }
+  }
+
+  Future<void> _run(Future<void> Function() send) async {
+    setState(() => _busy = true);
+    try {
+      await send();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, _why(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _clearPass() => setState(() {
+        _pass = null;
+        _problem = null;
+        _going.clear();
+        _idOk = _custodyOk = false;
+      });
+
+  Set<String> _done(String kind) => {
+        for (final m in _moves ?? const <Json>[])
+          if (m['kind'] == kind) str(m['studentId'])
+      };
+
+  Set<String> get _here {
+    final picked = _done('pick_up');
+    return {
+      for (final k in widget.learners)
+        if ((k['status'] == 'present' || k['status'] == 'late') && !picked.contains(str(k['studentId']))) str(k['studentId'])
+    };
+  }
+
+  Future<void> _check() async {
+    final code = _code.text.trim();
+    if (code.isEmpty) return;
+    _clearPass();
+    setState(() => _busy = true);
+    try {
+      final v = obj((await AppScope.read(context).api.post('/api/pickup/verify', {'code': code})).data);
+      if (!mounted) return;
+      setState(() {
+        _pass = v;
+        _checked = code;
+        _going.addAll([
+          for (final s in objs(v['students']))
+            if (s['eligible'] == true && _here.contains(str(s['studentId']))) str(s['studentId'])
+        ]);
+      });
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _problem = e.isOffline
+            ? _why(e)
+            : switch (e.status) {
+                404 => 'Pass not recognised. Do not release.',
+                403 => 'Your role can\'t check passes. Ask the office to release.',
+                _ => 'Couldn\'t check the pass. Do not release.',
+              });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _release(bool custody) {
+    if (_going.isEmpty) return Future.sync(() => toast(context, 'Choose who is going home.'));
+    if (custody && !_custodyOk) return Future.sync(() => toast(context, 'Confirm the custody order first.'));
+    if (!_idOk) return Future.sync(() => toast(context, 'Check the photo ID first.'));
+    return _run(() async {
+      await AppScope.read(context).api.post('${widget.path}/pickups',
+          {'code': _checked, 'studentIds': _going.toList(), 'idChecked': true, if (custody) 'custodyAcknowledged': true});
+      if (!mounted) return;
+      toast(context, 'Pick-up recorded.');
+      _code.clear();
+      _clearPass();
+      await _load();
+    });
+  }
+
+  List<Widget> _result() {
+    final v = _pass;
+    if (v == null) return const [];
+    if (v['blocked'] == true) {
+      return [SectionCard(title: 'DO NOT RELEASE', children: [Text(str(v['instructions']))])];
+    }
+    final adult = obj(v['adult']), here = _here;
+    final theirs = [
+      for (final s in objs(v['students']))
+        if (s['eligible'] == true && here.contains(str(s['studentId']))) s
+    ];
+    if (theirs.isEmpty) return [Text('${str(adult['name'])}: nobody here can be released on this pass.')];
+    final orders = theirs.where((s) => s['custodyOrder'] == true).toList();
+    return [
+      SectionCard(title: str(adult['name']), children: [
+        Text(str(adult['relationship'])),
+        for (final s in theirs)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(str(s['name'])),
+            value: _going.contains(str(s['studentId'])),
+            onChanged: (on) => setState(() => on! ? _going.add(str(s['studentId'])) : _going.remove(str(s['studentId']))),
+          ),
+        for (final s in orders)
+          Text('Custody order for ${str(s['name'])}: ${s['flagDetail'] ?? 'check the documents on file'}'),
+        if (orders.isNotEmpty)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('I checked the custody order allows this release'),
+            value: _custodyOk,
+            onChanged: (on) => setState(() => _custodyOk = on!),
+          ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('I checked a photo ID and it matches ${str(adult['name'])}'),
+          value: _idOk,
+          onChanged: (on) => setState(() => _idOk = on!),
+        ),
+        FilledButton(onPressed: _busy ? null : () => _release(orders.isNotEmpty), child: const Text('Release')),
+      ]),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final moves = _moves;
+    final dropped = _done('drop_off'), picked = _done('pick_up');
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: moves == null
+          ? Center(child: _problem != null ? Text(_problem!) : const CircularProgressIndicator())
+          : ListView(padding: const EdgeInsets.all(16), children: [
+              if (moves.isNotEmpty)
+                SectionCard(title: 'Recorded today', children: [
+                  for (final m in moves) Text('${str(m['name'])}: ${m['kind'] == 'drop_off' ? 'dropped off' : 'picked up'}'),
+                ]),
+              for (final k in widget.learners)
+                if (!dropped.contains(str(k['studentId'])) && !picked.contains(str(k['studentId'])))
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(str(k['name'])),
+                    trailing: OutlinedButton(
+                      onPressed: _busy
+                          ? null
+                          : () => _run(() async {
+                                await AppScope.read(context).api.post('${widget.path}/drop-offs', {'studentIds': [str(k['studentId'])]});
+                                if (context.mounted) toast(context, 'Drop-off recorded.');
+                                await _load();
+                              }),
+                      child: const Text('Dropped off'),
+                    ),
+                  ),
+              if (_here.isNotEmpty) ...[
+                TextField(
+                  controller: _code,
+                  autocorrect: false,
+                  decoration: const InputDecoration(labelText: 'Pick-up pass code'),
+                  onChanged: (_) => _clearPass(),
+                  onSubmitted: (_) => _check(),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(onPressed: _busy ? null : _check, child: const Text('Check pass')),
+                if (_problem != null) Text(_problem!),
+                ..._result(),
+              ],
+            ]),
     );
   }
 }
