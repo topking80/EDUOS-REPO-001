@@ -4186,8 +4186,8 @@ const programEnrollments = async p => actList((await safe(api.get(`/api/programs
 // collects no money here. The server decides who may set, waive and see.
 const WAIVER_REASONS = [["financial_need", "Financial need"], ["district_policy", "District policy"], ["other", "Other"]];
 const toCents = text => /^\d{1,4}(\.\d{1,2})?$/.test(text.trim()) ? Math.round(Number(text) * 100) : null;
-// {amountCents} when set, {} when no fee is set, null when it couldn't be read.
-const activityFee = id => api.get(`/api/programs/${id}/fee`).then(r => r.data, e => e?.status === 404 ? {} : null);
+// {amountCents} when set, {} when the server says none is set, null when it couldn't be read.
+const activityFee = id => api.get(`/api/programs/${id}/fee`).then(r => r.data, e => e?.body?.error === "fee_not_set" ? {} : null);
 const activityWaivers = id => safe(api.get(`/api/programs/${id}/waivers`)).then(r => Array.isArray(r?.data) ? r.data : null);
 
 async function feePanel(activity, box, children) {
@@ -4229,8 +4229,10 @@ const feeButton = (activity, box, children) => h("button", { class: "btn small",
 
 // A family sees the fee, and what their own child's waiver leaves to pay.
 function feeLines(fee, waivers, kids) {
-  if (!fee?.amountCents) return null;
+  if (!fee) return h("p", { class: "small", role: "alert" }, "Couldn't check the fee. Try again later.");
+  if (!fee.amountCents) return null;
   return h("div", { class: "small" }, h("p", {}, `Fee: ${money(fee.amountCents)}`),
+    !waivers ? h("p", { role: "alert" }, "Couldn't check for a waiver, so the amount to pay isn't confirmed.") : null,
     (waivers || []).filter(w => kids.some(k => k.id === w.studentId)).map(w => h("p", {}, `${w.name}: ${money(w.waivedCents)} waived, ${money(w.owedCents)} to pay`)));
 }
 
