@@ -39,20 +39,33 @@ END {for(k in s){t+=s[k]; print s[k] "\t" k}; print t "\tTotal"}
 ' MASTER-ROADMAP-PR-BACKLOG.md COX-DIR-ROADMAP.md | sort -k2
 ```
 
-On 25 December 2026, at `514cea54`, with #1006 (ATH-07) counted as merged:
+On 26 December 2026, at `194bcf908bda93a74487ad5eebff4542c4730747` (merge #1068), the unchanged command above counted the current two source documents:
 
 | Where it stands | Count |
 |---|---|
-| Ready to build | 41 |
+| Ready to build | 38 |
 | Source audit first | 19 |
-| Owner decision first | 57 |
-| Waiting for another row or a safety gate | 27 |
+| Owner decision first | 62 |
+| Waiting for another row or a safety gate | 40 |
 | Ideas nobody has agreed to | 10 |
-| **This file** | **154** |
+| Marked open in this file (stale; see below) | 1 |
+| **This file** | **170** |
 | COX and DIR, planned ([their roadmap](COX-DIR-ROADMAP.md)) | 12 |
 | COX and DIR, needing the owner's approval | 22 |
-| Mascot Wars, one PR per planned row below | 70 |
-| **All** | **258** |
+| Mascot Wars, one PR per planned row below | 69 |
+| **All** | **273** |
+
+The previous dated snapshot was 258 on 25 December at `514cea54` with #1006 counted as merged (154 in this file, 12 COX/DIR planned, 22 COX/DIR needing approval, 70 Mascot Wars). The increase of 15 is a change in the recorded planning floor, not a regression or a measure of verified functionality: Batch I adds 17 remaining slices, and other backlog edits change the earlier counts.
+
+**AUD-02 / J42 reconciliation:** GitHub showed no open PRs at the new baseline; all PRs #1007–#1068 in the closed-PR inventory were merged. The count of one `open` is a stale label in row 0.8 TRN-ETA: [#1016](https://github.com/topking80/EDUOS-REPO-001/pull/1016) was merged (commit `dc290fce`). Leave that substantive transport acceptance reconciliation to J44, which must also account for #1015 and #1043; do not treat the counted marker as a live PR or prematurely mark TRN-ETA Verified. The #1061–1067 merge baseline [main CI](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51948159640) passed 1,935 unit, 1,955 PostgreSQL integration and 740 Flutter tests, with zero failures, 26 unit and two Flutter skips and the conditional iOS job skipped. #1068 main [CI](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51953468595) was still running when counted.
+
+These three audit rows also have new merged reports; leave the conservative count intact until independent review and the scope of each corrective slice are settled:
+
+- J46 / APP-13: [project-tracking audit #1063](APP-13-FACILITIES-PROJECT-TRACKING-AUDIT.md) proposes a school-scoped grouping of existing work orders, subject to ENG-04. The work-order lifecycle already passes; do not rebuild it.
+- J47 / OPS-06: [inventory audit #1064](OPS-06-EQUIPMENT-INVENTORY-GAP-AUDIT.md) identifies capped listing and missing school identity; separate service-history authority remains undecided.
+- J48 / OPS-01: [command-center audit #1067](OPS-01-COMMAND-CENTER-GAP-AUDIT.md) identifies bounded-list defects and a separate owner decision on master scope.
+
+This is a count of the documented rows, including previously identified overlapping and still-gated rows, not the number of unmerged GitHub PRs or an exhaustive new source audit. No capability status or approval changes. Release HOLD.
 
 ## Rows that may be the same work
 
@@ -528,7 +541,7 @@ Numbered assignments from the owner's 26 December 2026 queue, reconciled against
 | I40 | SRV-09 | Offline ISO assembly | I24–31, I34–36 | Separate signed/pinned manifest artifact; no WAN fetch, credentials or disk erasure without owner interaction | Agent / owner (artifact) | Existing SRV-01 online ISO unchanged; no Offline Edition artifact | 1 gated |
 | I41 | SRV-09 | Disconnected virtual-machine installation | I40 | Fresh BIOS/UEFI VM offline install and first boot; actual offline coding/test/restart journey; owner Dell acceptance separate | Agent / owner (hardware) | No target VM or Dell evidence | 1 gated |
 
-The counts above are a planning floor, not a claim of implementation. I32 names the merged local selection slice only. I25 and I39 keep remaining work distinct from the merged local helpers. The dated total above is the historical 25 December total, not a recalculated current total; use the existing count command for Batch J42. The physical Dell, credentialed sync, deployment and release remain owner-controlled. No paid service or real school data.
+The counts above are a planning floor, not a claim of implementation. I32 names the merged local selection slice only. I25 and I39 keep remaining work distinct from the merged local helpers. The count above includes this Batch I table; use the existing count command for subsequent AUD-02 refreshes. The physical Dell, credentialed sync, deployment and release remain owner-controlled. No paid service or real school data.
 
 ## Wave 3: homeschool and private schools
 
