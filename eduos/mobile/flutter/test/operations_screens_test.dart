@@ -6,6 +6,10 @@ import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/main.dart';
 import 'package:eduos_mobile_branding/ui/screens/co_teachers_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/driver_assignments_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/employee_checklists_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/school_assets_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/transport_work_orders_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -17,6 +21,11 @@ final now = DateTime.now().toIso8601String();
 String today() => DateTime.now().toIso8601String().substring(0, 10);
 
 typedef Handler = Object? Function(http.Request r);
+
+/// The role fields of /api/me as the server sends them: a vice principal's
+/// session acts as 'principal' and keeps the membership in membershipRole
+/// (src/auth.js authorityRole).
+Map<String, Object?> meRole(String role) => {'role': role == 'vice_principal' ? 'principal' : role, 'membershipRole': role};
 
 class FakeServer {
   FakeServer(this.routes, {required this.role, this.incidents = const [], this.canLead = false});
@@ -32,15 +41,19 @@ class FakeServer {
         requests.add(r);
         final key = '${r.method} ${r.url.path}';
         final common = <String, Handler>{
-          'GET /api/me': (_) => {'userId': 'u1', 'displayName': 'Staff Member', 'role': role, 'districtId': 'd1', 'schoolId': 's1'},
+          'GET /api/me': (_) => {'userId': 'u1', 'displayName': 'Staff Member', ...meRole(role), 'districtId': 'd1', 'schoolId': 's1'},
           'GET /api/branding/current': (_) => {'data': {'school': {'name': 'Maple Elementary'}, 'branding': {}}},
           'GET /api/safety/status': (_) => {'data': {'incidents': incidents, 'canInitiate': false, 'canLead': canLead}},
+          'GET /api/district-calendar-notices': (_) => {'data': {'notices': []}},
           'GET /api/notifications': (_) => {'data': {'unread': 0, 'items': []}},
+          'GET /api/staff-management': (_) => {'data': {'absences': [], 'shifts': [], 'coverage': [], 'staffing': []}},
+          'GET /api/access-reviews': (_) => {'data': {'staff': [], 'windows': []}},
+          'GET /api/employee-checklists': (_) => {'data': []},
           'GET /api/school-operations/command-center': (_) => {'data': {
             'summary': [{'domain': 'health_office', 'status': 'open', 'priority': 'urgent', 'count': 2, 'urgent': 2, 'overdue': 1},
                         {'domain': 'facilities', 'status': 'open', 'priority': 'normal', 'count': 3, 'urgent': 0, 'overdue': 0}],
             'work': [{'id': 'w9', 'domain': 'facilities', 'kind': 'repair', 'status': 'open', 'priority': 'high', 'summary': 'Gym door sticks', 'escalation_level': 1, 'created_at': now}]}},
-          'GET /api/health/settings': (_) => {'data': {'retentionSet': true, 'visitRetentionDays': 3650, 'reasonCategories': ['illness', 'injury', 'other']}},
+          'GET /api/health/settings': (_) => {'data': {'retentionSet': true, 'visitRetentionDays': 3650, 'physicalFormRetentionDays': 365, 'reasonCategories': ['illness', 'injury', 'other']}},
           'GET /api/health/visits': (_) => {'data': {'day': today(), 'visits': []}},
           'GET /api/school-operations/health_office': (_) => {'data': [{'id': 'w1', 'domain': 'health_office', 'kind': 'supply', 'status': 'open', 'priority': 'urgent', 'summary': 'Restock first-aid kits', 'created_at': now}]},
         };
@@ -71,6 +84,7 @@ Future<AppController> launch(WidgetTester tester, FakeServer fake) async {
 }
 
 Future<void> openTab(WidgetTester tester, String label) async {
+  if (find.byType(NavigationBar).evaluate().isEmpty) return; // one tab: it's already open
   if (find.descendant(of: find.byType(NavigationBar), matching: find.text(label)).evaluate().isEmpty) {
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
@@ -83,6 +97,212 @@ void main() {
   test('every role tab is native now', () {
     final web = [for (final e in roleTabs.entries) for (final t in e.value) if (!t.native) '${e.key}/${t.id}'];
     expect(web, isEmpty);
+  });
+
+  testWidgets('principal opens and completes a staff onboarding checklist', (tester) async {
+    var open = <Map<String, Object?>>[];
+    final fake = FakeServer({
+      'GET /api/staff-management': (_) => {'data': {'absences': [], 'shifts': [], 'coverage': [], 'staffing': []}},
+      'GET /api/access-reviews': (_) => {'data': {'staff': [
+        {'membership_id': 'm1', 'user_id': 'u-teacher', 'display_name': 'Taylor Teacher', 'role': 'teacher', 'school_id': 's1', 'membership_status': 'active'}
+      ], 'windows': []}},
+      'GET /api/employee-checklists': (_) => {'data': open},
+      'POST /api/employee-checklists': (r) {
+        expect(jsonDecode(r.body), {'userId': 'u-teacher', 'kind': 'onboarding'});
+        open = [{
+          'id': 'check-1', 'userId': 'u-teacher', 'kind': 'onboarding', 'openedAt': now,
+          'items': [
+            {'key': 'identity_verified', 'done': false},
+            {'key': 'background_check_on_file', 'done': false},
+          ]
+        }];
+        return {'data': {'id': 'check-1', 'kind': 'onboarding', 'items': open.single['items']}};
+      },
+      'POST /api/employee-checklists/check-1/items/identity_verified/done': (_) {
+        final current = open.single;
+        final items = (current['items'] as List)
+            .map((item) => Map<String, Object?>.from(item as Map))
+            .toList();
+        items[0] = {'key': 'identity_verified', 'done': true};
+        open = [{...current, 'items': items}];
+        return {'data': {'key': 'identity_verified', 'done': true}};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    expect(find.text('Manage staff checklists'), findsOneWidget);
+    await tester.tap(find.text('Manage staff checklists'));
+    await tester.pumpAndSettle();
+    expect(find.byType(EmployeeChecklistsScreen), findsOneWidget);
+    expect(find.text('Taylor Teacher'), findsOneWidget);
+    await tester.tap(find.text('Open checklist'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/employee-checklists').single.body),
+        {'userId': 'u-teacher', 'kind': 'onboarding'});
+    expect(find.text('Identity verified'), findsOneWidget);
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/employee-checklists/check-1/items/identity_verified/done'), hasLength(1));
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
+    expect(find.textContaining('do not grant or remove access'), findsOneWidget);
+  });
+
+  testWidgets('principal manages staff credentials and expiry records', (tester) async {
+    final credentials = <Map<String, Object?>>[];
+    final fake = FakeServer({
+      'GET /api/staff-credentials': (_) => {'data': credentials},
+      'GET /api/access-reviews': (_) => {'data': {'staff': [
+        {'user_id': 'u-teacher', 'display_name': 'Taylor Teacher', 'role': 'teacher', 'school_id': 's1', 'membership_status': 'active'}
+      ]}},
+      'POST /api/staff-credentials': (r) {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        expect(body['userId'], 'u-teacher');
+        expect(body['kind'], 'teaching_license');
+        expect(body['expiresOn'], isA<String>());
+        credentials.add({
+          'id': 'cred-1', 'userId': 'u-teacher', 'name': 'Taylor Teacher',
+          'kind': 'teaching_license', 'expiresOn': today(), 'daysLeft': 0, 'status': 'expiring',
+        });
+        return {'data': {'id': 'cred-1'}};
+      },
+      'POST /api/staff-credentials/cred-1/renew': (_) => {'data': {'id': 'cred-2'}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    await tester.tap(find.text('Open staff credentials'));
+    await tester.pumpAndSettle();
+    expect(find.text('Staff credentials and certifications'), findsOneWidget);
+    await tester.tap(find.text('Staff member'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Taylor Teacher').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Add credential'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/staff-credentials'), hasLength(1));
+    expect(
+      find.descendant(of: find.byType(ListTile).last, matching: find.text('Teaching licence')),
+      findsOneWidget,
+    );
+    expect(find.text('expiring'), findsOneWidget);
+    expect(find.text('Renew'), findsOneWidget);
+  });
+
+  testWidgets('principal registers and updates school equipment assets', (tester) async {
+    final assets = <Map<String, Object?>>[];
+    final fake = FakeServer({
+      'GET /api/facilities/assets': (_) => {'data': assets},
+      'POST /api/facilities/assets': (r) {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        expect(body['tag'], 'AV-001');
+        expect(body['name'], 'Library projector');
+        expect(body['category'], 'audio_visual');
+        expect(body['location'], 'Library');
+        assets.add({
+          'id': 'asset-1', 'tag': body['tag'], 'name': body['name'],
+          'category': body['category'], 'location': 'Library',
+          'condition': 'good', 'status': 'in_service',
+        });
+        return {'data': {'id': 'asset-1'}};
+      },
+      'PATCH /api/facilities/assets/asset-1': (r) {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        assets[0] = {...assets[0], ...body};
+        return {'data': assets[0]};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    await tester.tap(find.text('Open asset register'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SchoolAssetsScreen), findsOneWidget);
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Asset tag'), 'AV-001');
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Asset name'), 'Library projector');
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Location (optional)'), 'Library');
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Audio / visual').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Add asset'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/facilities/assets'), hasLength(1));
+    expect(find.text('Library projector · AV-001'), findsOneWidget);
+    expect(find.text('In service'), findsOneWidget);
+    expect(find.text('Update asset'), findsOneWidget);
+
+    await tester.tap(find.text('Update asset'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retired').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save changes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retire AV-001?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Retire asset'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('PATCH', '/api/facilities/assets/asset-1'), hasLength(1));
+    expect(jsonDecode(fake.sent('PATCH', '/api/facilities/assets/asset-1').single.body), {'status': 'retired'});
+    expect(find.text('Retired'), findsOneWidget);
+    expect(find.text('Update asset'), findsNothing);
+  });
+
+  testWidgets('vice principal can manage school equipment assets', (tester) async {
+    final fake = FakeServer({
+      'GET /api/facilities/assets': (_) => {'data': []},
+    }, role: 'vice_principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    expect(find.text('Open asset register'), findsOneWidget);
+    await tester.tap(find.text('Open asset register'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SchoolAssetsScreen), findsOneWidget);
+    expect(find.text('Add an asset'), findsOneWidget);
+    expect(fake.sent('GET', '/api/facilities/assets'), hasLength(1));
+  });
+
+  testWidgets('vice principal can renew credentials without the principal-only staff list', (tester) async {
+    // Audit 12 December 2026: the screen asked a vice principal's session for the
+    // principal-only access review, got a 403 and showed nothing.
+    final fake = FakeServer({
+      'GET /api/staff-credentials': (_) => {'data': [
+        {'id': 'cred-1', 'userId': 'u-teacher', 'name': 'Taylor Teacher', 'kind': 'first_aid_cpr', 'expiresOn': today(), 'daysLeft': 0, 'status': 'expiring'}
+      ]},
+    }, role: 'vice_principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    final before = fake.sent('GET', '/api/access-reviews').length;
+    await tester.tap(find.text('Open staff credentials'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/access-reviews'), hasLength(before));
+    expect(find.text('First aid / CPR'), findsOneWidget);
+    expect(find.text('Renew'), findsOneWidget);
+    expect(find.text('Add credential'), findsNothing);
+    expect(find.text('Your principal adds new credential records.'), findsOneWidget);
+  });
+
+  testWidgets('teacher can view own credentials but cannot manage them', (tester) async {
+    final fake = FakeServer({
+      'GET /api/staff-credentials': (_) => {'data': [
+        {'id': 'cred-1', 'kind': 'first_aid_cpr', 'expiresOn': today(), 'daysLeft': 0, 'status': 'expiring'}
+      ]},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    await tester.tap(find.text('Open staff credentials'));
+    await tester.pumpAndSettle();
+    expect(find.text('My credentials'), findsOneWidget);
+    expect(find.text('First aid / CPR'), findsOneWidget);
+    expect(find.text('Add credential'), findsNothing);
+    expect(find.text('Renew'), findsNothing);
+  });
+
+  testWidgets('vice principal does not see the employee checklist workspace', (tester) async {
+    final fake = FakeServer({
+      'GET /api/staff-management': (_) => {'data': {'absences': [], 'shifts': [], 'coverage': [], 'staffing': []}},
+    }, role: 'vice_principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Staffing');
+    expect(find.text('Manage staff checklists'), findsNothing);
   });
 
   testWidgets('nurse: health-office queue never sends free-text details; completes a task', (tester) async {
@@ -278,7 +498,7 @@ void main() {
     await tester.tap(find.text('Update SRO status'));
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.sent('POST', '/api/safety/incidents/$incident/sro-status').single.body),
-        {'status': 'responding', 'officerName': 'Ofc. Diaz', 'unit': null, 'note': null});
+        {'status': 'responding', 'officerName': 'Ofc. Diaz'});
   });
 
   testWidgets('superintendent: nodes overview and ending a failover', (tester) async {
@@ -355,7 +575,7 @@ void main() {
   });
 
   testWidgets('nurse: until the district sets retention, no visits can be recorded', (tester) async {
-    final fake = FakeServer({'GET /api/health/settings': (_) => {'data': {'retentionSet': false, 'reasonCategories': ['illness']}}}, role: 'nurse');
+    final fake = FakeServer({'GET /api/health/settings': (_) => {'data': {'retentionSet': false, 'physicalFormRetentionDays': null, 'reasonCategories': ['illness']}}}, role: 'nurse');
     await launch(tester, fake);
     expect(find.textContaining('hasn\'t set how long health records are kept'), findsOneWidget);
     expect(find.text('Check a learner in'), findsNothing);
@@ -395,5 +615,271 @@ void main() {
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.sent('POST', '/api/health/care-plans/cp1/status').single.body), {'status': 'active'});
     expect(find.text('Waiting for the family'), findsOneWidget);
+  });
+
+  // TRN-02 (0.6): driver assignment and weekly plans. The API's own tests
+  // (transport-driver-assignment, transport-driver-schedules) prove who may write.
+  Map<String, Handler> transportRoutes(List<Map<String, Object?>> routes, List<Map<String, Object?>> plans) => {
+        'GET /api/transport/today': (_) => {'data': {'routes': [
+          {'id': 'rt1', 'name': 'North', 'bus_label': 'Bus 12', 'direction': 'am', 'school_id': 's1', 'school_name': 'Maple Elementary',
+           'driver_name': 'Dana Driver', 'run': null, 'stops': [], 'counts': {'onBoard': 0, 'expected': 3, 'alighted': 0, 'notRiding': 0}}
+        ], 'riders': []}},
+        'GET /api/transport/routes': (_) => {'data': routes},
+        'GET /api/transport/substitute-handoffs': (_) => {'data': []},
+        'GET /api/substitute-coverage/shifts': (_) => {'data': []},
+        'GET /api/transport/driver-schedules': (_) => {'data': plans},
+        'GET /api/users': (r) {
+          expect(r.url.queryParameters['role'], 'driver');
+          return {'data': [
+            {'id': 'u-d1', 'displayName': 'Dana Driver', 'status': 'active', 'memberships': [{'role': 'driver', 'schoolId': 's1', 'status': 'active'}]},
+            {'id': 'u-d2', 'displayName': 'Sam Spare', 'status': 'active', 'memberships': [{'role': 'driver', 'schoolId': 's1', 'status': 'active'}]},
+            {'id': 'u-d3', 'displayName': 'Other School Driver', 'status': 'active', 'memberships': [{'role': 'driver', 'schoolId': 's2', 'status': 'active'}]},
+            {'id': 'u-d4', 'displayName': 'Left Driver', 'status': 'active', 'memberships': [{'role': 'driver', 'schoolId': 's1', 'status': 'inactive'}]},
+          ]};
+        },
+      };
+
+  const orders = [
+    {'id': 'w1', 'school_id': 's1', 'school_name': 'Maple Elementary',
+      'bus_label': 'Bus 12', 'title': 'Replace mirror', 'detail': 'Damaged glass',
+      'status': 'open', 'opened_at': '2026-12-20T12:00:00Z'},
+    {'id': 'w2', 'school_id': 's1', 'school_name': 'Maple Elementary',
+      'bus_label': 'Bus 12', 'title': 'Renew seat cover', 'status': 'done',
+      'resolution': 'Cover fitted', 'opened_at': '2026-12-20T12:00:00Z',
+      'closed_at': '2026-12-21T12:00:00Z'},
+    {'id': 'w3', 'school_id': 's2', 'school_name': 'Other School',
+      'bus_label': 'Bus 9', 'title': 'Other school task', 'status': 'cancelled'},
+  ];
+
+  testWidgets('TRN-07 principal reads maintenance records, never another school or a write', (tester) async {
+    final fake = FakeServer({
+      ...transportRoutes([], []),
+      'GET /api/transport/work-orders': (_) => {'data': orders},
+      'GET /api/branding/current': (_) => {'data': {
+        'school': {'name': 'Maple Elementary'}, 'branding': {},
+        'preferences': {'textSize': 'larger', 'theme': 'high_contrast',
+          'reduceMotion': true, 'readingSpacing': true},
+      }},
+    }, role: 'principal');
+    await launch(tester, fake);
+    tester.view.physicalSize = const Size(390, 1300);
+    await tester.pumpAndSettle();
+    await openTab(tester, 'Transport');
+    final button = find.widgetWithText(FilledButton, 'View bus maintenance');
+    expect(button, findsOneWidget);
+    expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.byType(TransportWorkOrdersScreen), findsOneWidget);
+    expect(find.text('Replace mirror'), findsOneWidget);
+    expect(find.text('Damaged glass'), findsOneWidget);
+    expect(find.text('Renew seat cover'), findsOneWidget);
+    expect(find.text('Resolution: Cover fitted'), findsOneWidget);
+    expect(find.text('Other school task'), findsNothing);
+    expect(find.text('Some records could not be shown.'), findsOneWidget);
+    expect(fake.sent('GET', '/api/transport/work-orders'), hasLength(1));
+    expect(fake.sent('POST', '/api/transport/work-orders'), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TRN-07 superintendent retries a refused read, then sees district schools', (tester) async {
+    var refused = true;
+    final fake = FakeServer({
+      ...transportRoutes([], []),
+      'GET /api/transport/work-orders': (_) => refused
+          ? http.Response('{"error":"forbidden"}', 403)
+          : {'data': orders},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('View bus maintenance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Replace mirror'), findsNothing);
+    refused = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Replace mirror'), findsOneWidget);
+    expect(find.text('Other school task'), findsOneWidget);
+    expect(fake.sent('GET', '/api/transport/work-orders'), hasLength(2));
+    expect(fake.requests.where((r) => r.url.path.startsWith('/api/transport/work-orders') && r.method != 'GET'), isEmpty);
+  });
+
+  testWidgets('TRN-07 vice principal receives an honest empty record list', (tester) async {
+    final fake = FakeServer({
+      ...transportRoutes([], []),
+      'GET /api/transport/work-orders': (_) => {'data': []},
+    }, role: 'vice_principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('View bus maintenance'));
+    await tester.pumpAndSettle();
+    expect(find.text('No maintenance work orders are available.'), findsOneWidget);
+    expect(fake.sent('GET', '/api/transport/work-orders'), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TRN-07 teacher cannot read even when maintenance screen is pushed', (tester) async {
+    final fake = FakeServer({
+      'GET /api/transport/work-orders': (_) => {'data': orders},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    expect(find.text('View bus maintenance'), findsNothing);
+    tester.state<NavigatorState>(find.byType(Navigator).first).push(MaterialPageRoute<void>(
+      builder: (_) => const TransportWorkOrdersScreen(),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('This record is not available in your current profile.'), findsOneWidget);
+    expect(find.text('Replace mirror'), findsNothing);
+    expect(fake.sent('GET', '/api/transport/work-orders'), isEmpty);
+  });
+
+  testWidgets('school-day coverage uses an assigned shift at the route school and omits blank notes', (tester) async {
+    final fake = FakeServer({
+      ...transportRoutes([
+        {'id': 'rt1', 'name': 'North', 'bus_label': 'Bus 12', 'direction': 'am', 'school_id': 's1', 'status': 'active'}
+      ], []),
+      'GET /api/substitute-coverage/shifts': (r) {
+        expect(r.url.queryParameters, {'mode': 'all'});
+        return {'data': [
+          for (final school in ['s1', 's2'])
+            {'id': 'shift-$school', 'schoolId': school, 'status': 'assigned', 'roleNeeded': 'bus_driver',
+             'shiftDate': '2026-12-22', 'shiftWindow': 'full_day', 'substituteUserId': 'u-d2', 'locationLabel': school}
+        ]};
+      },
+      'GET /api/transport/substitute-handoffs': (_) => {'data': [
+        {'id': 'h1', 'route_id': 'rt1', 'substitute_user_id': 'u-d2', 'service_date': '2026-12-21', 'status': 'active'},
+        {'id': 'h2', 'route_id': 'rt1', 'substitute_user_id': 'u-d2', 'service_date': '2026-12-20', 'status': 'ended'},
+      ]},
+      'POST /api/transport/routes/rt1/substitute-handoff': (_) => {'data': {'id': 'h3'}},
+      'POST /api/transport/substitute-handoffs/h1/end': (_) => {'data': {'status': 'revoked'}},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('Manage bus drivers'));
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('End handoff'), findsOneWidget);
+    await tap(find.text('Revoke handoff'));
+    expect(jsonDecode(fake.sent('POST', '/api/transport/substitute-handoffs/h1/end').single.body), {'status': 'revoked'});
+    await tap(find.text('Route to cover'));
+    await tap(find.textContaining('Maple Elementary · Bus 12 · North').last);
+    await tap(find.text('Assigned bus driver shift'));
+    expect(find.textContaining('full day · s2'), findsNothing);
+    await tap(find.textContaining('Sam Spare · full day · s1').last);
+    await tester.enterText(find.byType(TextField).last, '   ');
+    await tap(find.text('Create handoff'));
+    expect(jsonDecode(fake.sent('POST', '/api/transport/routes/rt1/substitute-handoff').single.body), {'shiftId': 'shift-s1'});
+  });
+
+  testWidgets('principal changes a route driver and proposes a weekly plan, but cannot approve it', (tester) async {
+    final routes = [
+      {'id': 'rt1', 'name': 'North', 'bus_label': 'Bus 12', 'direction': 'am', 'school_id': 's1', 'driver_user_id': 'u-d1', 'driver_name': 'Dana Driver', 'status': 'active'}
+    ];
+    final plans = <Map<String, Object?>>[];
+    final fake = FakeServer({
+      ...transportRoutes(routes, plans),
+      'PUT /api/transport/routes/rt1/driver': (r) {
+        routes[0] = {...routes[0], 'driver_user_id': 'u-d2', 'driver_name': 'Sam Spare'};
+        return {'data': {'id': 'rt1', 'driverUserId': 'u-d2', 'changed': true}};
+      },
+      'POST /api/transport/driver-schedules': (r) {
+        plans.add({'id': 'ds1', 'school_id': 's1', 'route_id': 'rt1', 'route_name': 'North', 'bus_label': 'Bus 12', 'weekday': 3, 'direction': 'am',
+          'driver_user_id': 'u-d2', 'status': 'proposed'});
+        return {'data': plans.single};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('Manage bus drivers'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DriverAssignmentsScreen), findsOneWidget);
+    expect(find.text('Bus 12 · North'), findsOneWidget);
+
+    await tester.tap(find.byType(DropdownButtonFormField<String?>).first);
+    await tester.pumpAndSettle();
+    // Only active drivers at the route's school are offered.
+    expect(find.text('Other School Driver'), findsNothing);
+    expect(find.text('Left Driver'), findsNothing);
+    await tester.tap(find.text('Sam Spare').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Save driver'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PUT', '/api/transport/routes/rt1/driver').single.body), {'driverUserId': 'u-d2'});
+    expect(find.text('Morning · driven by Sam Spare'), findsOneWidget);
+
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Send for approval'));
+    await tester.tap(find.byType(DropdownButtonFormField<int>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wednesday').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String?>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sam Spare').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send for approval'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/transport/driver-schedules').single.body), {'routeId': 'rt1', 'weekday': 3, 'driverUserId': 'u-d2'});
+    expect(find.text('Wednesday · Bus 12 · North'), findsOneWidget);
+    expect(find.text('Waiting for approval'), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
+    expect(find.text('Withdraw'), findsOneWidget);
+  });
+
+  testWidgets('superintendent sees a coverage refusal, checks coverage by counts, then approves a plan', (tester) async {
+    final routes = [
+      {'id': 'rt1', 'name': 'North', 'bus_label': 'Bus 12', 'direction': 'am', 'school_id': 's1', 'driver_user_id': null, 'driver_name': null, 'status': 'active'}
+    ];
+    final plans = [
+      {'id': 'ds1', 'school_id': 's1', 'route_id': 'rt1', 'route_name': 'North', 'bus_label': 'Bus 12', 'weekday': 1, 'direction': 'am',
+        'driver_user_id': 'u-d1', 'status': 'proposed'}
+    ];
+    var refuse = true;
+    final fake = FakeServer({
+      ...transportRoutes(routes, plans),
+      'POST /api/transport/driver-schedules/ds1/decision': (r) {
+        if (refuse) {
+          refuse = false;
+          return http.Response('{"error":"coverage_gaps","gaps":[{"gap":"no_driver"}]}', 409, headers: {'content-type': 'application/json'});
+        }
+        plans[0] = {...plans[0], 'status': 'approved'};
+        return {'data': plans[0]};
+      },
+      'GET /api/transport/driver-schedules/coverage': (r) {
+        expect(r.url.queryParameters, {'weekday': '1', 'schoolId': 's1'});
+        return {'data': {'schoolId': 's1', 'weekday': 1, 'covered': false, 'gaps': [
+          {'routeId': 'rt1', 'routeName': 'North', 'busLabel': 'Bus 12', 'direction': 'am', 'gap': 'no_driver', 'riders': 3}
+        ]}};
+      },
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('Manage bus drivers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Monday · Bus 12 · North'), findsOneWidget);
+    expect(find.text('Morning · Dana Driver · Maple Elementary'), findsOneWidget);
+    expect(find.text('Propose a weekly plan'), findsNothing);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Approve'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Can\'t approve yet'), findsOneWidget);
+    expect(find.text('Waiting for approval'), findsOneWidget);
+
+    await tester.ensureVisible(find.widgetWithText(OutlinedButton, 'Check coverage'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Check coverage'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bus 12 · North has riders and no driver: 3 riders.'), findsOneWidget);
+
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Approve'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Approve'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/transport/driver-schedules/ds1/decision').map((r) => jsonDecode(r.body)).toList(),
+        [{'decision': 'approved'}, {'decision': 'approved'}]);
+    expect(find.text('Approved'), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
   });
 }

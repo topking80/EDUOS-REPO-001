@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title desc">
+  <title id="title">Elizabeth — Language Analysis Agent</title>
+  <desc id="desc">A diamond rests in a soft teal shape inside a dashed orbit, the EduOS symbol for language analysis.</desc>
+  <g id="Orbit">
+    <circle cx="48" cy="48" r="43" fill="none" stroke="#20a4a8" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 8"/>
+  </g>
+  <g id="Core_Pulse">
+    <path d="M46 15C62 12 82 29 80 47S66 80 48 81S13 65 16 45S30 18 46 15Z" fill="#20a4a8" stroke="#102b43" stroke-width="3"/>
+  </g>
+  <g id="Accent">
+    <path d="M48 26L65 48L48 70L31 48Z" fill="#102b43"/>
+    <path d="M48 38L55 48L48 58L41 48Z" fill="#fff"/>
+  </g>
+</svg>

@@ -3,6 +3,7 @@
 // It records what was read and counts books by grade level; it computes no
 // score, level or prediction about the learner. db/240 enforces the same.
 //
+//   GET  /api/library/reading/students?q=               librarian: find a learner at their school
 //   GET  /api/library/reading/:studentId                {records, byGrade}
 //   POST /api/library/reading/:studentId                {itemId | title, readingGrade?, finishedOn}
 //   POST /api/library/reading/records/:id/void
@@ -32,6 +33,28 @@ async function learner(c, a, studentId) {
 }
 
 export function registerLibraryReadingRoutes(app) {
+  // A librarian has no student-record permission (src/policy.js), so this is
+  // their only way to find a learner: their own school (db/183 holds the same
+  // on direct SQL), a search of at least two characters, and only the fields
+  // the reading log needs. Registered before /:studentId, which it would match.
+  app.get("/api/library/reading/students", requireSession, async (req, res, next) => {
+    const a = req.actor, q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (a.role !== "librarian") return res.status(403).json({ error: "librarian_required" });
+    if (!a.schoolId) return res.status(403).json({ error: "school_scope_denied" });
+    if (q.length < 2 || q.length > 100) return res.status(400).json({ error: "invalid_student_search" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const found = await rows(c, `SELECT id,display_name,grade_level FROM students
+          WHERE district_id=$1 AND school_id=$2 AND records_deleted_at IS NULL
+            AND (display_name ILIKE '%'||$3||'%' OR local_student_number LIKE $3||'%')
+          ORDER BY display_name,id LIMIT 20`, [a.districtId, a.schoolId, q.replace(/[\\%_]/g, m => "\\" + m)]);
+        await audit(c, req, "read", "student_directory", a.schoolId, `library_reading_search;count=${found.length}`);
+        return found;
+      });
+      res.setHeader("Cache-Control", "no-store"); res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
   app.get("/api/library/reading/:studentId", requireSession, async (req, res, next) => {
     if (!validId(req.params.studentId)) return res.status(400).json({ error: "invalid_student_id" });
     try {

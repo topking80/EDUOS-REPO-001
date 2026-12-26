@@ -54,7 +54,7 @@ class _CustodyScopeScreenState extends State<CustodyScopeScreen> {
         : const [DropdownMenuItem<bool?>(value: null, child: Text('No (follow the district)')), DropdownMenuItem<bool?>(value: true, child: Text('Yes, at this school'))];
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: DropdownButtonFormField<bool?>(value: value, isExpanded: true, decoration: InputDecoration(labelText: label), items: items, onChanged: onChanged),
+      child: DropdownButtonFormField<bool?>(initialValue: value, isExpanded: true, decoration: InputDecoration(labelText: label), items: items, onChanged: onChanged),
     );
   }
 

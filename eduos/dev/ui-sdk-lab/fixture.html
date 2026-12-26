@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-appearance="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none';">
+<title>EduOS synthetic source picker</title>
+<style>
+:root { color-scheme: dark; }
+html[data-appearance=light] { color-scheme: light; }
+body { font: 16px/1.45 system-ui,sans-serif; color:var(--text); background:var(--bg); margin:16px; }
+main { max-width:640px; margin:auto; }
+section { background:var(--surface); padding:16px; border-radius:18px; margin-block:12px; }
+button, select, ui-select-item { box-sizing:border-box; font:inherit; color:var(--text); background:var(--surface); border:1px solid var(--muted); min-height:44px; min-width:44px; padding:8px; border-radius:12px; }
+button, select { max-width:100%; }
+button:focus-visible, select:focus-visible, ui-select-item:focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
+ui-select, ui-select-label, ui-select-trigger, ui-select-item { display:block; }
+ui-select-content[data-state=closed], ui-select-content[hidden] { display:none; }
+ui-select-item[data-highlighted], ui-select-item[aria-selected=true] { outline:2px solid var(--ink); outline-offset:-3px; }
+ui-select-item[aria-disabled=true] { border-style:dashed; }
+html[data-contrast=more] button, html[data-contrast=more] select, html[data-contrast=more] ui-select-item { border-width:2px; }
+html[data-contrast=more] :focus-visible { outline-width:4px; }
+ui-select-content { background:var(--surface); color:var(--text); border:1px solid var(--muted); border-radius:12px; padding:4px; max-width:var(--available-width, 100%); max-height:var(--available-height, 80vh); overflow:auto; }
+html[data-text=larger] { font-size:130%; }
+html[data-text=larger] body { font-size:1rem; }
+html[data-spacing=more] body { line-height:1.5; letter-spacing:.12em; word-spacing:.16em; }
+@media (prefers-reduced-motion:reduce), (forced-colors:active) { * { transition:none!important; animation:none!important; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Source picker comparison</h1>
+<p>Developer-only model of Lesson Studio subject filtering. All options are fictional.</p>
+<section aria-labelledby="baseline-title">
+<h2 id="baseline-title">Native reference</h2>
+<label for="native">Subject</label>
+<select id="native">
+<option value="all">All subjects</option>
+<option value="mathematics">Mathematics</option>
+<option value="unavailable" disabled>Unavailable subject</option>
+<option value="science">Science</option>
+</select>
+</section>
+<section aria-labelledby="candidate-title">
+<h2 id="candidate-title">UI SDK candidate</h2>
+<ui-select id="candidate" default-value="all">
+<ui-select-label>Subject</ui-select-label>
+<ui-select-trigger><button type="button"><ui-select-value></ui-select-value></button></ui-select-trigger>
+<ui-select-content>
+<ui-select-item value="all">All subjects</ui-select-item>
+<ui-select-item value="mathematics">Mathematics</ui-select-item>
+<ui-select-item value="unavailable" disabled>Unavailable subject</ui-select-item>
+<ui-select-item value="science">Science</ui-select-item>
+</ui-select-content>
+</ui-select>
+<p role="status" id="result">Showing all synthetic sources.</p>
+<ul id="sample-sources">
+<li data-subject="mathematics">Fraction patterns</li>
+<li data-subject="science">Plant growth</li>
+</ul>
+<button type="button" id="after">Next control</button>
+</section>
+</main>
+</body>
+</html>

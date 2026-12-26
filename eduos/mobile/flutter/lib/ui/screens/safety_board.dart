@@ -5,6 +5,9 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'safety_drills_screen.dart';
+import 'safety_leads_screen.dart';
+import 'staff_pickup_screen.dart';
 
 const kindText = {'lockdown': 'LOCKDOWN', 'shelter': 'SHELTER IN PLACE', 'evacuate': 'EVACUATE', 'hold': 'HOLD IN ROOMS'};
 const kindHelp = {
@@ -106,7 +109,8 @@ class _SafetyBoardCardsState extends State<SafetyBoardCards> {
           if (b.unaccounted.isNotEmpty)
             SectionCard(title: 'Not reported yet', children: [
               ...names(b.unaccounted.take(12).toList(), ''),
-              if (b.unaccounted.length > 12) Text('and ${b.unaccounted.length - 12} more', style: Theme.of(context).textTheme.bodySmall),
+              // The list stops at 50; the count covers everyone not reported yet.
+              if ((b.totals['unaccounted'] ?? 0) > 12) Text('and ${b.totals['unaccounted']! - 12} more', style: Theme.of(context).textTheme.bodySmall),
             ]),
           SectionCard(title: 'Actions', children: [
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -261,17 +265,21 @@ class _SafetyCenterScreenState extends State<SafetyCenterScreen> {
     final body = ListView(padding: const EdgeInsets.all(16), children: [
         if (app.canInitiateSafety)
           SectionCard(title: 'Start an alert', children: [
-            for (final k in kindText.keys)
-              Card(
-                color: k == _kind ? Theme.of(context).colorScheme.errorContainer : null,
-                child: RadioListTile<String>(
-                  value: k,
-                  groupValue: _kind,
-                  onChanged: (v) => setState(() => _kind = v ?? _kind),
-                  title: Text(kindText[k]!, style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text(kindHelp[k]!),
-                ),
-              ),
+            RadioGroup<String>(
+              groupValue: _kind,
+              onChanged: (v) => setState(() => _kind = v ?? _kind),
+              child: Column(children: [
+                for (final k in kindText.keys)
+                  Card(
+                    color: k == _kind ? Theme.of(context).colorScheme.errorContainer : null,
+                    child: RadioListTile<String>(
+                      value: k,
+                      title: Text(kindText[k]!, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      subtitle: Text(kindHelp[k]!),
+                    ),
+                  ),
+              ]),
+            ),
             const SizedBox(height: 8),
             SegmentedButton<bool>(
               segments: const [ButtonSegment(value: true, label: Text('Drill')), ButtonSegment(value: false, label: Text('Real emergency'))],
@@ -282,7 +290,7 @@ class _SafetyCenterScreenState extends State<SafetyCenterScreen> {
               InlineLoader<List<Json>>(
                 load: () async => objs((await app.api.get('/api/schools'))['data']).where((s) => s['status'] != 'inactive').toList(),
                 builder: (context, schools) => DropdownButtonFormField<String>(
-                  value: _schoolId,
+                  initialValue: _schoolId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'School'),
                   items: [for (final s in schools) DropdownMenuItem(value: str(s['id']), child: Text(str(s['name'])))],
@@ -334,6 +342,37 @@ class _SafetyCenterScreenState extends State<SafetyCenterScreen> {
             ]),
           ),
         const Notice('A person starts every alert. EduOS has no cameras, location tracking, facial recognition or threat scoring.'),
+        // SAFE-10: drills for leaders (safety:lead); plans for leaders and teachers (safety:initiate).
+        if (app.canLeadSafety || planReaders.contains(app.me?.role))
+          SectionCard(title: 'Drills and plans', children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if (app.canLeadSafety)
+                FilledButton.tonal(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DrillScheduleScreen())),
+                  child: const Text('Drill schedule'),
+                ),
+              if (planReaders.contains(app.me?.role))
+                FilledButton.tonal(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SchoolPlansScreen())),
+                  child: const Text('School plans'),
+                ),
+            ]),
+          ]),
+        // SAFE-06 and release accountability: the district's own controls.
+        if (superintendent)
+          SectionCard(title: 'District safety', children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.tonal(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SafetyLeadsScreen())),
+                child: const Text('Safety leads'),
+              ),
+              FilledButton.tonal(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(appBar: AppBar(title: const Text('Today\'s releases')), body: const ReleaseLedger()))),
+                child: const Text('Today\'s releases'),
+              ),
+            ]),
+          ]),
       ]);
     return widget.embedded ? body : Scaffold(appBar: AppBar(title: const Text('Safety')), body: body);
   }
@@ -377,13 +416,16 @@ class _SroStatusCardState extends State<SroStatusCard> {
     super.dispose();
   }
 
-  String? _opt(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
-
   Future<void> _record() async {
     setState(() => _busy = true);
     try {
       await AppScope.read(context).api.post('/api/safety/incidents/${widget.incident.id}/sro-status',
-          {'status': _status, 'officerName': _opt(_name), 'unit': _opt(_unit), 'note': _opt(_note)});
+          {
+            'status': _status,
+            if (_name.text.trim().isNotEmpty) 'officerName': _name.text.trim(),
+            if (_unit.text.trim().isNotEmpty) 'unit': _unit.text.trim(),
+            if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
+          });
       if (!mounted) return;
       toast(context, 'SRO status recorded.');
       _note.clear();
@@ -419,7 +461,7 @@ class _SroStatusCardState extends State<SroStatusCard> {
             style: Theme.of(context).textTheme.bodySmall,
           ),
           DropdownButtonFormField<String>(
-            value: _status,
+            initialValue: _status,
             decoration: const InputDecoration(labelText: 'SRO status'),
             items: [for (final e in sroStatuses.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
             onChanged: (v) => setState(() => _status = v ?? _status),

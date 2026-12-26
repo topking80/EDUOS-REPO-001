@@ -115,6 +115,18 @@ describe("OPS-09 meal service at the line", { skip: !PG_URL && "EDUOS_TEST_PG_UR
     await server?.stop(); await runtime?.end(); await owner?.end(); await admin?.end(); await idp?.close(); await db?.drop?.();
   });
 
+  it("searches only the lunch worker's school and audits without search terms", async () => {
+    const path = "/api/meal-service/learners?q=";
+    const alice = [{ id: ID.alice, displayName: "Alice A", localStudentNumber: "S1-A" }];
+    for (const q of ["aLiCe", "S1-A"]) assert.deepEqual(expect(await get("ls1", path + q), 200), alice);
+    assert.deepEqual(expect(await get("ls1", path + "S1-DEL"), 200), []);
+    for (const name of ["ls2", "lsD2"]) assert.deepEqual(expect(await get(name, path + "Alice"), 200), []);
+    for (const name of ["p1", "supt1", "itAdmin", "t1", "pa"]) expect(await get(name, path + "Alice"), 403, "forbidden");
+    expect(await get("ls1", path), 400, "invalid_search");
+    const log = await admin.query("SELECT detail FROM audit_events WHERE resource_type='meal_service_learners' ORDER BY occurred_at");
+    assert.deepEqual(log.rows.map(r => r.detail), ["count=1", "count=1", "count=0", "count=0", "count=0"]);
+  });
+
   it("serves on the school's own day, one per learner per service, and audits ids only", async () => {
     assert.ok(ZONE, "one of the two zones always differs from UTC");
     const meal = expect(await serve("ls1", { service: "lunch", studentId: ID.alice }), 201);
@@ -176,7 +188,11 @@ describe("OPS-09 meal service at the line", { skip: !PG_URL && "EDUOS_TEST_PG_UR
       assert.equal(expect(await get(name, "/api/meal-service/meals"), 200).length, 2, name);
     }
     assert.equal(expect(await get("ls1", "/api/meal-service/meals?service=snack"), 200).length, 1);
+    const [entry] = expect(await get("ls1", "/api/meal-service/meals?service=lunch"), 200);
+    assert.deepEqual([entry.displayName, entry.localStudentNumber], ["Alice A", "S1-A"]);
+    assert.equal(expect(await get("p1", "/api/meal-service/meals"), 200)[0].displayName, undefined);
     const past = expect(await get("ls1", `/api/meal-service/meals?date=${shift(today, -1)}`), 200);
+    assert.equal(past[0].displayName, undefined);
     assert.doesNotMatch(JSON.stringify(past), /eligib|free|reduced|price|amount|balance/i, "no eligibility or money on the register");
     assert.deepEqual(past.map(m => [m.id, m.status, m.voidReason]), [[yesterday, "voided", "other"]]);
     for (const name of ["supt1", "itAdmin"]) {

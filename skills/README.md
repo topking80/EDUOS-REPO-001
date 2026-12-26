@@ -18,19 +18,29 @@ This directory contains first-party, task-focused guidance for AI coding agents 
 |---|---|
 | [Architecture audit](eduos-architecture-audit/SKILL.md) | Reviewing boundaries, dependencies, data flows, and cross-app impact |
 | [Security review](eduos-security-review/SKILL.md) | Reviewing privacy, authorization, tenant isolation, and sensitive data |
+| [Castle defense](eduos-castle-defense/SKILL.md) | Authorized security-event investigation, passive deception proposals, independently reviewed defensive learning |
 | [Flutter mobile](eduos-flutter-mobile/SKILL.md) | Changing Flutter apps or shared mobile code |
 | [API development](eduos-api-development/SKILL.md) | Adding or changing backend routes, services, or contracts |
 | [CI repair](eduos-ci-repair/SKILL.md) | Diagnosing and fixing failing GitHub Actions checks |
 | [Accessibility](eduos-accessibility/SKILL.md) | Reviewing web/mobile accessibility and inclusive interaction |
-| [Release readiness](eduos-release-readiness/SKILL.md) | Preparing a release, deployment, or rollout review 
+| [Release readiness](eduos-release-readiness/SKILL.md) | Preparing a release, deployment, or rollout review |
+| [Risk review](eduos-risk-review/SKILL.md) | Evidence-based negative cases, assumptions, pre-mortem, downstream impacts and comparison |
 | [UI/UX design](eduos-ui-ux-design/SKILL.md) | Designing and reviewing web and Flutter interfaces with EDUOS-specific accessibility, privacy, and child-safety constraints |
+| [3D authoring](eduos-3d-authoring/SKILL.md) | Preparing original local learning objects, CTE and fictional mascot scenery with measurable contracts and reviewed exports |
+| [3D verification](eduos-3d-verification/SKILL.md) | Independently checking geometry, asset integrity, accessible teaching alternatives and renderer/teacher gates |
+| [Animation production](eduos-animation-production/SKILL.md) | Producing original local lesson stories, fictional mascot sequences and evidence-based pitch video drafts |
+| [Animation verification](eduos-animation-verification/SKILL.md) | Independently reviewing asset identity, motion, continuity, captions and approval gates |
+
+## Reusable prompt templates
+
+Use the [EdOS prompt playbook](PROMPT-PLAYBOOK.md) to select original task briefs, verification and handoff prompts, plus role-scoped school-agent draft candidates. Templates supplement these skills and the existing authority and review contracts; they do not add another installed skill or change runtime behavior.
 
 ## Install and use this catalog
 
 These first-party skills are **opt-in**; adding files here does not cause every coding agent to load them automatically. From the repository root, install the skills you want into the current workspace with the [Vercel Skills CLI](https://github.com/vercel-labs/skills) (Node.js 22.20 or later):
 
 ```bash
-npx skills add ./skills --skill eduos-architecture-audit --skill eduos-security-review --skill eduos-flutter-mobile --skill eduos-api-development --skill eduos-ci-repair --skill eduos-accessibility --skill eduos-release-readiness --skill eduos-ui-ux-design
+npx skills add ./skills --skill eduos-architecture-audit --skill eduos-security-review --skill eduos-flutter-mobile --skill eduos-api-development --skill eduos-ci-repair --skill eduos-accessibility --skill eduos-release-readiness --skill eduos-ui-ux-design --skill eduos-risk-review --skill eduos-castle-defense --skill eduos-3d-authoring --skill eduos-3d-verification --skill eduos-animation-production --skill eduos-animation-verification
 ```
 
 The CLI prompts for supported agents and installation targets. Select only the agents used in this workspace; do not use global installation on shared machines. To install one skill, pass only its name after `--skill`. To use a skill once without installing it, use `npx skills use ./skills --skill eduos-security-review` and pass the generated prompt to the intended agent. Check `npx skills --help` if the CLI options change.

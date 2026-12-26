@@ -17,8 +17,10 @@ test('35.3 SRO role is limited to school and safety permissions', () => {
 });
 
 test('35.3 SRO status endpoints use the dedicated permission and school assignment', () => {
-  assert.match(routes, /sro-status", requireSession, requirePermission\("safety", "sro_update"\)/);
-  assert.match(routes, /i\.school_id !== req\.actor\.schoolId/);
+  assert.match(routes, /sro-status", requireSession, sroStatus/);
+  assert.match(routes, /canPerform\(req.actor, "safety", "sro_update"\) \? next\(\) : lead\(req, res, next\)/);
+  assert.match(routes, /!district && i\.school_id !== req\.actor\.schoolId/);
+  assert.match(routes, /sro-assignment-response", requireSession, limiter, requireCsrf, requirePermission\("safety", "sro_update"\)/);
 });
 
 test('35.4 SRO provisioning and revocation are district-controlled, not principal-controlled', () => {

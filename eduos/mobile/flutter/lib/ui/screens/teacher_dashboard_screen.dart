@@ -2,19 +2,34 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
+import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'activity_rolls_screen.dart';
 import 'alerts_screen.dart';
+import 'association_memberships_screen.dart';
+import 'athletic_dashboard_screen.dart';
+import 'championships_screen.dart';
 import 'class_planner_screen.dart';
 import 'class_register_screen.dart';
 import 'coach_teams_screen.dart';
+import 'competition_placements_screen.dart';
+import 'contests_screen.dart';
 import 'course_seating_screen.dart';
+import 'cross_district_games_screen.dart';
 import 'messages_screen.dart';
+import 'officials_screen.dart';
+import 'participation_report_screen.dart';
+import 'question_bank_screen.dart';
+import 'rulebooks_screen.dart';
 import 'safety_board.dart';
+import 'standard_resources_screen.dart';
 import 'staff_pickup_screen.dart';
 import 'staffing_screen.dart';
+import 'state_associations_screen.dart';
 import 'teacher_connections_screen.dart';
 import 'teacher_screens.dart';
+import 'team_registrations_screen.dart';
 import 'time_capsule/teacher_history_screen.dart';
 
 Future<void> _open(BuildContext context, String title, Widget screen) =>
@@ -191,7 +206,14 @@ class TeacherDashboardScreen extends StatelessWidget {
       }
     }
 
-    final unified = await get('/api/teacher/dashboard');
+    // Only a server without this endpoint gets the older reads. Any other failure is shown with Retry:
+    // those reads carry no alerts, so they would look like a quiet day.
+    Map<String, Object?>? unified;
+    try {
+      unified = await api.get('/api/teacher/dashboard');
+    } on ApiException catch (e) {
+      if (e.status != 404) rethrow;
+    }
     if (unified != null && obj(unified['data']).isNotEmpty) {
       return _TeacherDashboardData.fromDashboard(obj(unified['data']));
     }
@@ -308,6 +330,7 @@ class TeacherDashboardScreen extends StatelessWidget {
                 IconButton(tooltip: 'Refresh dashboard', onPressed: reload, icon: const Icon(Icons.refresh)),
               ]),
               const SizedBox(height: 12),
+              const StaffRolls(),
               if (hasAlerts || data.notifications.isNotEmpty)
                 SectionCard(title: 'Alerts and safety', children: [
                   for (final inc in data.safetyIncidents)
@@ -319,7 +342,7 @@ class TeacherDashboardScreen extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.cloud_outlined),
                       title: Text(str(w['event'])),
-                      subtitle: Text([str(w['headline']), str(w['instruction']), w['expires'] != null ? 'Until ${str(w['expires'])}' : ''].where((x) => x.isNotEmpty).join(' · ')),
+                      subtitle: Text([str(w['headline']), str(w['instruction']), w['expires'] != null ? 'Until ${fmtDay(date(w['expires']))}, ${fmtTime(date(w['expires']))}' : ''].where((x) => x.isNotEmpty).join(' · ')),
                       trailing: StatusChip(str(w['level']) == 'warning' ? 'absent' : 'expected', text: str(w['level'], 'advisory')),
                     ),
                   if (data.waitingArrivals > 0 && data.pendingArrivals.isEmpty)
@@ -372,16 +395,20 @@ class TeacherDashboardScreen extends StatelessWidget {
               SectionCard(title: 'Your day at a glance', children: [
                 LayoutBuilder(builder: (context, constraints) {
                   final columns = constraints.maxWidth >= 560 ? 4 : 2;
-                  return GridView.count(
-                    crossAxisCount: columns,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    childAspectRatio: columns == 4 ? 1.55 : 1.8,
+                  const gap = 8.0;
+                  final tileWidth =
+                      (constraints.maxWidth - gap * (columns - 1)) / columns;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: 12,
                     children: [
-                      StatTile(data.students, 'Learners'),
-                      StatTile(data.toGrade, 'To grade', warnWhenPositive: true),
-                      StatTile(data.waitingArrivals, 'Arrivals', warnWhenPositive: true),
-                      StatTile(data.waitingPickup, 'Pick-up queue', warnWhenPositive: true),
+                      for (final tile in [
+                        StatTile(data.students, 'Learners'),
+                        StatTile(data.toGrade, 'To grade', warnWhenPositive: true),
+                        StatTile(data.waitingArrivals, 'Arrivals', warnWhenPositive: true),
+                        StatTile(data.waitingPickup, 'Pick-up queue', warnWhenPositive: true),
+                      ])
+                        SizedBox(width: tileWidth, child: tile),
                     ],
                   );
                 }),
@@ -595,11 +622,14 @@ class TeacherDashboardScreen extends StatelessWidget {
                     leading: const Icon(Icons.assignment_ind_outlined),
                     title: Text(str(row['summary'])),
                     subtitle: Text([str(row['domain']).replaceAll('_', ' '), str(row['next_action'])].where((x) => x.isNotEmpty).join(' · ')),
+                    // The server refuses an acknowledgement from the person who left the handoff.
                     trailing: row['acknowledged_at'] == null
-                        ? TextButton(
-                            onPressed: () => _act(context, reload, '/api/staff-workspace/handoffs/${str(row['id'])}/acknowledge', ok: 'Handoff acknowledged.', fail: 'Could not acknowledge the handoff.'),
-                            child: const Text('Acknowledge'),
-                          )
+                        ? row['from_user_id'] == AppScope.read(context).me?.userId
+                            ? const StatusChip('expected', text: 'Left by you')
+                            : TextButton(
+                                onPressed: () => _act(context, reload, '/api/staff-workspace/handoffs/${str(row['id'])}/acknowledge', ok: 'Handoff acknowledged.', fail: 'Could not acknowledge the handoff.'),
+                                child: const Text('Acknowledge'),
+                              )
                         : const StatusChip('present', text: 'Acknowledged'),
                   ),
                 for (final ann in data.staffAnnouncements.take(2))
@@ -616,6 +646,21 @@ class TeacherDashboardScreen extends StatelessWidget {
                   label: const Text('Staffing & shifts'),
                 ),
               ]),
+              const AssociationMembershipsEntry(),
+              const CompetitionPlacementsEntry(),
+              const RulebooksEntry(),
+              const OfficialsEntry(),
+              const TeamRegistrationsEntry(),
+              const ContestsEntry(),
+              const ChampionshipsEntry(),
+              const ParticipationReportEntry(),
+              const StandardResourcesEntry(),
+              const QuestionBankEntry(),
+              // ATH-14: last, so the athletics entries above keep their place in the list.
+              const AthleticDashboardEntry(),
+              const CrossDistrictGamesEntry(),
+              // ATH-13: the school's athletic director reads its notices; a coach only a suspension naming them.
+              const AssociationNoticesEntry(),
             ],
           );
         },

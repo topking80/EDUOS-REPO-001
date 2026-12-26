@@ -13,6 +13,7 @@ export function parseBellSchedule(body) {
   const dayType = b.dayType || "regular";
   if (!cleanText(b.name, 80, 2) || !DAY_TYPES.includes(dayType)) return null;
   if (b.id != null && b.id !== "" && !validId(b.id)) return null;
+  if (Object.hasOwn(b, "isDefault") && typeof b.isDefault !== "boolean") return null;
   if (!Array.isArray(b.periods) || b.periods.length < 1 || b.periods.length > 30) return null;
   const periods = [];
   for (const p of b.periods) {
@@ -29,7 +30,7 @@ export function parseBellSchedule(body) {
     id: b.id || null,
     name: b.name.trim(),
     dayType,
-    isDefault: Boolean(b.isDefault),
+    isDefault: b.isDefault === true,
     periods: periods.map((p, i) => ({ ...p, seq: i + 1 }))
   };
 }

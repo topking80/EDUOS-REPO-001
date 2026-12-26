@@ -13,12 +13,17 @@ root (offline authority) ── district hub (the existing EduOS server) ── 
   signs district certificates. Keep the root key offline. The edge
   platform's Python authority client (`edge-platform/eduos/authority/`) is
   still a stub. This CLI is the working authority in 32.7.0.
-- **Certificates** use a small JSON format (EDEN-CERT-1): canonical JSON
-  signed with Ed25519. They carry an Ed25519 signing key and an X25519 sealing
-  key. They are **not X.509**.
+- **Certificates** use a small JSON format (EDEN-CERT-2): canonical JSON
+  signed with Ed25519 and ML-DSA-65, a quantum-safe method. Both signatures
+  must pass. They carry a pair of signing keys and a pair of sealing keys
+  (X25519 and ML-KEM-768). They are **not X.509**.
+- **Before SEC-09** everything used Ed25519 and X25519 alone (EDEN-CERT-1).
+  Those certificates, keys, bundles and sealed packages are refused now. To
+  move an existing setup, follow "Moving to EDEN-CERT-2" in
+  `docs/UPGRADING-32.7.0.md`.
 - **Signed node identity, not mutual TLS.** The brief allowed either; 32.7.0
   uses signed identity. Every node-to-hub request is signed by the node key
-  over `EDEN1\nMETHOD\nPATH\nTIMESTAMP\nNONCE\nsha256(body)`. The hub accepts
+  over `EDEN2\nMETHOD\nPATH\nTIMESTAMP\nNONCE\nsha256(body)`. The hub accepts
   a request only if all of these hold:
   - the node's certificate chains to the pinned root;
   - the certificate is not revoked;
@@ -42,9 +47,9 @@ root (offline authority) ── district hub (the existing EduOS server) ── 
 
 | Direction | What | Protection |
 |---|---|---|
-| down | app catalog and licences, branding, approved lessons, library content, revocations | Versioned bundles (EDEN-BUNDLE-1), signed by the district or root key. The node verifies them, refuses version rollback, and caches them (`eden_bundle_cache`). |
+| down | app catalog and licences, branding, approved lessons, library content, revocations | Versioned bundles (EDEN-BUNDLE-2), signed by the district or root key. The node verifies them, refuses version rollback, and caches them (`eden_bundle_cache`). |
 | up | aggregate count tables, node health | The aggregation gate, at the node's single egress point and again at the hub (§3). |
-| node → hub → partner node | DECN continuity package | Sealed to the partner node's X25519 key (EDEN-SEAL-1: ephemeral X25519 + HKDF + AES-256-GCM), signed by the sender. The hub stores **ciphertext only** and has no key to open it. |
+| node → hub → partner node | DECN continuity package | Sealed to the partner node's X25519 and ML-KEM-768 keys together (EDEN-SEAL-2: HKDF over both exchanges, AES-256-GCM), signed by the sender. The hub stores **ciphertext only** and has no key to open it. |
 
 Caching at each tier: the hub keeps the latest aggregates per node, kind and
 period, plus all published bundles. A node keeps its verified bundles and its

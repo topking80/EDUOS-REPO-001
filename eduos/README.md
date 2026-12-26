@@ -89,7 +89,7 @@ on approval of the architecture and a licence review (`docs/PROJECT-NOMAD-CAPABI
 - **Database tests:** `EDUOS_TEST_PG_URL=postgres://<superuser>@<host>/postgres npm run test:integration` runs the
   suite against real PostgreSQL as the runtime role.
 - **Browser tests:** `make smoke-browser` (axe accessibility scans included).
-- **Mobile app:** in `mobile/flutter`, run `flutter analyze` and `flutter test` (Flutter 3.24.5, as in CI).
+- **Mobile app:** in `mobile/flutter`, run `flutter analyze` and `flutter test` (Flutter 3.47.9, as in CI).
 - **Deploying:** see "Deploy with Docker Compose" and "Without Docker" below.
 
 ## Release history
@@ -108,7 +108,7 @@ on approval of the architecture and a licence review (`docs/PROJECT-NOMAD-CAPABI
   and again at the hub, with leak tests. Consent-gated record transfers are
   off by default.
 - **EDEN:** root → district → school under one trust root. Node identity is
-  signed (Ed25519 certificates, signed and replay-proof requests); it is not
+  signed (Ed25519 and ML-DSA-65 certificates, signed and replay-proof requests); it is not
   mTLS. Versioned, signed bundles go down and gated aggregates go up.
 - **DECN:** a partner school holds a sealed minimum continuity package. The
   superintendent authorizes a time-limited failover, handback is automatic,
@@ -337,6 +337,10 @@ demo logins and troubleshooting: `GETTING-STARTED.md`. `make down` stops it.
    Webhooks (`WEBHOOK_SIGNING_KEY`) are sent by the API on its own every
    `WEBHOOK_DISPATCH_INTERVAL_SECONDS` (default 60); scheduling
    `docker compose --profile ops run --rm webhooks` is optional (docs/WEBHOOKS.md).
+7. Schedule `docker compose --profile ops run --rm arrival-alerts` every five
+   minutes on school days. It tells school leaders when a learner's arrival is
+   still waiting for staff or for the first attendance mark; nothing else
+   starts it (ARRIVAL-ESCALATION-34.6.md).
 
 ### Without Docker
 Requirements: Node.js 22+, PostgreSQL 15+.

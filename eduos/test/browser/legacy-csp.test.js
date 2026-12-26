@@ -42,7 +42,19 @@ test("district interface works under a CSP with no inline script", { skip: !CHRO
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csp=[];document.addEventListener('securitypolicyviolation',e=>window.__csp.push(e.violatedDirective+' '+(e.blockedURI||'')+' '+(e.sample||'')))" });
   await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
   const waitFor = async (expr, what) => { for (let i = 0; i < 100; i++) { if (await page.eval(expr)) return; await sleep(100); } assert.fail(`timed out: ${what}`); };
-  await waitFor(`document.documentElement.dataset.eduosMode === "demo" && typeof go === "function" && !!window.EduosLegacyEvents`, "the interface to load in demo mode");
+  await waitFor(`document.documentElement?.dataset?.eduosMode === "demo" && typeof go === "function" && !!window.EduosLegacyEvents`, "the interface to load in demo mode");
+
+  const axePath = process.env.EDUOS_AXE_PATH;
+  assert.ok(axePath || process.env.EDUOS_REQUIRE_AXE !== "1", "Set EDUOS_AXE_PATH to run axe");
+  if (axePath) {
+    await waitFor('!!document.querySelector(".dashboard-task-copy small")', "the dashboard tasks");
+    await waitFor('getComputedStyle(document.querySelector("#content")).opacity === "1"', "the dashboard to finish fading in");
+    await page.send("Runtime.evaluate", { expression: fs.readFileSync(axePath, "utf8") });
+    const violations = await page.eval(`axe.run(document, { runOnly: { type: "tag",
+      values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"] } })
+      .then(r => r.violations.map(v => [v.id, v.nodes.map(n => n.target)]))`);
+    assert.deepEqual(violations, [], "dashboard accessibility");
+  }
 
   // Render the schools page (as the nav would), then use it only through clicks and typing.
   await page.eval(`go("schools")`);

@@ -31,7 +31,9 @@ class QueueOwner {
     final server = json['server'], user = json['userId'], district = json['districtId'], role = json['role'], school = json['schoolId'];
     final kind = json['tenantKind'] ?? 'district', context = json['contextId'];
     if (server is! String || user is! String || district is! String || role is! String ||
-        (school != null && school is! String) || kind is! String || (context != null && context is! String)) return null;
+        (school != null && school is! String) || kind is! String || (context != null && context is! String)) {
+      return null;
+    }
     return QueueOwner(server: server, userId: user, districtId: district, role: role, schoolId: school as String?,
       tenantKind: kind, contextId: context as String?);
   }
@@ -107,7 +109,7 @@ class FlushResult {
 }
 
 /// Durable queue for the SAME small allowlist of writes as the web app:
-/// safety roll call, bus check-ins and attendance marks. Everything else
+/// safety roll call and room status, bus check-ins and attendance marks. Everything else
 /// (for example releasing a child at pick-up) is online-only, because
 /// identity has to be checked live. The queue lives in the platform
 /// keystore-backed store, keeps entries for at most 24 hours (the server's
@@ -118,7 +120,7 @@ class FlushResult {
 /// queue is its only writer), so queueing a mark is one keystore write and
 /// sending 200 marks is a few dozen, not a full re-read and re-write per mark.
 /// Marks for different students are sent [concurrency] at a time; marks for
-/// the same student (or the same roll call) stay strictly in order. The server
+/// the same student (or the same roll call or room) stay strictly in order. The server
 /// judges every replay by when it happened (X-EduOS-Queued-At), so sending
 /// different students' marks side by side changes nothing.
 class OfflineQueue {
@@ -129,6 +131,7 @@ class OfflineQueue {
   static const maxAge = Duration(hours: 24);
   static final List<RegExp> queueablePaths = [
     RegExp(r'^/api/safety/incidents/[0-9a-f-]{36}/rollcall$'),
+    RegExp(r'^/api/safety/incidents/[0-9a-f-]{36}/room-status$'),
     RegExp(r'^/api/transport/runs/[0-9a-f-]{36}/checkins$'),
     RegExp(r'^/api/attendance$'),
   ];
@@ -141,6 +144,15 @@ class OfflineQueue {
   bool _flushing = false;
   List<QueuedWrite>? _cache;
   Future<List<QueuedWrite>>? _loading;
+  Future<void> _mutationTail = Future<void>.value();
+
+  // Each read-modify-save must see the latest committed list. Do not hold
+  // this lock over network sends: new marks must still be saved during replay.
+  Future<T> _mutate<T>(Future<T> Function() change) {
+    final result = _mutationTail.then<T>((_) => change());
+    _mutationTail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
 
   static bool isQueueable(String method, String path) =>
       method == 'POST' && queueablePaths.any((r) => r.hasMatch(path));
@@ -156,19 +168,22 @@ class OfflineQueue {
     final cached = _cache;
     if (cached != null) return cached;
     return _loading ??= () async {
-      final raw = await _store.read(storageKey);
-      var list = <QueuedWrite>[];
-      if (raw != null) {
-        try {
-          final json = jsonDecode(raw);
-          if (json is List) list = json.map(QueuedWrite.fromJson).whereType<QueuedWrite>().toList();
-        } on FormatException {
-          list = [];
+      try {
+        final raw = await _store.read(storageKey);
+        var list = <QueuedWrite>[];
+        if (raw != null) {
+          try {
+            final json = jsonDecode(raw);
+            if (json is List) list = json.map(QueuedWrite.fromJson).whereType<QueuedWrite>().toList();
+          } on FormatException {
+            list = [];
+          }
         }
+        _cache = list;
+        return list;
+      } finally {
+        _loading = null;
       }
-      _cache = list;
-      _loading = null;
-      return list;
     }();
   }
 
@@ -194,18 +209,33 @@ class OfflineQueue {
   Future<void> enqueue(QueuedWrite write) async {
     if (!isQueueable('POST', write.path)) throw ArgumentError('Not an offline-queueable write: ${write.path}');
     if (write.owner == null) throw ArgumentError('A queued write must record whose it is');
-    final list = await entries();
-    final subject = subjectOf(write);
-    final last = list.lastWhereOrNull((e) => e.owner == write.owner && subjectOf(e) == subject);
-    if (last != null && jsonEncode(last.body) == jsonEncode(write.body)) return;
-    if (list.length >= maxEntries) throw const OfflineQueueFullException();
-    await _save([...list, write]);
+    await _mutate(() async {
+      final list = await entries();
+      final subject = subjectOf(write);
+      final last = list.lastWhereOrNull((e) => e.owner == write.owner && subjectOf(e) == subject);
+      if (last != null && jsonEncode(last.body) == jsonEncode(write.body)) return;
+      if (list.length >= maxEntries) throw const OfflineQueueFullException();
+      await _save([...list, write]);
+    });
   }
 
-  Future<void> clear() async {
+  Future<void> clear() => _mutate(() async {
+    // A read started by counts/entries must not restore old records after clear.
+    try {
+      await _all();
+    } catch (_) {
+      // Even if the saved list could not be read, still erase it.
+    }
+    // Stop new readers seeing old marks during the delete, even if loading failed.
+    final before = _cache;
     _cache = <QueuedWrite>[];
-    await _store.delete(storageKey);
-  }
+    try {
+      await _save([]);
+    } catch (_) {
+      _cache = before;
+      rethrow;
+    }
+  });
 
   /// Sends [owner]'s queued writes with [send], oldest first, up to
   /// [concurrency] at a time for different subjects. A write that can't be
@@ -224,7 +254,7 @@ class OfflineQueue {
       var sent = 0, rejected = 0;
       while (true) {
         // Re-read each round (from memory): a write may be queued while we're sending.
-        final pending = (await entries()).where((e) => e.owner == owner).toList();
+        final pending = await _mutate(() async => (await entries()).where((e) => e.owner == owner).toList());
         if (pending.isEmpty) break;
         final round = <QueuedWrite>[];
         final subjects = <String>{};
@@ -250,7 +280,11 @@ class OfflineQueue {
               stop = true;
           }
         }
-        if (finished.isNotEmpty) await _save((await _all()).where((e) => !finished.contains(e.idempotencyKey)).toList());
+        if (finished.isNotEmpty) {
+          await _mutate(() async {
+            await _save((await _all()).where((e) => e.owner != owner || !finished.contains(e.idempotencyKey)).toList());
+          });
+        }
         if (stop) break;
       }
       final (all, mine) = await counts(owner);
@@ -264,9 +298,12 @@ class OfflineQueue {
   Future<void> _save(List<QueuedWrite> list) async {
     final cutoff = _clock().subtract(maxAge);
     final kept = list.where((e) => e.queuedAt.isAfter(cutoff)).toList();
+    if (kept.isEmpty) {
+      await _store.delete(storageKey);
+    } else {
+      await _store.write(storageKey, jsonEncode(kept.map((e) => e.toJson()).toList()));
+    }
     _cache = kept;
-    if (kept.isEmpty) return _store.delete(storageKey);
-    await _store.write(storageKey, jsonEncode(kept.map((e) => e.toJson()).toList()));
   }
 }
 

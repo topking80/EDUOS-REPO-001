@@ -10,12 +10,12 @@
 // during reunification they see their own children's release status.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf, principalOnly } from "./auth.js";
-import { requirePermission } from "./policy.js";
+import { canPerform, requirePermission } from "./policy.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
 import { enqueueNotifications } from "./notify.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
-import { INCIDENT_KINDS, ROLLCALL_STATUSES, LIVE, KIND_LABEL, HAZARDS, audienceFor, incidentMessage, hazardMessage, alertTitle, familyTitle, confirmMatches, accountability } from "./safety-model.js";
+import { INCIDENT_KINDS, ROLLCALL_STATUSES, LIVE, KIND_LABEL, HAZARDS, audienceFor, incidentMessage, hazardMessage, alertTitle, familyTitle, confirmMatches, accountability, responderDetail } from "./safety-model.js";
 import { queuedAt, idempotencyKey, claimReplay } from "./offline-replay.js";
 import { ACTIVE_ALERTS, alertOut } from "./weather-routes.js";
 
@@ -65,7 +65,12 @@ export function deliveryReport(rows) {
   return out;
 }
 
-const loadIncident = (client, id) => one(client, `SELECT ${INCIDENT_COLS} FROM safety_incidents i JOIN schools sc ON sc.id=i.school_id WHERE i.id=$1`, [id]);
+// Status changes lock the row so two taps (confirm + cancel, all clear + reunification) run one after the other.
+const loadIncident = (client, id, lock = false) => one(client, `SELECT ${INCIDENT_COLS} FROM safety_incidents i JOIN schools sc ON sc.id=i.school_id WHERE i.id=$1${lock ? " FOR UPDATE OF i" : ""}`, [id]);
+/** Runs a guarded status UPDATE; 0 rows means another request moved the incident first (rolls back, so no alerts go out). */
+async function move(client, sql, params) {
+  if (!(await client.query(sql, params)).rowCount) throw new HttpError(409, "incident_status_changed");
+}
 
 /** The view of an incident for one audience. Families never get instructions written by staff. */
 function present(i, role, userId) {
@@ -159,18 +164,18 @@ export function registerSafetyRoutes(app) {
     const a = req.actor;
     try {
       const out = await withTenantTransaction(a, async client => {
-        const i = await loadIncident(client, req.params.id);
+        const i = await loadIncident(client, req.params.id, true);
         if (!i) throw new HttpError(404, "incident_not_found");
         if (i.initiated_by !== a.userId && !["principal", "vice_principal", "superintendent"].includes(a.role)) throw new HttpError(403, "not_your_incident");
         if (i.status !== "pending") throw new HttpError(409, "incident_not_pending", { status: i.status });
         if (new Date(i.confirm_by) <= new Date()) {
-          await client.query(`UPDATE safety_incidents SET status='cancelled',closed_at=now(),closed_by=$2 WHERE id=$1`, [i.id, a.userId]);
+          await move(client, `UPDATE safety_incidents SET status='cancelled',closed_at=now(),closed_by=$2 WHERE id=$1 AND status='pending'`, [i.id, a.userId]);
           await logEvent(client, req, i, "expired", "not confirmed in time");
           return { expired: true };
         }
         if (!confirmMatches(i, req.body)) throw new HttpError(400, "confirmation_mismatch");
         try {
-          await client.query(`UPDATE safety_incidents SET status='active',confirmed_by=$2,confirmed_at=now() WHERE id=$1`, [i.id, a.userId]);
+          await move(client, `UPDATE safety_incidents SET status='active',confirmed_by=$2,confirmed_at=now() WHERE id=$1 AND status='pending'`, [i.id, a.userId]);
         } catch (e) { if (e?.code === "23505") throw new HttpError(409, "incident_already_live"); throw e; }
         await logEvent(client, req, i, "confirmed", i.is_drill ? "drill" : "real");
         const sent = await notifyIncident(client, req, i, "active");
@@ -186,10 +191,10 @@ export function registerSafetyRoutes(app) {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
-        const i = await loadIncident(client, req.params.id);
+        const i = await loadIncident(client, req.params.id, true);
         if (!i) throw new HttpError(404, "incident_not_found");
         if (i.status !== "pending") throw new HttpError(409, "only_pending_can_be_cancelled");
-        await client.query(`UPDATE safety_incidents SET status='cancelled',closed_at=now(),closed_by=$2 WHERE id=$1`, [i.id, req.actor.userId]);
+        await move(client, `UPDATE safety_incidents SET status='cancelled',closed_at=now(),closed_by=$2 WHERE id=$1 AND status='pending'`, [i.id, req.actor.userId]);
         await logEvent(client, req, i, "cancelled");
         await audit(client, req, "cancel", "safety_incident", i.id);
         return { id: i.id, status: "cancelled" };
@@ -281,14 +286,22 @@ export function registerSafetyRoutes(app) {
   });
 
   // ---- leads: accountability board, log, reunification, all-clear, debrief ----
-  // ---- SRO coordination status (lead-only; does not dispatch law enforcement) ----
-  app.get("/api/safety/incidents/:id/sro-status", requireSession, requirePermission("safety", "sro_update"), async (req, res, next) => {
+  // SRO coordination does not dispatch law enforcement.
+  const sroStatus = (req, res, next) =>
+    canPerform(req.actor, "safety", "sro_update") ? next() : lead(req, res, next);
+  async function liveSroIncident(client, req) {
+    const i = await loadIncident(client, req.params.id);
+    const district = req.actor.role === "superintendent" && !req.actor.schoolId;
+    if (!i || (!district && i.school_id !== req.actor.schoolId)) throw new HttpError(404, "incident_not_found");
+    if (!LIVE.includes(i.status)) throw new HttpError(409, "incident_not_live");
+    return i;
+  }
+
+  app.get("/api/safety/incidents/:id/sro-status", requireSession, sroStatus, async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     try {
       const data = await withTenantTransaction(req.actor, async client => {
-        const i = await loadIncident(client, req.params.id);
-        if (!i || i.school_id !== req.actor.schoolId) throw new HttpError(404, "incident_not_found");
-        if (!LIVE.includes(i.status)) throw new HttpError(409, "incident_not_live");
+        const i = await liveSroIncident(client, req);
         const events = await rows(client, `SELECT detail,at FROM safety_events WHERE incident_id=$1 AND event='responders' ORDER BY at DESC,id DESC`, [i.id]);
         const updates = events.map(e => { try { const v=JSON.parse(e.detail || "{}"); return v.type === "sro_status" ? { ...v, recordedAt:e.at } : null; } catch { return null; } }).filter(Boolean);
         await audit(client, req, "read", "safety_sro_status", i.id);
@@ -299,7 +312,7 @@ export function registerSafetyRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/safety/incidents/:id/sro-status", requireSession, limiter, requireCsrf, requirePermission("safety", "sro_update"), async (req, res, next) => {
+  app.post("/api/safety/incidents/:id/sro-status", requireSession, limiter, requireCsrf, sroStatus, async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     const { status, officerName = null, unit = null, note = null } = req.body || {};
     const allowed = ["requested", "notified", "responding", "on_scene", "cleared", "unavailable"];
@@ -308,11 +321,10 @@ export function registerSafetyRoutes(app) {
       return res.status(400).json({ error: "invalid_sro_status", statuses: allowed });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
-        const i = await loadIncident(client, req.params.id);
-        if (!i || i.school_id !== req.actor.schoolId) throw new HttpError(404, "incident_not_found");
-        if (!LIVE.includes(i.status)) throw new HttpError(409, "incident_not_live");
+        const i = await liveSroIncident(client, req);
         const detail = JSON.stringify({ type: "sro_status", status, officerName: officerName?.trim() || null,
           unit: unit?.trim() || null, note: note?.trim() || null });
+        if (detail.length > 500) throw new HttpError(400, "invalid_sro_status");
         await logEvent(client, req, i, "responders", detail);
         await audit(client, req, "sro_status", "safety_incident", i.id, `status=${status}`);
         return { incidentId: i.id, status, recordedAt: new Date().toISOString() };
@@ -443,9 +455,11 @@ export function registerSafetyRoutes(app) {
               (SELECT count(DISTINCT r.student_id)::int FROM teacher_student_rosters r WHERE r.teacher_user_id=u.id AND r.school_id=$2) AS roster,
               (SELECT max(e.recorded_at) FROM safety_rollcall_entries e WHERE e.incident_id=$1 AND e.recorded_by=u.id) AS submitted_at
             FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.school_id=$2 AND m.role='teacher' AND m.status='active' ORDER BY u.display_name`, [i.id, i.school_id]);
-        const reported = new Set(latest.map(l => l.student_id));
-        const unaccounted = (await rows(client, `SELECT id,display_name,grade_level FROM students WHERE school_id=$1 ORDER BY display_name LIMIT 500`, [i.school_id]))
-          .filter(s => !reported.has(s.id)).slice(0, 50).map(s => ({ studentId: s.id, name: s.display_name, grade: s.grade_level }));
+        // Leave out reported learners before the limit, so a large school still lists who is left.
+        const unaccounted = (await rows(client, `SELECT s.id,s.display_name,s.grade_level FROM students s WHERE s.school_id=$1
+            AND NOT EXISTS (SELECT 1 FROM safety_rollcall_entries e WHERE e.incident_id=$2 AND e.student_id=s.id)
+          ORDER BY s.display_name LIMIT 50`, [i.school_id, i.id]))
+          .map(s => ({ studentId: s.id, name: s.display_name, grade: s.grade_level }));
         const released = (await one(client, `SELECT count(DISTINCT student_id)::int AS n FROM pickup_events WHERE incident_id=$1 AND event='released'`, [i.id])).n;
         const events = await rows(client, `SELECT e.event,e.detail,e.at,e.actor_role,u.display_name AS actor_name FROM safety_events e JOIN users u ON u.id=e.actor_user_id
             WHERE e.incident_id=$1 ORDER BY e.at,e.id`, [i.id]);
@@ -454,7 +468,8 @@ export function registerSafetyRoutes(app) {
         await audit(client, req, "read", "safety_board", i.id, `enrolled=${enrolled}`);
         return { incident: { ...present(i, req.actor.role, req.actor.userId), debrief: i.debrief }, totals: { ...totals, released }, notifications,
           teachers: teachers.map(t => ({ name: t.display_name, roster: t.roster, submittedAt: t.submitted_at })),
-          missing: pick("missing"), injured: pick("injured"), extra: pick("extra"), unaccounted, events };
+          missing: pick("missing"), injured: pick("injured"), extra: pick("extra"), unaccounted,
+          events: events.map(e => e.event === "responders" ? { ...e, detail: responderDetail(e.detail) } : e) };
       });
       res.setHeader("Cache-Control", "no-store");
       res.json({ data });
@@ -473,7 +488,7 @@ export function registerSafetyRoutes(app) {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_incident_id" });
     try {
       const out = await withTenantTransaction(req.actor, async client => {
-        const i = await loadIncident(client, req.params.id);
+        const i = await loadIncident(client, req.params.id, true);
         if (!i) throw new HttpError(404, "incident_not_found");
         return handler(client, req, i);
       });
@@ -497,7 +512,7 @@ export function registerSafetyRoutes(app) {
     const point = req.body?.point;
     if (!cleanText(point, 200)) throw new HttpError(400, "reunification_point_required");
     if (i.status !== "active") throw new HttpError(409, "incident_not_active");
-    await client.query(`UPDATE safety_incidents SET status='reunification',reunification_at=now(),reunification_point=$2 WHERE id=$1`, [i.id, point.trim()]);
+    await move(client, `UPDATE safety_incidents SET status='reunification',reunification_at=now(),reunification_point=$2 WHERE id=$1 AND status='active'`, [i.id, point.trim()]);
     await logEvent(client, req, i, "reunification", point.trim());
     const fresh = await loadIncident(client, i.id);
     const sent = await notifyIncident(client, req, fresh, "reunification");
@@ -509,7 +524,7 @@ export function registerSafetyRoutes(app) {
   transition("all-clear", async (client, req, i) => {
     if (!LIVE.includes(i.status)) throw new HttpError(409, "incident_not_live");
     if (req.body?.kind !== i.kind) throw new HttpError(400, "confirmation_mismatch");
-    await client.query(`UPDATE safety_incidents SET status='closed',closed_at=now(),closed_by=$2 WHERE id=$1`, [i.id, req.actor.userId]);
+    await move(client, `UPDATE safety_incidents SET status='closed',closed_at=now(),closed_by=$2 WHERE id=$1 AND status IN ('active','reunification')`, [i.id, req.actor.userId]);
     await logEvent(client, req, i, "all_clear");
     const sent = await notifyIncident(client, req, i, "closed");
     await audit(client, req, "all_clear", "safety_incident", i.id, `families=${sent.recipients.families};external_queued=${sent.externalQueued}`);
@@ -520,7 +535,7 @@ export function registerSafetyRoutes(app) {
     const text = req.body?.text;
     if (!cleanText(text, 4000)) throw new HttpError(400, "invalid_debrief");
     if (i.status !== "closed") throw new HttpError(409, "incident_not_closed");
-    await client.query(`UPDATE safety_incidents SET debrief=$2 WHERE id=$1`, [i.id, text.trim()]);
+    await move(client, `UPDATE safety_incidents SET debrief=$2 WHERE id=$1 AND status='closed'`, [i.id, text.trim()]);
     await logEvent(client, req, i, "debrief", `${text.trim().length} characters`);
     await audit(client, req, "debrief", "safety_incident", i.id);
     return { id: i.id, debrief: true };

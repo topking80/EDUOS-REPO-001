@@ -11,6 +11,7 @@
 //     used by a generated column, index or default must name its schema.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, readdirSync } from "node:fs";
 import os from "node:os";
@@ -25,14 +26,41 @@ function tool(name) {
   return dirs.filter(Boolean).map(d => path.join(d, name)).find(existsSync);
 }
 const PG_DUMP = tool("pg_dump"), PG_RESTORE = tool("pg_restore");
+const TARGET_PG_URL = process.env.EDUOS_TEST_RESTORE_PG_URL;
+const restoreCluster = TARGET_PG_URL || PG_URL;
+
+function databaseUrl(url, name, login, password) {
+  const value = new URL(url);
+  value.pathname = `/${name}`;
+  if (login) {
+    value.username = login;
+    value.password = password;
+  }
+  return value.toString();
+}
+
+async function systemIdentifier(url) {
+  const c = new pg.Client(url);
+  await c.connect();
+  try {
+    const { rows: [system] } = await c.query("SELECT system_identifier::text FROM pg_control_system()");
+    return system.system_identifier;
+  } finally { await c.end(); }
+}
 const skip = !PG_URL ? "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run"
   : (!PG_DUMP || !PG_RESTORE) && !process.env.CI ? "pg_dump/pg_restore not installed" : false;
 
 describe("backup and restore of a populated database", { skip }, () => {
-  let db, idp, env, server, dir, restoreName, restoreUrl;
+  let db, idp, env, server, dir, restoreName, restoreUrl, ownerRestoreUrl, appRestoreUrl;
+  let createdDatabase = false;
+  const targetRoles = [];
 
   before(async () => {
     assert.ok(PG_DUMP && PG_RESTORE, "pg_dump and pg_restore are required in CI");
+    if (TARGET_PG_URL) {
+      assert.notEqual(await systemIdentifier(PG_URL), await systemIdentifier(TARGET_PG_URL),
+        "the configured recovery target must be a different PostgreSQL cluster");
+    }
     db = await createDatabase();
     idp = await startIdp();
     env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
@@ -41,15 +69,40 @@ describe("backup and restore of a populated database", { skip }, () => {
     await seed(db.adminUrl, idp.issuer);
     dir = mkdtempSync(path.join(os.tmpdir(), "eduos-backup-"));
     restoreName = `${db.names.db}_restored`;
-    const u = new URL(db.adminUrl); u.pathname = `/${restoreName}`; restoreUrl = u.toString();
+    restoreUrl = databaseUrl(restoreCluster, restoreName);
+    if (TARGET_PG_URL) {
+      const target = new pg.Client(restoreCluster);
+      await target.connect();
+      try {
+        for (const role of [db.names.owner, db.names.app]) {
+          assert.match(role, /^eduos_it_(?:owner|app)_[0-9a-f]{8}$/);
+          const password = randomBytes(24).toString("hex");
+          await target.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${password}'`);
+          targetRoles.push(role);
+          const url = databaseUrl(restoreCluster, restoreName, role, password);
+          if (role === db.names.owner) ownerRestoreUrl = url;
+          else appRestoreUrl = url;
+        }
+      } finally { await target.end(); }
+    } else {
+      ownerRestoreUrl = databaseUrl(db.ownerUrl, restoreName);
+      appRestoreUrl = databaseUrl(db.appUrl, restoreName);
+    }
   });
   after(async () => {
     await server?.stop(); await idp?.close();
-    const c = new pg.Client(PG_URL); await c.connect();
-    await c.query(`DROP DATABASE IF EXISTS ${restoreName} WITH (FORCE)`).catch(() => {});
-    await c.end();
-    await db?.drop?.();
-    if (dir) rmSync(dir, { recursive: true, force: true });
+    try {
+      if (createdDatabase || targetRoles.length) {
+        const c = new pg.Client(restoreCluster); await c.connect();
+        try {
+          if (createdDatabase) await c.query(`DROP DATABASE ${restoreName} WITH (FORCE)`);
+          for (const role of targetRoles) await c.query(`DROP ROLE ${role}`);
+        } finally { await c.end(); }
+      }
+    } finally {
+      try { await db?.drop?.(); }
+      finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
+    }
   });
 
   it("a backup taken as the table owner fails under forced row-level security", async () => {
@@ -58,9 +111,11 @@ describe("backup and restore of a populated database", { skip }, () => {
 
   it("a superuser backup restores into a new database, owned by the owner role, with nothing failing", async () => {
     await exec(PG_DUMP, ["-Fc", "-f", path.join(dir, "eduos.dump"), db.adminUrl]);
-    const c = new pg.Client(PG_URL); await c.connect();
-    await c.query(`CREATE DATABASE ${restoreName} OWNER ${db.names.owner}`);
-    await c.end();
+    const c = new pg.Client(restoreCluster); await c.connect();
+    try {
+      await c.query(`CREATE DATABASE ${restoreName} OWNER ${db.names.owner}`);
+      createdDatabase = true;
+    } finally { await c.end(); }
     // --exit-on-error: any statement that fails (a function that can't be
     // resolved, a missing grant) fails the drill rather than leaving a partial copy.
     const r = await exec(PG_RESTORE, ["--exit-on-error", "--no-owner", "--role", db.names.owner, "-d", restoreUrl, path.join(dir, "eduos.dump")])
@@ -79,8 +134,6 @@ describe("backup and restore of a populated database", { skip }, () => {
   });
 
   it("the migrator re-applies grants on the copy, and the API runs on it as the runtime role, still district-isolated", async () => {
-    const ownerRestoreUrl = (() => { const u = new URL(db.ownerUrl); u.pathname = `/${restoreName}`; return u.toString(); })();
-    const appRestoreUrl = (() => { const u = new URL(db.appUrl); u.pathname = `/${restoreName}`; return u.toString(); })();
     const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: ownerRestoreUrl });
     assert.equal(m.code, 0, m.out);
     assert.doesNotMatch(m.out.replace(/already applied/g, ""), /\.sql applied/, "nothing left to migrate on the copy");

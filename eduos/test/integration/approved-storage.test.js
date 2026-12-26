@@ -7,6 +7,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
+import { encryptForDevice, decryptWithCode as decryptedFile } from "../../src/portfolio-file.js";
+import OLDER from "../fixtures/sec-09-older-files.json" with { type: "json" };
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
@@ -65,6 +67,14 @@ describe("TEACH-06 approved storage against real PostgreSQL", { skip }, () => {
     file = out.file;
     assert.equal(out.device, "Blue drive");
     assert.doesNotMatch(JSON.stringify(file), /Halves|Fold a strip/, "the content is encrypted");
+    // SEC-09: a drive approved before keeps its code and the older kind of file, and says so.
+    const flags = async () => Object.fromEntries(ok(await as("t1")("GET", "/api/storage/devices")).map(d => [d.name, d.olderEncryption]));
+    assert.deepEqual(await flags(), { "Blue drive": false, "Old laptop": false });
+    await admin.query("UPDATE storage_devices SET status='approved', decided_by=(SELECT decided_by FROM storage_devices WHERE id=$2), public_key=$3 WHERE id=$1", [other.id, drive.id, OLDER.device.publicKey]);
+    assert.deepEqual(await flags(), { "Blue drive": false, "Old laptop": true });
+    const older = ok(await as("t1")("POST", `/api/portfolio/packages/${pkg.id}/offload`, { target: "device", deviceId: other.id })).file;
+    assert.equal(decryptedFile(older, OLDER.device.code).manifest.items.length, 1);
+    await admin.query("DELETE FROM portfolio_offloads WHERE device_id=$1", [other.id]);
 
     assert.equal((await as("t1")("POST", `/api/portfolio/packages/${pkg.id}/offload`, { target: "cloud" })).body.error, "district_cloud_off");
     assert.equal((await as("p1")("PUT", "/api/storage/settings", { cloudEnabled: true, retentionDays: 400 })).status, 403);
@@ -92,6 +102,12 @@ describe("TEACH-06 approved storage against real PostgreSQL", { skip }, () => {
     assert.equal(wrong.body.error, "wrong_code_or_damaged_file");
     const ct = Buffer.from(file.ct, "base64"); ct[5] ^= 1;
     assert.equal((await D2("POST", "/api/portfolio/files/open", { file: { ...file, ct: ct.toString("base64") }, code })).body.error, "wrong_code_or_damaged_file");
+    // SEC-09: the same package with this EduOS's older signature alone, as someone who had broken Ed25519 could make it.
+    const { pq, ...stripped } = decryptedFile(file, code);
+    assert.ok(pq);
+    const pub = (await admin.query("SELECT public_key FROM storage_devices WHERE id=$1", [drive.id])).rows[0].public_key;
+    const forged = encryptForDevice({ deviceId: drive.id, deviceName: "Blue drive", publicKey: pub }, stripped);
+    assert.equal((await D2("POST", "/api/portfolio/files/open", { file: forged, code })).body.error, "missing_quantum_safe_signature");
     const opened = ok(await D2("POST", "/api/portfolio/files/open", { file, code }), 201);
     assert.deepEqual([opened.fromOutside, opened.signed, opened.signer.thisEduos, opened.items], [true, true, true, 1]);
     const listed = ok(await D2("GET", "/api/portfolio/packages")).find(p => p.id === opened.packageId);

@@ -19,12 +19,12 @@ import { DATASETS, PURPOSES, MIN_CELL_FLOOR, DEFAULT_MIN_CELL, ENVELOPE_FORMAT, 
 import { mcKeyRing, verifyWithRing } from "./federation/key-ring.js";
 import { rulesInForce, recipientAllowed } from "./jurisdiction-rules.js";
 
-function secret() {
+export function exchangeSecret() {
   const file = process.env.EXCHANGE_SIGNING_SECRET_FILE;
   if (file) { try { return readFileSync(file, "utf8").trim(); } catch { return ""; } }
   return process.env.EXCHANGE_SIGNING_SECRET || "";
 }
-const keys = () => exchangeKeys(secret());
+const keys = () => exchangeKeys(exchangeSecret());
 const mcRing = () => mcKeyRing();
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -45,7 +45,7 @@ export function registerExchangeRoutes(app) {
   app.get("/api/district/exchange", requireSession, superintendent, (req, res) => {
     const k = keys();
     res.setHeader("Cache-Control", "no-store");
-    res.json({ data: { configured: !!k, termsKeyConfigured: mcRing().configured, publicKey: k?.public || null, fingerprint: k?.fingerprint || null, datasets: DATASETS, purposes: PURPOSES, minCellFloor: MIN_CELL_FLOOR, defaultMinCell: DEFAULT_MIN_CELL } });
+    res.json({ data: { configured: !!k, termsKeyConfigured: mcRing().configured, publicKey: k?.public || null, fingerprint: k?.fullFingerprint || null, datasets: DATASETS, purposes: PURPOSES, minCellFloor: MIN_CELL_FLOOR, defaultMinCell: DEFAULT_MIN_CELL } });
   });
 
   app.post("/api/district/exchange/reports", requireSession, limiter, requireCsrf, superintendent, async (req, res, next) => {

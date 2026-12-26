@@ -5,6 +5,7 @@
 // reported once the incident ends; other schools see nothing.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
@@ -16,6 +17,13 @@ describe("SAFE-01 room status against real PostgreSQL", { skip }, () => {
   let db, idp, server, admin, s = {}, incident;
   const as = name => client(server.base, s[name]);
   const ok = (r, code = 200) => { assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
+  const replay = async (who, body, key = randomUUID(), observed = new Date().toISOString()) => {
+    const response = await fetch(`${server.base}/api/safety/incidents/${incident.id}/room-status`, {
+      method: "POST", headers: { cookie: s[who].cookie, "x-csrf-token": s[who].csrf, "content-type": "application/json",
+        "idempotency-key": key, "x-eduos-queued-at": observed }, body: JSON.stringify(body)
+    });
+    return { status: response.status, body: await response.json() };
+  };
   const notes = async user => (await admin.query("SELECT title FROM notification_outbox WHERE recipient_user_id=$1 AND kind='safety' AND channel='in_app' ORDER BY created_at", [user])).rows.map(r => r.title);
 
   before(async () => {
@@ -65,8 +73,17 @@ describe("SAFE-01 room status against real PostgreSQL", { skip }, () => {
     assert.equal((await post("t1", { roomId: ROOM_S2, status: "secured" })).status, 404, "another school's room");
     assert.equal((await post("pa", { roomId: ROOM_A, status: "secured" })).status, 403);
     assert.equal((await post("sr2", { roomId: ROOM_A, status: "secured" })).status, 404);
-    const first = ok(await post("t1", { roomId: ROOM_A, status: "secured", students: 24, adults: 1 }), 201);
+    // The web attaches the replay envelope even while connected; a genuine retry must be a no-op.
+    const key = randomUUID(), observed = new Date().toISOString();
+    const mark = { roomId: ROOM_A, status: "secured", students: 24, adults: 1 };
+    const first = ok(await replay("t1", mark, key, observed), 201);
     assert.equal(first.alerted, 0, "secured alerts nobody");
+    assert.deepEqual(ok(await replay("t1", mark, key, observed), 201), { duplicate: true });
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM safety_room_reports WHERE incident_id=$1 AND room_id=$2", [incident.id, ROOM_A])).rows[0].n, 1);
+    assert.deepEqual((await admin.query("SELECT route FROM offline_replays WHERE user_id=$1 AND idem_key=$2", [USERS.t1[0], key])).rows, [{ route: "room_status" }]);
+    const refusedKey = randomUUID();
+    assert.equal((await replay("sr2", mark, refusedKey)).status, 404, "another school's reporter is still refused with a replay key");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM offline_replays WHERE idem_key=$1", [refusedKey])).rows[0].n, 0);
     const help = ok(await post("ns1", { place: "Nurse's office", status: "needs_help", need: "medical", students: 2, adults: 1, note: "Asthma; inhaler is in the office" }), 201);
     assert.equal(help.room, "Nurse's office");
     assert.ok(help.alerted >= 2);
@@ -102,9 +119,18 @@ describe("SAFE-01 room status against real PostgreSQL", { skip }, () => {
       await assert.rejects(appDb.query(`INSERT INTO safety_room_reports(district_id,school_id,incident_id,room_id,status,reported_by,reporter_role) VALUES ($1,$2,$3,$4,'secured',$5,'teacher')`,
         [ID.d1, ID.s1, incident.id, ROOM_A, USERS.supt1[0]]), /row-level security/, "not as someone else");
       await appDb.query("ROLLBACK");
+      // The receipt constraint still rejects route kinds outside the narrow allowlist.
+      await appDb.query("BEGIN");
+      await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role','teacher',true),set_config('app.school_id',$3,true)", [ID.d1, USERS.t1[0], ID.s1]);
+      await assert.rejects(appDb.query(`INSERT INTO offline_replays(district_id,user_id,idem_key,route,status_code) VALUES ($1,$2,$3,'unknown',201)`,
+        [ID.d1, USERS.t1[0], randomUUID()]), { code: "23514" });
+      await appDb.query("ROLLBACK");
     } finally { await appDb.end(); }
     ok(await as("p1")("POST", `/api/safety/incidents/${incident.id}/all-clear`, { kind: "lockdown" }));
     assert.equal((await as("t1")("POST", `/api/safety/incidents/${incident.id}/room-status`, { roomId: ROOM_A, status: "secured" })).status, 409, "the incident is over");
+    const closedKey = randomUUID();
+    assert.equal((await replay("t1", { roomId: ROOM_A, status: "secured" }, closedKey)).status, 409, "the replay envelope does not reopen a closed incident");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM offline_replays WHERE idem_key=$1", [closedKey])).rows[0].n, 0);
     assert.equal(ok(await as("p1")("GET", `/api/safety/incidents/${incident.id}/rooms`)).rooms.length, 3, "the board stays for the debrief");
   });
 });

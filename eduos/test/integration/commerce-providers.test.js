@@ -249,6 +249,20 @@ describe("37.7.1 district payment providers against real PostgreSQL", { skip }, 
     assert.ok(finalRows.every(r => !r.active && r.revoked_at), "no active endpoint remains after revocation");
   });
 
+  it("a provider administrator rotates the webhook address; the old one stops and others cannot", async () => {
+    const path = "/api/commerce/providers/paypal/webhook-endpoint/rotate";
+    const active = async () => (await admin.query("SELECT id FROM commerce_webhook_endpoints WHERE district_id=$1 AND processor='paypal' AND active", [ID.d1])).rows.map(r => r.id);
+    assert.equal((await as("it1")("POST", path, {})).status, 200);
+    const first = await active();
+    for (const who of ["p1", "t1", "pa", "pu"]) assert.equal((await as(who)("POST", path, {})).status, 403, who);
+    await as("supt2")("POST", path, {});
+    assert.deepEqual(await active(), first, "nobody else changes this district's address");
+    const next = await as("it1")("POST", path, {});
+    assert.equal(next.status, 200, JSON.stringify(next.body));
+    assert.equal((await active()).length, 1);
+    assert.notDeepEqual(await active(), first);
+  });
+
   it("RLS: another district sees nothing, and payers can't read the accounts table", async () => {
     const o2 = await as("supt2")("GET", "/api/commerce/providers");
     assert.equal(o2.body.data.processors.paypal.status, "not_set_up");

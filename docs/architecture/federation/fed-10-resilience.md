@@ -50,7 +50,7 @@ pg_dump -Fc -n master_control -f mc-$(date -u +%Y%m%dT%H%MZ).dump "<backup-role 
 3. **Check it:** `MC_DATABASE_URL=... MC_POLICY_SIGNING_SECRET=... npm run mc:verify`. It prints a JSON report and exits 1 if anything is wrong. It checks:
    - the audit hash chain (FED-03);
    - the authority model, against the FED-02 rules;
-   - every district's chain of policy bundles: the signature against the key registry, the stored hash, each bundle pointing at the one before, and versions going up by one, apart from jumps after a recorded restore;
+   - every district's chain of policy bundles: the signatures against the key registry (both of them from the first bundle that has two), the stored hash, each bundle pointing at the one before, and versions going up by one, apart from jumps after a recorded restore;
    - every exchange delivery's stored hash against its contents.
 4. **Record the restore** before Master Control serves anyone:
 

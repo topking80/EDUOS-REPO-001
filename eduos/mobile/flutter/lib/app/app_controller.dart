@@ -99,6 +99,13 @@ class AppController extends ChangeNotifier {
 
   ApiClient get api => _api ?? (throw StateError('Not signed in'));
 
+  /// WATCH-01: a viewer account (outside every district). It reaches only
+  /// /api/viewer, so the app skips the profile, alerts, push and the offline queue.
+  bool get isViewer => _session?.tenantKind == 'viewer';
+
+  /// GET /api/viewer/me: displayName, email, signedInWith.
+  Json viewer = const {};
+
   /// CS-02: this install's Class Share device pin, the SHA-256 of a random
   /// key kept in the device's secure storage. A teacher's session lists it so
   /// one device can't join twice; reinstalling the app makes a new one.
@@ -148,6 +155,7 @@ class AppController extends ChangeNotifier {
     final saved = await _sessions.load();
     if (saved == null || saved.serverUrl != server) return _setStage(AppStage.signedOut);
     _useSession(saved);
+    if (saved.tenantKind == 'viewer') return _startViewer();
     try {
       await _loadProfile();
       // Reopening the app on a shared screen asks for the PIN first.
@@ -190,6 +198,13 @@ class AppController extends ChangeNotifier {
     return Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null);
   }
 
+  /// SIGN-01: sign in again for exactly these terms. Null when the person backs out.
+  Future<String?> signingProof(String kind, Json subject) async {
+    final r = await api.post('/api/signing/verifications',
+        {'kind': kind, 'subject': subject, 'next': 'native', 'appRedirect': nativeRedirectUri});
+    return _auth.signingProof(str(obj(r.data)['authorizeUrl']));
+  }
+
   Future<void> signIn() async {
     final target = server;
     if (target == null) return _setStage(AppStage.needsServer);
@@ -204,8 +219,36 @@ class AppController extends ChangeNotifier {
     unawaited(flushQueue());
   }
 
+  /// WATCH-01 (db/354): sign in as a viewer with Google, Apple or Microsoft.
+  Future<void> signInViewer(String provider) async {
+    final target = server;
+    if (target == null) return _setStage(AppStage.needsServer);
+    notice = null;
+    final session = await _auth.signInViewer(target, provider);
+    await _sessions.save(session);
+    _useSession(session);
+    viewer = obj((await api.get('/api/viewer/me'))['data']);
+    _setStage(AppStage.signedIn);
+  }
+
+  /// The viewer sign-in options this server offers (none: the screen shows only school sign-in).
+  Future<List<({String id, String label})>> viewerProviders() async {
+    final target = server;
+    return target == null ? const [] : await _auth.viewerProviders(target);
+  }
+
+  Future<void> _startViewer() async {
+    try {
+      viewer = obj((await api.get('/api/viewer/me'))['data']);
+      _setStage(AppStage.signedIn);
+    } on ApiException catch (e) {
+      if (e.isOffline) return _setStage(AppStage.offline);
+      await _dropSession();
+    }
+  }
+
   Future<void> signOut() async {
-    if (_api != null) await pushRegistrar.unregister(_api!);
+    if (_api != null && !isViewer) await pushRegistrar.unregister(_api!);
     try {
       if (_api != null) await _api!.post('/auth/logout');
     } on ApiException {
@@ -429,6 +472,19 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Saves the person's palette and applies it once the server confirms it.
+  /// False when the server didn't confirm the one asked for.
+  Future<bool> saveTheme(String id) async {
+    final who = me;
+    final r = await api.put('/api/me/preferences', {'selectedTheme': id});
+    // Signed out or switched profile while saving: the answer isn't for this one.
+    if (!identical(me, who) || brand == null) return true;
+    if (obj(r['data'])['selectedTheme'] != id) return false;
+    brand = brand!.withTheme(id);
+    notifyListeners();
+    return true;
+  }
+
   /// The profile, branding, the person's other profiles, safety status and
   /// unread count, requested together (one round trip in sequence).
   Future<void> _loadProfile() async {
@@ -518,6 +574,7 @@ class AppController extends ChangeNotifier {
     _api = null;
     _session = null;
     me = null;
+    viewer = const {};
     brand = null;
     profiles = const [];
     incidents = const [];

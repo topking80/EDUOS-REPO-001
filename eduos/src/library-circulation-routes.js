@@ -120,7 +120,7 @@ export function registerLibraryCirculationRoutes(app) {
   const a=req.actor;if(!MANAGERS.includes(a.role))return res.status(403).json({error:"library_manager_required"});
   const b=req.body||{},schoolId=b.schoolId||a.schoolId;
   const vals=[b.loanDays??14,b.maxRenewals??2,b.renewalDays??14,b.overdueGraceDays??0];
-  if(!schoolId||vals.some((v,i)=>!Number.isInteger(v)||v<(i===1?0:1)||v>([120,10,120,60][i])))return res.status(400).json({error:"invalid_library_policy"});
+  if(!schoolId||vals.some((v,i)=>!Number.isInteger(v)||v<(i===1||i===3?0:1)||v>([120,10,120,60][i])))return res.status(400).json({error:"invalid_library_policy"});
   try{const data=await withTenantTransaction(a,async c=>{
    if(!districtWide(a.role)&&schoolId!==a.schoolId)throw new HttpError(403,"school_scope_denied");
    const school=await one(c,"SELECT id FROM schools WHERE id=$1 AND district_id=$2",[schoolId,a.districtId]);if(!school)throw new HttpError(400,"school_outside_district");

@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { exchangeKeys } from "../src/federation/exchange.js";
-import { parsePublicKey } from "../src/federation/policy-bundle.js";
+import { parsePublicKey, OLDER_SIGNATURE_ENDS } from "../src/federation/policy-bundle.js";
 import { buildAttestation, signAttestation, verifyAttestation, athleteRef, ruleVersion, statusOf } from "../src/federation/eligibility.js";
 
 const secret = crypto.randomBytes(24).toString("hex"), keys = exchangeKeys(secret), key = parsePublicKey(keys.public);
@@ -36,7 +36,8 @@ test("athlete references are stable per agreement and differ between agreements"
   assert.notEqual(ruleVersion(policy), ruleVersion({ ...policy, minCoursePercent: 70 }));
 });
 
-test("the association verifies the signature and the dates", () => {
+test("the association verifies the signature and the dates", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: OLDER_SIGNATURE_ENDS - 1 }); // while the older signature still counts
   const env = signAttestation(build(), keys);
   assert.equal(verifyAttestation(env, key, "2026-11-26").ok, true);
   assert.equal(verifyAttestation(env, key, "2026-12-11").reason, "expired");
@@ -44,5 +45,8 @@ test("the association verifies the signature and the dates", () => {
   const changed = structuredClone(env); changed.athletes[0].status = "eligible";
   assert.equal(verifyAttestation(changed, key, "2026-11-26").reason, "altered");
   assert.equal(verifyAttestation(env, parsePublicKey(exchangeKeys(crypto.randomBytes(24).toString("hex")).public), "2026-11-26").reason, "wrong_key");
+  const oneSignature = structuredClone(env); delete oneSignature.signature.pq;
+  assert.equal(verifyAttestation(oneSignature, key, "2026-11-26").reason, "missing_quantum_safe_signature");
+  assert.equal(verifyAttestation(oneSignature, parsePublicKey(keys.public.split(".")[0]), "2026-11-26").ok, true, "one issued before SEC-09");
   assert.equal(verifyAttestation({ format: "x" }, key).reason, "not_an_attestation");
 });

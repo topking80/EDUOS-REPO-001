@@ -61,7 +61,7 @@ function literalGetRoutes() {
 }
 
 describe("role and tenant scope matrix against real PostgreSQL", { skip }, () => {
-  let db, idp, server, admin, env, routes, s2Incident, s2Case, s2Route, s2Handoff, s = {};
+  let db, idp, server, admin, env, routes, s2Incident, s2Case, s2Route, s2Handoff, attendanceDay, s = {};
   const as = name => client(server.base, s[name]);
   const S1_ROLES = ["p1", "vp1", "t1", "pa", "pu", "pb", "tp", ...Object.keys(EXTRA)];
   /** A path with its parameters pointing at School 2 / District 2 records. */
@@ -89,8 +89,9 @@ describe("role and tenant scope matrix against real PostgreSQL", { skip }, () =>
       await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,$4,true)", [id, ID.d1, role === "it_admin" ? null : ID.s1, role]);
     }
     // School 2 records the S1 roles must never see.
-    const day = (await admin.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM schools WHERE id=$1", [ID.s2])).rows[0].d;
-    await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status,observed_at) VALUES($1,$2,$3,'absent',now())", [ID.d1, ID.carol, day]);
+    // Keep the seeded attendance date for every explicit day query, even if the suite crosses local midnight.
+    attendanceDay = (await admin.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM schools WHERE id=$1", [ID.s2])).rows[0].d;
+    await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status,observed_at) VALUES($1,$2,$3,'absent',now())", [ID.d1, ID.carol, attendanceDay]);
     s2Case = (await admin.query(`INSERT INTO student_intervention_cases(district_id,student_id,school_id,created_by,category,title,summary,family_visible)
       VALUES($1,$2,$3,$4,'wellbeing','Carol check-in','Carol C needs a check-in',true) RETURNING id`, [ID.d1, ID.carol, ID.s2, USERS.p2[0]])).rows[0].id;
     s2Handoff = (await admin.query(`INSERT INTO arrival_handoffs(district_id,school_id,student_id,method,initiated_by)
@@ -132,7 +133,7 @@ describe("role and tenant scope matrix against real PostgreSQL", { skip }, () =>
         ? [ID.alice, ID.bob, ID.carol, "Alice A", "Bob B", "Carol C", MARK, ROUTE, s2Incident]
         : [ID.carol, "Carol C", MARK, ROUTE, ID.xavier, "Xavier X"];
       for (const route of gets) {
-        const url = fill(route, who === "supt2" ? ID.d1 : ID.d2);
+        const url = route === "/api/attendance/day" ? `/api/attendance/day?date=${attendanceDay}` : fill(route, who === "supt2" ? ID.d1 : ID.d2);
         calls++;
         let r;
         try { r = await send(who, "GET", url); }
@@ -148,14 +149,13 @@ describe("role and tenant scope matrix against real PostgreSQL", { skip }, () =>
   });
 
   it("each role gets the expected answer from the student-facing routes", async () => {
-    const day = (await admin.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM schools WHERE id=$1", [ID.s1])).rows[0].d;
     // [route, {role: expected status}] (403: refused by permission; 200: allowed, scoped).
     const expected = [
       ["/api/students", { p1: 200, vp1: 200, t1: 200, pa: 200, pu: 200, "counselor-x": 403, "nurse-x": 403, "librarian-x": 403, "sro-x": 403, "driver-x": 403, "itadmin-x": 403 }],
       [`/api/students/${ID.alice}`, { p1: 200, vp1: 200, pa: 200, pu: 200, pb: 404, "counselor-x": 403, "driver-x": 403 }],
       ["/api/cases", { p1: 200, t1: 200, pa: 200, vp1: 200, "counselor-x": 403, "nurse-x": 403 }],
       ["/api/pickup/queue", { p1: 200, t1: 200, vp1: 200, pa: 403, "counselor-x": 403 }],
-      [`/api/attendance/day?date=${day}`, { p1: 200, vp1: 200, t1: 200, pa: 200, pu: 200, "counselor-x": 403, "driver-x": 403 }],
+      [`/api/attendance/day?date=${attendanceDay}`, { p1: 200, vp1: 200, t1: 200, pa: 200, pu: 200, "counselor-x": 403, "driver-x": 403 }],
       ["/api/transport/today", { p1: 200, vp1: 200, t1: 200, pa: 200, "driver-x": 200, "counselor-x": 403, "nurse-x": 403 }],
       ["/api/safety/status", { p1: 200, vp1: 200, t1: 200, pa: 200, pu: 200, "sro-x": 200, "driver-x": 200, "counselor-x": 200 }], // SAFE-01: every adult at the school sees a live alert
     ];
@@ -235,9 +235,13 @@ describe("role and tenant scope matrix against real PostgreSQL", { skip }, () =>
   });
 
   it("the day's attendance gives families their own children and staff their scope", async () => {
-    const day = (await admin.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM schools WHERE id=$1", [ID.s1])).rows[0].d;
-    await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status,observed_at) VALUES($1,$2,$3,'tardy',now()),($1,$4,$3,'absent',now())", [ID.d1, ID.alice, day, ID.bob]);
-    const names = async who => (await as(who)("GET", `/api/attendance/day?date=${day}`)).body.data.exceptions.map(e => e.display_name).sort();
+    await admin.query("INSERT INTO attendance_events(district_id,student_id,event_date,status,observed_at) VALUES($1,$2,$3,'tardy',now()),($1,$4,$3,'absent',now())", [ID.d1, ID.alice, attendanceDay, ID.bob]);
+    const names = async who => {
+      const response = await as(who)("GET", `/api/attendance/day?date=${attendanceDay}`);
+      assert.equal(response.status, 200, who);
+      assert.equal(response.body.data.date, attendanceDay, who);
+      return response.body.data.exceptions.map(e => e.display_name).sort();
+    };
     assert.deepEqual(await names("pa"), ["Alice A"], "parent of Alice");
     assert.deepEqual(await names("pu"), ["Alice A"], "Alice herself");
     assert.deepEqual(await names("pb"), ["Bob B"], "parent of Bob");

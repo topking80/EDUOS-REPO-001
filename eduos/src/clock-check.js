@@ -105,10 +105,15 @@ export function describeClock(c) {
  * result. Logs when the clock is off, or comes right again.
  */
 export function startClockMonitor({ server, intervalMinutes = 15, maxOffsetMs = DEFAULT_MAX_OFFSET_MS, log = console, check = checkClock } = {}) {
-  let latest = null, timer = null;
+  let latest = null, timer = null, started = 0, published = 0;
   const run = async () => {
+    const sequence = ++started;
+    const result = await check({ server, maxOffsetMs });
+    // A slow earlier check must not replace a newer observation, even if the wall clock changed.
+    if (sequence < published) return latest;
     const before = latest;
-    latest = await check({ server, maxOffsetMs });
+    published = sequence;
+    latest = result;
     if (latest.ok === false && before?.ok !== false) log.warn?.(`Clock check: ${describeClock(latest)}`);
     else if (latest.ok === true && before?.ok === false) log.info?.(`Clock check: ${describeClock(latest)}`);
     else if (latest.ok === null && before?.ok !== null) log.warn?.(`Clock check: ${describeClock(latest)}`);

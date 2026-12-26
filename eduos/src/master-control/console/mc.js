@@ -1,3 +1,4 @@
+import {boundaryMapControls} from "./boundary-map-controls.js";
 // FED-03 Master Control console shell. Builds the page from the API; no
 // HTML strings, so nothing a user types is ever parsed as markup.
 const h = (tag, attrs = {}, ...kids) => {
@@ -10,7 +11,7 @@ const h = (tag, attrs = {}, ...kids) => {
   return el;
 };
 const main = document.getElementById("main");
-let me = null, catalog = null, nodes = [], selected = null, providers = [];
+let me = null, catalog = null, nodes = [], selected = null, providers = [], entDistrict = null;
 
 async function api(method, path, body) {
   const res = await fetch(`/mc/api${path}`, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(method !== "GET" ? { "x-csrf-token": me?.csrfToken || "" } : {}) },
@@ -65,7 +66,7 @@ async function nodePanel(id) {
   const out = [h("section", { class: "card", "aria-label": "Node" }, h("h2", {}, n.name),
     h("p", { class: "muted" }, `${kindLabel(n.kind)}${n.jurisdiction_id ? ` · ${n.jurisdiction_id}` : ""}${n.tenant_ref ? ` · tenant ${n.tenant_ref}` : ""} · from ${n.effective_from}${n.effective_to ? ` to ${n.effective_to}` : ""} · `, h("code", {}, n.id)))];
   if (d.assignments) out.push(h("section", { class: "card", "aria-label": "Roles here" }, h("h3", {}, "Roles here"),
-    d.assignments.length ? h("table", {}, h("tr", {}, h("th", {}, "Who"), h("th", {}, "Role"), h("th", {}, "Period"), h("th", {}, "")),
+    d.assignments.length ? h("table", {}, h("tr", {}, h("th", {}, "Who"), h("th", {}, "Role"), h("th", {}, "Period"), h("th", {}, "Action")),
       d.assignments.map(a => h("tr", {}, h("td", {}, a.name || a.principal_id), h("td", {}, a.role), h("td", {}, `${a.effective_from}${a.effective_to ? ` – ${a.effective_to}` : ""} ${a.status}`),
         h("td", {}, a.status === "active" ? h("button", { class: "link", type: "button", onclick: () => revokeRole(a) }, "Revoke") : "")))) : h("p", { class: "muted" }, "No roles yet.")));
   const roleCap = n.kind === "district" || n.kind === "school" ? "tenant.roles.assign" : "federation.roles.assign";
@@ -76,7 +77,7 @@ async function nodePanel(id) {
   if (n.kind === "district") out.push(await bundlesCard(n, await can("policy.set")));
   if (n.kind !== "school") out.push(await exchangeCard(n, await can("exchange.share")));
   if (await can("security.incident.coordinate")) out.push(await incidentsCard(n));
-  if (n.kind === "platform" && await can("platform.config.manage")) out.push(await securityCard());
+  if (n.kind === "platform" && await can("platform.config.manage")) out.push(await securityCard(), await servicesCard(), geographicDirectoryCard());
   if (await can("audit.view")) out.push(await auditCard(n));
   return out;
 }
@@ -177,7 +178,9 @@ async function releasesCard(n) {
       h("button", { class: "btn", type: "submit" }, "Sign and release")) : null);
 }
 async function promote(r) {
-  const note = prompt("Promote to all districts. Note (required to override pilots that haven't accepted):") || undefined;
+  const typed = prompt("Promote to all districts. Note (required to override pilots that haven't accepted):");
+  if (typed === null) return; // Cancel promotes nothing.
+  const note = typed || undefined;
   try { await api("POST", `/policy-releases/${encodeURIComponent(r.id)}/promote`, { note, force: !!note }); await refresh(); } catch (err) { alertCard(message(err)); }
 }
 async function rollback(r) {
@@ -252,5 +255,126 @@ async function securityCard() {
           try { await api("POST", `/signing-keys/${k.fingerprint}/revoke`, { reason }); await refresh(); } catch (err) { alertCard(message(err)); } } }, "Revoke") : k.revokeReason))))
       : h("p", { class: "muted" }, "No key has signed anything yet."));
 }
+// FED-09: service catalog, district entitlements and two-person cost allocation (platform operators).
+const dollars = cents => `$${cents.length > 2 ? cents.slice(0, -2) : "0"}.${cents.slice(-2).padStart(2, "0")}`;
+async function serviceCall(path, body) { try { await api("POST", path, body); await refresh(); } catch (err) { alertCard(message(err)); } }
+// A button that asks for a reason in the page (no browser pop-up) before it posts.
+function reasonButton(label, path) {
+  const btn = h("button", { class: "link", type: "button", onclick: () => {
+    const why = h("input", { required: true, minlength: 3, maxlength: 500 });
+    btn.replaceWith(h("form", { onsubmit: e => { e.preventDefault(); serviceCall(path, { reason: why.value }); } }, field("Reason", why), h("button", { class: "btn", type: "submit" }, label)));
+  } }, label);
+  return btn;
+}
+async function servicesCard() {
+  const districts = nodes.filter(x => x.kind === "district");
+  if (!districts.some(d => d.id === entDistrict)) entDistrict = districts[0]?.id || null;
+  const [allocations, entitlements] = await Promise.all([api("GET", "/cost-allocations"),
+    entDistrict ? api("GET", `/districts/${encodeURIComponent(entDistrict)}/service-entitlements`) : []]);
+  const key = h("input", { required: true, pattern: "[a-z][a-z0-9]*(-[a-z0-9]+)*", maxlength: 64 }), name = h("input", { required: true, maxlength: 200 });
+  const desc = h("input", { required: true, maxlength: 1000 }), unit = h("select", {}, h("option", { value: "flat" }, "Flat"), h("option", { value: "per_student" }, "Per student"));
+  const retireKey = h("input", { required: true, maxlength: 64 }), retireWhy = h("input", { required: true, minlength: 3, maxlength: 500 });
+  const pick = h("select", { onchange: e => { entDistrict = e.target.value; refresh(); } }, districts.map(d => h("option", { value: d.id, selected: d.id === entDistrict }, d.name)));
+  const entKey = h("input", { required: true, maxlength: 64 }), from = h("input", { type: "date", required: true }), to = h("input", { type: "date" });
+  const caKey = h("input", { required: true, maxlength: 64 }), start = h("input", { type: "date", required: true }), end = h("input", { type: "date", required: true });
+  const total = h("input", { required: true, inputmode: "numeric", pattern: "[1-9][0-9]*" });
+  const basis = h("select", {}, h("option", { value: "equal" }, "Equal shares"), h("option", { value: "per_student" }, "By student count"));
+  const counts = districts.map(d => h("input", { type: "number", min: 0, step: 1, "aria-label": `Students: ${d.name}` }));
+  const nameOf = id => nodes.find(x => x.id === id)?.name || id;
+  const allocationRow = a => {
+    const linesOut = h("div", {});
+    const own = a.recorded_by === me.principalId;
+    return h("tr", {}, h("td", {}, a.service_key, h("br"), h("code", {}, a.id)), h("td", {}, `${a.period_start} – ${a.period_end}`),
+      h("td", {}, `${dollars(a.total_cents)} · ${a.basis === "per_student" ? "by students" : "equal"}`, linesOut), h("td", {}, a.status, own ? " (yours)" : ""),
+      h("td", {}, h("button", { class: "link", type: "button", onclick: async () => {
+          try { const d = await api("GET", `/cost-allocations/${encodeURIComponent(a.id)}`);
+            linesOut.replaceChildren(h("ul", {}, d.lines.map(l => h("li", {}, `${nameOf(l.district_node_id)}: ${dollars(l.share_cents)}`)))); }
+          catch (err) { alertCard(message(err)); } } }, "Lines"), " ",
+        // Two-person rule: the API refuses approval by the operator who recorded it, so it's never offered.
+        a.status === "draft" && !own ? h("button", { class: "link", type: "button", onclick: () => serviceCall(`/cost-allocations/${encodeURIComponent(a.id)}/approve`) }, "Approve") : null,
+        a.status === "draft" && own ? h("span", { class: "muted" }, "Another operator approves this. ") : null,
+        a.status !== "void" ? reasonButton("Void", `/cost-allocations/${encodeURIComponent(a.id)}/void`) : null));
+  };
+  return h("section", { class: "card", "aria-label": "Services and cost allocation" }, h("h3", {}, "Services and cost allocation"),
+    h("h4", {}, "Add a service"),
+    h("form", { onsubmit: e => { e.preventDefault(); serviceCall("/service-catalog", { key: key.value, name: name.value, description: desc.value, billingUnit: unit.value }); } },
+      field("Key (lowercase, dashes)", key), field("Name", name), field("Description", desc), field("Billing unit", unit), h("button", { class: "btn", type: "submit" }, "Add service")),
+    h("h4", {}, "Retire a service"), h("p", { class: "muted" }, "Existing periods stay for accounting; no new grants."),
+    h("form", { onsubmit: e => { e.preventDefault(); serviceCall(`/service-catalog/${encodeURIComponent(retireKey.value)}/retire`, { reason: retireWhy.value }); } },
+      field("Service key", retireKey), field("Reason", retireWhy), h("button", { class: "btn", type: "submit" }, "Retire service")),
+    h("h4", {}, "District entitlements"),
+    districts.length ? [field("District", pick),
+      entitlements.length ? h("table", {}, h("tr", {}, h("th", {}, "Service"), h("th", {}, "Period"), h("th", {}, "")),
+        entitlements.map(x => h("tr", {}, h("td", {}, x.service_key), h("td", {}, `${x.effective_from} – ${x.effective_to || "open"}${x.revoked_at ? " · revoked" : ""}`),
+          h("td", {}, x.revoked_at ? x.revoke_reason : reasonButton("Revoke", `/service-entitlements/${encodeURIComponent(x.id)}/revoke`))))) : h("p", { class: "muted" }, "No entitlements."),
+      h("form", { onsubmit: e => { e.preventDefault(); serviceCall(`/districts/${encodeURIComponent(entDistrict)}/service-entitlements`,
+          { serviceKey: entKey.value, effectiveFrom: from.value, ...(to.value && { effectiveTo: to.value }) }); } },
+        field("Service key", entKey), field("From", from), field("To (optional, inclusive)", to), h("button", { class: "btn", type: "submit" }, "Grant"))]
+      : h("p", { class: "muted" }, "No districts yet."),
+    h("h4", {}, "Cost allocations"),
+    allocations.length ? h("table", {}, h("tr", {}, h("th", {}, "Service"), h("th", {}, "Period"), h("th", {}, "Total"), h("th", {}, "Status"), h("th", {}, "")),
+      allocations.map(allocationRow)) : h("p", { class: "muted" }, "No allocations yet."),
+    h("form", { onsubmit: e => { e.preventDefault();
+        const studentCounts = Object.fromEntries(districts.map((d, i) => [d.id, counts[i].value]).filter(([, v]) => v !== ""));
+        serviceCall("/cost-allocations", { serviceKey: caKey.value, periodStart: start.value, periodEnd: end.value, totalCents: total.value, basis: basis.value,
+          ...(basis.value === "per_student" && { studentCounts }) }); } },
+      h("h4", {}, "Record an allocation (a different operator approves it)"), field("Service key", caKey), field("Period start", start), field("Period end (before today)", end),
+      field("Total (US cents)", total), field("Split", basis),
+      districts.length ? h("fieldset", {}, h("legend", {}, "Student counts (by student count only; entitled districts)"), districts.map((d, i) => field(d.name, counts[i]))) : null,
+      h("button", { class: "btn", type: "submit" }, "Record allocation")));
+}
 function alertCard(text) { const el = h("p", { class: "bad", role: "alert" }, text); main.prepend(el); setTimeout(() => el.remove(), 8000); }
 boot();
+
+
+ // DIR-06F1: explicit coordinate lookup and independent manual directory search.
+function geographicDirectoryCard() {
+  const release = h("input", { required: true, autocomplete: "off", pattern: "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" });
+  const latitude = h("input", { type: "number", min: "-90", max: "90", step: "any", required: true, autocomplete: "off" });
+  const longitude = h("input", { type: "number", min: "-180", max: "180", step: "any", required: true, autocomplete: "off" });
+  const status = h("div", { role: "status" });
+  const manual = h("div", { role: "status" });
+  const search = h("input", { required: true, maxlength: "120", autocomplete: "off" });
+  const submit = h("button", { type: "submit" }, "Find geographic candidates");
+  const searchButton = h("button", { type: "submit" }, "Search directory");
+  const clear = () => status.replaceChildren();
+  for (const input of [release, latitude, longitude]) input.addEventListener("input", clear);
+  return h("section", { class: "card", "aria-label": "District geographic discovery" },
+    h("h3", {}, "District geographic discovery"),
+    h("p", {}, "Enter coordinates and a reviewed boundary release ID. No device location is requested. A geographic match does not establish enrollment eligibility or district ownership."),
+    h("form", { onsubmit: async e => {
+      e.preventDefault();
+      if (submit.disabled) return;
+      const q = { releaseId: release.value, latitude: latitude.valueAsNumber, longitude: longitude.valueAsNumber };
+      submit.disabled = true;
+      for (const input of [release, latitude, longitude]) input.disabled = true;
+      status.replaceChildren(h("p", {}, "Checking geographic candidates…"));
+      try {
+        const r = await api("POST", "/directory/geographic-candidates", q);
+        if (r?.releaseId !== q.releaseId || !Array.isArray(r.candidates)) throw Error("Invalid response");
+        status.replaceChildren(h("p", {}, r.candidates.length ? "Possible districts. Verify independently using the directory below." : "No geographic match. Search the directory below."),
+          h("ul", {}, r.candidates.map(c => h("li", {}, `${c.ncesLeaId} · ${c.jurisdiction} · ${c.boundaryKind}${c.onBoundary ? " · on boundary" : ""}`))),
+          Array.isArray(r.preview) ? boundaryMapControls(r.preview) : h("p", {}, "Map preview unavailable; use the candidate list."));
+      } catch (err) {
+        status.replaceChildren(h("p", {}, err.status === 503 ? "Boundary data is not available. Search the directory below." : "Geographic lookup failed. Search the directory below or try again."));
+      } finally {
+        latitude.value = ""; longitude.value = "";
+        for (const input of [release, latitude, longitude]) input.disabled = false;
+        submit.disabled = false;
+      }
+    } }, field("Boundary release ID", release), field("Latitude", latitude), field("Longitude", longitude), submit), status,
+    h("h4", {}, "Manual district search"),
+    h("form", { onsubmit: async e => {
+      e.preventDefault();
+      if (searchButton.disabled) return;
+      searchButton.disabled = true; search.disabled = true;
+      manual.replaceChildren(h("p", {}, "Searching…"));
+      try {
+        const r = await api("GET", "/directory/districts?q=" + encodeURIComponent(search.value.trim()) + "&limit=25");
+        manual.replaceChildren(h("p", {}, r.records.length ? "Directory records for independent verification. No district is assigned." : "No matching directory records."),
+          h("ul", {}, r.records.map(d => h("li", {}, `${d.name} · ${d.jurisdiction} · NCES ${d.nces_lea_id}`))),
+          r.nextCursor ? h("p", {}, "More records exist. Refine your search.") : null);
+      } catch { manual.replaceChildren(h("p", {}, "Directory search unavailable. Try again.")); }
+      finally { searchButton.disabled = false; search.disabled = false; }
+    } }, field("District name or ID", search), searchButton), manual);
+}

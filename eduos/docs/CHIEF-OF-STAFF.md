@@ -43,3 +43,9 @@ The Flutter app has no native Chief of Staff screens yet. Like meal service, the
 - Board-meeting agendas.
 - Department roll-ups beyond the overview's counts.
 - Native mobile screens.
+
+## Morning Brief
+
+`GET /api/cos/overview` additionally returns `morningBrief`, derived by `src/school-morning-brief.js` from the same authenticated office-only snapshot. The generated time and school-local day accompany separate review counts for active safety alerts, coverage, work orders, existing waiting kinds and overdue follow-ups. Attendance marked is preserved only when the existing count is at least five. No new query, record, identifier, access grant, provider or notification is introduced. School identifiers are already present in the authorized overview; no individual support/referral counts, names or notes are carried into the brief.
+
+The brief is available, partial (suppressed, missing or unknown count), or unavailable (invalid source). A positive count is a prompt to inspect the existing responsible workflow, never a decision or a second safety alarm. Counts may overlap and are not combined into a misleading total. Zero observed items is not an all-clear. The District web screen displays the snapshot, timestamp, separately labeled school and district counts, and a static active-safety summary. Missing counts stay unavailable; refresh uses the same read-only route. Follow-up detail includes a labeled overdue-share meter only when the denominator is valid. The Flutter Chief of Staff role continues to open the web app; no native screen exists. School leader/teacher briefs require their existing restricted feeds and separate scope/acceptance review, not this district office snapshot.

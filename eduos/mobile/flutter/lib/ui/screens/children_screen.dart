@@ -5,6 +5,8 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'family_enrollment_screen.dart';
+import 'emergency_contact_check.dart';
 import 'health_office_screen.dart';
 import 'tickets_screen.dart';
 
@@ -61,9 +63,11 @@ class ChildrenScreen extends StatelessWidget {
       builder: (context, cards, reload) => ListView(
         padding: const EdgeInsets.all(16),
         children: cards.isEmpty
-            ? [const EmptyState('No children are linked to your account yet.')]
+            ? [const EmptyState('No children are linked to your account yet.'), const EnrollmentEntry()]
             : [
+                const MissingAlerts(),
                 for (final c in cards) _ChildCard(c, onOpenArrival: onOpenArrival, onOpenTab: onOpenTab, onChanged: reload),
+                const EnrollmentEntry(),
                 // 37.7.0: school event tickets (sandbox payments, receipts).
                 SectionCard(title: 'Event tickets', children: [
                   const Text('Tickets for games and school events, and your receipts.'),
@@ -77,6 +81,59 @@ class ChildrenScreen extends StatelessWidget {
               ],
       ),
     );
+  }
+}
+
+const _replies = {'with_me': 'They\'re with me', 'on_the_way': 'They\'re on the way', 'unknown_whereabouts': 'I don\'t know where they are'};
+
+/// OPS-11: a child not checked in at a program or trip today; the parent answers
+/// (GET /api/activity-alerts, POST /api/activity-alerts/:id/reply). Never queued offline.
+class MissingAlerts extends StatefulWidget {
+  const MissingAlerts({super.key});
+
+  @override
+  State<MissingAlerts> createState() => _MissingAlertsState();
+}
+
+class _MissingAlertsState extends State<MissingAlerts> {
+  List<Json> _alerts = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final res = await ChildrenScreen._optional(() => AppScope.read(context).api.get('/api/activity-alerts'));
+    if (mounted) setState(() => _alerts = objs(res?['data']));
+  }
+
+  Future<void> _reply(String id, String status) async {
+    try {
+      await AppScope.read(context).api.post('/api/activity-alerts/${Uri.encodeComponent(id)}/reply', {'status': status});
+      if (!mounted) return;
+      toast(context, 'Sent to the school.');
+      await _load();
+    } on ApiException {
+      if (mounted) toast(context, 'Couldn\'t send that. Call the school.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_alerts.isEmpty) return const SizedBox.shrink();
+    return SectionCard(title: 'Please answer', children: [
+      const Text('If you don\'t know where your child is, call the school now. In an emergency call 911.'),
+      for (final a in _alerts) ...[
+        const SizedBox(height: 12),
+        Text('${str(a['studentName'])} hasn\'t checked in at ${str(a['activityTitle'])}.'
+            '${a['parentStatus'] == null ? '' : ' You answered: ${_replies[a['parentStatus']]}.'}'),
+        Wrap(spacing: 8, children: [
+          for (final r in _replies.entries) OutlinedButton(onPressed: () => _reply(str(a['id']), r.key), child: Text(r.value)),
+        ]),
+      ],
+    ]);
   }
 }
 
@@ -140,6 +197,7 @@ class _ChildCard extends StatelessWidget {
       FamilyHealthVisits(studentId: k.id), // HO-01
       FamilyCarePlans(studentId: k.id), // HO-02
       FamilyEmergencyAccess(studentId: k.id), // HO-03
+      EmergencyContactCheck(studentId: k.id, name: k.name, verify: false), // SAFE-08
       if (ride != null) ...[
         const SizedBox(height: 12),
         OutlinedButton.icon(

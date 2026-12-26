@@ -1,0 +1,24 @@
+# INF-03: private, synthetic-data rehearsal only; apply after docker-compose.yml.
+# The override replaces the original port list instead of appending to it.
+name: eduos-private-staging
+services:
+  migrate:
+    image: eduos-app:private-staging
+  app:
+    image: eduos-app:private-staging
+    environment:
+      NODE_ENV: production
+      PUBLIC_ORIGIN: https://localhost:8443
+      OIDC_REDIRECT_URI: https://localhost:8443/auth/callback
+      EDUOS_DEMO_MODE: "false"
+      NOTIFY_EMAIL_ADAPTER: "off"
+      NOTIFY_SMS_ADAPTER: "off"
+      NOTIFY_PUSH_ADAPTER: "off"
+      WEBHOOK_DISPATCH_INTERVAL_SECONDS: "0"
+      COMMERCE_LIVE_PAYMENTS_ENABLED: "false"
+      COMMERCE_RECONCILE_INTERVAL_SECONDS: "0"
+  edge:
+    environment:
+      EDUOS_SITE_ADDRESS: localhost
+    ports: !override
+      - "127.0.0.1:8443:443"

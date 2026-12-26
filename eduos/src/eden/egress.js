@@ -9,7 +9,7 @@
 // Every decision (queued, sent, blocked, sealed) is written to the
 // append-only eden_egress_log, which the node's admin screen shows.
 import { verifyReleased, buildIdentifierIndex, GateError } from "./aggregation-gate.js";
-import { canonical, sha256 } from "./crypto.js";
+import { canonical, sha256, SEAL_VERSION } from "./crypto.js";
 import { hubRequest, withSystem } from "./runtime.js";
 
 const BATCH = 50;
@@ -142,7 +142,7 @@ export function download(identity, apiPath) { return hubRequest(identity, "GET",
  */
 export async function sendSealed(identity, { districtId, schoolId, kind, apiPath, envelope, counts, partnerNodeId }) {
   if (!["decn_continuity", "decn_return"].includes(kind)) throw new GateError("sealed_kind_not_allowed");
-  if (!envelope || envelope.v !== "EDEN-SEAL-1" || !envelope.ct || !envelope.sig) throw new GateError("not_sealed");
+  if (!envelope || envelope.v !== SEAL_VERSION || !envelope.ct || !envelope.sig) throw new GateError("not_sealed");
   if (!COUNTS(counts)) throw new GateError("counts_invalid");
   const body = kind === "decn_continuity" ? { partnerNodeId, envelope, counts } : { envelope, counts };
   const text = canonical(body), hash = sha256(canonical(envelope));

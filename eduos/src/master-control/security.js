@@ -16,8 +16,10 @@ export class KeyRevokedError extends Error {
  * and retires the previous one (a rotation).
  */
 export async function registerSigningKey(c, keys) {
-  const { rows: [row] } = await c.query("SELECT status FROM signing_keys WHERE fingerprint=$1 FOR UPDATE", [keys.fingerprint]);
+  const { rows: [row] } = await c.query("SELECT status, public_key FROM signing_keys WHERE fingerprint=$1 FOR UPDATE", [keys.fingerprint]);
   if (row?.status === "revoked") throw new KeyRevokedError(keys.fingerprint);
+  // SEC-09: a key first used before it had its ML-DSA-65 half gains it here.
+  if (row && row.public_key !== keys.public) await c.query("UPDATE signing_keys SET public_key=$2 WHERE fingerprint=$1", [keys.fingerprint, keys.public]);
   if (row?.status === "active") return { rotated: false };
   await c.query("UPDATE signing_keys SET status='retired', retired_at=now() WHERE purpose='policy' AND status='active'");
   if (row) await c.query("UPDATE signing_keys SET status='active', retired_at=NULL WHERE fingerprint=$1", [keys.fingerprint]);

@@ -13,3 +13,26 @@ f93d5c3775e72c513c6d7910bbf28407b4f315df:eduos/test/integration/history-media.te
 4394f52f2ca4c6f5ea2ec835c20f0fbc110db5e4:eduos/test/browser/app-smoke.test.js:generic-api-key:258
 # SEC-03 redaction tests: a fake, repeated-character private key header in the first commit of PR #250 (since assembled at runtime).
 891eec78c3888d7a5f9f68f93513e9bfc27e7e93:eduos/test/redact-secrets.test.js:private-key:14
+# FIN-13 integration fixtures: deterministic, non-secret idempotency tokens in tests.
+8910fa0859cb90279859f6ad95de219c8d2fd8a5:eduos/test/integration/financial-separation-of-duties.test.js:generic-api-key:14
+8910fa0859cb90279859f6ad95de219c8d2fd8a5:eduos/test/integration/financial-separation-of-duties.test.js:generic-api-key:88
+8910fa0859cb90279859f6ad95de219c8d2fd8a5:eduos/test/integration/financial-separation-of-duties.test.js:generic-api-key:103
+# OPS-07c: deterministic test idempotency values; no credential material.
+132de97b05915a2ff2f61ce38a015e3218f9f4b8:eduos/test/integration/purchase-requests.test.js:generic-api-key:82
+132de97b05915a2ff2f61ce38a015e3218f9f4b8:eduos/test/integration/purchase-requests.test.js:generic-api-key:84
+
+# OPS-07e: deterministic integration-test idempotency values; these are not credentials.
+3cc1bd7a08269477e20400979767a4977a9a303d:eduos/test/integration/purchase-requests.test.js:generic-api-key:92
+aff32e74aadeb1b467f4e82f319bde52077bb699:eduos/test/integration/purchase-requests.test.js:generic-api-key:132
+
+# FIN-04 slice 2: deterministic integration-test idempotency values; these are not credentials.
+e46434832a736c6d235e2ddbde1e5069660e1936:eduos/test/integration/purchase-budget-lines.test.js:generic-api-key:262
+e46434832a736c6d235e2ddbde1e5069660e1936:eduos/test/integration/purchase-budget-lines.test.js:generic-api-key:268
+# WATCH-01 slice 6: the base64 of "not a key" in the playback unit test's first commit (PR #791), since built at runtime.
+e1e2142a619d6a35d8f4d5172bec6e9bdd711303:eduos/test/stream-playback.test.js:generic-api-key:40
+# SEC-09 slice 4: the fingerprint of a public key made from a fixed test-only secret, in a file signed by the earlier code; not a secret.
+de23ca0ef7fd50572c35cc02f42962d0883a256a:eduos/test/policy-bundle.test.js:generic-api-key:44
+# SEC-09 slice 6: the same kind of value, a test public key's fingerprint, in the files made by the earlier code.
+4ad1223a07847a670ed8f943e70f0b6af52d2189:eduos/test/fixtures/sec-09-older-files.json:generic-api-key:1
+# SRV-01: pinned Google Chrome public OpenPGP signing-key fingerprint, not an API credential.
+1c24dd7f12abc8969e95f69521d3cdbe03037397:eduos/deploy/coding-server/setup.sh:generic-api-key:11

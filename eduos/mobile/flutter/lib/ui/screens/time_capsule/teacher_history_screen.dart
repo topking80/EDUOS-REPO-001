@@ -171,14 +171,14 @@ class _NewTeacherItemState extends State<_NewTeacherItem> {
   Widget build(BuildContext context) => SectionCard(title: 'Add to a student\'s history', children: [
         const Notice('The school reviews it, then the family decides whether to keep it.'),
         DropdownButtonFormField<String>(
-          value: _student,
+          initialValue: _student,
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Student'),
           items: [for (final s in widget.students) DropdownMenuItem(value: s.$1, child: Text(s.$2))],
           onChanged: (v) => setState(() => _student = v),
         ),
         DropdownButtonFormField<String>(
-          value: _type,
+          initialValue: _type,
           decoration: const InputDecoration(labelText: 'Type'),
           items: [for (final t in teacherItemTypes) DropdownMenuItem(value: t, child: Text(historyTypeText[t] ?? t))],
           onChanged: (v) => setState(() => _type = v ?? _type),

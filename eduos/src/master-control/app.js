@@ -11,6 +11,9 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { registerServiceCatalog } from "./service-catalog.js";
+import { registerDirectory } from "./directory.js";
+import { authorizedBoundaryProvider, registerGeographicDirectory } from "./geographic-directory.js";
 import { registerSigningKey, freezingIncident, securityAlerts, KeyRevokedError } from "./security.js";
 import { metricsMiddleware, metricsHandler } from "../federation/prometheus.js";
 import { federationGauges, cachedGauges } from "./metrics.js";
@@ -72,7 +75,17 @@ function identityDecision(model, principal, scopeNodeId) {
 }
 
 function cookies(req) {
-  return Object.fromEntries((req.headers.cookie || "").split(/;\s*/).filter(Boolean).map(p => { const i = p.indexOf("="); return [p.slice(0, i), decodeURIComponent(p.slice(i + 1))]; }));
+  const values = Object.create(null);
+  for (const part of (req.headers.cookie || "").split(/;\s*/)) {
+    const i = part.indexOf("=");
+    if (i < 1) continue;
+    try {
+      values[part.slice(0, i)] = decodeURIComponent(part.slice(i + 1));
+    } catch {
+      // Ignore malformed cookies from other apps on this host.
+    }
+  }
+  return values;
 }
 function setCookie(res, cfg, name, value, maxAgeSec) {
   res.append("Set-Cookie", `${name}=${encodeURIComponent(value)}; Path=/mc; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${cfg.secureCookies ? "; Secure" : ""}`);
@@ -200,7 +213,7 @@ export function createApp({ cfg, db, providers }) {
       if (!s) return res.status(401).json({ error: "sign_in_required" });
       if (req.method !== "GET" && req.method !== "HEAD") {
         const t = req.get("x-csrf-token") || "", want = csrfFor(raw);
-        if (t.length !== want.length || !crypto.timingSafeEqual(Buffer.from(t), Buffer.from(want))) return res.status(403).json({ error: "csrf_failed" });
+        if (Buffer.byteLength(t) !== want.length || !crypto.timingSafeEqual(Buffer.from(t), Buffer.from(want))) return res.status(403).json({ error: "csrf_failed" });
       }
       req.raw = raw; req.principal = s.principal_id; req.operatorName = s.display_name;
       next();
@@ -649,7 +662,7 @@ export function createApp({ cfg, db, providers }) {
     const k = policyKeys();
     if (!k) return { configured: false };
     const { rows: [r] } = await db.query("SELECT status FROM signing_keys WHERE fingerprint=$1", [k.fingerprint]);
-    return { configured: true, publicKey: k.public, fingerprint: k.fingerprint, status: r?.status || "unused" };
+    return { configured: true, publicKey: k.public, fingerprint: k.fullFingerprint, status: r?.status || "unused" };
   }));
 
   app.post("/mc/api/policy-releases", ...change("release_policies", "policy_release", async (req, m) => {
@@ -706,8 +719,13 @@ export function createApp({ cfg, db, providers }) {
     if (!rel) throw new HttpError(404, "release_not_found");
     if (!reason) throw new HttpError(400, "reason_required");
     if (rel.status === "rolled_back") throw new HttpError(409, "already_rolled_back");
+    if (!policyKeys()) throw new HttpError(503, "policy_signing_not_configured");
     const decision = decideAt(m, req.principal, "policy.distribute", rel.node_id);
     const { rows: hit } = await c.query("SELECT district_node_id, version FROM policy_bundles WHERE release_id=$1", [rel.id]);
+    for (const h0 of hit) {
+      const { rows: [newer] } = await c.query("SELECT 1 FROM policy_bundles WHERE district_node_id=$1 AND version > $2 LIMIT 1", [h0.district_node_id, h0.version]);
+      if (newer) throw new HttpError(409, "release_superseded");
+    }
     // Each district goes back to what it had before this release (nothing, if this was its first).
     const content = {};
     for (const h0 of hit) {
@@ -845,7 +863,7 @@ export function createApp({ cfg, db, providers }) {
     let key = null, consent = null;
     if (as === "producer") {
       key = parsePublicKey(typeof req.body?.publicKey === "string" ? req.body.publicKey : "");
-      if (!key) extraErrors.push("exchange_agreements: the district's EduOS exchange public key (Ed25519) is required");
+      if (!key) extraErrors.push("exchange_agreements: the district's EduOS exchange public key is required");
       consent = text(req.body?.consentReference, 200, 3) || null;
       if (ruleAt(m, "exchange.consent_reference.required", a.producer_node_id) && !consent)
         extraErrors.push("exchange_agreements: the district's rules need the consent or authorization this relies on (consentReference)");
@@ -990,10 +1008,11 @@ export function createApp({ cfg, db, providers }) {
     if (a.status === "revoked") throw new HttpError(409, "agreement_revoked");
     if (!a.producer_approved_at) throw new HttpError(409, "producer_not_approved");
     const decision = decideAt(m, req.principal, "exchange.share", a.producer_node_id);
-    const extraErrors = key.fingerprint === a.producer_fingerprint ? ["exchange_agreements: that is the key already in use"] : [];
+    // SEC-09: the same key with its quantum-safe half added is a change; taking that half away isn't allowed.
+    const extraErrors = key.fingerprint === a.producer_fingerprint && (!key.pq || key.spki === a.producer_public_key) ? ["exchange_agreements: that is the key already in use"] : [];
     return { capability: "exchange.share", nodeId: a.producer_node_id, targetId: a.id, decision, extraErrors, next: mm => mm,
       apply: cc => cc.query("UPDATE exchange_agreements SET producer_public_key=$2, producer_fingerprint=$3, producer_key_rotated_at=now() WHERE id=$1", [a.id, key.spki, key.fingerprint]),
-      detail: { from: a.producer_fingerprint, to: key.fingerprint, reason }, result: { id: a.id, producerFingerprint: key.fingerprint } };
+      detail: { from: a.producer_fingerprint, to: key.fingerprint, quantumSafe: Boolean(key.pq), reason }, result: { id: a.id, producerFingerprint: key.fingerprint } };
   }));
 
   // Signing keys: the one in use, retired ones, revoked ones. Platform only.
@@ -1066,11 +1085,19 @@ export function createApp({ cfg, db, providers }) {
     return securityAlerts(db, { currentFingerprint: policyKeys()?.fingerprint || null, threshold: alertThreshold() });
   }));
 
+  registerServiceCatalog(app, { db, requireOperator, platformDecision, HttpError, id, text });
+  registerDirectory(app, { db, requireOperator, platformDecision, signingKeysFor });
+  registerGeographicDirectory(app, { db, requireOperator, platformDecision, provider: authorizedBoundaryProvider });
+
   // ---- console -------------------------------------------------------------
   app.use("/mc", express.static(fileURLToPath(new URL("./console/", import.meta.url)), { index: "index.html", maxAge: 0 }));
   app.use((req, res) => res.status(404).json({ error: "not_found" }));
   // eslint-disable-next-line no-unused-vars
-  app.use((err, req, res, next) => { console.error("master control error:", err.message); res.status(err.status === 400 ? 400 : 500).json({ error: err.status === 400 ? "bad_request" : "server_error" }); });
+  app.use((err, req, res, next) => {
+    if (err.status === 400 || err.status === 413) return res.status(400).json({ error: "bad_request" });
+    console.error("master control error:", err.message);
+    res.status(500).json({ error: "server_error" });
+  });
   return app;
 }
 

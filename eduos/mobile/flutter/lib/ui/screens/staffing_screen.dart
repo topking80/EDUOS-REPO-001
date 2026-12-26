@@ -7,7 +7,17 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'substitute_coverage_screen.dart';
 import 'student_support_screen.dart';
+import 'reading_programs_screen.dart';
 import 'reunification_screen.dart';
+import 'employee_checklists_screen.dart';
+import 'staff_credentials_screen.dart';
+import 'continuing_education_screen.dart';
+import 'cte_programs_screen.dart';
+import 'facility_inspections_screen.dart';
+import 'facility_parts_screen.dart';
+import 'school_assets_screen.dart';
+import 'school_supplies_screen.dart';
+import 'workforce_credentials_screen.dart';
 
 const _reasons = {'personal': 'Personal', 'professional_development': 'Professional development', 'other': 'Other'};
 const _departments = ['instruction', 'transport', 'facilities', 'health_office', 'counseling', 'meal_service', 'library', 'administration', 'other'];
@@ -113,7 +123,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
         final schoolNames = {for (final x in schools) str(x['id']): str(x['name'])};
         final schoolPicker = district
             ? DropdownButtonFormField<String>(
-                value: _school,
+                initialValue: _school,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'School'),
                 items: [for (final x in schools) DropdownMenuItem(value: str(x['id']), child: Text(str(x['name'])))],
@@ -145,6 +155,57 @@ class _StaffingScreenState extends State<StaffingScreen> {
               label: const Text('Open student support'),
             ),
           ]),
+          SectionCard(title: 'Staff credentials and certifications', children: [
+            const Text('Review credential expiry dates and maintain certification records. Staff members can view their own records.'),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const StaffCredentialsScreen(),
+              )),
+              icon: const Icon(Icons.verified_user_outlined),
+              label: const Text('Open staff credentials'),
+            ),
+          ]),
+          if (const {'principal', 'vice_principal', 'maintenance', 'superintendent', 'it_admin'}.contains(app.me?.role))
+            SectionCard(title: 'Facilities', children: [
+              const Text('Equipment, inspections, maintenance schedules, parts and work orders.'),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const SchoolAssetsScreen(),
+                  )),
+                  icon: const Icon(Icons.inventory_2_outlined),
+                  label: const Text('Open asset register'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const FacilityInspectionsScreen(),
+                  )),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('Open inspections and maintenance'),
+                ),
+                if (facilityPartsRoles.contains(app.me?.role))
+                  FilledButton.tonalIcon(
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const FacilityPartsScreen(),
+                    )),
+                    icon: const Icon(Icons.handyman_outlined),
+                    label: const Text('Open parts and work orders'),
+                  ),
+              ]),
+            ]),
+          // The web app leaves the checklists to the principal, not a vice principal.
+          if (const {'principal', 'superintendent', 'it_admin'}.contains(app.me?.role) && app.me?.isVicePrincipal != true)
+            SectionCard(title: 'Employee onboarding and offboarding', children: [
+              const Text('Track staff account setup and departure steps. Account access is managed separately.'),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const EmployeeChecklistsScreen(),
+                )),
+                icon: const Icon(Icons.assignment_turned_in_outlined),
+                label: const Text('Manage staff checklists'),
+              ),
+            ]),
           SectionCard(title: 'Substitute coverage', children: [
             const Text('Request coverage, claim an open shift, or manage shift assignments.'),
             const SizedBox(height: 8),
@@ -173,7 +234,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
               _dayButton('Last day', _to, (v) => _to = v),
             ]),
             DropdownButtonFormField<String>(
-              value: _reason,
+              initialValue: _reason,
               decoration: const InputDecoration(labelText: 'Category'),
               items: [for (final e in _reasons.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
               onChanged: (v) => setState(() => _reason = v ?? _reason),
@@ -231,7 +292,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
               ]),
               TextField(controller: _role, maxLength: 100, decoration: const InputDecoration(labelText: 'Role needed (e.g. Substitute teacher)', counterText: '')),
               DropdownButtonFormField<String>(
-                value: _dept,
+                initialValue: _dept,
                 decoration: const InputDecoration(labelText: 'Department'),
                 items: [for (final v in _departments) DropdownMenuItem(value: v, child: Text(_words(v)))],
                 onChanged: (v) => setState(() => _dept = v ?? _dept),
@@ -308,6 +369,20 @@ class _StaffingScreenState extends State<StaffingScreen> {
                 trailing: StatusChip(str(x['status'])),
               ),
           ]),
+          // LRN-13: last, so the staffing lists above keep their place.
+          if (!const {'coach', 'volunteer', 'chief_of_staff'}.contains(app.me?.role))
+            SectionCard(title: 'Continuing education', children: [
+              const Text('Your verified continuing education credits by school year.'),
+              FilledButton.tonalIcon(
+                onPressed: () => ContinuingEducationScreen.open(context),
+                icon: const Icon(Icons.school_outlined),
+                label: const Text('Open my continuing education'),
+              ),
+            ]),
+          const ReadingProgramsEntry(),
+          const WorkforceCredentialsEntry(),
+          const CteProgramsEntry(),
+          const SchoolSuppliesEntry(), // OPS-08: ask for supplies; leaders decide
         ]);
       },
     );

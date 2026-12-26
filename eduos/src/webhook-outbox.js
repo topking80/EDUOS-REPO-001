@@ -105,8 +105,8 @@ export async function processWebhookOutbox(actorInput, { limit = 10 } = {}, deps
       // Acquire a concurrency slot BEFORE renewing the lease. Otherwise a job
       // can renew, sit in the limiter queue, and expire before its HTTP request
       // starts; a second worker may then reclaim and deliver the same event.
-      // Read the subscription first, then renew as the final DB operation before
-      // starting the bounded delivery window.
+      // Recheck the subscription in the final lease renewal: it may have changed
+      // while the worker waited for a deployment-wide slot.
       const delivery = await limiter.run(async () => {
         const subscription = await withTenantTransaction(actor, client => client.query(
           `SELECT id,url FROM webhook_subscriptions WHERE id=$1 AND status='active'`, [job.subscription_id]));
@@ -127,12 +127,20 @@ export async function processWebhookOutbox(actorInput, { limit = 10 } = {}, deps
         }
         try {
           const renewed = await withTenantTransaction(actor, client => client.query(
-            `UPDATE webhook_outbox SET lease_until=now()+make_interval(secs => $3::float8),updated_at=now()
-              WHERE id=$1 AND lease_token=$2 AND status='processing' AND lease_until>now()`, [job.id, job.lease_token, leaseSeconds]));
+            `UPDATE webhook_outbox o SET
+               status=CASE WHEN s.status='active' THEN 'processing' ELSE 'cancelled' END,
+               lease_until=CASE WHEN s.status='active' THEN now()+make_interval(secs => $3::float8) ELSE NULL END,
+               lease_token=CASE WHEN s.status='active' THEN o.lease_token ELSE NULL END,
+               completed_at=CASE WHEN s.status='active' THEN o.completed_at ELSE now() END,updated_at=now()
+              FROM webhook_subscriptions s
+              WHERE o.id=$1 AND o.lease_token=$2 AND o.status='processing' AND o.lease_until>now()
+                AND s.id=o.subscription_id AND s.district_id=o.district_id
+              RETURNING s.id,s.url,o.status`, [job.id, job.lease_token, leaseSeconds]));
           if (!renewed.rowCount) {
             log.warn?.('Webhook outbox lease lost before delivery', { jobId: job.id });
             return { leaseLost: true };
           }
+          if (renewed.rows[0].status === 'cancelled') return { cancelled: true };
 
           // An absolute job deadline that cancels the real request (2026-11-17
           // audit, finding 1): racing a timer alone left the socket open after
@@ -140,7 +148,7 @@ export async function processWebhookOutbox(actorInput, { limit = 10 } = {}, deps
           // connections beyond WEBHOOK_MAX_IN_FLIGHT and overlap a retry.
           const controller = new AbortController();
           let timer;
-          const sending = Promise.resolve().then(() => deliver({ subscription: subscription.rows[0], secret: secrets[0], secrets,
+          const sending = Promise.resolve().then(() => deliver({ subscription: renewed.rows[0], secret: secrets[0], secrets,
             eventType: job.event_type, deliveryId: job.delivery_id, body: JSON.stringify(job.payload),
             options: { ...deliveryOptions, maxAttempts: 1, signal: controller.signal } }));
           const cutOff = [{ attempt: 1, outcome: "timeout", statusCode: null, durationMs: jobDeadlineMs, reason: "job_deadline" }];

@@ -5,7 +5,9 @@ import '../../branding/eduos_tokens.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'bus_run_accountability_card.dart';
 import 'roll_call_card.dart';
+import 'room_status_card.dart';
 import 'safety_board.dart';
 import 'staff_pickup_screen.dart';
 
@@ -48,6 +50,9 @@ class SafetyScreen extends StatelessWidget {
               ],
             ]),
           if (role == 'pupil') const Notice('Stay with your teacher. Your phone does not need to do anything.'),
+          // SAFE-01: every adult in a room says how it stands; leads and the SRO see every room first.
+          if (const {'principal', 'superintendent', 'sro'}.contains(role)) RoomBoardCard(key: ValueKey('rooms-${i.id}'), incidentId: i.id),
+          if (roomReporterRoles.contains(role) && !app.readOnly) RoomStatusCard(key: ValueKey('my-room-${i.id}'), incident: i),
           if (role == 'teacher') ...[
             RollCallCard(key: ValueKey('rollcall-${i.id}'), incident: i),
             if (i.reunification)
@@ -59,9 +64,12 @@ class SafetyScreen extends StatelessWidget {
               ),
           ],
           if (role == 'sro') SroStatusCard(key: ValueKey('sro-${i.id}'), incident: i, officer: true),
+          // TRN-08: releases resume at reunification; the school's named crew helps at the pick-up line.
+          if (i.reunification && const {'sro', 'counselor', 'school_secretary'}.contains(role)) _CrewPickupButton(key: ValueKey('crew-${i.id}')),
           if (app.canLeadSafety && role != 'teacher' && role != 'sro') ...[
             SafetyBoardCards(key: ValueKey('board-${i.id}-${i.status}'), incident: i, onOpenPickup: onOpenPickup),
             if (role == 'principal' || role == 'superintendent') SroStatusCard(key: ValueKey('sro-lead-${i.id}'), incident: i, officer: false),
+            BusRunAccountabilityCard(key: ValueKey('bus-runs-${i.id}'), incidentId: i.id),
           ],
           if (!const {'parent', 'pupil', 'teacher', 'sro'}.contains(role) && !app.canLeadSafety)
             const Notice('Follow your school\'s emergency plan and your leaders\' instructions. Staff can still open pick-up from the menu if reunification starts.'),
@@ -115,4 +123,32 @@ class IncidentBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shown only when /api/dismissal-crew/me says this person is on the crew (db/227).
+class _CrewPickupButton extends StatefulWidget {
+  const _CrewPickupButton({super.key});
+
+  @override
+  State<_CrewPickupButton> createState() => _CrewPickupButtonState();
+}
+
+class _CrewPickupButtonState extends State<_CrewPickupButton> {
+  late final Future<bool> _onCrew = AppScope.read(context)
+      .api
+      .get('/api/dismissal-crew/me')
+      .then((r) => obj(r['data'])['onCrew'] == true, onError: (_) => false);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+        future: _onCrew,
+        builder: (context, snap) => snap.data != true
+            ? const SizedBox.shrink()
+            : FilledButton.tonalIcon(
+                icon: const Icon(Icons.directions_car),
+                label: const Text('Pick-up line: release to approved adults'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(appBar: AppBar(title: const Text('Pick-up line')), body: const StaffPickupScreen()))),
+              ),
+      );
 }

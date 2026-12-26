@@ -1,5 +1,7 @@
 // Display helpers matching the web app's wording (STATUS_TEXT, fmtDay, ago).
 
+import 'models.dart';
+
 const statusText = {
   'boarded': 'On board',
   'alighted': 'Dropped off',
@@ -17,6 +19,12 @@ const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 String fmtDay(DateTime? d) => d == null ? '' : '${_weekdays[d.weekday - 1]}, ${_months[d.month - 1]} ${d.day}';
+
+/// A day or timestamp as "12 Aug 2027" (the sports clearance wording, ATH-07).
+String fmtDate(Object? v) {
+  final d = date(v);
+  return d == null ? '' : '${d.day} ${_months[d.month - 1]} ${d.year}';
+}
 
 String fmtTime(DateTime? d) {
   if (d == null) return '';
@@ -38,3 +46,10 @@ String firstName(String name) => name.trim().split(RegExp(r'\s+')).first;
 /// ISO date (yyyy-mm-dd) for API bodies.
 String isoDate(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// Cents as "$1234.56" (or "EUR 1234.56"); keeps a negative sign in front.
+String money(Object? cents, [String currency = 'USD']) {
+  final c = integer(cents), a = c.abs();
+  final s = '${a ~/ 100}.${(a % 100).toString().padLeft(2, '0')}';
+  return '${c < 0 ? '-' : ''}${currency == 'USD' ? '\$' : '$currency '}$s';
+}

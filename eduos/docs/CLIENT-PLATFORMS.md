@@ -106,7 +106,10 @@ compatibility.
 ### iOS / App Store
 
 - Require and pass the `ios-simulator` macOS CI job, then run
-  `flutter build ios` on a supported macOS/Xcode runner for a device build.
+  `BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ios` on a supported
+  macOS/Xcode runner for a device build. The variable drops the location
+  plugin's "Always" request, which EduOS never makes (TRN-GPS shares only
+  while the run screen is open) and which Apple's upload check flags.
 - Configure Apple Developer team, bundle signing, provisioning profiles and
   App Store Connect app record.
 - Validate URL-scheme callback, system-browser authentication, secure token

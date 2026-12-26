@@ -83,6 +83,32 @@ default 6) and audited.
 To revoke a node, use `POST /api/eden/admin/nodes/:id/revoke`. Revoked
 certificate serials reach other nodes in heartbeat directives.
 
+### Moving to EDEN-CERT-2 (SEC-09)
+
+Only for a hub and nodes set up before SEC-09. The hub and its nodes must run
+the same format, so plan one maintenance window.
+
+1. End any open failover and wait until it shows as closed: a sealed package in
+   the old format can't be opened afterwards. Then use **Sync now** on every
+   node until its outbox is empty, because an old node can't reach the new hub.
+2. Offline, run `init`, `issue-district` and `env` (section 2) with a **new,
+   empty** `--dir`. Keep the old directory until the move is finished.
+3. Update the hub, run `migrate`, and replace its three `EDEN_*` certificate
+   and key settings.
+4. On the Nodes screen, revoke each old node and create a new token for its
+   school.
+5. Update each node, replace `EDEN_ROOT_CERT`, move the file at
+   `EDEN_IDENTITY_FILE` aside, set `EDEN_ENROLLMENT_TOKEN` and start it.
+6. Set the partners again, and publish each bundle once more. Root-signed
+   bundles must be signed again with a higher version.
+
+To go back, restore the previous version on the hub and nodes with the old
+settings and identity files, and enrol the nodes again there.
+
+For a local evaluation stack, delete `.eden-dev/` and the `EDEN_ROOT_CERT`,
+`EDEN_DISTRICT_CERT` and `EDEN_DISTRICT_KEY` lines in `.env.dev`, then run
+`make up`.
+
 ## 5. DECN
 
 1. Set a partner for each school on the Nodes screen. The continuity package

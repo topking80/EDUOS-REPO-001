@@ -24,6 +24,11 @@ test("the upgrade guide's migration inventory matches db/", () => {
   assert.deepEqual(missing, [], "migrations missing from the guide's table");
 });
 
+test("the FIN-13c recovery instructions cover missing and nonfinite approval timestamps", () => {
+  const row = read("docs/UPGRADING-37.7.4.md").split("\n").find(line => line.startsWith("| `319_"));
+  assert.match(row ?? "", /missing or nonfinite timestamps/);
+});
+
 test("the Flutter app version names the package release", () => {
   const line = read("mobile/flutter/pubspec.yaml").split("\n").find(l => l.startsWith("version:"));
   assert.match(line ?? "", new RegExp(`^version: ${RELEASE_RE}\\+\\d+$`));

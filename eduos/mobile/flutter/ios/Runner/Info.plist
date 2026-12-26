@@ -17,9 +17,14 @@
 			</array>
 		</dict>
 	</array>
-	<!-- Only HTTPS to the district's server; no camera, location, contacts. -->
+	<!-- Only HTTPS to the district's server; no camera or contacts. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- TRN-GPS: "while using the app" only, for the assigned driver's open
+	     run. No Always keys and no location background mode
+	     (test/trn-gps-foreground-only.test.js). -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>While your run is open, EduOS sends this bus's location so families get the arrival notices you set. It stops when you finish the run.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

@@ -4,7 +4,9 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'library_management_screens.dart';
 import 'messages_screen.dart';
+import 'shared_materials_screen.dart';
 
 class _ClassroomPairDialog extends StatefulWidget {
   const _ClassroomPairDialog({required this.roomName});
@@ -507,6 +509,7 @@ class _TeacherConnectionsScreenState extends State<TeacherConnectionsScreen> {
                 : null,
           ),
       ]),
+      const LibraryManagementEntry(), // LIB-01: a teacher makes and sees library requests
     ]);
   }
 
@@ -580,6 +583,7 @@ class _TeacherConnectionsScreenState extends State<TeacherConnectionsScreen> {
     final colleagues = n.colleagues.where((c) => _search.isEmpty || str(c['name']).toLowerCase().contains(_search.toLowerCase()) ||
         objs(c['schools']).any((s) => str(s['name']).toLowerCase().contains(_search.toLowerCase()))).toList();
     return ListView(padding: const EdgeInsets.all(16), children: [
+      const SharedMaterialsEntry(),
       SectionCard(title: 'Educator network', children: [
         const Text('Find verified teachers and principals across your district. Learners and families cannot join this network.'),
         TextField(

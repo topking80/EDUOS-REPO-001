@@ -1,0 +1,405 @@
+import concurrent.futures
+from contextlib import redirect_stderr, redirect_stdout
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import stat
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPT = Path(__file__).with_name("offline-queue.py")
+BASE, FIRST, SECOND, THIRD = ("1" * 40, "2" * 40, "3" * 40, "4" * 40)
+
+
+class QueueTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.queue = self.root / "queue"
+        self.queue.mkdir()
+        self.report = self.root / "check.txt"
+        self.report.write_text("synthetic test results\n")
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), str(self.queue), *args],
+                              capture_output=True, text=True)
+
+    def ok(self, *args):
+        result = self.run_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)["tasks"]
+
+    def refuse(self, *args):
+        before = (self.queue / "queue.json").read_bytes() if (self.queue / "queue.json").is_file() else None
+        result = self.run_cli(*args)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        after = (self.queue / "queue.json").read_bytes() if (self.queue / "queue.json").is_file() else None
+        self.assertEqual(before, after)
+
+    def enqueue(self, task="SRV-06", branch="offline/srv06"):
+        return self.ok("enqueue", task, BASE, branch)
+
+    def record(self, commit, *checks):
+        args = [arg for check in checks for arg in ("--check", check)]
+        return ("record", "SRV-06", commit, *args, "--evidence", str(self.report))
+
+    def test_restart_retry_and_passed_record(self):
+        self.assertEqual(self.enqueue()["SRV-06"]["state"], "queued")
+        self.assertEqual(self.ok("list")["SRV-06"]["base"], BASE)
+        first = self.ok(*self.record(FIRST, "unit=fail"))["SRV-06"]
+        self.assertEqual(first["state"], "failed")
+        second = self.ok(*self.record(SECOND, "unit=pass", "browser=skip"))["SRV-06"]
+        self.assertEqual(second["state"], "incomplete")
+        third = self.ok(*self.record(THIRD, "unit=pass", "browser=pass"))["SRV-06"]
+        self.assertEqual(third["state"], "passed")
+        self.assertEqual([a["commit"] for a in third["attempts"]], [FIRST, SECOND, THIRD])
+        self.assertEqual(third["attempts"][-1]["evidence_sha256"], hashlib.sha256(self.report.read_bytes()).hexdigest())
+        self.assertEqual(self.ok("list")["SRV-06"], third)
+        self.assertNotIn("synthetic test results", (self.queue / "queue.json").read_text())
+
+    def test_idempotent_enqueue_and_record(self):
+        self.enqueue()
+        self.enqueue()
+        self.ok(*self.record(FIRST, "unit=pass"))
+        before = (self.queue / "queue.json").read_bytes()
+        self.ok(*self.record(FIRST, "unit=pass"))
+        self.ok("enqueue", "SRV-06", BASE, "offline/srv06")
+        self.assertEqual(before, (self.queue / "queue.json").read_bytes())
+        self.refuse(*self.record(SECOND, "unit=pass"))
+
+    def test_real_local_commit_and_test_evidence_survives_restart(self):
+        # Exercise the existing bundle, preflight, restore and queue as one
+        # local-only journey. This is not the disconnected hardware drill.
+        import os
+        here = SCRIPT.resolve().parent
+        source = self.root / "source"
+        payload = self.root / "payload"
+        restored = self.root / "restored"
+        home = self.root / "git-home"
+        home.mkdir()
+        env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home),
+               "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+               "GIT_ALLOW_PROTOCOL": "file", "GIT_TERMINAL_PROMPT": "0"}
+
+        def run(*args, cwd=None):
+            return subprocess.run(args, env=env, cwd=cwd or self.root,
+                                  check=True, capture_output=True, text=True).stdout.strip()
+
+        run("git", "init", "-q", "-b", "main", str(source))
+        run("git", "config", "user.name", "Synthetic fixture", cwd=source)
+        run("git", "config", "user.email", "fixture@example.invalid", cwd=source)
+        (source / "value.py").write_text("value = 1\n")
+        (source / "test_value.py").write_text(
+            "import unittest\nfrom value import value\n"
+            "class ValueTest(unittest.TestCase):\n"
+            "    def test_value(self):\n        self.assertEqual(value, 1)\n")
+        run("git", "add", "value.py", "test_value.py", cwd=source)
+        run("git", "commit", "-qm", "synthetic base", cwd=source)
+        base = run("git", "rev-parse", "HEAD", cwd=source)
+        run("bash", str(here / "offline-repository.sh"), "pack", str(source), str(payload))
+        for category in ("apt", "npm", "flutter", "containers"):
+            (payload / category).mkdir()
+            (payload / category / "fixture").write_bytes(b"synthetic cache marker")
+        run(sys.executable, str(here / "offline-manifest.py"), "build", str(payload))
+        run(sys.executable, str(here / "offline-preflight.py"), str(payload))
+        run("bash", str(here / "offline-repository.sh"), "restore", str(payload), str(restored))
+        self.assertEqual(run("git", "rev-parse", "HEAD", cwd=restored), base)
+        self.assertEqual(run("git", "remote", cwd=restored), "")
+        run("git", "config", "user.name", "Synthetic fixture", cwd=restored)
+        run("git", "config", "user.email", "fixture@example.invalid", cwd=restored)
+        run("git", "switch", "-qc", "offline/srv05", cwd=restored)
+        self.ok("enqueue", "SRV-05", base, "offline/srv05")
+
+        commits = []
+        digests = []
+        for value, expected_exit, status in ((2, 1, "fail"), (1, 0, "pass")):
+            (restored / "value.py").write_text(f"value = {value}\n")
+            run("git", "commit", "-qam", f"fixture value {value}", cwd=restored)
+            commit = run("git", "rev-parse", "HEAD", cwd=restored)
+            run("git", "merge-base", "--is-ancestor", base, commit, cwd=restored)
+            result = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover"],
+                                    cwd=restored, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
+            self.assertIn("Ran 1 test", result.stderr)
+            report = self.root / f"{commit}.txt"
+            report.write_text(f"commit={commit}\nexit={result.returncode}\n"
+                                   + result.stdout + result.stderr)
+            args = ("record", "SRV-05", commit, "--check", f"unit={status}",
+                    "--evidence", str(report))
+            state = self.ok(*args)["SRV-05"]
+            commits.append(commit)
+            digests.append(hashlib.sha256(report.read_bytes()).hexdigest())
+            self.assertEqual(state["state"], "failed" if expected_exit else "passed")
+            # A new process reads the same persisted record; exact retry is a no-op.
+            self.assertEqual(self.ok("list")["SRV-05"], state)
+            before = (self.queue / "queue.json").read_bytes()
+            self.ok(*args)
+            self.assertEqual((self.queue / "queue.json").read_bytes(), before)
+            recheck = self.run_cli("verify-evidence", "SRV-05", commit,
+                                   "--required-check", "unit", "--evidence", str(report))
+            self.assertEqual(recheck.returncode, expected_exit, recheck.stderr)
+            if status == "pass":
+                self.assertEqual(json.loads(recheck.stdout)["evidence_sha256"], digests[-1])
+            self.assertEqual((self.queue / "queue.json").read_bytes(), before)
+
+        self.assertEqual([a["commit"] for a in state["attempts"]], commits)
+        self.assertEqual([a["evidence_sha256"] for a in state["attempts"]], digests)
+        for commit, digest in zip(commits, digests):
+            self.assertEqual(hashlib.sha256((self.root / f"{commit}.txt").read_bytes()).hexdigest(), digest)
+        self.assertEqual(run("git", "rev-parse", "refs/heads/main", cwd=restored), base)
+        self.assertEqual(run("git", "remote", cwd=restored), "")
+        self.assertEqual(run("git", "status", "--porcelain", cwd=restored), "")
+
+        # SRV-08: a reviewer checks the local branch and independently supplied
+        # queue identity, commit, full required checks and actual report.
+        handoff = here / "offline-review-handoff.py"
+        def review(task="SRV-05", expected_base=base, branch="offline/srv05",
+                   tested=commits[-1], required="unit", evidence=report):
+            before = (self.queue / "queue.json").read_bytes()
+            refs = run("git", "show-ref", cwd=restored)
+            result = subprocess.run(
+                [sys.executable, str(handoff), str(restored), str(self.queue),
+                 task, expected_base, branch, tested, "--required-check", required,
+                 "--evidence", str(evidence)], env=env, capture_output=True, text=True)
+            self.assertEqual((self.queue / "queue.json").read_bytes(), before)
+            self.assertEqual(run("git", "show-ref", cwd=restored), refs)
+            return result
+
+        result = review()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {
+            "task": "SRV-05", "base": base, "branch": "offline/srv05",
+            "commit": commits[-1], "checks": ["unit"],
+            "evidence_sha256": digests[-1], "state": "review_inputs_match",
+            "review": "pending",
+        })
+        changed_report = self.root / "changed-report.txt"
+        changed_report.write_text("not the recorded report")
+        for values in (
+            {"expected_base": commits[0]},
+            {"branch": "offline/other"},
+            {"tested": commits[0]},
+            {"required": "browser"},
+            {"evidence": changed_report},
+        ):
+            with self.subTest(values=values):
+                refused = review(**values)
+                self.assertEqual(refused.returncode, 1, refused.stdout)
+                self.assertEqual(refused.stdout, "")
+
+        # A further commit advances the branch but not its immutable evidence.
+        run("git", "commit", "--allow-empty", "-qm", "untested branch advance", cwd=restored)
+        drifted = review()
+        self.assertEqual(drifted.returncode, 1, drifted.stdout)
+        self.assertIn("no longer points", drifted.stderr)
+        self.assertEqual(drifted.stdout, "")
+
+        # Even matching branch and evidence are insufficient if the expected
+        # base is not an ancestor. This fixture creates only a local commit.
+        tree = run("git", "rev-parse", "HEAD^{tree}", cwd=restored)
+        unrelated = run("git", "commit-tree", tree, "-m", "unrelated synthetic root", cwd=restored)
+        run("git", "branch", "offline/unrelated", unrelated, cwd=restored)
+        self.ok("enqueue", "SRV-08", base, "offline/unrelated")
+        self.ok("record", "SRV-08", unrelated, "--check", "unit=pass", "--evidence", str(report))
+        rejected = review(task="SRV-08", branch="offline/unrelated", tested=unrelated)
+        self.assertEqual(rejected.returncode, 1, rejected.stdout)
+        self.assertEqual(rejected.stdout, "")
+        self.assertEqual(run("git", "remote", cwd=restored), "")
+        self.assertEqual(run("git", "status", "--porcelain", cwd=restored), "")
+
+    def verify_args(self, commit=FIRST, required=("unit", "browser")):
+        args = [arg for check in required for arg in ("--required-check", check)]
+        return ("verify-evidence", "SRV-06", commit, *args, "--evidence", str(self.report))
+
+    def refuse_verify(self, reason, *args):
+        before = (self.queue / "queue.json").read_bytes()
+        result = self.run_cli(*args)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(reason, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(before, (self.queue / "queue.json").read_bytes())
+
+    def test_evidence_recheck_matches_pinned_commit_checks_and_report(self):
+        self.enqueue()
+        self.ok(*self.record(FIRST, "unit=pass", "browser=pass"))
+        before = (self.queue / "queue.json").read_bytes()
+        result = self.run_cli(*self.verify_args())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads(result.stdout)
+        self.assertEqual(receipt, {
+            "task": "SRV-06", "commit": FIRST, "checks": ["browser", "unit"],
+            "evidence_sha256": hashlib.sha256(self.report.read_bytes()).hexdigest(),
+            "state": "matches_recorded_evidence",
+        })
+        self.assertEqual(before, (self.queue / "queue.json").read_bytes())
+        self.assertNotIn("synthetic test results", result.stdout)
+
+    def test_evidence_recheck_refuses_incomplete_or_wrong_expected_scope(self):
+        self.enqueue()
+        self.refuse_verify("no passing attempt", *self.verify_args())
+        self.ok(*self.record(FIRST, "unit=pass", "browser=skip"))
+        self.refuse_verify("no passing attempt", *self.verify_args())
+        self.ok(*self.record(SECOND, "unit=pass", "browser=pass"))
+        self.refuse_verify("expected commit", *self.verify_args())  # stale commit
+        self.refuse_verify("expected checks", *self.verify_args(SECOND, ("unit",)))
+        self.refuse_verify("expected checks", *self.verify_args(SECOND, ("unit", "browser", "integration")))
+        self.refuse_verify("unique valid names", *self.verify_args(SECOND, ("unit", "unit")))
+        self.refuse_verify("unique valid names", *self.verify_args(SECOND, ("unit", "bad check")))
+
+    def test_evidence_recheck_refuses_altered_missing_or_symlinked_report(self):
+        self.enqueue()
+        self.ok(*self.record(FIRST, "unit=pass", "browser=pass"))
+        self.report.write_text("different synthetic test results")
+        self.assertEqual(self.ok("list")["SRV-06"]["state"], "passed")
+        self.refuse_verify("report digest", *self.verify_args())
+        self.report.unlink()
+        self.refuse_verify("queue refused:", *self.verify_args())
+        other = self.root / "original.txt"
+        other.write_text("synthetic test results\n")
+        self.report.symlink_to(other)
+        self.refuse_verify("queue refused:", *self.verify_args())
+
+    def test_conflicting_task_or_branch_refused(self):
+        self.enqueue()
+        self.refuse("enqueue", "SRV-06", SECOND, "offline/srv06")
+        self.refuse("enqueue", "SRV-06", BASE, "offline/other")
+        self.refuse("enqueue", "SRV-07", BASE, "offline/srv06")
+
+    def test_invalid_input_and_checks_refused(self):
+        self.refuse("enqueue", "../task", BASE, "offline/foo")
+        self.refuse("enqueue", "SRV-06", "main", "offline/foo")
+        self.refuse("enqueue", "SRV-06", BASE, "main")
+        self.refuse("enqueue", "SRV-06", BASE, "offline/foo..bar")
+        self.refuse(*self.record(FIRST, "unit=pass"))
+        self.enqueue()
+        self.refuse(*self.record(BASE, "unit=pass"))
+        self.refuse(*self.record(FIRST, "unit=unknown"))
+        self.refuse(*self.record(FIRST, "unit=pass", "unit=fail"))
+        self.refuse(*self.record(FIRST, "sensitive value=pass"))
+
+    def test_evidence_missing_empty_or_symlink_refused(self):
+        self.enqueue()
+        self.report.unlink()
+        self.refuse(*self.record(FIRST, "unit=pass"))
+        self.report.touch()
+        self.refuse(*self.record(FIRST, "unit=pass"))
+        self.report.unlink()
+        self.report.symlink_to(self.queue / "queue.json")
+        self.refuse(*self.record(FIRST, "unit=pass"))
+
+    def test_corrupt_queue_never_overwritten(self):
+        self.enqueue()
+        path = self.queue / "queue.json"
+        path.write_text('{"version":1,"tasks":')
+        self.refuse("list")
+        self.refuse("enqueue", "SRV-07", BASE, "offline/srv07")
+
+    def test_duplicate_json_keys_refused(self):
+        self.enqueue()
+        path = self.queue / "queue.json"
+        path.write_text('{"version":1,"tasks":{},"tasks":{}}')
+        self.refuse("list")
+        self.refuse("enqueue", "SRV-07", BASE, "offline/srv07")
+
+    def test_interrupted_replace_preserves_previous_queue(self):
+        self.enqueue()
+        spec = importlib.util.spec_from_file_location("queue_under_test", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        before = (self.queue / "queue.json").read_bytes()
+        data = module.read_queue(self.queue)
+        data["tasks"]["SRV-07"] = {"base": BASE, "branch": "offline/srv07", "state": "queued", "attempts": []}
+        with patch.object(module.os, "replace", side_effect=OSError("interrupted before rename")):
+            with self.assertRaises(OSError):
+                module.save_queue(self.queue, data)
+        self.assertEqual(before, (self.queue / "queue.json").read_bytes())
+        (self.queue / ".queue-orphan").write_text("incomplete earlier process")
+        self.assertEqual(list(self.ok("list")), ["SRV-06"])
+
+    def retry_after_directory_sync_failure(self, args):
+        # Use the real queue entry point and actual file replacement. Inject
+        # only directory fsync failure, which can occur after rename succeeds.
+        spec = importlib.util.spec_from_file_location("queue_under_test", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        original_sync = os.fsync
+
+        def invoke(fail_directory):
+            calls, out, err = [], io.StringIO(), io.StringIO()
+
+            def sync(fd):
+                directory = stat.S_ISDIR(os.fstat(fd).st_mode)
+                calls.append("directory" if directory else "file")
+                if directory and fail_directory:
+                    raise OSError("synthetic directory fsync failure")
+                return original_sync(fd)
+
+            with patch.object(sys, "argv", [str(SCRIPT), str(self.queue), *args]), \
+                    patch.object(module.os, "fsync", side_effect=sync), \
+                    redirect_stdout(out), redirect_stderr(err):
+                status = module.main()
+            return status, out.getvalue(), err.getvalue(), calls
+
+        status, out, err, calls = invoke(True)
+        self.assertEqual((status, out, calls), (1, "", ["file", "directory"]))
+        self.assertIn("synthetic directory fsync failure", err)
+        # The rename is visible, but the first operation was not acknowledged.
+        path = self.queue / "queue.json"
+        before = path.read_bytes()
+        status, out, err, calls = invoke(True)
+        self.assertEqual((status, out, calls), (1, "", ["directory"]))
+        self.assertIn("synthetic directory fsync failure", err)
+        self.assertEqual(path.read_bytes(), before)
+        status, out, err, calls = invoke(False)
+        self.assertEqual((status, calls), (0, ["directory"]), err)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(json.loads(out), json.loads(before))
+        return json.loads(before)["tasks"]
+
+    def test_enqueue_retry_requires_directory_sync_before_acknowledging(self):
+        tasks = self.retry_after_directory_sync_failure(
+            ("enqueue", "SRV-06", BASE, "offline/srv06"))
+        self.assertEqual(list(tasks), ["SRV-06"])
+        self.assertEqual(tasks["SRV-06"]["attempts"], [])
+
+    def test_record_retry_requires_directory_sync_before_acknowledging(self):
+        self.enqueue()
+        tasks = self.retry_after_directory_sync_failure(self.record(FIRST, "unit=pass"))
+        self.assertEqual(tasks["SRV-06"]["state"], "passed")
+        self.assertEqual(len(tasks["SRV-06"]["attempts"]), 1)
+        self.assertEqual(tasks["SRV-06"]["attempts"][0]["commit"], FIRST)
+
+    def test_concurrent_enqueues_do_not_lose_work(self):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
+            results = list(workers.map(lambda n: self.run_cli("enqueue", f"SRV-{n}", BASE, f"offline/task-{n}"), range(10, 18)))
+        for result in results:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(set(self.ok("list")), {f"SRV-{n}" for n in range(10, 18)})
+
+    def test_stale_attempt_replay_refused(self):
+        self.enqueue()
+        self.ok(*self.record(FIRST, "unit=fail"))
+        self.ok(*self.record(SECOND, "unit=skip"))
+        self.refuse(*self.record(FIRST, "unit=fail"))
+
+    def test_symlinked_queue_refused(self):
+        self.enqueue()
+        path = self.queue / "queue.json"
+        existing = path.read_bytes()
+        path.unlink()
+        outside = self.root / "outside.json"
+        outside.write_bytes(existing)
+        path.symlink_to(outside)
+        self.refuse("enqueue", "SRV-07", BASE, "offline/srv07")
+        self.assertEqual(outside.read_bytes(), existing)
+
+
+if __name__ == "__main__":
+    unittest.main()

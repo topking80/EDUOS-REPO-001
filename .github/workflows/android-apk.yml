@@ -33,9 +33,9 @@ jobs:
         working-directory: eduos/mobile/flutter
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: '3.24.5'
+          flutter-version: '3.47.9'
           channel: stable
           cache: true
       - name: Check free disk space
@@ -102,8 +102,21 @@ jobs:
         run: |
           apksigner=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)/apksigner
           cd "$EDUOS_APK_DIR"
+          # apksigner exits non-zero for an unsigned or broken package. Its own
+          # output is printed in full, then each package must name a signing
+          # certificate and its SHA-256 digest. The build-tools on the runner
+          # print "V2 Signer: certificate DN: ..." (older ones "Signer #1
+          # certificate DN: ..."), so the label before "certificate" can vary.
           for apk in ./*.apk; do
-            "$apksigner" verify --print-certs "$apk" | grep -E "Signer #1 certificate (DN|SHA-256 digest)"
+            echo "== $apk"
+            certs=$("$apksigner" verify --print-certs "$apk")
+            printf '%s\n' "$certs"
+            for field in "certificate DN: " "certificate SHA-256 digest: "; do
+              if ! printf '%s\n' "$certs" | grep -q "Signer.*$field"; then
+                echo "::error::$apk: apksigner printed no signer $field line"
+                exit 1
+              fi
+            done
           done
           sha256sum -- *.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt

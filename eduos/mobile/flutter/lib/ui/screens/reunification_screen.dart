@@ -121,7 +121,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
         future: api.get('/api/schools'),
         builder: (context, snapshot) {
           final schools = objs(snapshot.data?['data']).where((school) => school['status'] != 'inactive').toList();
-          return DropdownButtonFormField<String>(value: _schoolId,
+          return DropdownButtonFormField<String>(initialValue: _schoolId,
             decoration: const InputDecoration(labelText: 'School'),
             items: [for (final school in schools) DropdownMenuItem(value: str(school['id']), child: Text(str(school['name'])))],
             onChanged: (value) => setState(() {
@@ -159,7 +159,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
     final status = str(record['status']);
     final note = _recordNotes.putIfAbsent(id, TextEditingController.new);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      ListTile(title: Text('Student ${str(record['student_id'])}'), subtitle: Text(status)),
+      ListTile(title: Text(str(record['display_name'], 'Student')), subtitle: Text(status)),
       if (status == 'accounted') _adultChoices(api, str(record['student_id']), id, false),
       if (status == 'guardian_verified') _releaseControl(api, str(record['student_id']), id),
       if (status == 'accounted' || status == 'guardian_verified') ...[
@@ -177,7 +177,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
           final students = objs(snapshot.data?['data']);
           final studentIds = students.map((student) => str(student['id'])).toSet();
           final selected = studentIds.contains(_studentId) ? _studentId : null;
-          return DropdownButtonFormField<String>(value: selected,
+          return DropdownButtonFormField<String>(initialValue: selected,
             decoration: const InputDecoration(labelText: 'Student'),
             items: [for (final student in students) DropdownMenuItem(value: str(student['id']), child: Text(str(student['display_name'])))],
             onChanged: (value) => setState(() => _studentId = value));
@@ -204,7 +204,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
           if (route == null) return const SectionCard(title: 'Bus handoff', children: [EmptyState('No active runs available.')]);
           final run = obj(route['run']);
           return SectionCard(title: 'Bus handoff', children: [
-            DropdownButtonFormField<String>(value: str(run['id']), decoration: const InputDecoration(labelText: 'Active run'),
+            DropdownButtonFormField<String>(initialValue: str(run['id']), decoration: const InputDecoration(labelText: 'Active run'),
               items: [for (final item in routes) DropdownMenuItem(value: str(obj(item['run'])['id']), child: Text('${str(item['school_name'])} · ${str(item['name'])}'))],
               onChanged: (value) => setState(() {
                 _runId = value;
@@ -224,7 +224,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
                 final handoffs = objs(snapshot.data?['data']);
                 return Column(children: [
                   for (final handoff in handoffs.where((row) => row['status'] == 'boarded'))
-                    ListTile(title: Text('Student ${str(handoff['student_id'])}'), subtitle: const Text('Boarded'),
+                    ListTile(title: Text(str(handoff['display_name'], 'Student')), subtitle: const Text('Boarded'),
                       trailing: TextButton(onPressed: _busy ? null : () => _post(
                         '/api/transport/handoffs/${str(handoff['id'])}/return',
                         {'note': _returnNote.text.trim()}, 'Student returned to school.'), child: const Text('Return'))),
@@ -278,7 +278,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
           final idChecked = _idCheckedRecords.contains(recordId);
           final custodyAcknowledged = _custodyAcknowledgedRecords.contains(recordId);
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            DropdownButtonFormField<String>(value: selected, decoration: const InputDecoration(labelText: 'Authorized adult'),
+            DropdownButtonFormField<String>(initialValue: selected, decoration: const InputDecoration(labelText: 'Authorized adult'),
               items: [for (final adult in adults) DropdownMenuItem(value: str(adult['id']), child: Text('${str(adult['name'])} · ${str(adult['relationship'])}'))],
               onChanged: (value) => setState(() {
                 if (value == null) {
@@ -288,7 +288,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
                 }
               })),
             if (!transport) ...[
-              DropdownButtonFormField<String>(value: method, decoration: const InputDecoration(labelText: 'Verification method'),
+              DropdownButtonFormField<String>(initialValue: method, decoration: const InputDecoration(labelText: 'Verification method'),
                 items: [for (final method in _methods) DropdownMenuItem(value: method, child: Text(method.replaceAll('_', ' ')))],
                 onChanged: (value) => setState(() {
                   if (value == null) {
@@ -369,7 +369,7 @@ class _ReunificationScreenState extends State<ReunificationScreen> {
           SectionCard(title: 'Bus handoffs', children: [
             if (handoffs.isEmpty) const EmptyState('No handoffs on active runs.'),
             for (final handoff in handoffs) Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              ListTile(title: Text('Student ${str(handoff['student_id'])}'), subtitle: Text(str(handoff['status']))),
+              ListTile(title: Text(str(handoff['display_name'], 'Student')), subtitle: Text(str(handoff['status']))),
               if (handoff['status'] == 'boarded') _adultChoices(api, str(handoff['student_id']), str(handoff['id']), true),
             ]),
           ]),

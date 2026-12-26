@@ -91,6 +91,8 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "history_donation_counters", "student_history_contribution_documents",
       // HSP-01 (migration 160): the tenant registry is owner-only; families are created by eduos_create_family().
       "tenants",
+      // HSP-03b.1 (migration 291): operator data is read only through membership-checking SECURITY DEFINER functions.
+      "private_school_operators", "private_school_operator_memberships", "private_school_operator_schools", "private_school_operator_audit_events",
       // HSP-05 (migration 164): invoice and receipt numbers come only from eduos_ps_next_number().
       "ps_invoice_counters", "ps_receipt_counters",
       // SEC-01 (migration 179): redaction reads the token index through eduos_student_identifiers_match().
@@ -102,6 +104,12 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "ho_access_grants",
       "custody_scope_settings",
       // HO-01 (migration 192): clinical records have no table grants at all; definer functions are the only way in.
+      "ho_physical_forms", "ho_physical_links", // ATH-07C: school medical staff redeem logged links through definers.
+      "ho_rtp_holds", "ho_rtp_steps", "ho_rtp_notes", // ATH-07D: return-to-play holds, definer-only.
+      "physical_expiry_notices", // ATH-07 (db/400): the 30-day notice stamps; only the definer job writes them.
+      "transport_eligibility_rules", "transport_eligibility_decisions", // TRN-06 slice 1 (db/386): bus eligibility, definer-only.
+      "transport_home_addresses", // TRN-06 slice 2 (db/388): the home address, a closed record, definer-only.
+      "transport_eligibility_requests", "transport_eligibility_second_looks", "transport_eligibility_second_look_answers", // TRN-06 slice 3 (db/389): requests and second looks, definer-only.
       "ho_settings", "ho_visits", "ho_visit_versions", "ho_read_log",
       // HO-02 (migration 193): care plans, definer-only like visits.
       "ho_care_plans", "ho_care_plan_versions",
@@ -115,10 +123,51 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "classroom_media_consent_history",
       // OPS-04 reminders (migration 264): written only by the job's definer functions.
       "staff_credential_reminders",
+      // HSP-10 reminders (migration 397): the private-school stamps, likewise.
+      "ps_credential_reminders",
+      // SAFE-08 reminders (migration 286): the owner job alone reads and writes the dedupe ledger.
+      "emergency_contact_check_reminders",
       // PHOTO-01 (migration 280): photo rows are read and written only through definer functions.
-      "student_profile_photos",
-      // PHOTO-01 slice 2 (migration 281): restrictions are read and written only through definer functions.
-      "student_photo_restrictions"];
+      "student_profile_photos", "student_photo_restrictions", "student_photo_withdrawals", "student_photo_missing_notices",
+      // SAFE-06 (migrations 282/296): safety communications stay behind guarded functions.
+      "district_safety_leads", "district_safety_alerts", "district_safety_alert_schools", "school_safety_messages", "school_safety_notices",
+      "school_safety_notice_schools", "district_notice_settings", "district_calendar_notices", "district_calendar_notice_schools",
+      // WATCH-01 (migration 336): viewer accounts are signed in and read only through eduos_viewer_* definers.
+      "viewer_accounts", "viewer_identities", "viewer_sessions", "viewer_pending_logins", "viewer_audit_events",
+      // WATCH-01 slice 1b (migration 337): passkeys and their challenges, definers only.
+      "viewer_passkeys", "viewer_passkey_challenges",
+      // ATH-14 part C (migrations 348/349): sports slips and traveling medical cards are definer-only, like the Health Office.
+      "district_sports_slips", "district_sports_slip_signatures", "athletic_game_trainers", "athletic_sent_medical_cards", "athletic_received_medical_cards",
+      // WATCH-01 slice 3 (db/350): written by the runtime role (INSERT only), read through eduos_viewer_pass_orders.
+      "viewer_pass_orders",
+      // WATCH-01 slice 5 (db/354): phone sign-in handoffs, definers only.
+      "viewer_native_handoffs",
+      // ATH-14 state associations (db/355): outside every district, reached only through eduos_state_association* definers.
+      "state_associations", "state_association_vouches", "state_association_titles", "state_association_staff",
+      "state_association_chairs", "state_association_audit_events",
+      // ATH-14 state associations slice 2 (db/356): district links and the association's overseen games and rosters, definers only.
+      "district_association_links", "state_association_games", "state_association_rosters",
+      // ATH-14 state associations slice 3 (db/359): the association's officials and assignments, and each district's received copies, definers only.
+      "state_association_officials", "state_association_official_assignments", "athletic_association_officials_received",
+      // ATH-13 sanctions slice 1 (db/369): member lists and sanctions, and each district's received copies, definers only.
+      "state_association_members", "state_association_sanctions", "state_association_sanction_versions", "state_association_sanction_events",
+      "athletic_sanctions_received", "athletic_sanction_messages_received",
+      // ATH-13 appeals slice 2 (db/383): each appeal and its history on both sides, definers only.
+      "state_association_sanction_appeals", "state_association_sanction_appeal_events", "athletic_sanction_appeals", "athletic_sanction_appeal_messages",
+      // WATCH-01 slice 7 (db/360): the crew's blur flags, set and read only through eduos_stream_blur_* definers.
+      "event_stream_blur_flags", "event_stream_recordings", "event_show_ratings", "viewer_refund_delegates", "viewer_refund_requests"];
+    // COX-01 (migration 358): cross-district exchange is accessible only through guarded definers.
+    const exchangeTables = ["classroom_exchange_schools", "classroom_exchange_lots",
+      "classroom_exchange_claims", "classroom_exchange_events",
+      // COX-04 (migration 371): reminder stamps, definer/owner only.
+      "classroom_exchange_reminders"];
+    definerOnly.push(...exchangeTables);
+    for (const table of exchangeTables) {
+      for (const privilege of ["SELECT", "INSERT", "UPDATE", "REFERENCES"])
+        assert.equal((await sql("SELECT has_any_column_privilege($1,$2,$3) AS ok", [db.names.app, table, privilege])).rows[0].ok, false, `${table} ${privilege}`);
+      for (const privilege of ["DELETE", "TRUNCATE", "TRIGGER"])
+        assert.equal((await sql("SELECT has_table_privilege($1,$2,$3) AS ok", [db.names.app, table, privilege])).rows[0].ok, false, `${table} ${privilege}`);
+    }
     assert.deepEqual(r.rows.map(x => x.tablename).filter(t => !definerOnly.includes(t)), []);
     for (const fn of ["eduos_webhook_slot_acquire(integer,integer)", "eduos_webhook_slot_release(uuid)", "eduos_webhook_slots_free(integer)"])
       assert.ok((await sql("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [db.names.app, fn])).rows[0].ok, fn);
@@ -380,13 +429,29 @@ describe("EduOS session hardening against real PostgreSQL", { skip }, () => {
 
   it("L21: pending OIDC logins live in the database and are single use", async () => {
     const start = await fetch(`${server.base}/auth/login`, { redirect: "manual" });
-    const state = new URL(start.headers.get("location")).searchParams.get("state");
-    assert.equal((await admin.query("SELECT count(*)::int AS n FROM oidc_pending_logins")).rows[0].n, 1);
-    const sess = await login(server.base, idp, "t1");
-    assert.ok(sess.cookie);
-    const replay = await fetch(`${server.base}/auth/callback?code=x&state=${encodeURIComponent(sess.state)}`, { redirect: "manual" });
+    const location = new URL(start.headers.get("location"));
+    const state = location.searchParams.get("state");
+    const nonce = location.searchParams.get("nonce");
+    const stateCookie = start.headers.getSetCookie().map(c => c.split(";")[0]).find(c => c.startsWith("eduos_oidc_state_") && !c.endsWith("="));
+    assert.ok(state && nonce && stateCookie);
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM oidc_pending_logins WHERE state_hash = encode(digest($1, 'sha256'), 'hex')", [state])).rows[0].n, 1);
+
+    const code = "oidc-single-use-code";
+    idp.codes.set(code, { sub: "t1", nonce, email: USERS.t1[2], email_verified: true });
+    const first = await fetch(`${server.base}/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`, {
+      redirect: "manual", headers: { cookie: stateCookie }
+    });
+    assert.equal(first.status, 303);
+    const sessionCookie = first.headers.getSetCookie().map(c => c.split(";")[0]).find(c => c.startsWith("eduos_session=") && !c.endsWith("="));
+    assert.ok(sessionCookie);
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM oidc_pending_logins WHERE state_hash = encode(digest($1, 'sha256'), 'hex')", [state])).rows[0].n, 0);
+
+    idp.codes.set(code, { sub: "t1", nonce, email: USERS.t1[2], email_verified: true });
+    const replay = await fetch(`${server.base}/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`, {
+      redirect: "manual", headers: { cookie: stateCookie }
+    });
     assert.notEqual(replay.status, 303);
-    assert.ok(state);
+    assert.ok([400, 401, 403].includes(replay.status), `unexpected replay status ${replay.status}`);
   });
   it("L21: logging in again from the same browser revokes the previous session", async () => {
     const first = await login(server.base, idp, "p1");

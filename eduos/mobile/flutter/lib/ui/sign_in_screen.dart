@@ -70,6 +70,33 @@ class SignInScreen extends StatefulWidget {
 class _SignInScreenState extends State<SignInScreen> {
   bool _busy = false;
   String? _error;
+  List<({String id, String label})> _viewerOptions = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    AppScope.read(context).viewerProviders().then((v) {
+      if (mounted) setState(() => _viewerOptions = v);
+    });
+  }
+
+  /// WATCH-01: people outside the district (grandparents, former students) watch public school streams.
+  Future<void> _signInViewer(String provider) async {
+    final app = AppScope.read(context);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await app.signInViewer(provider);
+    } on SignInException catch (e) {
+      if (mounted && !e.cancelled) setState(() => _error = e.message);
+    } on Exception {
+      if (mounted) setState(() => _error = 'Sign-in didn\'t finish. Check your connection and try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _signIn() async {
     final app = AppScope.read(context);
@@ -114,6 +141,18 @@ class _SignInScreenState extends State<SignInScreen> {
             ),
           const SizedBox(height: 8),
           const Notice('Sign-in opens your district\'s sign-in page in the browser. EduOS never sees your password.'),
+          if (!offline && _viewerOptions.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text('Watching a school event?', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            const Text('Anyone can make a viewer account to watch the streams schools open to the public.'),
+            const SizedBox(height: 8),
+            for (final p in _viewerOptions)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton(onPressed: _busy ? null : () => _signInViewer(p.id), child: Text('Continue with ${p.label}')),
+              ),
+          ],
           TextButton(onPressed: app.changeServer, child: const Text('Use a different school address')),
         ]),
       ),

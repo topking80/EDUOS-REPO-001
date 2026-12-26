@@ -101,6 +101,7 @@ test("oidc refuses the local development provider in production", async () => {
   assert.match(oidc, /discovered\.eduos_dev_idp === true && config\.nodeEnv === "production"/);
   const idp = await read("dev/dev-idp.js");
   assert.match(idp, /eduos_dev_idp: true/);
+  assert.match(idp, /auth_time: entry\.authTime/, "signings (SIGN-01) need the sign-in time");
 });
 
 for (const tool of ["dev/dev-idp.js", "dev/webhook-sink.js", "dev/seed-demo.js"]) {

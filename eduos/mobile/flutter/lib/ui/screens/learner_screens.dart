@@ -456,7 +456,7 @@ class _ChristieChatScreenState extends State<ChristieChatScreen> {
         if (m.isNotEmpty) _masteryLine = 'Mastery: ${(number(m['mastery']) ?? 0).round()}%${boolean(m['mastered']) ? ' · Mastered!' : ''}';
       });
       for (final t in replies) {
-        SemanticsService.announce('Christie: ${t.text}', TextDirection.ltr);
+        SemanticsService.sendAnnouncement(View.of(context), 'Christie: ${t.text}', TextDirection.ltr);
       }
       _toEnd();
     } on ApiException catch (e) {

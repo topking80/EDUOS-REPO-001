@@ -19,10 +19,12 @@
 // Everyone, within their school and audience:
 //   GET   /api/resources?q&subject&grade&type            published resources in the school's chosen collections
 //   GET   /api/resources/:id
+import { resourceManifest } from "./resource-manifest.js";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+import { validText } from "./association-membership-routes.js";
+import { audit, keysOnly, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 
 const TYPES = ["reference", "pdf", "ebook", "offline_archive", "audio", "video", "image", "map_package", "course_package"];
 const AUDIENCES = ["everyone", "staff", "emergency_staff"];
@@ -37,6 +39,7 @@ const resourceOut = (r, manager) => ({
   license: { name: r.license_name, url: r.license_url, ...(manager ? { status: r.license_status, reviewedAt: r.license_reviewed_at, note: r.license_note } : {}) },
   language: r.language, grades: [r.grade_min, r.grade_max], subjects: r.subjects, standards: r.standards, audience: r.audience, version: r.version,
   sha256: r.sha256, sizeBytes: r.size_bytes == null ? null : Number(r.size_bytes), status: r.status,
+  ...(r.provenance ? { provenance: { manifestId: r.manifest_id, id: r.entry_id, ...r.provenance } } : {}),
   ...(manager ? { createdAt: r.created_at, publishedAt: r.published_at, retiredAt: r.retired_at, retireReason: r.retire_reason, yours: r.yours,
     missing: r.status === "draft" ? [r.license_status !== "approved" && "licence approval", !r.sha256 && "checksum"].filter(Boolean) : [] } : {}),
 });
@@ -68,6 +71,19 @@ const COLUMNS = { title: "title", description: "description", resourceType: "res
   version: "version", sha256: "sha256", sizeBytes: "size_bytes" };
 // Licence-relevant details: changing them sends the licence back for review.
 const LICENSE_FIELDS = ["sourceUrl", "licenseName", "licenseUrl", "sha256", "version"];
+
+const omitNull = row => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null));
+
+export function parseResourceAlignmentInput(action, body = {}) {
+  const valid = action === "propose"
+    ? keysOnly(body, ["learning_standard_id", "note"]) && validId(body.learning_standard_id)
+      && (body.note === undefined || validText(body.note, 500))
+    : action === "retire"
+      ? keysOnly(body, ["retire_reason"]) && validText(body.retire_reason, 500)
+      : keysOnly(body, []);
+  if (!valid) throw new HttpError(400, "invalid_resource_alignment_input");
+  return body;
+}
 
 export function registerLearningResourceRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `lr:${req.actor?.userId}` });
@@ -103,6 +119,30 @@ export function registerLearningResourceRoutes(app) {
       FROM learning_resource_collections k ORDER BY k.status='retired', k.name`);
     return { resources, collections: collections.map(k => ({ id: k.id, name: k.name, description: k.description, reviewBy: ymd(k.review_by), status: k.status, items: k.items, schools: k.schools })),
       notice: "Metadata only for now: files are provisioned to schools in a later step. Nothing is published without an approved licence and a checksum." };
+  }));
+  app.post("/api/resources/manifests/import", requireSession, limiter, requireCsrf, run(async (c, req) => {
+    manager(req);
+    const entries = resourceManifest(req.body);
+    const { manifestId } = req.body;
+    const result = { created: [], skipped: [], changed: [] };
+    for (const { id, provenance: p } of entries) {
+      const params = [req.actor.districtId, manifestId, id, p];
+      const added = await one(c, `INSERT INTO learning_resources
+        (district_id, manifest_id, entry_id, provenance, created_by, title, resource_type, source_name, source_url,
+         license_name, license_url, grade_min, grade_max, subjects, version)
+        VALUES ($1,$2,$3,$4,$5,$6,'reference',$7,$8,$9,$10,'k','12',ARRAY[$11],$12)
+        ON CONFLICT (district_id, manifest_id, entry_id) DO NOTHING RETURNING id`,
+      [...params, req.actor.userId, p.title, p.source, p.url, p.license, p.rightsUrl, p.subject, `Checked ${p.checked}`]);
+      if (added) result.created.push(id);
+      else {
+        const existing = await one(c, `SELECT provenance = $4::jsonb AS same FROM learning_resources
+          WHERE district_id=$1 AND manifest_id=$2 AND entry_id=$3`, params);
+        result[existing.same ? "skipped" : "changed"].push(id);
+      }
+    }
+    await audit(c, req, "import", "learning_resource_manifest", null,
+      `${manifestId};created=${result.created.length};skipped=${result.skipped.length};changed=${result.changed.length}`);
+    return result;
   }));
   app.post("/api/resources", requireSession, limiter, requireCsrf, run(async (c, req) => {
     manager(req);
@@ -156,6 +196,84 @@ export function registerLearningResourceRoutes(app) {
     await c.query("UPDATE learning_resources SET status='retired', retired_by=$2, retired_at=now(), retire_reason=$3 WHERE id=$1", [r0.id, req.actor.userId, why.trim()]);
     await audit(c, req, "retire", "learning_resource", r0.id, why.trim());
     return { status: "retired" };
+  }));
+
+  const alignmentRead = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => req.actor.userId });
+  const alignmentWrite = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: req => req.actor.userId });
+  const alignment = (handler, action, status) => run(async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+    const body = action ? parseResourceAlignmentInput(action, req.body) : undefined;
+    if (action) manager(req);
+    const { allowed } = await one(c, "SELECT eduos_state_standards_access(false) AS allowed");
+    if (!allowed) throw new HttpError(403, "staff_only");
+    try {
+      const data = await handler(c, req, body);
+      if (!action) return data;
+      await audit(c, req, action, "learning_resource_alignment", data.id);
+      return omitNull(data);
+    } catch (error) {
+      if (error.code === "23505") throw new HttpError(409, "live_alignment_exists");
+      if (error.code === "23514") throw new HttpError(409, "resource_alignment_conflict");
+      if (error.code === "23503") throw new HttpError(404, "alignment_target_not_found");
+      throw error;
+    }
+  }, status);
+
+  app.post("/api/resources/:id/alignments", requireSession, requireCsrf, alignmentWrite, alignment(async (c, req, body) => {
+    const resource = await resourceOf(c, req.params.id);
+    if (resource.status === "retired") throw new HttpError(409, "resource_retired");
+    return one(c, `INSERT INTO learning_resource_alignments
+      (district_id, resource_id, learning_standard_id, note, proposed_by)
+      VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+    [resource.district_id, resource.id, body.learning_standard_id, body.note?.trim() ?? null, req.actor.userId]);
+  }, "propose", 201));
+
+  app.post("/api/resource-alignments/:id/approve", requireSession, requireCsrf, alignmentWrite, alignment(async (c, req) => {
+    const { id } = req.params;
+    const proposed = await one(c, "SELECT * FROM learning_resource_alignments WHERE id=$1 FOR UPDATE", [id]);
+    if (!proposed) throw new HttpError(404, "alignment_not_found");
+    if (proposed.status !== "proposed") throw new HttpError(409, "alignment_not_proposed");
+    if (proposed.proposed_by === req.actor.userId) throw new HttpError(403, "independent_approver_required");
+    const resource = await resourceOf(c, proposed.resource_id);
+    if (resource.status === "retired") throw new HttpError(409, "resource_retired");
+    return one(c, `UPDATE learning_resource_alignments SET status='approved', approved_by=$2
+      WHERE id=$1 RETURNING *`, [id, req.actor.userId]);
+  }, "approve"));
+
+  app.post("/api/resource-alignments/:id/retire", requireSession, requireCsrf, alignmentWrite, alignment(async (c, req, body) => {
+    const saved = await one(c, `UPDATE learning_resource_alignments SET status='retired', retired_by=$2, retire_reason=$3
+      WHERE id=$1 RETURNING *`, [req.params.id, req.actor.userId, body.retire_reason.trim()]);
+    if (!saved) throw new HttpError(404, "alignment_not_found");
+    return saved;
+  }, "retire"));
+
+  app.get("/api/resources/:id/alignments", requireSession, alignmentRead, alignment(async (c, req) => {
+    const resource = await resourceOf(c, req.params.id);
+    // The standard's code and wording let a second manager see what they approve.
+    return (await rows(c, `SELECT a.*, s.code AS standard_code, s.description AS standard_description
+      FROM learning_resource_alignments a
+      JOIN learning_standards s ON (s.district_id, s.id) = (a.district_id, a.learning_standard_id)
+      WHERE a.district_id=$1 AND a.resource_id=$2 ORDER BY a.proposed_at, a.id`, [resource.district_id, resource.id])).map(omitNull);
+  }));
+
+  app.get("/api/state-standards/:id/resources", requireSession, alignmentRead, alignment(async (c, req) => {
+    const result = await one(c, `SELECT ARRAY(
+      SELECT to_jsonb(r) FROM learning_resources r WHERE r.district_id=st.district_id AND EXISTS (
+        SELECT 1 FROM standard_mappings m JOIN learning_resource_alignments a
+          ON (a.district_id, a.learning_standard_id) = (m.district_id, m.learning_standard_id)
+        WHERE (m.district_id, m.state_standard_id) = (st.district_id, st.id) AND m.status='approved'
+          AND a.resource_id=r.id AND a.status='approved'
+      ) ORDER BY r.title, r.id
+    ) AS resources FROM state_standards st
+    JOIN state_standard_sets s ON (s.district_id, s.id) = (st.district_id, st.set_id)
+    WHERE st.id=$1 AND s.status='published'`, [req.params.id]);
+    if (!result) throw new HttpError(404, "published_state_standard_not_found");
+    return result.resources.map(r => {
+      const { provenance, ...resource } = resourceOut(r, false);
+      return omitNull({ ...resource, license: omitNull(resource.license) });
+    });
   }));
 
   // ---------- collections ----------

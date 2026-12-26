@@ -40,7 +40,7 @@ describe("FED-08 Master Control key rotation and revocation in EduOS", { skip },
 
   it("bundles signed with the old or the new key are accepted; revoked and unknown keys aren't", async () => {
     const info = (await as("supt1")("GET", "/api/district/policy-bundles")).body.data;
-    assert.deepEqual(info.fingerprints, [oldKey.fingerprint, newKey.fingerprint], "the revoked key isn't trusted even though it's listed");
+    assert.deepEqual(info.fingerprints, [oldKey.fullFingerprint, newKey.fullFingerprint], "the revoked key isn't trusted even though it's listed");
     assert.deepEqual(info.revokedFingerprints, [leaked.fingerprint]);
     assert.equal((await post(bundle(1, oldKey))).status, 201);
     assert.equal((await post(bundle(2, newKey, { "records.audit.minimum_years": 3 }))).status, 201);

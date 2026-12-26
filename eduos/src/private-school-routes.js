@@ -18,6 +18,7 @@
 //   GET/POST /api/private-school/learners           enrolling needs a verified (active) school
 //   PATCH /api/private-school/learners/:id, POST /api/private-school/learners/:id/withdraw {reason, on?}
 //   POST  /api/private-school/learners/:id/guardians {membershipId, relationship, authority}
+//   GET   /api/private-school/guardian-links        open guardian links (administrators and the registrar: all; campus administrators: their campus; others: their own)
 //   POST  /api/private-school/guardian-links/:id/revoke
 //   GET/POST /api/private-school/calendar, POST /api/private-school/calendar/:id/cancel
 //   GET   /api/private-school/audit
@@ -48,7 +49,7 @@ export function psAudit(c, req, action, type, id = null, detail = null) {
   return c.query("INSERT INTO private_school_audit_events(school_id, actor_user_id, actor_role, action, resource_type, resource_id, detail) VALUES ($1,$2,$3,$4,$5,$6,$7)",
     [req.actor.privateSchoolId, req.actor.userId, req.actor.privateSchoolRole, action, type, id, detail]);
 }
-export const school = (fn, status = 200) => async (req, res, next) => {
+export const school = (fn, status = 200, send) => async (req, res, next) => {
   try {
     if (req.actor?.tenantKind !== "private_school") throw new HttpError(403, "private_school_context_required");
     const data = await withPrivateSchoolTransaction(req.actor, async c => {
@@ -57,6 +58,7 @@ export const school = (fn, status = 200) => async (req, res, next) => {
       return fn(c, req);
     });
     res.setHeader("Cache-Control", "no-store");
+    if (send) return send(res, data);
     res.status(status).json({ data });
   } catch (e) {
     if (e.code === "23514" && /school administrator/.test(e.message)) return sendError(res, next, new HttpError(409, "school_needs_an_admin"));
@@ -312,6 +314,13 @@ export function registerPrivateSchoolRoutes(app) {
     return { id: g.id };
   }, 201));
 
+  // AUD-01: the open guardian links, for Remove access. Row security (db/162) gives the school administrator and
+  // the registrar every one, a campus administrator their campus's, and anyone else only their own.
+  app.get("/api/private-school/guardian-links", requireSession, school(async c =>
+    (await rows(c, `SELECT g.id, g.relationship, g.authority, g.created_at, u.display_name AS adult, l.display_name AS learner FROM private_school_guardian_links g
+        JOIN users u ON u.id=g.user_id JOIN private_school_learners l ON l.id=g.learner_id WHERE g.revoked_at IS NULL ORDER BY l.display_name, u.display_name, g.id`))
+      .map(g => ({ id: g.id, adultName: g.adult, learnerName: g.learner, relationship: g.relationship, authority: g.authority, since: g.created_at }))));
+
   app.post("/api/private-school/guardian-links/:id/revoke", requireSession, limiter, requireCsrf, school(async (c, req) => {
     needRole(req, ["school_admin", "registrar", "campus_admin"]);
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
@@ -352,6 +361,7 @@ export function registerPrivateSchoolRoutes(app) {
   }));
 
   app.get("/api/private-school/audit", requireSession, school(async c =>
-    (await rows(c, `SELECT a.action, a.resource_type, a.resource_id, a.detail, a.occurred_at, a.actor_role, u.display_name FROM private_school_audit_events a LEFT JOIN users u ON u.id=a.actor_user_id
-        ORDER BY a.occurred_at DESC, a.id DESC LIMIT 200`)).map(a => ({ action: a.action, resourceType: a.resource_type, resourceId: a.resource_id, detail: a.detail, at: a.occurred_at, by: a.display_name || "Platform", role: a.actor_role }))));
+    (await rows(c, `SELECT a.action, a.resource_type, a.resource_id, a.detail, a.occurred_at, a.actor_role, a.actor_user_id, u.display_name FROM private_school_audit_events a LEFT JOIN users u ON u.id=a.actor_user_id
+        ORDER BY a.occurred_at DESC, a.id DESC LIMIT 200`)).map(a => ({ action: a.action, resourceType: a.resource_type, resourceId: a.resource_id, detail: a.detail, at: a.occurred_at,
+      by: a.display_name || "Platform", byUserId: a.actor_user_id, role: a.actor_role }))));
 }

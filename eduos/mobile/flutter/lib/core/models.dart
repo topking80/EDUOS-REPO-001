@@ -15,7 +15,8 @@ List<Json> objs(Object? v) => v is List ? v.whereType<Map>().map((m) => Map<Stri
 
 class Me {
   const Me({required this.userId, required this.displayName, required this.role, required this.districtId, this.schoolId,
-      this.tenantKind = 'district', this.familyRole, this.privateSchoolRole});
+      this.tenantKind = 'district', this.familyRole, this.privateSchoolRole, String? membershipRole})
+      : membershipRole = membershipRole ?? role;
   factory Me.fromJson(Json j) => Me(
         userId: str(j['userId']),
         displayName: str(j['displayName'], 'EduOS user'),
@@ -25,6 +26,7 @@ class Me {
         tenantKind: str(j['tenantKind'], 'district'),
         familyRole: strOrNull(j['familyRole']),
         privateSchoolRole: strOrNull(j['privateSchoolRole']),
+        membershipRole: strOrNull(j['membershipRole']),
       );
   final String userId, displayName, role, districtId;
   final String? schoolId;
@@ -34,6 +36,14 @@ class Me {
   final String tenantKind;
   final String? familyRole, privateSchoolRole;
   bool get inDistrict => tenantKind == 'district';
+
+  /// The person's own membership. A vice principal's session acts with
+  /// [role] 'principal' (src/auth.js authorityRole), so tabs and VP-only
+  /// screens read this instead; access checks keep using [role].
+  final String membershipRole;
+  bool get isVicePrincipal => membershipRole == 'vice_principal';
+  /// The role whose tabs, titles and name the app shows.
+  String get viewRole => isVicePrincipal ? 'vice_principal' : role;
 }
 
 /// PARENT-08: one education environment the person can switch to
@@ -54,7 +64,8 @@ class EduContext {
 }
 
 class Brand {
-  const Brand({this.schoolName, this.districtName, this.primaryHex, this.accentHex, this.display = const DisplayPrefs()});
+  const Brand({this.schoolName, this.districtName, this.primaryHex, this.accentHex, this.display = const DisplayPrefs(),
+      this.themeId = 'gold', this.allowedThemes = const [], this.themeForced = false, this.appearance = 'light'});
   factory Brand.fromJson(Json j) {
     final b = obj(j['branding']);
     return Brand(
@@ -63,12 +74,27 @@ class Brand {
       primaryHex: strOrNull(b['primary']),
       accentHex: strOrNull(b['accent']),
       display: DisplayPrefs.fromJson(obj(j['preferences'])),
+      // The server has already applied the district's policy to selectedTheme.
+      themeId: str(obj(j['preferences'])['selectedTheme'], 'gold'),
+      allowedThemes: switch (obj(j['themePolicy'])['allowed']) { final List<Object?> l => [...l.whereType<String>()], _ => const [] },
+      themeForced: strOrNull(obj(j['themePolicy'])['forced']) != null,
+      appearance: str(b['appAppearance'], 'dark'), // the web's default
     );
   }
   final String? schoolName, districtName, primaryHex, accentHex;
   final DisplayPrefs display;
   String get placeName => schoolName ?? districtName ?? 'EduOS';
-  Brand withDisplay(DisplayPrefs d) => Brand(schoolName: schoolName, districtName: districtName, primaryHex: primaryHex, accentHex: accentHex, display: d);
+  /// The chosen built-in palette and what the district allows (UI-EDOS-THEMES-01).
+  final String themeId;
+  final List<String> allowedThemes;
+  final bool themeForced;
+
+  /// The school's choice: 'dark', 'light' or 'device'.
+  final String appearance;
+  Brand withDisplay(DisplayPrefs d) => _with(d, themeId);
+  Brand withTheme(String id) => _with(display, id);
+  Brand _with(DisplayPrefs d, String theme) => Brand(schoolName: schoolName, districtName: districtName, primaryHex: primaryHex,
+      accentHex: accentHex, display: d, themeId: theme, allowedThemes: allowedThemes, themeForced: themeForced, appearance: appearance);
 }
 
 /// Student app Phase E: the person's display settings, kept with their account
@@ -403,14 +429,22 @@ class RouteStop {
 }
 
 class RunInfo {
-  const RunInfo({required this.id, required this.status, this.completedAt});
+  const RunInfo({required this.id, required this.status, this.completedAt, this.arrivalAlertMinutes, this.sharingEndsAt});
   static RunInfo? fromJson(Object? v) {
     final j = obj(v);
     if (j['id'] == null) return null;
-    return RunInfo(id: str(j['id']), status: str(j['status']), completedAt: date(j['completed_at']));
+    final presets = j['arrivalAlertMinutes'];
+    return RunInfo(id: str(j['id']), status: str(j['status']), completedAt: date(j['completed_at']),
+        arrivalAlertMinutes: presets is List ? [for (final m in presets) integer(m)] : null, sharingEndsAt: date(j['sharingEndsAt']));
   }
   final String id, status;
   final DateTime? completedAt;
+
+  /// TRN-GPS: when the server stops taking this bus's position; sent only on the driver's own run, else null.
+  final DateTime? sharingEndsAt;
+
+  /// TRN-ETA presets; the server sends them only on the driver's own run (never a substitute's), else null.
+  final List<int>? arrivalAlertMinutes;
   bool get live => status == 'in_progress';
 }
 
@@ -779,7 +813,7 @@ class AssignmentRef {
 class CourseDetail {
   const CourseDetail({required this.id, required this.title, required this.subject, required this.gradeLevel, required this.term,
       required this.teacher, required this.grade, required this.mastery, required this.standards, required this.units, required this.assignments,
-      this.hasLearner = true, this.canManage = false});
+      this.hasLearner = true, this.canManage = false, this.students = const []});
   factory CourseDetail.fromJson(Json j) => CourseDetail(
         id: str(j['id']),
         title: str(j['title']),
@@ -794,10 +828,13 @@ class CourseDetail {
         assignments: objs(j['assignments']).map(AssignmentRef.fromJson).toList(),
         hasLearner: !boolean(j['canManage']), // the server sends learner data exactly when the viewer doesn't manage the course
         canManage: boolean(j['canManage']),
+        students: objs(j['students']),
       );
   /// A learner's own view (grade and standards mastery), not a staff view.
   final bool hasLearner;
   final bool canManage;
+  /// Staff view: the learners enrolled in the course (student_id, display_name).
+  final List<Json> students;
   final String id, title, subject, gradeLevel, term, teacher;
   final Grade grade;
   final CourseMastery mastery;
@@ -864,7 +901,7 @@ class AssignmentDetail {
   const AssignmentDetail({required this.id, required this.title, required this.kind, required this.points, this.instructions, this.dueAt,
       required this.status, required this.standards, required this.itemCount, required this.maxAttempts, required this.retakePolicy,
       this.timeLimit, this.effectiveMinutes, required this.extraTimePct, this.readAloud = false, required this.attempts, this.submission,
-      this.canManage = false, this.submissions = const []});
+      this.canManage = false, this.submissions = const [], this.courseId, this.versions = const []});
   factory AssignmentDetail.fromJson(Json j) {
     final acc = obj(j['accommodations']);
     return AssignmentDetail(
@@ -887,6 +924,8 @@ class AssignmentDetail {
       submission: j['submission'] is Map ? obj(j['submission']) : null,
       canManage: boolean(j['canManage']),
       submissions: objs(j['submissions']),
+      courseId: strOrNull(j['courseId']),
+      versions: objs(j['versions']),
     );
   }
   final String id, title, kind, status, retakePolicy;
@@ -902,6 +941,9 @@ class AssignmentDetail {
   /// Staff view: every learner's attempts (quiz) or hand-ins (classwork).
   final bool canManage;
   final List<Json> submissions;
+  final String? courseId;
+  /// Managers only (LRN-06): each group's version. Learners and families never get this.
+  final List<Json> versions;
   AttemptSummary? get open => attempts.where((a) => a.status == 'in_progress').firstOrNull;
   int get left => maxAttempts - attempts.length;
 }

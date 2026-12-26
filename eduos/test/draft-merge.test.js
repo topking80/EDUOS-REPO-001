@@ -36,3 +36,40 @@ test("draft bodies are validated and normalised; empty text is allowed while wri
   assert.ok(cleanDraftBody("unit", { title: "U", lessons: [{ title: "a" }] }));
   assert.deepEqual(missingForCourse("unit", cleanDraftBody("unit", { title: "U", lessons: [{ title: "a", objective: "b" }] })), ["lessons[0].content"]);
 });
+
+for (const [name, changeList] of [
+  ["reorders", lessons => [lessons[1], lessons[0]]],
+  ["removes and replaces at the same length", lessons => [lessons[1], L({ title: "Decimals" })]],
+]) {
+  test("unit: concurrent list " + name + " cannot move another editor's content to a different lesson", () => {
+    const base = { title: "Fractions", summary: null, lessons: [L(), L({ title: "Lines" })] };
+    const changed = { ...base, lessons: changeList(base.lessons) };
+    const edited = { ...base, lessons: [L({ content: "Fold into quarters." }), base.lessons[1]] };
+    for (const [mine, theirs] of [[changed, edited], [edited, changed]]) {
+      const result = mergeDraft("unit", base, mine, theirs);
+      assert.deepEqual(result.conflicts, ["lessons"]);
+      assert.deepEqual(result.body.lessons, theirs.lessons);
+    }
+  });
+}
+
+test("unit: key order from stored JSON does not turn an unchanged list into an edit", () => {
+  const reverseKeys = o => Object.fromEntries(Object.entries(o).reverse());
+  const base = { title: "Fractions", summary: null, lessons: [reverseKeys(L())] };
+  const mine = { ...base, summary: "Use paper strips.", lessons: [L()] };
+  const theirs = { ...base, lessons: [base.lessons[0], reverseKeys(L({ title: "Lines" }))] };
+  const result = mergeDraft("unit", base, mine, theirs);
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(result.body, { title: "Fractions", summary: mine.summary, lessons: theirs.lessons });
+});
+
+test("unit: a one-sided or matching reorder still merges without mixing lessons", () => {
+  const base = { title: "Fractions", summary: null, lessons: [L(), L({ title: "Lines" })] };
+  const reordered = { ...base, lessons: [...base.lessons].reverse() };
+  const summarized = { ...base, summary: "Models first" };
+  for (const [mine, theirs] of [[reordered, summarized], [summarized, reordered]]) {
+    assert.deepEqual(mergeDraft("unit", base, mine, theirs),
+      { body: { ...reordered, summary: summarized.summary }, conflicts: [] });
+  }
+  assert.deepEqual(mergeDraft("unit", base, reordered, reordered), { body: reordered, conflicts: [] });
+});

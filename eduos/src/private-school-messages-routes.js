@@ -45,7 +45,7 @@ export function registerPrivateSchoolMessageRoutes(app) {
     if (!validId(req.query.learnerId)) throw new HttpError(400, "invalid_learner");
     return (await rows(c, "SELECT * FROM eduos_ps_contacts($1) ORDER BY role, name", [req.query.learnerId])).map(x => ({ membershipId: x.membership_id, name: x.name, role: x.role }));
   }));
-  app.post(M, limiter, requireSession, requireCsrf, school(async (c, req) => {
+  app.post(M, requireSession, limiter, requireCsrf, school(async (c, req) => {
     const b = req.body || {}, ids = Array.isArray(b.membershipIds) ? [...new Set(b.membershipIds)] : [];
     if (!validId(b.learnerId) || !cleanText(b.subject, 160) || !bodyOk(b.body) || !ids.length || ids.length > 10 || ids.some(x => !validId(x)))
       throw new HttpError(400, "invalid_thread", { hint: "learnerId, subject, body, membershipIds (from /messages/contacts)" });

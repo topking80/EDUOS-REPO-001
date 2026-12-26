@@ -212,7 +212,8 @@ export function registerAssociationAttestationRoutes(app) {
       if (!r.ok) return res.status(r.error === "unauthorized" ? 401 : r.error === "agreement_not_in_force" ? 403 : r.error === "not_found" ? 404 : 410).json({ error: r.error });
       if (attestation) return res.type("application/json").send(JSON.stringify(r.envelope, null, 2));
       const k = keys();
-      res.json({ data: { attestations: r.attestations, signingKey: k ? { publicKey: k.public, fingerprint: k.fingerprint, alg: "Ed25519" } : null } });
+      res.json({ data: { attestations: r.attestations, signingKey: k ? { publicKey: k.public.split(".")[0], fingerprint: k.fingerprint, alg: "Ed25519",
+        quantumSafe: { publicKey: k.pq.public, fingerprint: k.pq.fingerprint, alg: "ML-DSA-65" } } : null } });
     } catch (e) { next(e); }
   };
   app.get("/api/association/attestations", external, access(false));

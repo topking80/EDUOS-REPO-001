@@ -42,6 +42,25 @@ describe("main API controls", { skip }, () => {
     assert.equal((await one("SELECT count(*)::int AS n FROM audit_events WHERE action='roster_remove'")).n, 1);
   });
 
+  it("the district reads the resource-officer policy; only the superintendent changes it, for its own schools", async () => {
+    const get = who => as(who)("GET", "/api/admin/sro-policy");
+    const put = (who, body) => as(who)("PUT", "/api/admin/sro-policy", body);
+    assert.deepEqual((await get("supt1")).body.data, { allowedSchoolIds: null, allSchoolsAllowed: true, requireSuperintendentApproval: false, updatedAt: null });
+    for (const who of ["p1", "t1", "pa", "pu"]) {
+      assert.equal((await get(who)).status, 403, who);
+      assert.equal((await put(who, { allowedSchoolIds: [] })).status, 403, who);
+    }
+    for (const bad of [{ allowedSchoolIds: "all" }, { allowedSchoolIds: ["x"] }, { allowedSchoolIds: [ID.s1, ID.s1] }, { requireSuperintendentApproval: "yes" }])
+      assert.equal((await put("supt1", bad)).status, 400, JSON.stringify(bad));
+    assert.equal((await put("supt2", { allowedSchoolIds: [ID.s1] })).body.error, "school_scope_invalid", "another district's school");
+    const saved = await put("supt1", { allowedSchoolIds: [ID.s1], requireSuperintendentApproval: true });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal((await put("supt1", { allowedSchoolIds: [ID.s2] })).status, 200, "changed");
+    assert.deepEqual((await get("supt1")).body.data.allowedSchoolIds, [ID.s2]);
+    assert.equal((await get("supt2")).body.data.allSchoolsAllowed, true, "the other district is untouched");
+    assert.equal((await one("SELECT count(*)::int AS n FROM audit_events WHERE resource_type='sro_district_policy'")).n, 2);
+  });
+
   it("a superintendent revokes an approved access grant; others cannot, and it cannot be revoked twice", async () => {
     const expiresAt = new Date(Date.now() + 86400_000).toISOString();
     const req = (await as("t1")("POST", "/api/access-requests", { resource: "schools", action: "update", reason: "Need to run the nightly SIS import for S1", expiresAt })).body.data.id;

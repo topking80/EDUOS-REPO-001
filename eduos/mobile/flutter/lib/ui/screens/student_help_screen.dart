@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
+import '../theme_picker.dart';
 import '../widgets.dart';
 
 /// Student app Phase E: who to ask, where help with work is, the school's
@@ -13,6 +14,31 @@ class StudentHelpScreen extends StatelessWidget {
   const StudentHelpScreen({super.key});
 
   static Future<void> Function(Uri) opener = (u) => launchUrl(u, mode: LaunchMode.externalApplication);
+
+  Widget _resource(Json r) {
+    final source = obj(r['source']);
+    final p = obj(r['provenance']);
+    final url = Uri.tryParse(str(source['url']));
+    final rights = Uri.tryParse(str(p['rightsUrl']));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(str(r['title'])),
+        subtitle: Text([
+          if (source['name'] != p['source']) str(source['name']),
+          if (p.isNotEmpty) ...[
+            'Proposed by an agent source check, not a district approval',
+            "${str(p['source'])} · Checked ${str(p['checked'])} · ${p['use'] == 'redistributable' ? 'Redistributable' : 'Link only'}",
+            str(p['rights']),
+          ],
+        ].join('\n')),
+        trailing: const Icon(Icons.open_in_new),
+        onTap: url != null && url.scheme == 'https' && url.host.isNotEmpty ? () => opener(url) : null,
+      ),
+      if (rights != null && rights.scheme == 'https' && rights.host.isNotEmpty)
+        TextButton(onPressed: () => opener(rights), child: const Text('Rights page')),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,19 +82,10 @@ class StudentHelpScreen extends StatelessWidget {
           ]),
           SectionCard(title: 'School resources', children: [
             if (resources.isEmpty) const Text('Your school hasn\'t chosen digital resources yet.'),
-            for (final r in resources)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(str(r['title'])),
-                subtitle: Text(str(obj(r['source'])['name'])),
-                trailing: const Icon(Icons.open_in_new),
-                onTap: () {
-                  final u = Uri.tryParse(str(obj(r['source'])['url']));
-                  if (u != null && u.scheme == 'https') opener(u);
-                },
-              ),
+            for (final r in resources) _resource(r),
           ]),
           const _RemindersCard(),
+          const ThemePickerCard(),
           const _DisplayCard(),
           const Notice('There\'s no student-to-student messaging in EduOS. If anything here worries you, tell an adult at school.'),
         ]);

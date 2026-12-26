@@ -103,6 +103,24 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     await server?.stop(); await runtime?.end(); await owner?.end(); await admin?.end(); await idp?.close(); await db?.drop?.();
   });
 
+  it("a librarian reads their own school's inventory and summary only; a driver reads neither", async () => {
+    const inv = expect(await api("lib1")("GET", "/api/library/inventory"), 200);
+    assert.deepEqual(inv.map(i => i.id), [item1]);
+    const sum = expect(await api("lib1")("GET", "/api/library/summary"), 200);
+    assert.equal(sum.totals.titles, 1);
+    assert.deepEqual(sum.schools.map(s => s.id), [ID.s1]);
+    assert.deepEqual(expect(await api("lib2")("GET", "/api/library/inventory"), 200).map(i => i.id), [item2]);
+    for (const path of ["/api/library/inventory", "/api/library/summary"]) expect(await api("drv")("GET", path), 403, "library_access_forbidden");
+    expect(await api("pu")("GET", "/api/library/inventory"), 403, "library_access_forbidden");
+  });
+
+  it("a scanned barcode is matched exactly, at the caller's own school only", async () => {
+    const find = code => api("lib1")("GET", `/api/library/inventory?barcode=${encodeURIComponent(code)}`);
+    assert.deepEqual(expect(await find("S1-0001"), 200).map(i => i.id), [item1]);
+    for (const code of ["S1-000", "S1-%", "S2-0001"]) assert.deepEqual(expect(await find(code), 200), [], code);
+    expect(await api("lib1")("GET", "/api/library/inventory?barcode=%20"), 400, "invalid_barcode");
+  });
+
   it("checkout, renewal, return and overdue notices at the librarian's own school", async () => {
     const loan = expect(await checkout("lib1", item1), 201);
     assert.equal((await admin.query("SELECT available_count FROM library_items WHERE id=$1", [item1])).rows[0].available_count, 1);
@@ -297,6 +315,25 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       assert.equal((await asRuntime(name, "SELECT id FROM library_reading_records")).rowCount, count, name);
   });
 
+  it("a librarian finds a learner for the reading log at their own school only, and no one else uses this search", async () => {
+    const find = (name, q) => api(name)("GET", `/api/library/reading/students${q === undefined ? "" : `?q=${encodeURIComponent(q)}`}`, undefined, false);
+    assert.deepEqual(expect(await find("lib1", "ali"), 200), [{ id: ID.alice, display_name: "Alice A", grade_level: "3" }], "only what the reading log needs");
+    assert.deepEqual(expect(await find("lib1", "S1-"), 200).map(s => s.display_name), ["Alice A", "Bob B"], "by student number too");
+    for (const q of ["Carol", "S2-", "Xavier", "%%", "__"]) assert.deepEqual(expect(await find("lib1", q), 200), [], `lib1: ${q}`);
+    assert.deepEqual(expect(await find("lib2", "Carol"), 200).map(s => s.id), [ID.carol]);
+    assert.deepEqual(expect(await find("lib2", "Alice"), 200), []);
+    for (const q of [undefined, "", "a", " a ", "x".repeat(101)]) expect(await find("lib1", q), 400, "invalid_student_search");
+    for (const name of ["t1", "t2", "p1", "supt1", "pa", "pu", "drv"]) expect(await find(name, "Alice"), 403, "librarian_required");
+    const logged = await admin.query("SELECT detail FROM audit_events WHERE actor_user_id=$1 AND resource_type='student_directory' ORDER BY occurred_at DESC LIMIT 1", [CUSTOM.lib1[0]]);
+    assert.match(logged.rows[0]?.detail ?? "", /^library_reading_search;count=/, "each search is in the audit log");
+    // The database holds the same: as the runtime role a librarian reads only their school's students.
+    assert.deepEqual((await asRuntime("lib1", "SELECT display_name FROM students ORDER BY display_name")).rows.map(r => r.display_name), ["Alice A", "Bob B"]);
+    assert.deepEqual((await asRuntime("lib2", "SELECT display_name FROM students ORDER BY display_name")).rows.map(r => r.display_name), ["Carol C"]);
+    // What they find, they can keep: a librarian records a book for the learner.
+    const today = (await asRuntime("lib1", "SELECT eduos_school_today($1)::text AS d", [ID.s1])).rows[0].d;
+    expect(await api("lib1")("POST", `/api/library/reading/${ID.alice}`, { title: "Holes", finishedOn: today }), 201);
+  });
+
   it("overdue and due-soon notices reach the learner and their family, naming no book", async () => {
     // A court order blocks the teacher-parent (tp) from Alice's records: no notice for them.
     await admin.query(`INSERT INTO student_custody_restrictions(district_id, school_id, student_id, restricted_user_id, kind, basis, set_by)
@@ -337,5 +374,54 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     for (const name of ["lib2", "t1", "t2", "pa", "pu", "drv", "supt2"]) assert.equal((await who(name)).rowCount, 0, name);
     await admin.query("UPDATE library_notice_ledger SET notice_date = current_date - 1 WHERE id=$1", [notice]);
     assert.equal((await who("lib1")).rowCount, 0, "not an older notice");
+  });
+
+  it("library requests: the school's librarian or principal decides, never their own; a move involves the asker's school; the import body limit", async () => {
+    const ask = (name, body) => api(name)("POST", "/api/library/requests", body);
+    const decide = (name, id, status) => api(name)("POST", `/api/library/requests/${id}/status`, { status });
+    const listed = async (name, id) => expect(await api(name)("GET", "/api/library/requests"), 200).some(r => r.id === id);
+
+    // A teacher's request: their school's librarian reads and decides it; another school's librarian, a teacher and a family can't.
+    const atlas = expect(await ask("t1", { requestType: "purchase", title: "Atlas", quantity: 2 }), 201);
+    assert.equal(await listed("lib1", atlas.id), true);
+    assert.equal(await listed("lib2", atlas.id), false, "another school's librarian doesn't read it");
+    expect(await decide("lib2", atlas.id, "approved"), 403, "school_scope_denied");
+    for (const name of ["t1", "t2"]) expect(await decide(name, atlas.id, "approved"), 403, "library_manager_required");
+    expect(await api("pa")("GET", "/api/library/requests", undefined, false), 403, "library_access_forbidden");
+    assert.equal(expect(await decide("lib1", atlas.id, "approved"), 200).status, "approved");
+    // A librarian decides requests; they don't make them or import catalogues.
+    expect(await ask("lib1", { requestType: "purchase", title: "Wonder" }), 403, "library_access_forbidden");
+    expect(await api("lib1")("POST", "/api/library/catalogues/import", { sourceName: "x", sourceType: "csv", records: [{ title: "x" }] }), 403, "library_manager_required");
+
+    // Nobody approves or declines their own request; moving an approved one along or cancelling it is still theirs.
+    const holes = expect(await ask("p1", { requestType: "repair", title: "Holes" }), 201);
+    for (const status of ["approved", "declined"]) expect(await decide("p1", holes.id, status), 403, "own_request");
+    expect(await decide("lib1", holes.id, "approved"), 200);
+    expect(await decide("p1", holes.id, "completed"), 200);
+    const map = expect(await ask("supt1", { requestType: "purchase", title: "Map", schoolId: ID.s1 }), 201);
+    expect(await decide("supt1", map.id, "declined"), 403, "own_request");
+    expect(await decide("supt1", map.id, "cancelled"), 200);
+    assert.equal((await admin.query("SELECT status FROM library_resource_requests WHERE id=$1", [map.id])).rows[0].status, "cancelled");
+
+    // A school role asks to move copies only to or from its own school; the district names any two.
+    const s3 = "53000000-0000-4000-8000-000000000003";
+    await admin.query("INSERT INTO schools(id, district_id, name) VALUES($1, $2, 'S3')", [s3, ID.d1]);
+    expect(await ask("p1", { requestType: "transfer", title: "Spare", fromSchoolId: ID.s2, toSchoolId: s3 }), 403, "school_scope_denied");
+    expect(await ask("t1", { requestType: "transfer", title: "Spare", fromSchoolId: s3, toSchoolId: ID.s2 }), 403, "school_scope_denied");
+    const move = expect(await ask("p1", { requestType: "transfer", title: "Spare", fromSchoolId: ID.s2, toSchoolId: ID.s1 }), 201);
+    expect(await ask("supt1", { requestType: "transfer", title: "Spare", schoolId: s3, fromSchoolId: ID.s2, toSchoolId: s3 }), 201);
+    assert.equal(await listed("lib2", move.id), true, "the giving school's librarian reads the move");
+    expect(await decide("lib2", move.id, "approved"), 200);
+
+    // The import takes 5,000 books in one body over the 256 KB every other route keeps; over 8 MB is 413.
+    const books = Array.from({ length: 5000 }, (_, i) => ({ title: `Book ${i} ${"t".repeat(200)}`, creator: "c".repeat(100), isbn: "9780000000000" }));
+    const body = { sourceName: "Big shelf", sourceType: "csv", schoolId: s3, records: books };
+    assert.ok(JSON.stringify(body).length > 1024 * 1024, "the body is well over 256 KB");
+    expect(await api("t1")("POST", "/api/library/catalogues/import", body), 403, "library_manager_required"); // refused before the body is read
+    const { accepted, skipped, submitted } = expect(await api("supt1")("POST", "/api/library/catalogues/import", body), 201);
+    assert.deepEqual({ accepted, skipped, submitted }, { accepted: 5000, skipped: 0, submitted: 5000 });
+    const huge = { sourceName: "Huge", sourceType: "csv", schoolId: s3, records: [{ title: "x".repeat(8 * 1024 * 1024) }] };
+    expect(await api("supt1")("POST", "/api/library/catalogues/import", huge), 413, "payload_too_large");
+    expect(await ask("t1", { requestType: "purchase", title: "Atlas", note: "n".repeat(300 * 1024) }), 413, "payload_too_large");
   });
 });

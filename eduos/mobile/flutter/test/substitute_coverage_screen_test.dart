@@ -294,6 +294,70 @@ void main() {
   });
 
   testWidgets(
+      'a substitute marks a finished shift as done; a sent one offers nothing more',
+      (tester) async {
+    final now = DateTime.now().toUtc();
+    final finished = {
+      ..._shift,
+      'id': 'finished-shift',
+      'status': 'assigned',
+      'substituteUserId': 'u1',
+      'startsAt': now.subtract(const Duration(hours: 8)).toIso8601String(),
+      'endsAt': now.subtract(const Duration(hours: 1)).toIso8601String()
+    };
+    final sent = {...finished, 'id': 'sent-shift', 'status': 'submitted'};
+    final fake = _Api('teacher', assigned: [finished, sent]);
+    await _launch(tester, fake);
+    await _openStaffing(tester);
+    await tester.tap(find.text('Open substitute coverage'));
+    await tester.pumpAndSettle();
+    Finder on(String id, String label) => find.descendant(
+        of: find.byKey(ValueKey('coverage-$id')), matching: find.text(label));
+    expect(on('sent-shift', 'Mark as done'), findsNothing);
+    expect(on('sent-shift', 'Awaiting completion by the school office'),
+        findsOneWidget);
+    await tester.ensureVisible(on('finished-shift', 'Mark as done'));
+    await tester.tap(on('finished-shift', 'Mark as done'));
+    await tester.pumpAndSettle();
+    expect(
+        fake.requests
+            .where((r) => r.method == 'POST')
+            .map((r) => r.url.path)
+            .toList(),
+        ['/api/substitute-coverage/shifts/finished-shift/submit']);
+  });
+
+  testWidgets('a lead confirms a sent shift and is not offered a cancel',
+      (tester) async {
+    final now = DateTime.now().toUtc();
+    final fake = _Api('principal', shifts: [
+      {
+        ..._shift,
+        'status': 'submitted',
+        'startsAt': now.subtract(const Duration(hours: 8)).toIso8601String(),
+        'endsAt': now.subtract(const Duration(hours: 1)).toIso8601String()
+      }
+    ]);
+    await _launch(tester, fake);
+    await _openStaffing(tester);
+    await tester.tap(find.text('Open substitute coverage'));
+    await tester.pumpAndSettle();
+    final card = find.byKey(const ValueKey('coverage-$_shiftId'));
+    expect(find.descendant(of: card, matching: find.text('Cancel')),
+        findsNothing);
+    final complete = find.descendant(of: card, matching: find.text('Complete'));
+    await tester.ensureVisible(complete);
+    await tester.tap(complete);
+    await tester.pumpAndSettle();
+    expect(
+        fake.requests.any((r) =>
+            r.method == 'POST' &&
+            r.url.path ==
+                '/api/substitute-coverage/shifts/$_shiftId/complete'),
+        isTrue);
+  });
+
+  testWidgets(
       'leads assign only eligible named substitutes and complete after the shift ends',
       (tester) async {
     final open = {..._shift};

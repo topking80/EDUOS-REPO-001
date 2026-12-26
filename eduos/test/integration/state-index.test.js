@@ -6,7 +6,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 
@@ -37,23 +37,91 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     const tx = ok(await as("t1")("GET", "/api/states/tx"));
     assert.equal(tx.name, "Texas");
     const agency = tx.sections.find(x => x.key === "agency").entries;
+    assert.ok(agency.length > 0, "Texas has an education agency entry");
     assert.ok(agency.every(e => e.url.startsWith("https://") && e.source && e.checked), "every curated link has a source and a date");
     assert.ok(tx.sections.find(x => x.key === "athletics").entries.some(e => e.from === "national"));
     assert.equal((await as("t1")("GET", "/api/states/zz")).status, 404);
   });
 
+  it("serves the Maine and West Virginia school-data links to a signed-in parent", async () => {
+    for (const [code, url, source] of [
+      ["ME", "https://www.maine.gov/doe/index.php/dashboard", "https://www.maine.gov/doe/node/4059"],
+      ["WV", "https://wvde.us/data-school-improvement/education-data", "https://wvde.us/data-school-improvement/education-data"]
+    ]) {
+      const index = ok(await as("pa")("GET", `/api/states/${code}`));
+      assert.equal(index.code, code);
+      const agency = index.sections.find(section => section.key === "agency");
+      const link = agency?.entries.find(entry => entry.url === url);
+      assert.ok(link, `${code} exposes its school-data link under Education agency`);
+      assert.equal(link.source, source);
+      assert.equal(link.from, "eduos");
+      assert.match(link.checked, /^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+
+  it("serves the supplemental state school-data links alongside contacts to a signed-in parent", async () => {
+    const all = ok(await as("pa")("GET", "/api/states"));
+    for (const [code, url, source] of [
+      ["AK", "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar", "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar"],
+      ["AL", "https://www.alabamaachieves.org/al-ppsl/", "https://www.alabamaachieves.org/al-ppsl/"],
+      ["AR", "https://myschoolinfo.arkansas.gov/search", "https://myschoolinfo.arkansas.gov/search"],
+      ["AZ", "https://azreportcards.azed.gov/search", "https://www.azed.gov/data/public-data-sets"],
+      ["CA", "https://www.cde.ca.gov/SchoolDirectory/", "https://www.cde.ca.gov/SchoolDirectory/"],
+      ["CT", "https://portal.ct.gov/en/sde/performance/edsight", "https://portal.ct.gov/en/sde/performance/edsight"],
+      ["FL", "https://edudata.fldoe.org/", "https://edudata.fldoe.org/"],
+      ["GA", "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports", "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports"],
+      ["IL", "https://irc.isbe.net/", "https://irc.isbe.net/Help"],
+      ["MA", "https://reportcards.doe.mass.edu/", "https://www.doe.mass.edu/accountability/report-cards/default.html"],
+      ["NY", "https://data.nysed.gov/", "https://datasupport.nysed.gov/hc/en-us/articles/115000783763-Where-can-I-find-the-New-York-State-Report-Cards"],
+      ["OH", "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards", "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards"],
+      ["TX", "https://tea.texas.gov/school-and-district-leaders/accountability/academic-accountability/performance-reporting/school-report-cards", "https://tea.texas.gov/school-and-district-leaders/accountability/academic-accountability/performance-reporting/school-report-cards"]
+    ]) {
+      const index = ok(await as("pa")("GET", `/api/states/${code}`));
+      const agency = index.sections.find(section => section.key === "agency").entries;
+      const entry = agency.find(e => e.url === url);
+      assert.ok(entry, code);
+      assert.equal(entry.source, source);
+      assert.equal(entry.from, "eduos");
+      assert.match(entry.checked, /^\d{4}-\d{2}-\d{2}$/);
+      assert.ok(agency.some(e => e.url === `https://www.ed.gov/about/contact-us/state-contacts/${code.toLowerCase()}`), code);
+      assert.equal(all.states.find(s => s.code === code).counts.agency, agency.length);
+    }
+  });
+
   it("the superintendent sets the state and adds sourced entries; others cannot", async () => {
     assert.equal((await as("p1")("PUT", "/api/district/state", { stateCode: "TX" })).status, 403);
     assert.equal((await as("supt1")("PUT", "/api/district/state", { stateCode: "XX" })).body.error, "invalid_state");
+    for (const stateCode of ["constructor", "__proto__", ["TX"]]) {
+      const invalid = await as("supt1")("PUT", "/api/district/state", { stateCode });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error, "invalid_state");
+    }
     ok(await as("supt1")("PUT", "/api/district/state", { stateCode: "TX" }));
     assert.equal(ok(await as("t1")("GET", "/api/states")).districtState, "TX");
     const bad = { category: "licensing", title: "Certificate lookup", url: "http://example.org/x", verifiedOn: today };
     assert.equal((await as("supt1")("POST", "/api/states/TX/entries", bad)).body.error, "invalid_state_entry", "https only");
     assert.equal((await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/x", verifiedOn: inDays(3) })).status, 400, "not checked in the future");
     assert.equal((await as("t1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/x" })).status, 403);
-    const e = ok(await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", sourceUrl: "https://example.org/", description: "Look up a certificate" }), 201);
+    const validEntry = { ...bad, url: "https://example.org/x", verifiedOn: "2024-02-29" };
+    for (const patch of [
+      { category: "constructor" }, { category: ["agency"] },
+      { url: "HTTPS://example.org/x" }, { url: "https://example.org/a b" },
+      { sourceUrl: " https://example.org/" }, { sourceUrl: ["https://example.org/"] }
+    ]) {
+      const invalid = await as("supt1")("POST", "/api/states/TX/entries", { ...validEntry, ...patch });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error, "invalid_state_entry");
+    }
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM district_state_entries")).rows[0].n, 0);
+    for (const verifiedOn of ["2025-13-01", "2025-02-29"]) {
+      const rejected = await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", verifiedOn });
+      assert.equal(rejected.status, 400, verifiedOn);
+      assert.equal(rejected.body.error, "invalid_state_entry");
+    }
+    const e = ok(await as("supt1")("POST", "/api/states/TX/entries", { ...bad, url: "https://example.org/lookup", sourceUrl: "https://example.org/", verifiedOn: "2024-02-29", description: "Look up a certificate" }), 201);
     const tx = ok(await as("t1")("GET", "/api/states/TX"));
     const lic = tx.sections.find(x => x.key === "licensing").entries;
+    assert.equal(lic[0]?.checked, "2024-02-29");
     assert.deepEqual(lic.map(x => [x.title, x.from, x.addedBy]), [["Certificate lookup", "district", "Supt One"]]);
     assert.equal(ok(await as("supt2")("GET", "/api/states/TX")).sections.find(x => x.key === "licensing").entries.length, 0, "another district does not see it");
     ok(await as("supt1")("POST", `/api/state-entries/${e.id}/retire`, {}));
@@ -61,10 +129,51 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     assert.equal((await admin.query(`SELECT count(*)::int AS n FROM district_state_entries WHERE retired_at IS NOT NULL`)).rows[0].n, 1, "kept, retired");
   });
 
+  it("uses the district calendar for source verification, including opposite time zones", async () => {
+    const utc = (await admin.query("SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day")).rows[0].day;
+    assert.equal(ok(await as("supt1")("GET", "/api/states/TX")).districtToday, utc, "unset district falls back to UTC");
+    for (const [name, districtId, zone] of [["supt1", ID.d1, "Pacific/Kiritimati"], ["supt2", ID.d2, "Etc/GMT+12"]]) {
+      await admin.query("INSERT INTO district_place(district_id,location,time_zone) VALUES($1,'Date fixture',$2)", [districtId, zone]);
+      try {
+        const expected = (await admin.query("SELECT to_char(now() AT TIME ZONE $1::text, 'YYYY-MM-DD') AS day", [zone])).rows[0].day;
+        const detail = ok(await as(name)("GET", "/api/states/TX"));
+        assert.equal(detail.districtToday, expected, zone);
+        const tomorrow = new Date(Date.parse(expected + "T00:00:00Z") + 864e5).toISOString().slice(0, 10);
+        const entry = { category: "agency", title: "Date fixture", url: "https://example.invalid/source", verifiedOn: expected };
+        assert.equal((await as(name)("POST", "/api/states/TX/entries", { ...entry, verifiedOn: tomorrow })).status, 400, zone);
+        const created = ok(await as(name)("POST", "/api/states/TX/entries", entry), 201);
+        assert.ok(ok(await as(name)("GET", "/api/states/TX")).sections.find(x => x.key === "agency").entries.some(e => e.id === created.id && e.checked === expected));
+        ok(await as(name)("POST", `/api/state-entries/${created.id}/retire`, {}));
+      } finally {
+        await admin.query("DELETE FROM district_place WHERE district_id=$1", [districtId]);
+      }
+    }
+  });
+
   it("an educator records a license; the district verifies; an edit needs verifying again", async () => {
     assert.equal((await as("pa")("GET", "/api/licenses/mine")).status, 403);
     assert.equal((await as("t1")("POST", "/api/licenses", { stateCode: "TX", number: "123", type: "Standard", issuedOn: inDays(10), expiresOn: inDays(5) })).body.error, "invalid_license");
-    lic = ok(await as("t1")("POST", "/api/licenses", { stateCode: "TX", number: "TX-445566", type: "Standard Teaching", endorsements: "Math 7-12", issuedOn: "2022-07-01", expiresOn: inDays(40) }), 201);
+    const record = { stateCode: "TX", number: "TX-445566", type: "Standard Teaching", endorsements: "Math 7-12", issuedOn: "2024-02-29", expiresOn: inDays(40) };
+    for (const [key, value] of [["issuedOn", "2025-13-01"], ["expiresOn", "2025-01-32"]]) {
+      const rejected = await as("t1")("POST", "/api/licenses", { ...record, [key]: value });
+      assert.equal(rejected.status, 400, key);
+      assert.equal(rejected.body.error, "invalid_license");
+    }
+
+    for (const stateCode of ["constructor", "__proto__"]) {
+      const invalid = await as("t1")("POST", "/api/licenses", { ...record, stateCode });
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.body.error, "invalid_license");
+    }
+    lic = ok(await as("t1")("POST", "/api/licenses", record), 201);
+    const invalidStateEdit = await as("t1")("PUT", `/api/licenses/${lic.id}`, { ...record, stateCode: "constructor" });
+    assert.equal(invalidStateEdit.status, 400);
+    assert.equal(invalidStateEdit.body.error, "invalid_license");
+
+    assert.equal(lic.issuedOn, "2024-02-29");
+    const rejectedEdit = await as("t1")("PUT", `/api/licenses/${lic.id}`, { ...record, expiresOn: "2025-13-01" });
+    assert.equal(rejectedEdit.status, 400);
+    assert.equal(rejectedEdit.body.error, "invalid_license");
     assert.deepEqual([lic.status, lic.daysLeft, lic.state], ["self_reported", 40, "Texas"]);
     ok(await as("p2")("POST", "/api/licenses", { stateCode: "OH", number: "OH-1", type: "Principal", expiresOn: inDays(400) }), 201);
 
@@ -99,5 +208,37 @@ describe("STATE-01 state index and licenses against real PostgreSQL", { skip }, 
     assert.deepEqual(ok(await as("t1")("GET", "/api/licenses/mine")), []);
     assert.equal((await as("supt1")("POST", `/api/licenses/${lic.id}/retire`, {})).status, 404, "only the owner retires");
     assert.equal((await admin.query(`SELECT count(*)::int AS n FROM educator_licenses WHERE id=$1`, [lic.id])).rows[0].n, 1);
+  });
+
+  it("keeps both district-date boundaries visible behind 1,000 expired licenses", async () => {
+    await admin.query("INSERT INTO district_place(district_id,location,time_zone) VALUES($1,'Date fixture','Pacific/Kiritimati')", [ID.d1]);
+    await admin.query(`INSERT INTO educator_licenses(district_id,user_id,state_code,license_number,license_type,expires_on)
+      SELECT $1,$2,'TX','TX-' || n,'Teaching',(now() AT TIME ZONE 'Pacific/Kiritimati')::date + n
+      FROM generate_series(-1000,91) n WHERE n <= 0 OR n >= 90`, [ID.d1, USERS.t1[0]]);
+    const list = ok(await as("supt1")("GET", "/api/licenses?expiringWithin=90"));
+    assert.deepEqual(list.map(l => [l.number, l.daysLeft]), [["TX-0", 0], ["TX-90", 90]]);
+  });
+
+  it("pages all matching staff licenses with stable ties and district isolation", async () => {
+    await admin.query(`INSERT INTO educator_licenses(district_id,user_id,state_code,license_number,license_type,expires_on)
+      SELECT $1,$2,'TX','PAGING-' || n,'Teaching',(now() AT TIME ZONE 'UTC')::date + 5
+      FROM generate_series(1,1001) n`, [ID.d2, USERS.supt2[0]]);
+    const expected = (await admin.query("SELECT id FROM educator_licenses WHERE district_id=$1 ORDER BY id", [ID.d2])).rows.map(r => r.id);
+    assert.equal(expected.length, 1001);
+    for (const filter of ["", "status=self_reported", "expiringWithin=90"]) {
+      const join = filter ? filter + "&" : "";
+      const first = await as("supt2")("GET", `/api/licenses?${join}page=1`);
+      const second = await as("supt2")("GET", `/api/licenses?${join}page=2`);
+      assert.equal(ok(first).length, 1000);
+      assert.deepEqual(first.body.pagination, { page: 1, hasMore: true });
+      assert.equal(ok(second).length, 1);
+      assert.deepEqual(second.body.pagination, { page: 2, hasMore: false });
+      assert.deepEqual([...first.body.data, ...second.body.data].map(l => l.id), expected);
+    }
+    const invalid = await as("supt2")("GET", "/api/licenses?page=0");
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.body.error, "invalid_page");
+    assert.equal((await as("t1")("GET", "/api/licenses?page=2")).status, 403);
+    assert.ok(ok(await as("supt1")("GET", "/api/licenses?page=2")).every(l => !expected.includes(l.id)));
   });
 });

@@ -2,7 +2,7 @@
 # Keeps attendance, bus check-ins, SafetyOS roll call, pick-up verification,
 # Christie (local provider) and gradebook reads working when the district
 # uplink is down; only gate-checked aggregates leave (see docs/EDEN-32.7.0.md).
-# The image is multi-arch (node:22-alpine base, no native addons), but arm64
+# The image is multi-arch (node:24-alpine base, no native addons), but arm64
 # has NOT been built or tested on real Pi 5 hardware in 32.7.0.
 [Unit]
 Description=EduOS school node (EDEN school tier)

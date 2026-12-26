@@ -19,6 +19,6 @@ test("no release-candidate note is newer than package.json", () => {
 
 test("the package version has top-level release notes and the README names it", () => {
   assert.ok(existsSync(new URL(`RELEASE-NOTES-${RELEASE}.md`, root)), `RELEASE-NOTES-${RELEASE}.md`);
-  assert.match(readFileSync(new URL("README.md", root), "utf8").split("\n")[0], new RegExp(`^# EduOS District Edition ${RELEASE.replace(/\./g, "\\.")}$`));
+  assert.match(readFileSync(new URL("README.md", root), "utf8").split("\n")[0], new RegExp(`^# EduOS District Edition ${RELEASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
   assertReleaseMetadataAligned();
 });

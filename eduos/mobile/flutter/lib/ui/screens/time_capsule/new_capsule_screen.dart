@@ -85,7 +85,7 @@ class _NewCapsuleScreenState extends State<NewCapsuleScreen> {
           const Notice('A capsule starts as a draft only you can see. Seal it when it\'s ready; it opens on the day or milestone you choose, for the people who accept.'),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
-            value: _studentId,
+            initialValue: _studentId,
             decoration: const InputDecoration(labelText: 'For'),
             items: [for (final c in widget.children) DropdownMenuItem(value: c.id, child: Text(c.name))],
             onChanged: (v) => setState(() => _studentId = v),
@@ -124,7 +124,7 @@ class _NewCapsuleScreenState extends State<NewCapsuleScreen> {
             )
           else
             DropdownButtonFormField<String>(
-              value: _milestone,
+              initialValue: _milestone,
               decoration: const InputDecoration(labelText: 'Milestone'),
               items: [for (final e in milestoneText.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
               onChanged: (v) => setState(() => _milestone = v ?? _milestone),

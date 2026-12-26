@@ -23,7 +23,7 @@ name.
 | Design tokens | `eduos/design-tokens/eduos-tokens.json` → `eduos/public/app/eduos-tokens.css` | The source of colours, sizes and fonts (OSS-11 / UI-05). Edit the JSON and run `eduos/scripts/build-tokens.mjs`; never edit the CSS by hand |
 | EduOS app (web, the role apps) | `eduos/public/app/app.css`, `app.js` | Dark by default; light, or the device's setting, per school |
 | Signed-out page at `/` | `eduos/public/api-bridge.js` | A page of an exercise book: ruled lines, a red margin, Atkinson Hyperlegible |
-| Flutter apps (Android, iOS, Windows, TV) | `eduos/mobile/flutter/lib/main.dart`, `lib/ui/widgets.dart` | Material 3, seeded from the school's colour |
+| Flutter apps (Android, iOS, Windows, TV) | `eduos/mobile/flutter/lib/main.dart`, `lib/ui/widgets.dart` | Material 3: the person's built-in palette for surfaces and text, seeded from the school's colour; dark, light or the device's setting, per school |
 | Contrast and branding rules | `eduos/public/eduos-contrast.js`, `eduos-brand-model.js` | Shared by the browser and the API |
 
 ## Colour
@@ -36,7 +36,7 @@ The app's tokens (`eduos/design-tokens/eduos-tokens.json`, built into
 | `--eduos-ocean` | `#102b43` | header and deep backgrounds |
 | `--eduos-blue` | `#245b72` | the default school colour |
 | `--eduos-teal` | `#20a4a8` | artwork, secondary accents |
-| `--eduos-amber` | `#f1b15b` | the default accent and focus ring |
+| `--eduos-amber` | `#f1b15b` | brand accent for artwork |
 | `--eduos-paper` | `#edf3f5` | light artwork backgrounds |
 
 The working tokens (Gold is the default; Classic, Midnight and Slate provide parallel light and dark palettes):
@@ -75,9 +75,9 @@ The working tokens (Gold is the default; Classic, Midnight and Slate provide par
 - A school can't publish branding that fails AA: the API refuses it
   (`contrast_failed`), and the designer suggests the nearest passing shade.
 - Check new colour pairs with `EduOSContrast.ratio()`, not by eye.
-- `app.js` adjusts a school's accent and link colours against the
-  lowest-contrast surface of the appearance (`--surface-2`), not just the card
-  colour, so they hold AA on the page, cards and nested cards.
+- `app.js` adjusts a school's accent and link colours against the active
+  theme's page (`--bg`), cards (`--surface`) and nested cards (`--surface-2`)
+  until both colours meet AA on all three.
 
 ## Type
 
@@ -85,6 +85,7 @@ The working tokens (Gold is the default; Classic, Midnight and Slate provide par
   UI", Roboto, sans-serif`) at **16px / 1.45**. Headings are small and
   weight-led: `h1` 19px, `h2` 17px, `h3` 16px; secondary text 13px. Large
   numbers (stats, rings, pick-up codes) carry the size instead.
+- **Text size floor: 11px.** Nothing in the web app (`eduos/public/app/app.css`) is set below 11px, and 11px is only for short labels (badges, chart legends). Anything a person has to read to act is 13px or more. The floor matches Apple's smallest iOS text (11pt). `design-md.test.js` fails if a smaller size is added. Pages outside the app (`public/assets`, the vision page, the legacy page) still have 9 and 10px text; they are not covered yet.
 - Schools may pick a family from the brand model (system, rounded, serif,
   slab, or "extra readable" Verdana); nothing else.
 - The signed-out page uses **Atkinson Hyperlegible** (Braille Institute,
@@ -112,9 +113,9 @@ The working tokens (Gold is the default; Classic, Midnight and Slate provide par
 ## Focus, keyboard and screen readers
 
 - Every control is reachable and usable by keyboard; the focus ring is a
-  3px outline: `--accent` with a 2px offset in `app.css`, amber with a 3px
-  offset on buttons, links and tabbable elements in `eduos-visual-system.css`;
-  4px in high contrast. Never remove an outline without replacing it.
+  3px `--accent` outline with a 2px offset in `app.css`. Buttons, links and
+  tabbable elements get a 3px offset in `eduos-visual-system.css`. The ring
+  is 4px thick in high contrast. Never remove an outline without replacing it.
 - The first link skips to the content (`.skip`). Visually hidden text uses
   `.sr`.
 - Changes the person should hear (saved, refused, a new alert) go through a

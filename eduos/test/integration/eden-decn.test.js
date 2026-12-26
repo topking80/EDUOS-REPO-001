@@ -16,7 +16,7 @@ import crypto from "node:crypto";
 import pg from "pg";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client, freePort } from "./harness.js";
 import { init, issueDistrict, envLines } from "../../src/eden/authority-cli.js";
-import { signRequest, canonical } from "../../src/eden/crypto.js";
+import { signRequest, signBundle, canonical } from "../../src/eden/crypto.js";
 import { readFile } from "node:fs/promises";
 const loadNodeIdentity = async f => JSON.parse(await readFile(f, "utf8"));
 
@@ -267,5 +267,63 @@ describe("EduOS 32.7.0 EDEN hub + two school nodes + DECN", { skip }, () => {
     assert.ok(audit.some(a => a.action === "eden_failover_authorize"));
     const text = await edenText("hub");
     for (const leak of ["Alice", "Bob B", "Grandma", "Stranger", ID.alice]) assert.ok(!text.includes(leak), `hub EDEN tables contain ${leak}`);
+  });
+
+  it("the district's remaining EDEN controls and the node's reads are each held to their role", async () => {
+    sess["hub:supt1"] = await login(srv.hub.base, idp, "supt1");
+    sess["hub:p1"] = await login(srv.hub.base, idp, "p1");
+    const supt = as("hub", "supt1"), principal = as("hub", "p1"), pa = as("a", "p1"), nil = "00000000-0000-4000-8000-000000000000";
+    assert.equal((await principal("GET", "/api/eden/admin/aggregates")).status, 403);
+    const kinds = ok(await supt("GET", "/api/eden/admin/aggregates?kind=attendance_daily")).map(a => a.kind);
+    assert.ok(kinds.length && kinds.every(k => k === "attendance_daily"));
+
+    // bundle import: only the district, only a newer root-signed bundle
+    const read = async f => JSON.parse(await readFile(path.join(dir, "authority", f), "utf8"));
+    const bundle = signBundle({ kind: "lessons", version: 1, payload: { note: "root lessons" }, signerCert: await read("root.cert.json"), signPrivate: (await read("root.key.json")).signPrivate });
+    assert.equal((await principal("POST", "/api/eden/admin/bundles/import", { bundle })).status, 403);
+    assert.equal((await supt("POST", "/api/eden/admin/bundles/import", {})).status, 400);
+    assert.equal((await supt("POST", "/api/eden/admin/bundles/import", { bundle: { ...bundle, payload: { note: "changed" } } })).body.error, "payload_hash_mismatch");
+    ok(await supt("POST", "/api/eden/admin/bundles/import", { bundle }), 201);
+    assert.equal((await supt("POST", "/api/eden/admin/bundles/import", { bundle })).body.error, "stale_version");
+
+    // node reads
+    const out = (await q("a", "SELECT id FROM eden_outbox LIMIT 1"))[0].id;
+    assert.equal(ok(await pa("GET", `/api/node/outbox/${out}`)).id, out);
+    assert.equal((await pa("GET", "/api/node/outbox/x")).status, 400);
+    assert.equal((await pa("GET", `/api/node/outbox/${nil}`)).status, 404);
+    assert.equal((await (await signIn("a", "t1"))("GET", `/api/node/outbox/${out}`)).status, 403);
+    assert.deepEqual(ok(await pa("GET", "/api/node/hosting")), { hosted: false });
+    assert.equal((await fetch(`${srv.a.base}/api/node/hosting`)).status, 401);
+    assert.equal(ok(await pa("GET", "/api/node/bundles/content")).kind, "content");
+    assert.equal((await pa("GET", "/api/node/bundles/nothing")).status, 404);
+    assert.equal((await pa("GET", "/api/node/bundles/X1")).status, 400);
+
+    // consent exception approval: the district superintendent only, never the requester
+    const x = ok(await pa("POST", "/api/node/consent-exceptions", { studentId: ID.alice, consentReference: "Signed release #2" }), 201).id;
+    const approve = `/api/node/consent-exceptions/${x}/approve`;
+    assert.equal((await pa("POST", approve, {})).status, 403);
+    const nodeSupt = await signIn("a", "supt1");
+    assert.equal((await nodeSupt("POST", "/api/node/consent-exceptions/x/approve", {})).status, 400);
+    ok(await nodeSupt("POST", approve, {}));
+    assert.equal((await nodeSupt("POST", approve, {})).status, 409);
+
+    // end a failover early, then revoke a node
+    const nodes = ok(await supt("GET", "/api/eden/admin/overview")).nodes;
+    const nodeA = nodes.find(n => n.school_id === ID.s1), nodeB = nodes.find(n => n.school_id === ID.s2);
+    await srv.a.stop();
+    await sleep(6000);
+    ok(await as("b", "p2")("POST", "/api/node/sync-now", {}));
+    const f = ok(await supt("POST", "/api/eden/admin/failovers", { failedNodeId: nodeA.id, reason: "Second power cut at S1", hours: 1 }), 201).id;
+    const end = `/api/eden/admin/failovers/${f}/end`;
+    assert.equal((await principal("POST", end, {})).status, 403);
+    assert.equal((await supt("POST", "/api/eden/admin/failovers/x/end", {})).status, 400);
+    ok(await supt("POST", end, {}));
+    assert.equal((await supt("POST", end, {})).status, 409);
+    const revoke = `/api/eden/admin/nodes/${nodeB.id}/revoke`, reason = { reason: "Retired hardware" };
+    assert.equal((await principal("POST", revoke, reason)).status, 403);
+    assert.equal((await supt("POST", revoke, {})).status, 400);
+    assert.equal((await supt("POST", `/api/eden/admin/nodes/${nil}/revoke`, reason)).status, 404);
+    ok(await supt("POST", revoke, reason));
+    assert.equal((await supt("POST", revoke, reason)).status, 404);
   });
 });

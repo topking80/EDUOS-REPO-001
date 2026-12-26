@@ -21,6 +21,8 @@ abstract final class EduOsTokens {
   static const waitingFg = Color(0xFF713F12);
   static const alert = Color(0xFF991B1B);
   static const reunification = Color(0xFF1E3A8A);
+  static const noticeSnowDay = Color(0xFF1E88E5);
+  static const noticeInService = Color(0xFF6B4EFF);
   static const themePrimary = Color(0xFF8A5A10);
   static const themeAccent = Color(0xFFC28B25);
   static const themeSurface = Color(0xFFFFFDF8);

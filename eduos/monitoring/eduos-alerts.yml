@@ -98,3 +98,14 @@ groups:
           summary: EduOS HTTP server error ratio is elevated
           description: More than five percent of API requests have returned server errors for ten minutes with sufficient traffic. Use route-template metrics and request IDs in application logs; do not log learner data or raw request URLs.
           runbook: docs/OPERATIONS-QUEUE-ALERTS.md
+
+      - alert: EduOSSupportRequestUnanswered
+        expr: eduos_queue_oldest_ready_seconds{queue="support"} > 172800
+        for: 1h
+        labels:
+          severity: warning
+          service: eduos
+        annotations:
+          summary: An EduOS help request has waited two days with nobody picking it up
+          description: The oldest help request still marked new is more than two days old. Tell the school or district support staff to open Account, Support queue. Do not open or change requests for them.
+          runbook: docs/OPERATIONS-QUEUE-ALERTS.md

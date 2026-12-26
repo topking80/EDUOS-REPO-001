@@ -50,6 +50,19 @@ export const VOLUNTEER_OPEN = {
   activity_volunteers: "its own assignments, under its own policies",
 };
 
+// ATH-14 part C step A (db/347): the athletic trainer is closed by default like the volunteer.
+export const ATHLETIC_TRAINER_OPEN = {
+  districts: "district name for the app",
+  schools: "school names for the app",
+  branding_profiles: "the app's look",
+  user_preferences: "the role's own display settings",
+  notification_outbox: "the role's own notifications (per-user policy)",
+  users: "its own account only, via athletic_trainer_own_only",
+  memberships: "its own memberships only, via athletic_trainer_own_only",
+  district_users: "its own row only, via athletic_trainer_own_only",
+  audit_events: "it writes its own audit rows and can't read the log (athletic_trainer_writes_only)",
+};
+
 // B6: district tables (a district_id column) that don't enable and force row security. Reviewed; each needs a reason.
 export const NOT_FORCED = {
   sessions: "row security off: looked up by its unguessable token before any district is known (src/auth.js)",
@@ -70,6 +83,9 @@ export const NOT_PINNED = {
 
 // B6: tables the runtime role may DELETE from. Everything else keeps its rows (or retires them by status).
 export const DELETE_OK = {
+  classroom_exchange_saved_searches: "exchange participants can forget their own filters",
+  cte_program_courses: "draft sequence rows can be replaced; the program trigger freezes published and retired sequences",
+  curriculum_unit_standards: "a draft unit's standards tags can be removed; the guard freezes them once the unit is submitted",
   teacher_student_rosters: "a roster link, removed when a teacher stops teaching the learner",
   oidc_pending_logins: "one-time OIDC login state, deleted when the sign-in completes",
   native_login_handoffs: "single-use native sign-in handoff, deleted on redemption",
@@ -87,9 +103,11 @@ export const DELETE_OK = {
   course_seat_assignments: "a seat in a seating chart, moved by the course teacher or school lead",
   ps_class_meetings: "a private-school class meeting slot, removed from the timetable",
   ps_billing_account_learners: "a learner taken off a private-school billing account",
-  ps_invoice_lines: "a line removed from a draft private-school invoice",
   learning_resource_collection_items: "an item removed from a resource collection",
   assignment_co_teachers: "an assignment owner removes a co-teacher",
+  course_groups: "LRN-06 (db/374): the course's teacher deletes its groups when the course ends (the owner's decision); versions and work stay",
+  course_group_members: "LRN-06 (db/374): the course's teacher moves a learner to another group or takes them out; one group per learner per course",
+  field_trip_buses: "TRN-GPS (db/405): a lead takes a bus off a trip that is still open; the audit log keeps who linked and unlinked it",
 };
 
 describe("SEC-02 row-security coverage for student records", { skip }, () => {
@@ -100,7 +118,7 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
     assert.equal(m.code, 0, m.out);
     admin = new pg.Client(db.adminUrl); await admin.connect();
     tables = (await admin.query(`
-      SELECT k.relname AS name, k.relrowsecurity AS rls, k.relforcerowsecurity AS forced, has_table_privilege($1, k.oid, 'SELECT') AS app_select,
+      SELECT k.relname AS name, k.relrowsecurity AS rls, k.relforcerowsecurity AS forced, has_any_column_privilege($1, k.oid, 'SELECT') AS app_select,
         coalesce((SELECT json_agg(json_build_object('name', p.policyname, 'permissive', p.permissive = 'PERMISSIVE', 'cmd', p.cmd, 'qual', p.qual))
           FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = k.relname), '[]') AS policies
       FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace AND n.nspname = 'public'
@@ -115,7 +133,7 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
     const reads = t.policies.filter(p => ["SELECT", "ALL"].includes(p.cmd));
     const broad = reads.filter(p => p.permissive && isBroad(p.qual) && !isOwnerOnly(p.qual));
     // no_chief_of_staff (db/186) shuts out one role; it narrows nothing per student.
-    const narrowing = reads.filter(p => !p.permissive && !isBroad(p.qual) && p.name !== "no_chief_of_staff" && p.name !== "no_volunteer");
+    const narrowing = reads.filter(p => !p.permissive && !isBroad(p.qual) && p.name !== "no_chief_of_staff" && p.name !== "no_volunteer" && p.name !== "no_athletic_trainer");
     return { ok: broad.length === 0 || narrowing.length > 0, broad: broad.map(p => p.name) };
   };
 
@@ -123,6 +141,22 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
     assert.ok(tables.length >= 80, `found ${tables.length}`);
     const weak = tables.filter(t => !t.rls || !t.forced).map(t => t.name);
     assert.deepEqual(weak, [], "row security enabled and forced");
+  });
+
+  it("the runtime role cannot execute, or attach, a SECURITY DEFINER trigger function", async () => {
+    const { rows } = await admin.query(`
+      SELECT p.proname, has_function_privilege($1, p.oid, 'EXECUTE') AS app_exec
+        FROM pg_proc p
+       WHERE p.pronamespace='public'::regnamespace AND p.prosecdef AND p.prorettype='trigger'::regtype`, [db.names.app]);
+    assert.ok(rows.length > 0, "found the SECURITY DEFINER trigger functions");
+    assert.deepEqual(rows.filter(r => r.app_exec).map(r => r.proname), [], "no owner-run trigger is executable by the runtime role");
+    const app = new pg.Client(db.appUrl); await app.connect();
+    try {
+      await app.query("CREATE TEMP TABLE t(id uuid)");
+      await assert.rejects(
+        app.query("CREATE TRIGGER t_guard BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION eduos_athletic_contest_result_guard()"),
+        e => e.code === "42501", "attaching an owner-run guard to its own table is refused");
+    } finally { await app.end(); }
   });
 
   it("every student table limits reads per student, or is on the reviewed list with a reason", () => {
@@ -169,11 +203,24 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
     }
   });
 
+  it("every table with row security is closed to the athletic trainer, or reviewed as open", async () => {
+    const rls = (await admin.query(`SELECT k.relname AS name,
+        EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = k.relname AND p.policyname = 'no_athletic_trainer' AND p.permissive = 'RESTRICTIVE' AND p.cmd = 'ALL') AS closed
+      FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace AND n.nspname = 'public'
+      WHERE k.relkind = 'r' AND k.relrowsecurity ORDER BY 1`)).rows;
+    const open = rls.filter(t => !t.closed && !ATHLETIC_TRAINER_OPEN[t.name]).map(t => t.name);
+    assert.deepEqual(open, [], "a new table must call eduos_close_to_chief_of_staff('<table>') in its migration (it closes the athletic trainer too), or be reviewed in ATHLETIC_TRAINER_OPEN with a reason");
+    for (const [name, reason] of Object.entries(ATHLETIC_TRAINER_OPEN)) {
+      const t = rls.find(x => x.name === name);
+      assert.ok((!t || !t.closed) && reason.length >= 10, `${name}: on ATHLETIC_TRAINER_OPEN, open to the role, with a reason`);
+    }
+  });
+
   // B6: every table in the public schema, with what the runtime role can do and its policies.
   const everyTable = async () => (await admin.query(`
       SELECT k.relname AS name, k.relrowsecurity AS rls, k.relforcerowsecurity AS forced,
         EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.oid AND a.attname = 'district_id' AND a.attnum > 0 AND NOT a.attisdropped) AS district,
-        has_table_privilege($1, k.oid, 'SELECT') AS app_select, has_table_privilege($1, k.oid, 'DELETE') AS app_delete,
+        has_any_column_privilege($1, k.oid, 'SELECT') AS app_select, has_table_privilege($1, k.oid, 'DELETE') AS app_delete,
         coalesce((SELECT json_agg(json_build_object('name', p.policyname, 'permissive', p.permissive = 'PERMISSIVE', 'cmd', p.cmd, 'qual', p.qual))
           FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = k.relname), '[]') AS policies
       FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace AND n.nspname = 'public'

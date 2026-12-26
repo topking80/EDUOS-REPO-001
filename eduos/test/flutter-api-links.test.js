@@ -66,6 +66,17 @@ function serverRoutes() {
           return (loops[v[1]] || bases).map(b => c.slice(0, v.index) + b + c.slice(v.index + v[0].length)); });
       cands.filter(c => !c.includes("${")).forEach(add);
     }
+    // Routes registered with a path constant, e.g. `app.get(base, …)` in src/integrations/routes.js
+    // (or `const base="…"` written without spaces, as in src/procurement-vendor-routes.js).
+    for (const m of src.matchAll(/const (\w+)\s*=\s*"(\/(?:api|auth)[^"$]*)";/g))
+      if (new RegExp(`\\b(?:app|router)\\.(?:get|post|put|patch|delete|all)\\(\\s*${m[1]}\\s*,`).test(src)) add(m[2]);
+    // ...and template constants built from one, e.g. `const records = `${path}/:id/records`` in src/readiness-routes.js.
+    const strs = Object.fromEntries([...src.matchAll(/const (\w+) = "(\/(?:api|auth)[^"$]*)";/g)].map(m => [m[1], m[2]]));
+    for (const m of src.matchAll(/const (\w+) = `([^`]*)`;/g)) {
+      const full = m[2].replace(/\$\{(\w+)\}/g, (all, k) => strs[k] ?? all);
+      if (/^\/(?:api|auth)\//.test(full) && !full.includes("${")
+        && new RegExp(`\\b(?:app|router)\\.(?:get|post|put|patch|delete|all)\\(\\s*${m[1]}\\s*,`).test(src)) add(full);
+    }
     // Helpers that map a method/path pair through app[method], including role-app routes.
     for (const m of src.matchAll(/const route = \(method, path,[\s\S]{0,100}?=> app\[method\]/g)) {
       for (const call of src.matchAll(/\broute\("(?:get|post|put|patch|delete)",\s*"(\/[^" ]+)"/g)) add(call[1]);

@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import '../app/app_scope.dart';
 import '../app/role_tabs.dart';
 import 'profile_switcher.dart';
+import 'screens/media_center_screen.dart';
+import 'screens/activity_rolls_screen.dart';
 import 'screens/account_screen.dart';
+import 'screens/cafeteria_screen.dart';
 import 'screens/alerts_screen.dart';
 import 'screens/arrival_screen.dart';
 import 'screens/children_screen.dart';
@@ -13,6 +16,7 @@ import 'screens/class_register_screen.dart';
 import 'screens/clubs_sports_screen.dart';
 import 'screens/coach_teams_screen.dart';
 import 'screens/courses_screen.dart';
+import 'screens/dismissal_crew_screen.dart';
 import 'screens/driver_route_screen.dart';
 import 'screens/reunification_screen.dart';
 import 'screens/family_library_screen.dart';
@@ -21,13 +25,19 @@ import 'screens/environment_screens.dart';
 import 'screens/family_forms_screen.dart';
 import 'screens/family_progress_screen.dart';
 import 'screens/health_office_screen.dart';
+import 'screens/it_admin_screens.dart';
 import 'screens/learner_screens.dart';
 import 'screens/messages_screen.dart';
 import 'screens/library_desk_screen.dart';
 import 'screens/nodes_screen.dart';
 import 'screens/operations_screen.dart';
 import 'screens/overview_screen.dart';
+import 'screens/grants_screen.dart';
+import 'screens/payables_screen.dart';
+import 'screens/purchasing_screen.dart';
 import 'screens/safety_board.dart';
+import 'screens/school_budgets_screen.dart';
+import 'screens/school_notices_screen.dart';
 import 'screens/staff_pickup_screen.dart';
 import 'screens/staffing_screen.dart';
 import 'screens/student_support_screen.dart';
@@ -42,6 +52,7 @@ import 'screens/safety_screen.dart';
 import 'screens/time_capsule/history_timeline_screen.dart';
 import 'screens/time_capsule/teacher_history_screen.dart';
 import 'screens/time_capsule/time_capsules_screen.dart';
+import 'screens/travel_cards_screen.dart';
 import 'screens/web_fallback_screen.dart';
 import 'widgets.dart' show TabVisit;
 
@@ -63,7 +74,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   static const maxAliveTabs = 4;
   final Map<String, Widget> _alive = {};
   final Map<String, int> _visits = {};
-  String? _aliveRole;
+  /// Who the kept tabs were built for: role, person and school. A profile or
+  /// school switch with the same role still starts the tabs over.
+  String? _aliveFor;
   String? _shown;
 
   @override
@@ -92,11 +105,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Widget _screen(RoleTab tab, String role) {
     if (!tab.native) return WebFallbackScreen(tab: tab);
     return switch (tab.id) {
+      'volunteering' => const VolunteeringScreen(),
       'children' => ChildrenScreen(onOpenArrival: () => _go('arrival'), onOpenTab: _go),
       'teams' => const CoachTeamsScreen(),
+      'travel' when role == 'athletic_trainer' => const TravelCardsScreen(), // ATH-14 part C
       'route' => const DriverRouteScreen(),
       'handoffs' => const ReunificationScreen(),
       'reunification' => const ReunificationScreen(),
+      'crew' => const CrewMemberScreen(),
       'dashboard' when role == 'teacher' => const TeacherDashboardScreen(),
       'classes' when role == 'teacher' => const ClassRegisterScreen(),
       'schoolday' when role == 'teacher' => const TeacherConnectionsScreen(),
@@ -133,16 +149,26 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'safety' when role != 'sro' => const SafetyCenterScreen(embedded: true),
       'safety' => const SafetyScreen(),
       'operations' => const OperationsScreen(),
+      'meals' => const CafeteriaScreen(),
+      'mediacenter' => const MediaCenterScreen(),
       // HO-01: the nurse's Health office has visits; others keep the operations queue.
       'healthoffice' when role == 'nurse' => HealthOfficeScreen(key: ValueKey(tab.id)),
       'guidance' when role == 'counselor' => const StudentSupportScreen(),
-      'guidance' || 'healthoffice' || 'facilities' || 'meals' => OperationsScreen(key: ValueKey(tab.id), domain: opsTabDomains[tab.id]),
+      'guidance' || 'healthoffice' || 'facilities' => OperationsScreen(key: ValueKey(tab.id), domain: opsTabDomains[tab.id]),
       'attendance' => const AttendanceTodayScreen(),
       'transport' => const TransportScreen(),
+      'budgets' => const BudgetsScreen(),
+      'payables' => const PayablesScreen(),
+      'grants' => const GrantsScreen(),
+      'purchasing' => const PurchasingScreen(),
       'library' => const LibraryDeskScreen(),
       'nodes' => const NodesScreen(),
+      'apps' when role == 'it_admin' || role == 'superintendent' => const ItAppsScreen(),
+      'devices' when role == 'it_admin' => const ClassroomDevicesScreen(),
+      'integrations' when role == 'it_admin' || role == 'superintendent' => const DataLinksScreen(),
       'messages' => const MessagesScreen(),
       'alerts' => const AlertsScreen(),
+      'school-notices' => const SchoolNoticesScreen(),
       // Time Capsules and student history (TC-01..TC-11).
       'capsules' => const TimeCapsulesScreen(),
       'portfolio' => const HistoryTimeline(),
@@ -152,13 +178,17 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   Widget _tabs(RoleTab current, String role) {
-    if (_aliveRole != role) {
+    final app = AppScope.of(context);
+    final me = app.me;
+    final aliveFor = [role, me?.userId, app.currentContextKey, me?.districtId, me?.schoolId].join('|');
+    if (_aliveFor != aliveFor) {
       _alive.clear();
       _visits.clear();
-      _aliveRole = role;
+      _aliveFor = aliveFor;
       _shown = null;
     }
-    final key = '$role/${current.id}';
+    // The key names the session too, so a switch builds new screens (new State) instead of reusing the old ones.
+    final key = '$aliveFor/${current.id}';
     final screen = _alive.remove(key) ?? _screen(current, role);
     if (_shown != null && _shown != key && _visits.containsKey(key)) _visits[key] = _visits[key]! + 1;
     _visits.putIfAbsent(key, () => 0);
@@ -186,7 +216,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final role = app.me?.role ?? '';
-    final tabs = tabsFor(role, tv: app.isTv);
+    final tabs = tabsFor(app.me?.viewRole ?? '', tv: app.isTv);
     final live = app.liveIncidents;
     // SafetyOS: while an incident is live, families see the safety screen;
     // they may open pick-up once reunification starts (as in the web app).
@@ -224,7 +254,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         actions: [
           IconButton(
             tooltip: app.unread > 0 ? 'Alerts, ${app.unread} unread' : 'Alerts',
-            onPressed: tabs.any((t) => t.id == 'alerts') ? () => _go('alerts') : null,
+            // A role without an Alerts tab still gets notices (a counselor's crisis alert). A TV is a shared
+            // screen, and a live incident keeps the safety screen in front.
+            onPressed: tabs.any((t) => t.id == 'alerts')
+                ? () => _go('alerts')
+                : app.isTv || safetyLock
+                    ? null
+                    : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => Scaffold(appBar: AppBar(title: const Text('Alerts')), body: const AlertsScreen()))),
             icon: Badge(isLabelVisible: app.unread > 0, label: Text('${app.unread}'), child: const Icon(Icons.notifications_none)),
           ),
           // A view-only TV can show a live incident but can't start or lead one.
@@ -249,7 +286,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         ],
       ),
-      body: _withRail(context, wide && !safetyLock, tabs, index, Column(children: [
+      body: _withRail(context, wide && !safetyLock && tabs.length > 1, tabs, index, Column(children: [
         if (app.queued > 0)
           MaterialBanner(
             content: Text('${app.queued} change${app.queued == 1 ? '' : 's'} saved on this phone. ${app.queued == 1 ? 'It sends' : 'They send'} when you\'re back online.'),
@@ -265,11 +302,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           MaterialBanner(content: Text(app.notice!), actions: [TextButton(onPressed: app.clearNotice, child: const Text('Dismiss'))]),
         Expanded(
           child: safetyLock
-              ? SafetyScreen(onOpenPickup: reunification && (role == 'parent' || tabs.any((t) => t.id == 'pickup')) ? () => _go('pickup') : null)
+              ? SafetyScreen(onOpenPickup: reunification && tabs.any((t) => t.id == 'pickup') ? () => _go('pickup') : null)
               : _tabs(current, role),
         ),
       ])),
-      bottomNavigationBar: safetyLock || wide
+      // One tab needs no bar (and NavigationBar requires two).
+      bottomNavigationBar: safetyLock || wide || tabs.length < 2
           ? null
           : NavigationBar(
               selectedIndex: navIndex,
@@ -277,10 +315,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 if (i < primary.length) return _go(primary[i].id);
                 final picked = await showModalBottomSheet<String>(
                   context: context,
+                  isScrollControlled: true,
                   builder: (context) => SafeArea(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      for (final t in overflow) ListTile(leading: Icon(t.icon), title: Text(t.label), onTap: () => Navigator.pop(context, t.id)),
-                    ]),
+                    child: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        for (final t in overflow) ListTile(leading: Icon(t.icon), title: Text(t.label), onTap: () => Navigator.pop(context, t.id)),
+                      ]),
+                    ),
                   ),
                 );
                 if (picked != null) _go(picked);

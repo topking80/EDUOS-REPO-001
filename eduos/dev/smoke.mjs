@@ -106,7 +106,7 @@ await step("edge serves the UI over HTTPS with security headers", async () => {
 });
 // NSA post-quantum advisory (December 2026): the edge must offer hybrid post-quantum key
 // exchange (Caddy 2.10+). A client offering only X25519MLKEM768 connects only if the edge
-// supports it. Needs Node with OpenSSL 3.5+ on the client side (current Node 22 has it).
+// supports it. Needs Node with OpenSSL 3.5+ on the client side (Node 24 has it).
 await step("edge negotiates hybrid post-quantum TLS (X25519MLKEM768)", async () => {
   const { hostname, port } = new URL(BASE);
   const protocol = await new Promise((resolve, reject) => {

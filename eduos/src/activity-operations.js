@@ -4,7 +4,7 @@ const validId = v => typeof v === "string" && UUID.test(v);
 export const ATTENDANCE_STATUSES = Object.freeze(["present", "late", "excused", "absent"]);
 const EXPIRING_DAYS = 30;
 
-// Physical status from the latest clearance on file. No medical details exist.
+// Physical status from the latest clearance on file. The clinical file stays separate.
 export function physicalStatus(latest, today = new Date()) {
   if (!latest) return { status: "missing", clearedOn: null, expiresOn: null };
   const iso = d => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));

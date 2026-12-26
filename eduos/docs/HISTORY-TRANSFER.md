@@ -26,17 +26,19 @@ district checks and accepts it (TC-06b). Nothing is sent automatically.
 `eduos-history-transfer-1`: canonical JSON listing the sending district and
 school, the receiving district, the basis, the student's name, local student
 number and grade, and each item as it was saved (with its source id and
-revision), signed with Ed25519. The key is derived from
-`HISTORY_TRANSFER_SIGNING_SECRET` (or `PORTFOLIO_SIGNING_SECRET`; at least 32
+revision), signed with Ed25519 and, since SEC-09, ML-DSA-65, a quantum-safe
+method. Both keys are derived from `HISTORY_TRANSFER_SIGNING_SECRET` (or `PORTFOLIO_SIGNING_SECRET`; at least 32
 characters); no private key is stored. Transfers stay off until it's set.
 
-The items are fixed when the transfer is ready, so the file (and its SHA-256)
-is the same every time it's downloaded. Every download is logged under "Who
+The items are fixed when the transfer is ready, so the file's contents (and
+their SHA-256) are the same every time it's downloaded. Every download is logged under "Who
 looked" for the student, the family and the records office, and audited.
 
 The records page shows the district's **signing fingerprint**. Give it to the
 receiving district through a separate channel (phone, letterhead) so they can
-confirm the file came from you.
+confirm the file came from you. It's one number for both keys. An EduOS from
+before SEC-09 checks only the Ed25519 signature and shows a different number,
+which the page also gives.
 
 Cancelling a transfer (with a reason) stops further downloads. A copy already
 sent can't be recalled; tell the receiving district.
@@ -54,6 +56,9 @@ person has done all three steps:
    them another way (a phone call to their records office, their letterhead)
    and type it in; a file signed by anyone else won't match. If earlier files
    from the same district had a different fingerprint, the page warns you.
+   A file with only the older signature still opens, marked "signed with the
+   older method". It's refused once your office has confirmed a file from the
+   same sender that had both signatures.
 2. **Choose the student.** Local students with the same name or student number
    are suggested; you can search for anyone else your office may choose. The
    file is never matched to a student automatically.

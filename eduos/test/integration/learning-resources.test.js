@@ -99,4 +99,21 @@ describe("LRH-01 learning-resource catalog", { skip }, () => {
       await assert.rejects(app.query("DELETE FROM learning_resources"), /permission denied/);
     } finally { await app.end(); }
   });
+
+  it("a catalog manager removes an item from a draft collection and retires it, once", async () => {
+    const k = ok(await as("supt1")("POST", "/api/resource-collections", { name: "Draft set", reviewBy: "2027-06-30" }), 201).id;
+    ok(await as("supt1")("POST", `/api/resource-collections/${k}/items`, { resourceId: ids.b }), 201);
+    const item = `/api/resource-collections/${k}/items/${ids.b}`, retire = `/api/resource-collections/${k}/retire`;
+    for (const who of ["p1", "t1", "pa", "pu"]) {
+      assert.equal((await as(who)("DELETE", item)).status, 403, who);
+      assert.equal((await as(who)("POST", retire, {})).status, 403, who);
+    }
+    assert.equal((await as("supt2")("DELETE", item)).status, 404);
+    assert.equal((await as("supt2")("POST", retire, {})).status, 404);
+    assert.equal((await as("supt1")("DELETE", `/api/resource-collections/${k}/items/x`)).status, 400);
+    ok(await as("supt1")("DELETE", item));
+    assert.equal((await as("supt1")("DELETE", item)).status, 404);
+    ok(await as("supt1")("POST", retire, {}));
+    assert.equal((await as("supt1")("POST", retire, {})).body.error, "already_retired");
+  });
 });

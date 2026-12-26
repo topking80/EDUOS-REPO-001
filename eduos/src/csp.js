@@ -13,6 +13,9 @@ export const cspDirectives = {
   styleSrc: ["'self'", "'unsafe-inline'"],
   imgSrc: ["'self'", "data:", "blob:", "https:"],
   connectSrc: ["'self'"],
+  // WATCH-01 slice 6: the browser's own player loads a signed Mux stream (src/stream-playback.js);
+  // Mux serves playlists and video from *.mux.com (docs.mux.com, "Content Security Policy for Mux").
+  mediaSrc: ["'self'", "https://*.mux.com"],
   fontSrc: ["'self'", "data:"],
   objectSrc: ["'none'"],
   baseUri: ["'self'"],

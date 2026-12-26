@@ -25,7 +25,7 @@ test("queue alert rules use only metrics exported by EduOS", async () => {
 test("every alert has a unique name, duration, severity and operator guidance", async () => {
   const rules = await read("../monitoring/eduos-alerts.yml");
   const blocks = rules.split(/^      - alert: /m).slice(1);
-  assert.equal(blocks.length, 8, "all eight operational alerts are present");
+  assert.equal(blocks.length, 9, "all nine operational alerts are present");
   const names = blocks.map(block => block.split("\n", 1)[0].trim());
   assert.equal(new Set(names).size, names.length, "alert names are unique");
   for (const block of blocks) {
@@ -62,6 +62,7 @@ test("queue alerts retain the documented operational thresholds and failure stat
   assert.match(rules, /eduos_queue_jobs\{queue="notification",state="failed"\} > 0/);
   assert.match(rules, /eduos_queue_backlog_up == 0/);
   assert.match(rules, /eduos_db_pool_connections\{state="waiting"\} > 0/);
+  assert.match(rules, /eduos_queue_oldest_ready_seconds\{queue="support"\} > 172800/);
 });
 
 test("alert rules and runbook do not introduce learner or district identifiers as metric labels", async () => {
@@ -87,4 +88,27 @@ test("FED-09: federation alert rules use only gauges Master Control and EduOS ex
   }
   const anchors = new Set([...runbook.matchAll(/^###? (.+)$/gm)].map(m => m[1].toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-")));
   for (const [, a] of rules.matchAll(/runbook: docs\/OPERATIONS-FEDERATION\.md#([a-z-]+)/g)) assert.ok(anchors.has(a), `runbook section: ${a}`);
+});
+
+test("operator guidance distinguishes scrape warning severity from a configured page", async () => {
+  const [rules, slo] = await Promise.all([read("../monitoring/eduos-alerts.yml"), read("../docs/SLOS.md")]);
+  const scrape = rules.split(/^      - alert: /m).find(block => block.startsWith("EduOSScrapeUnavailable\n"));
+  const severity = /^          severity: (\w+)$/m.exec(scrape)?.[1];
+  assert.equal(severity, "warning");
+  assert.match(slo, /\x60EduOSScrapeUnavailable\x60[^\n]*warning-level/);
+  assert.match(slo, /paging depends on the deployment.s configured routing/i);
+});
+
+test("queue guidance reflects available notification adapters without implying external delivery", async () => {
+  const [runbook, config, notify] = await Promise.all([read("../docs/OPERATIONS-QUEUE-ALERTS.md"),
+    read("../src/config.js"), read("../src/notify.js")]);
+  assert.match(config, /\["off", "log", "smtp"\].*notifyEmailAdapter/);
+  assert.match(config, /\["off", "log", "twilio"\].*notifySmsAdapter/);
+  assert.match(config, /\["off", "log", "native", "relay"\].*notifyPushAdapter/);
+  assert.match(notify, /accepted\s+provider accepted the message; final device delivery is unknown/);
+  for (const adapter of ["smtp", "twilio", "native", "relay"])
+    assert.ok(runbook.includes("\x60" + adapter + "\x60"), "runbook lists " + adapter);
+  assert.match(runbook, /external adapters are off by default/i);
+  assert.match(runbook, /\x60accepted\x60 is not (confirmed )?delivery/i);
+  assert.doesNotMatch(runbook, /currently ships.*off.*log.*only/is);
 });

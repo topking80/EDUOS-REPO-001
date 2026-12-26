@@ -101,6 +101,14 @@ describe("EduOS 32.5.0 SafetyOS and pick-up against real PostgreSQL", { skip }, 
     const board = (await as("p1")("GET", `/api/safety/incidents/${incident.id}/board`)).body.data;
     assert.equal(board.totals.enrolled, 2); assert.equal(board.totals.present, 1); assert.equal(board.totals.extra, 1); assert.equal(board.totals.unaccounted, 0);
     assert.deepEqual(board.events.map(e => e.event), ["initiated", "confirmed", "rollcall", "rollcall"]);
+    // Audit FLT-15: a school past 500 learners, all reported in the first 500 names, still lists who is left.
+    await admin.query(`INSERT INTO students(district_id,school_id,local_student_number,display_name,grade_level)
+      SELECT $1,$2,'S1-BULK-'||n,'Aaa '||lpad(n::text,3,'0'),'3' FROM generate_series(0,501) n`, [ID.d1, ID.s1]);
+    await admin.query(`INSERT INTO safety_rollcall_entries(district_id,school_id,incident_id,student_id,status,recorded_by)
+      SELECT district_id,school_id,$1,id,'present',$2 FROM students WHERE local_student_number LIKE 'S1-BULK-%' AND display_name<>'Aaa 501'`, [incident.id, USERS.t1[0]]);
+    const big = (await as("p1")("GET", `/api/safety/incidents/${incident.id}/board`)).body.data;
+    assert.equal(big.totals.unaccounted, 1);
+    assert.deepEqual(big.unaccounted.map(x => x.name), ["Aaa 501"]);
     assert.equal((await as("p2")("GET", `/api/safety/incidents/${incident.id}/board`)).status, 404, "other school's principal");
     // Append-only and RLS, directly as the runtime role.
     await assert.rejects(asRole("principal", USERS.p1[0], ID.s1, "UPDATE safety_events SET detail='x' WHERE incident_id=$1", [incident.id]), /permission denied|append-only/);

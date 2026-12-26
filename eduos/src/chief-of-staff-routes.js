@@ -16,6 +16,7 @@ import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 import { findStudentIdentifiers } from "./student-identifiers.js";
 import { normalizeName } from "./redact-names.js";
+import { prepareSchoolMorningBrief } from "./school-morning-brief.js";
 
 export const COS_OFFICE = Object.freeze(["chief_of_staff", "superintendent"]);
 const NOT_STAFF = ["parent", "pupil"];
@@ -89,7 +90,8 @@ export function registerChiefOfStaffRoutes(app) {
         count(*) FILTER (WHERE status IN ('open','in_progress') AND due_on BETWEEN t.d AND t.d + 6)::int AS due_this_week,
         count(*) FILTER (WHERE status='done' AND closed_at >= now() - interval '7 days')::int AS done_this_week
       FROM cos_followups, (SELECT eduos_district_today(eduos_ctx_district()) AS d) t`);
-    return { ...overview, followups: { open: totals.open, overdue: totals.overdue, dueThisWeek: totals.due_this_week, doneThisWeek: totals.done_this_week } };
+    const result = { ...overview, followups: { open: totals.open, overdue: totals.overdue, dueThisWeek: totals.due_this_week, doneThisWeek: totals.done_this_week } };
+    return { ...result, morningBrief: prepareSchoolMorningBrief(result) };
   }));
 
   app.get("/api/cos/staff", requireSession, run("office", async c =>

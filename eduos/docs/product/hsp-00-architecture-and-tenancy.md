@@ -225,3 +225,30 @@ The acceptance gates from #207, made concrete:
    Attendance, plans, grades and exports wait for HSP-02.
 
 Once these are approved, HSP-01 starts with migrations HSP-01a to HSP-01c.
+
+## 12. Private-school group / operator tenancy extension
+
+A private-school operator may administer multiple legally or operationally distinct schools. The operator is the private-sector equivalent of a district-level administrative organization, but it is **not** a district and must never be represented by a `districts` row or a `district_id` value.
+
+Use a separate operator layer above private-school tenants:
+
+```
+private_school_operators(id, legal_name, display_name, status, created_at, …)
+private_school_operator_memberships(operator_id, user_id, role, status, …)
+private_school_operator_schools(operator_id, private_school_id, relationship, status, …)
+private_school_memberships(private_school_id, user_id, campus_id, role, …)
+```
+
+- One operator may administer many private-school tenants. A private school may belong to an operator; the relationship is explicit, effective-dated and audited. Do not assume that every private school is part of a group.
+- Each school remains its own tenant with its own school profile, campuses, student/staff records, calendar, finance ledger, policies, retention settings and audit scope. Operator membership does not automatically grant access to school records.
+- Add operator roles such as `operator_owner`, `group_admin`, `group_finance_viewer` and `group_auditor`. These roles grant only explicitly enumerated group-level capabilities. School-level roles remain separately assigned and scoped.
+- Operator administrators can create/register schools under the operator, invite school principals/administrators, view authorized aggregate reporting, and switch into a school only when they also hold an active membership for that school. A switch issues a new session pinned to the selected school's tenant and membership.
+- Group dashboards must aggregate only fields explicitly approved for group reporting. Student-level, guardian, health, safeguarding and other sensitive records are excluded unless a distinct purpose-specific permission and lawful basis authorize access.
+- Organization-wide policy templates may be published to member schools. A school may override only settings marked overridable; policy source, effective date, override, approver and audit event are retained.
+- Finance remains school-segregated by default. Group finance visibility is read-only unless a separately granted role and the existing initiator/approver/reconciler controls authorize a specific action. No group role bypasses separation of duties.
+- Removing a school from an operator ends operator access prospectively; it does not delete, merge or transfer the school's tenant data. Operator ownership changes and school reassignment require verified authority and an auditable lifecycle workflow.
+- Cross-school staff assignments or learner transfers are explicit workflows; neither creates implicit access to the other school's records.
+
+**Session/RLS consequence:** keep the active session pinned to one `private_school_id` for school operations. Operator-level administration uses a distinct operator context and operator-scoped queries/policies; it must not widen school RLS or set a synthetic district context. Routes and workers must resolve operator membership and the operator-school relationship server-side on every request.
+
+**Required negative tests:** operator A cannot discover or aggregate a school outside its operator; operator membership alone cannot read school-level student or finance rows; school A cannot read school B; revoked operator membership immediately blocks group access; and switching from operator to school context cannot retain the prior context on a pooled connection.

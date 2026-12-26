@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'co_teachers_screen.dart';
 import 'courses_screen.dart';
+import 'curriculum_screen.dart';
 import 'learner_screens.dart';
 
 Future<void> _push(BuildContext context, Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
@@ -51,6 +52,10 @@ class TeacherCoursesScreen extends StatelessWidget {
               OutlinedButton(
                 onPressed: () => _push(context, GradebookScreen(courseId: str(c['id']))),
                 child: Text('Gradebook', semanticsLabel: 'Gradebook: ${c['title']}'),
+              ),
+              OutlinedButton(
+                onPressed: () => _push(context, CurriculumScreen(courseId: str(c['id']), title: str(c['title']))),
+                child: Text('Curriculum', semanticsLabel: 'Curriculum: ${c['title']}'),
               ),
             ]),
           ]),
@@ -169,7 +174,7 @@ class _AccommodationRowState extends State<_AccommodationRow> {
       Row(children: [
         Expanded(
           child: DropdownButtonFormField<int>(
-            value: _pct,
+            initialValue: _pct,
             decoration: InputDecoration(labelText: 'Extra time for ${firstName(name)}'),
             items: [for (final v in const [0, 25, 50, 100]) DropdownMenuItem(value: v, child: Text(v == 0 ? 'Standard time' : '+$v% time'))],
             onChanged: _saving ? null : (v) => setState(() => _pct = v ?? 0),
@@ -643,14 +648,18 @@ class _RubricScreenState extends State<RubricScreen> {
             if (strOrNull(sub?['response_text'])?.isNotEmpty ?? false) SectionCard(title: 'Handed in', children: [Text(str(sub!['response_text']))]),
             for (final c in rubric)
               SectionCard(title: str(c['title']), children: [
-                for (final l in objs(c['levels']))
-                  RadioListTile<num>(
-                    contentPadding: EdgeInsets.zero,
-                    value: number(l['points']) ?? 0,
-                    groupValue: _picked[str(c['id'])],
-                    title: Text('${pts(number(l['points']))} · ${str(l['label'])}'),
-                    onChanged: (v) => setState(() => _picked[str(c['id'])] = v!),
-                  ),
+                RadioGroup<num>(
+                  groupValue: _picked[str(c['id'])],
+                  onChanged: (v) => setState(() => _picked[str(c['id'])] = v!),
+                  child: Column(children: [
+                    for (final l in objs(c['levels']))
+                      RadioListTile<num>(
+                        contentPadding: EdgeInsets.zero,
+                        value: number(l['points']) ?? 0,
+                        title: Text('${pts(number(l['points']))} · ${str(l['label'])}'),
+                      ),
+                  ]),
+                ),
               ]),
             TextField(controller: _feedback, maxLength: 4000, minLines: 3, maxLines: 8, decoration: const InputDecoration(labelText: 'Feedback for the learner and family')),
             FilledButton(

@@ -25,6 +25,8 @@ GRANT USAGE ON SCHEMA public TO eduos_app;
 GRANT SELECT ON schema_migrations TO eduos_app;
 GRANT SELECT ON districts, users, memberships, district_users, sessions, schools, students,
   student_user_links, attendance_events, audit_events TO eduos_app;
+-- 284 (UI-EDOS-THEMES-01 slice 4)
+GRANT EXECUTE ON FUNCTION eduos_set_district_theme_policy(text[], text) TO eduos_app;
 GRANT INSERT, UPDATE ON sessions TO eduos_app;
 -- UPDATE is used by src/server.js:1173 (/api/attendance/:eventId/acknowledge); student deletion is owner-only SECURITY DEFINER.
 GRANT INSERT, UPDATE ON attendance_events TO eduos_app;
@@ -130,8 +132,13 @@ GRANT EXECUTE ON FUNCTION eduos_can_edit_branding(uuid), eduos_in_branding_scope
 -- 32.4.0 role apps: transport, Christie tutor, Comms Hub, notification outbox.
 -- Check-ins and tutor turns are append-only; messages only change through the
 -- moderation columns; reads/receipts are insert-only.
-GRANT SELECT, INSERT, UPDATE ON transport_runs TO eduos_app;
-GRANT SELECT, INSERT ON transport_stops TO eduos_app;
+GRANT SELECT, INSERT ON transport_runs TO eduos_app;
+GRANT UPDATE (status, completed_at, arrival_alert_minutes) ON transport_runs TO eduos_app;
+-- TRN-ETA (403): every column but a stop's typed lat/lng. Managers read those through eduos_transport_stop_locations;
+-- the run's driver gets distances through eduos_transport_arrival_distances. A new transport_stops column needs adding here.
+GRANT INSERT ON transport_stops TO eduos_app;
+GRANT SELECT (id, district_id, school_id, route_id, seq, name, scheduled_time, is_school, active) ON transport_stops TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_transport_stop_locations(uuid[]), eduos_transport_arrival_distances(uuid) TO eduos_app;
 -- TRN-03 (231): a rider assignment is only ever revoked, checked by the guard trigger.
 GRANT SELECT, INSERT ON transport_rider_assignments TO eduos_app;
 GRANT UPDATE (revoked_at, revoked_by) ON transport_rider_assignments TO eduos_app;
@@ -139,11 +146,16 @@ GRANT UPDATE (revoked_at, revoked_by) ON transport_rider_assignments TO eduos_ap
 GRANT SELECT, INSERT ON transport_routes TO eduos_app;
 GRANT UPDATE (driver_user_id) ON transport_routes TO eduos_app;
 -- TRN-01 (265): a route's name, bus label and status, and a stop's name and time, checked by the guard triggers.
+-- TRN-ETA (216): a stop's typed location; db/285's active_manager_update policy limits it to managers, with no run in progress.
 GRANT UPDATE (name, bus_label, status) ON transport_routes TO eduos_app;
-GRANT UPDATE (name, scheduled_time) ON transport_stops TO eduos_app;
+GRANT UPDATE (name, scheduled_time, lat, lng) ON transport_stops TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_transport_stop_edit(uuid, text, text, time, uuid[]) TO eduos_app;
+REVOKE UPDATE (active, seq) ON transport_stops FROM eduos_app;
 GRANT SELECT ON transport_route_changes TO eduos_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON transport_route_changes FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_transport_route_edit_guard(), eduos_transport_stop_edit_guard(), eduos_transport_route_history() FROM eduos_app;
+-- TRN-01 (352): the route guard, as the caller, reads the transaction's change comment through this helper.
+GRANT EXECUTE ON FUNCTION eduos_transport_change_comment() TO eduos_app;
 GRANT SELECT, INSERT ON transport_checkins TO eduos_app;
 GRANT SELECT, INSERT ON transport_vehicle_inspections TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON transport_vehicle_inspections FROM eduos_app;
@@ -193,10 +205,13 @@ REVOKE ALL ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uui
 GRANT EXECUTE ON FUNCTION eduos_pickup_family(uuid), eduos_pickup_retire_passes(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_purge_student_324(uuid), eduos_retention_purge_role_apps(jsonb) FROM eduos_app;
 -- 37.6.0 enrollment funnel. History is append-only; documents can only be
--- reviewed (status and note), never edited or deleted by the runtime role.
+-- reviewed (status and note) or marked scanned (scanned_at, db/382: a document
+-- stored before scanning that passes ClamAV when opened; scope_update in db/062
+-- limits it to the application's school leaders), never edited or deleted by
+-- the runtime role.
 GRANT SELECT, INSERT, UPDATE ON enrollment_capacity, enrollment_applications TO eduos_app;
 GRANT SELECT, INSERT ON enrollment_documents, enrollment_events TO eduos_app;
-GRANT UPDATE (status, review_note, reviewed_by, reviewed_at) ON enrollment_documents TO eduos_app;
+GRANT UPDATE (status, review_note, reviewed_by, reviewed_at, scanned_at) ON enrollment_documents TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON enrollment_events FROM eduos_app;
 REVOKE DELETE, TRUNCATE ON enrollment_capacity, enrollment_applications, enrollment_documents FROM eduos_app;
 GRANT USAGE ON SEQUENCE enrollment_waitlist_seq TO eduos_app;
@@ -344,6 +359,13 @@ REVOKE ALL ON FUNCTION eduos_trip_permission_verify() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_trip_signing_sha256(uuid, text) TO eduos_app;
 REVOKE DELETE, TRUNCATE ON field_trips, trip_permissions FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_field_trip_guard(), eduos_trip_permission_guard() FROM eduos_app;
+-- 405 (TRN-GPS): a trip's buses. A lead links and unlinks a route (the policies limit it to an open trip at their school);
+-- linked_at is always the database's clock. Never updated.
+GRANT SELECT, DELETE ON field_trip_buses TO eduos_app;
+GRANT INSERT (district_id, school_id, activity_id, route_id, linked_by) ON field_trip_buses TO eduos_app;
+REVOKE UPDATE, TRUNCATE ON field_trip_buses FROM eduos_app;
+-- The run's sharing end (src/transport-routes.js) reads the trip's return in the school's zone, as the caller.
+GRANT EXECUTE ON FUNCTION eduos_zone_or_utc(text) TO eduos_app;
 
 -- 245 (OPS-06): the asset register. Assets are retired, never deleted; the
 -- guard sets the clocks and keeps a retired asset as it was.
@@ -419,8 +441,7 @@ REVOKE DELETE, TRUNCATE ON staff_absence_requests, staff_shift_assignments, subs
 -- Audit 37.4.0 item 3: row-level-security policy helpers.
 -- Every function referenced by an RLS policy, plus the SECURITY INVOKER
 -- functions those helpers call, is granted to the runtime role explicitly
--- instead of relying on PostgreSQL's default PUBLIC EXECUTE. This is additive:
--- PUBLIC EXECUTE is NOT revoked here (see AUDIT-37.4.0-ADDENDUM-2.md).
+-- because the top of this file revokes PostgreSQL's default PUBLIC EXECUTE.
 -- test/integration/postgres.test.js (H2b) fails if a policy helper lacks an
 -- explicit grant.
 GRANT EXECUTE ON FUNCTION
@@ -714,6 +735,14 @@ GRANT UPDATE (state_code, license_number, license_type, endorsements, issued_on,
 REVOKE DELETE, TRUNCATE ON district_state_settings, district_state_entries, educator_licenses FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_works_at_my_school(uuid) TO eduos_app;
 
+-- DIST-LINKS (db/333): the district's and schools' official web pages; retire only, never delete.
+GRANT SELECT, INSERT (district_id, school_id, kind, title, url, added_by) ON district_page_links TO eduos_app;
+GRANT UPDATE (retired_at, retired_by) ON district_page_links TO eduos_app;
+-- DIST-LINKS 03 (db/338): the federal district list. Read only; the superintendent loads a
+-- signed release through the function, never by direct insert.
+GRANT SELECT ON federal_directory_releases, federal_directory_districts TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_load_federal_directory(jsonb, jsonb) TO eduos_app;
+
 -- DEV-01 (db/108): classroom rooms and the device registry. Archived/retired, never deleted.
 GRANT SELECT, INSERT ON classroom_rooms, classroom_devices, classroom_device_events TO eduos_app;
 GRANT USAGE ON SEQUENCE classroom_device_events_id_seq TO eduos_app;
@@ -817,6 +846,7 @@ GRANT EXECUTE ON FUNCTION eduos_safety_room_reporter(uuid), eduos_safety_room_vi
   eduos_safety_my_room_now(), eduos_safety_room_alert_recipients(uuid) TO eduos_app;
 
 -- SAFE-01b (db/120): vice principals start and lead safety alerts.
+GRANT EXECUTE ON FUNCTION eduos_sro_status_event(uuid,uuid,text,text) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_safety_incident_staff(uuid), eduos_safety_incident_lead(uuid) TO eduos_app;
 
 -- db/121: vice principals act with the principal's authority, except assigning roles.
@@ -944,6 +974,7 @@ GRANT SELECT, INSERT ON activity_event_attendance, student_physical_clearances T
 GRANT UPDATE (status, marked_by, marked_at) ON activity_event_attendance TO eduos_app;
 REVOKE DELETE, TRUNCATE ON activity_event_attendance, student_physical_clearances FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_can_record_physical(uuid), eduos_can_read_physical(uuid, uuid), eduos_guardian_of_member(uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_school_physical_counts(uuid), eduos_physical_teams(), eduos_physical_status(uuid), eduos_team_physicals(uuid), eduos_physical_length(), eduos_record_physical(uuid,date,date) TO eduos_app;
 
 -- Classrooms operations (155): bell schedules (school lead writes, school reads)
 -- and course seating charts (managed by course teacher / school lead).
@@ -1031,7 +1062,7 @@ GRANT UPDATE (display_name, time_zone, jurisdiction_ref, website_domain, brandin
 GRANT SELECT, INSERT ON private_school_campuses TO eduos_app;
 GRANT UPDATE (name, city, status) ON private_school_campuses TO eduos_app;
 GRANT SELECT ON private_school_memberships TO eduos_app;
-GRANT UPDATE (role, campus_id, status, revoked_by, revoked_at, revoke_reason) ON private_school_memberships TO eduos_app;
+GRANT UPDATE (role, campus_id, status, revoked_by, revoked_at, revoke_reason, hr_representative) ON private_school_memberships TO eduos_app;
 GRANT SELECT, INSERT ON private_school_invitations TO eduos_app;
 GRANT UPDATE (revoked_at) ON private_school_invitations TO eduos_app;
 GRANT SELECT, INSERT ON private_school_learners TO eduos_app;
@@ -1062,19 +1093,26 @@ REVOKE UPDATE ON ps_application_events FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ps_teaches(uuid), eduos_ps_runs_campus(uuid), eduos_ps_class_campus(uuid), eduos_ps_learner_campus(uuid), eduos_ps_sees_class(uuid) TO eduos_app;
 
 -- 164 (HSP-05): private school billing. Payments are append-only; numbers come from eduos_ps_next_number().
-GRANT SELECT, INSERT ON ps_payment_providers, ps_billing_accounts, ps_billing_account_learners, ps_invoices, ps_invoice_lines, ps_payments, ps_refunds, ps_reconciliations TO eduos_app;
-GRANT UPDATE (status, approved_by, approved_at) ON ps_payment_providers TO eduos_app;
+GRANT SELECT, INSERT ON ps_billing_accounts, ps_billing_account_learners, ps_reconciliations TO eduos_app;
+GRANT SELECT (id, provider, label, account_reference, status, proposed_at, verified_at) ON ps_payment_providers TO eduos_app;
+GRANT SELECT ON ps_invoices, ps_payments TO eduos_app;
+GRANT INSERT (school_id, provider, label, account_reference, proposed_by) ON ps_payment_providers TO eduos_app;
+GRANT INSERT (school_id, account_id, title, due_on, created_by) ON ps_invoices TO eduos_app;
+GRANT INSERT (school_id, invoice_id, amount_cents, method, provider_id, reference, received_on, recorded_by) ON ps_payments TO eduos_app;
+GRANT INSERT (school_id, invoice_id, kind, description, learner_id, amount_cents, created_by) ON ps_invoice_lines TO eduos_app;
+GRANT SELECT (id, school_id, invoice_id, kind, description, learner_id, amount_cents, created_by, approved_by, approved_at, verified_at) ON ps_invoice_lines TO eduos_app;
+GRANT INSERT ON ps_refunds TO eduos_app;
+GRANT SELECT (id, school_id, payment_id, amount_cents, reason, status, requested_by, requested_at, decided_by, decided_at, reconciled_at) ON ps_refunds TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_lock_refund_membership(), eduos_ps_refund_payout(uuid) TO eduos_app;
 GRANT UPDATE (name, status) ON ps_billing_accounts TO eduos_app;
 GRANT DELETE ON ps_billing_account_learners TO eduos_app;
-GRANT UPDATE (title, due_on, status, number, issued_by, issued_at, total_cents, voided_by, voided_at, void_reason) ON ps_invoices TO eduos_app;
-GRANT UPDATE (approved_by, approved_at) ON ps_invoice_lines TO eduos_app;
-GRANT DELETE ON ps_invoice_lines TO eduos_app;
-GRANT UPDATE (status, decided_by, decided_at) ON ps_refunds TO eduos_app;
+GRANT UPDATE (status, decided_by, decided_at, reconciled_by, reconciled_at, payout_reference) ON ps_refunds TO eduos_app;
 GRANT UPDATE (signed_off_by, signed_off_at) ON ps_reconciliations TO eduos_app;
 REVOKE ALL ON ps_invoice_counters, ps_receipt_counters FROM eduos_app;
-REVOKE DELETE, TRUNCATE ON ps_payment_providers, ps_billing_accounts, ps_invoices, ps_payments, ps_refunds, ps_reconciliations FROM eduos_app;
+REVOKE DELETE, TRUNCATE ON ps_payment_providers, ps_billing_accounts, ps_invoices, ps_invoice_lines, ps_payments, ps_refunds, ps_reconciliations FROM eduos_app;
 REVOKE UPDATE ON ps_payments FROM eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_ps_finance(), eduos_ps_pays(uuid), eduos_ps_invoice_account(uuid), eduos_ps_payment_invoice(uuid), eduos_ps_billing_learners(), eduos_ps_next_number(text) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_finance(), eduos_ps_pays(uuid), eduos_ps_invoice_account(uuid), eduos_ps_payment_invoice(uuid), eduos_ps_billing_learners() TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_invoice_transition(uuid,text,text), eduos_ps_line_transition(uuid,text,text), eduos_ps_remove_invoice_line(uuid,uuid), eduos_ps_provider_transition(uuid,text,text) TO eduos_app;
 
 -- 165 (HSP-06): learner transfers. Read-only for the runtime role; every change goes through the eduos_transfer_* functions.
 GRANT SELECT (id, source_kind, source_tenant, source_learner, source_label, purpose, note, sections, snapshot, sha256, status, prepared_by, prepared_at, released_by, released_at, expires_at,
@@ -1113,6 +1151,16 @@ GRANT UPDATE (status, closed_by, closed_at) ON ps_message_threads TO eduos_app;
 GRANT UPDATE (last_read_at) ON ps_message_participants TO eduos_app;
 GRANT UPDATE (hidden_by, hidden_at, hide_reason) ON ps_messages TO eduos_app;
 REVOKE DELETE, TRUNCATE ON ps_message_threads, ps_message_participants, ps_messages FROM eduos_app;
+-- HSP-10: employee records. Append-only except a manager's decision on a submitted credential.
+GRANT SELECT, INSERT ON ps_employee_credentials, ps_employee_contracts, ps_employee_steps TO eduos_app;
+GRANT UPDATE (status, decided_by, decided_at) ON ps_employee_credentials TO eduos_app;
+REVOKE DELETE, TRUNCATE ON ps_employee_credentials, ps_employee_contracts, ps_employee_steps FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_employee_manager(), eduos_ps_employees() TO eduos_app;
+-- 397 (HSP-10 reminders): a person reads and marks read their own notices; only the job's definers write them or the stamps.
+GRANT SELECT ON ps_notices TO eduos_app;
+GRANT UPDATE (read_at) ON ps_notices TO eduos_app;
+REVOKE INSERT, DELETE, TRUNCATE ON ps_notices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_credential_reminders_due(timestamptz, integer), eduos_ps_credential_reminder_stage(uuid, text), eduos_ps_notices_expire() TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ps_contacts(uuid), eduos_ps_in_thread(uuid), eduos_ps_thread_open(uuid), eduos_ps_thread_opener(uuid), eduos_ps_thread_people(uuid) TO eduos_app;
 
 -- 168 (HSP-06 part 2): compliance profiles. Templates are published only by the platform (src/compliance-template.js).
@@ -1468,7 +1516,9 @@ REVOKE ALL ON FUNCTION eduos_meal_price_guard() FROM eduos_app;
 -- 234 (OPS-10 slice 3a): meal accounts are an append-only ledger. Runtime
 -- inserts deposits and district corrections; charges come from the serve and
 -- void trigger. Nothing is updated or deleted at runtime.
-GRANT SELECT, INSERT ON meal_account_entries TO eduos_app;
+-- Internal notes are write-only for the runtime role, including family sessions.
+GRANT SELECT (id, district_id, school_id, student_id, kind, amount_cents, meal_record_id, recorded_by, recorded_at),
+  INSERT ON meal_account_entries TO eduos_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON meal_account_entries FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_meal_account_guard(), eduos_meal_charge() FROM eduos_app;
 
@@ -1488,6 +1538,7 @@ REVOKE ALL ON FUNCTION eduos_access_review_guard(), eduos_access_review_apply(),
 
 -- 260 (OPS-11 slice 5b-1): the volunteer's limited roster. A definer; it checks the caller is an assigned, certified volunteer.
 GRANT EXECUTE ON FUNCTION eduos_volunteer_roster(uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_volunteer_activities() TO eduos_app;
 
 -- 262 (OPS-03): staff onboarding and offboarding checklists. Who and when come from the database; nothing is deleted.
 GRANT SELECT ON employee_checklists, employee_checklist_items TO eduos_app;
@@ -1510,6 +1561,8 @@ REVOKE DELETE, TRUNCATE ON staff_credentials FROM eduos_app;
 REVOKE ALL ON FUNCTION eduos_staff_credential_guard() FROM eduos_app;
 -- 264 (OPS-04 reminders): the job (a definer) writes the reminder rows; the runtime role has no table access.
 GRANT EXECUTE ON FUNCTION eduos_credential_reminders_due(timestamptz, integer), eduos_credential_reminder_stage(uuid, uuid, text) TO eduos_app;
+-- 286 (SAFE-08): the runtime can ask the owner job for due checks and stage one reminder; ledger remains owner-only.
+GRANT EXECUTE ON FUNCTION eduos_contact_check_reminders_due(integer), eduos_contact_check_reminder_stage(uuid, uuid) TO eduos_app;
 -- 266 (SAFE-10 slice 1): drill schedules. A schedule ends once (cancelled or completed); the guard sets who and when.
 GRANT SELECT ON safety_drill_schedules TO eduos_app;
 GRANT INSERT (district_id, school_id, kind, scheduled_for) ON safety_drill_schedules TO eduos_app;
@@ -1545,6 +1598,10 @@ GRANT SELECT ON school_supply_requests TO eduos_app;
 GRANT INSERT (district_id, item, quantity, reason) ON school_supply_requests TO eduos_app;
 GRANT UPDATE (status, decision_note) ON school_supply_requests TO eduos_app;
 REVOKE DELETE, TRUNCATE ON school_supply_requests FROM eduos_app;
+-- 295 (OPS-08 slice 3): immutable association to an independently submitted FIN-13 request.
+GRANT SELECT, INSERT ON school_supply_purchase_links TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON school_supply_purchase_links FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_school_supply_purchase_link_guard() FROM eduos_app;
 -- 275 (OPS-08 slice 2): principal-managed, school-local supply delegations; revocation is permanent.
 GRANT SELECT ON school_supply_delegations TO eduos_app;
 GRANT INSERT (district_id, school_id, vice_principal_user_id, granted_by) ON school_supply_delegations TO eduos_app;
@@ -1582,7 +1639,610 @@ REVOKE ALL ON student_profile_photos FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_student_photo_begin(uuid, uuid, text, text, bigint, text, text, text), eduos_student_photo_set(uuid, text, bigint, text, text, int, int),
   eduos_student_photo_decide(uuid, text), eduos_student_photo_get(uuid), eduos_student_photo_status(uuid), eduos_student_photos_for(uuid[]) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_student_photo_reader(uuid, uuid), eduos_student_photo_approver(uuid) FROM eduos_app;
--- PHOTO-01 slice 2 (db/281): restrictions are read and written only through these functions.
+
+-- PHOTO-01 slice 4 (db/325): district and school restrictions. Definer-only table; the stricter rule wins.
 REVOKE ALL ON student_photo_restrictions FROM eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_student_photo_restrict(uuid, boolean, boolean), eduos_student_photo_restrictions() TO eduos_app;
-REVOKE ALL ON FUNCTION eduos_student_photo_surface_ok(uuid, text) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_student_photo_restrictions(), eduos_student_photo_restrict(text, boolean, uuid) TO eduos_app;
+REVOKE ALL ON student_photo_withdrawals FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_student_photo_withdraw(uuid, boolean), eduos_student_photo_withdrawn(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_student_photo_place_open(uuid, text) FROM eduos_app;
+
+-- PHOTO-01 slice 5 (db/326): the weekly missing-photo notice. Owner job; the ledger table has no direct grant.
+REVOKE ALL ON student_photo_missing_notices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_photo_missing_due(integer), eduos_photo_missing_stage(uuid, uuid) TO eduos_app;
+
+-- SAFE-06 slices 1-2: table access remains closed; callers use guarded functions only.
+REVOKE ALL ON district_safety_leads, district_safety_alerts, district_safety_alert_schools,
+  school_safety_messages, school_safety_notices, school_safety_notice_schools,
+  district_notice_settings, district_calendar_notices, district_calendar_notice_schools FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_alert_sender(), eduos_district_safety_lead_set(uuid, boolean), eduos_district_safety_leads(),
+  eduos_district_alert_start(text, boolean, uuid[], timestamptz), eduos_district_alert_clear(uuid), eduos_district_alerts_for_me(),
+  eduos_safe06_school_principal(uuid), eduos_safe06_district_sender(), eduos_school_message_add(text,text),
+  eduos_school_message_retire(uuid), eduos_school_message_catalog(), eduos_school_message_recipients(), eduos_school_notice_send(text,uuid[]),
+  eduos_school_notice_clear(uuid), eduos_school_notices_for_me(), eduos_district_notice_settings_get(),
+  eduos_district_notice_settings_set(text,text[]), eduos_district_calendar_notice_create(text,date,date,uuid[]),
+  eduos_district_calendar_notice_cancel(uuid), eduos_district_calendar_notices_for_me(date,date) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_alert_recipients(uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_calendar_notice_recipients(uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_safe06_school_notice_sender(uuid) TO eduos_app;
+
+
+-- FIN-13b: read is tenant/school-scoped by forced RLS; all writes pass through
+-- SECURITY DEFINER transitions so the runtime role cannot forge actors or state.
+GRANT SELECT ON financial_control_actions, financial_control_events TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON financial_control_actions, financial_control_events FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_financial_control_actor_scope(uuid,uuid),
+  eduos_financial_control_submit(uuid,text,text,uuid,bigint,text,jsonb,text),
+  eduos_financial_control_decide(uuid,boolean,text),
+  eduos_financial_control_execute(uuid,text,jsonb),
+  eduos_financial_control_reconcile(uuid,jsonb,text),
+  eduos_financial_control_cancel(uuid,text) TO eduos_app;
+
+-- FIN-02: school budgets are read under forced tenant/school RLS; every write
+-- is a guarded SECURITY DEFINER transition, so the runtime role cannot edit
+-- lines on an approved budget or forge the submitter/approver.
+GRANT SELECT ON school_budgets, school_budget_lines TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON school_budgets, school_budget_lines FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_school_budget_scope(uuid,uuid),
+  eduos_school_budget_is_district_finance(uuid),
+  eduos_school_budget_create(uuid,text),
+  eduos_school_budget_add_line(uuid,integer,text,text,bigint),
+  eduos_school_budget_update_line(uuid,uuid,text,text,bigint),
+  eduos_school_budget_delete_line(uuid,uuid),
+  eduos_school_budget_submit(uuid),
+  eduos_school_budget_decide(uuid,boolean,text) TO eduos_app;
+
+-- OPS-07a: immutable purchase requests reference a FIN-13 purchasing action.
+GRANT SELECT ON purchase_requests TO eduos_app;
+GRANT INSERT (id, district_id, school_id, requested_by, title, vendor_name, justification, amount_cents, currency, financial_control_id)
+  ON purchase_requests TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON purchase_requests FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_request_guard() FROM eduos_app;
+
+-- OPS-07b: district procurement vendor directory; identity is immutable, status only.
+GRANT SELECT ON procurement_vendors TO eduos_app;
+GRANT INSERT (district_id, name, website, contact_name, contact_email, phone, notes) ON procurement_vendors TO eduos_app;
+GRANT UPDATE (status) ON procurement_vendors TO eduos_app;
+REVOKE DELETE, TRUNCATE ON procurement_vendors FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_procurement_vendor_actor_scope(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_procurement_vendor_guard() FROM eduos_app;
+
+-- OPS-07c: vendor selection is immutable and scoped to the purchasing request.
+GRANT SELECT, INSERT (district_id, request_id, vendor_id) ON purchase_request_vendor_links TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON purchase_request_vendor_links FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_request_vendor_link_guard() FROM eduos_app;
+
+
+-- HSP-03b slice 1: operator registry operations are exposed only through
+-- SECURITY DEFINER functions that verify the authenticated user and operator membership.
+GRANT EXECUTE ON FUNCTION eduos_ps_operator_contexts(uuid), eduos_ps_operator_create(uuid,text,text),
+  eduos_ps_operator_add_school(uuid,uuid,uuid), eduos_ps_operator_end_school(uuid,uuid,uuid),
+  eduos_ps_operator_overview(uuid,uuid), eduos_ps_operator_schools(uuid,uuid) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_ps_operator_roles(uuid), eduos_ps_operator_can_manage(uuid) TO eduos_app;
+
+-- OPS-07d: quote and line-item rows are append-only; totals are checked by
+-- deferred database constraints before the transaction can commit.
+GRANT SELECT, INSERT ON purchase_quotes, purchase_quote_line_items TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON purchase_quotes, purchase_quote_line_items FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_quote_guard(), eduos_purchase_quote_line_guard(),
+  eduos_purchase_quote_total_check() FROM eduos_app;
+
+-- I18N-01 slice 1 (db/293): each person's own language choice; the row policy limits it to the caller.
+GRANT SELECT ON user_language_preferences TO eduos_app;
+GRANT INSERT (user_id, district_id, language) ON user_language_preferences TO eduos_app;
+GRANT UPDATE (language, updated_at) ON user_language_preferences TO eduos_app;
+REVOKE DELETE, TRUNCATE ON user_language_preferences FROM eduos_app;
+
+
+-- OPS-07e: purchase orders are issued once from approved requests and immutable quotes.
+GRANT SELECT, INSERT ON purchase_orders TO eduos_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON purchase_orders FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_order_guard() FROM eduos_app;
+
+-- FIN-04 slice 1: links are read under forced RLS; the only write path is the
+-- guarded function that locks the approved budget line and checks who is asking.
+GRANT SELECT ON purchase_request_budget_lines TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON purchase_request_budget_lines FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_budget_committed(uuid),
+  eduos_purchase_budget_link(uuid, uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_budget_line_guard() FROM eduos_app;
+
+-- FIN-05 slice 1: invoices against issued purchase orders are read under forced
+-- RLS; the only write path is the guarded function that locks the order and
+-- creates the matching FIN-13 vendor_payment action.
+GRANT SELECT ON purchase_order_invoices TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON purchase_order_invoices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_order_invoiced(uuid),
+  eduos_purchase_order_invoice_record(uuid, text, bigint, text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_purchase_order_invoice_guard() FROM eduos_app;
+
+-- ATH-03: requests and lifecycle actions keep the membership history.
+GRANT SELECT ON school_association_memberships TO eduos_app;
+GRANT INSERT (district_id, school_id, association_ref, association_name, activity_scope, membership_class,
+  effective_from, effective_to, status, requested_by) ON school_association_memberships TO eduos_app;
+GRANT UPDATE (status, approved_by, approval_evidence, withdrawn_by, withdraw_reason)
+  ON school_association_memberships TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_association_membership_guard() FROM eduos_app;
+
+-- ATH-04: preserve district competition groupings and school placement history.
+GRANT SELECT ON athletic_competition_groupings, school_competition_placements TO eduos_app;
+GRANT INSERT (district_id, association_ref, grouping_type, name, parent_grouping_id, activity_scope, exclusive,
+  effective_from, effective_to, recognition_evidence, recorded_by, status) ON athletic_competition_groupings TO eduos_app;
+GRANT UPDATE (status, retired_by, retire_reason) ON athletic_competition_groupings TO eduos_app;
+GRANT INSERT (district_id, school_id, grouping_id, activity_id, effective_from, effective_to, basis, basis_evidence,
+  requested_by, status) ON school_competition_placements TO eduos_app;
+GRANT UPDATE (status, approved_by, withdrawn_by, withdraw_reason) ON school_competition_placements TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_competition_placement_error(uuid,uuid,uuid,uuid,date,date,uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_competition_grouping_guard(), eduos_competition_placement_guard() FROM eduos_app;
+
+-- ATH-08: preserve official credentials and contest assignment history.
+GRANT SELECT ON athletic_officials, athletic_official_assignments TO eduos_app;
+GRANT INSERT (district_id, association_ref, registration_ref, display_name, activity_scope, certified_from,
+  certified_to, certification_evidence, staff_user_id, recorded_by) ON athletic_officials TO eduos_app;
+GRANT UPDATE (status, retired_by, retire_reason) ON athletic_officials TO eduos_app;
+GRANT INSERT (district_id, school_id, contest_id, official_id, role, requested_by)
+  ON athletic_official_assignments TO eduos_app;
+GRANT UPDATE (status, approved_by, withdrawn_by, withdraw_reason) ON athletic_official_assignments TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_official_staff_member(uuid,uuid,uuid), eduos_official_contest(uuid),
+  eduos_official_approval_error(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_official_guard(), eduos_athletic_official_assignment_guard(),
+  eduos_official_contest_schedule_guard() FROM eduos_app;
+
+-- ATH-05: preserve district rulebook editions and local modification history.
+GRANT SELECT ON athletic_rulebooks, athletic_rule_modifications TO eduos_app;
+GRANT INSERT (district_id, association_ref, activity_id, season_label, effective_from, effective_to,
+  title, edition_label, publisher_url, recorded_by) ON athletic_rulebooks TO eduos_app;
+GRANT UPDATE (status, retired_by, retire_reason) ON athletic_rulebooks TO eduos_app;
+GRANT INSERT (district_id, rulebook_id, section_ref, summary, rationale, proposed_by)
+  ON athletic_rule_modifications TO eduos_app;
+GRANT UPDATE (status, approved_by, withdrawn_by, withdraw_reason) ON athletic_rule_modifications TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_rulebook_director(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_rulebook_guard(), eduos_athletic_rule_modification_guard(),
+  eduos_athletic_rule_modification_parent_guard() FROM eduos_app;
+
+-- ATH-09: preserve seasonal team registrations and their lifecycle history.
+GRANT SELECT ON athletic_team_registrations TO eduos_app;
+GRANT INSERT (district_id, school_id, activity_id, association_ref, membership_id, placement_id,
+  head_coach_id, level, effective_from, effective_to, requested_by) ON athletic_team_registrations TO eduos_app;
+GRANT UPDATE (status, approved_by, approval_evidence, withdrawn_by, withdraw_reason)
+  ON athletic_team_registrations TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_team_registration_error(uuid,uuid,uuid,text,uuid,uuid,uuid,date,date) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_team_registration_guard() FROM eduos_app;
+
+-- 302: sanctioned contest schedules and versioned district results.
+GRANT SELECT ON athletic_contests, athletic_contest_results TO eduos_app;
+GRANT INSERT (district_id, school_id, event_id, host_registration_id, opponent_registration_id,
+  opponent_name, contest_kind, scheduled_by, championship_id) ON athletic_contests TO eduos_app;
+GRANT UPDATE (status, cancelled_by, cancel_reason) ON athletic_contests TO eduos_app;
+GRANT INSERT (district_id, school_id, contest_id, home_score, away_score, outcome, reported_by,
+  supersedes_id, correction_reason, sanction_ref) ON athletic_contest_results TO eduos_app;
+GRANT UPDATE (status, verified_by, verification_evidence) ON athletic_contest_results TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_contest_host_writer(uuid),
+  eduos_contest_schedule_error(uuid,uuid,uuid,uuid,uuid), eduos_athletic_contest_guard() TO eduos_app;
+
+-- ATH-11 publishes state championships and records school entries.
+GRANT SELECT ON athletic_championships, athletic_championship_entries TO eduos_app;
+GRANT INSERT (district_id,association_ref,activity_title,level,classification,name,format,starts_on,ends_on,
+  entry_limit,source_evidence,recorded_by) ON athletic_championships TO eduos_app;
+GRANT UPDATE (status,cancelled_by,cancel_reason) ON athletic_championships TO eduos_app;
+GRANT INSERT (district_id,school_id,championship_id,registration_id,qualification_basis,placement_id,
+  qualification_evidence,seed,entered_by) ON athletic_championship_entries TO eduos_app;
+GRANT UPDATE (status,confirmed_by,confirmation_evidence,withdrawn_by,withdraw_reason,final_placement,placed_by)
+  ON athletic_championship_entries TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_championship_evidence(text), eduos_championship_superintendent(),
+  eduos_championship_local_date(uuid,timestamptz),
+  eduos_championship_contest_error(uuid,uuid,uuid,uuid) TO eduos_app;
+
+-- ATH-12 records national championships and state-qualified school entries.
+GRANT SELECT ON athletic_national_championships, athletic_national_championship_entries TO eduos_app;
+GRANT INSERT (district_id,association_ref,activity_title,level,classification,name,format,starts_on,ends_on,
+  entry_limit,source_evidence,recorded_by) ON athletic_national_championships TO eduos_app;
+GRANT UPDATE (status,cancelled_by,cancel_reason) ON athletic_national_championships TO eduos_app;
+GRANT INSERT (district_id,school_id,championship_id,state_entry_id,qualification_basis,qualification_evidence,seed,entered_by)
+  ON athletic_national_championship_entries TO eduos_app;
+GRANT UPDATE (status,confirmed_by,confirmation_evidence,final_placement,placed_by)
+  ON athletic_national_championship_entries TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_national_championship_writer(uuid), eduos_national_championship_guard() TO eduos_app;
+
+-- LRN-02: district state standards and two-person crosswalk.
+GRANT SELECT ON state_standard_sets, state_standards, standard_mappings TO eduos_app;
+GRANT INSERT (district_id,state_code,subject,title,version,adopted_on,source_url,created_by)
+  ON state_standard_sets TO eduos_app;
+GRANT INSERT (district_id,set_id,code,grade_level,description) ON state_standards TO eduos_app;
+GRANT INSERT (district_id,learning_standard_id,state_standard_id,relation,note,proposed_by)
+  ON standard_mappings TO eduos_app;
+GRANT UPDATE (status,retire_reason) ON state_standard_sets TO eduos_app;
+GRANT UPDATE (status,approved_by,retire_reason) ON standard_mappings TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_state_standards_access(boolean), eduos_state_standard_set_guard(),
+  eduos_state_standard_guard(), eduos_standard_mapping_guard() TO eduos_app;
+
+-- LRN-01: structured resource alignment.
+GRANT SELECT, INSERT ON learning_resource_alignments TO eduos_app;
+GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON learning_resource_alignments TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_resource_alignment_guard() TO eduos_app;
+
+-- LRN-03: course curriculum alignment.
+GRANT SELECT, INSERT ON course_curriculum_alignments TO eduos_app;
+GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON course_curriculum_alignments TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_course_curriculum_alignment_guard() TO eduos_app;
+
+-- LRN-04 (332): curriculum units, authoring and publishing.
+GRANT SELECT ON curriculum_units TO eduos_app;
+GRANT INSERT (district_id, course_id, lineage_id, version, supersedes_id, title, summary, body, authored_by)
+  ON curriculum_units TO eduos_app;
+GRANT UPDATE (title, summary, body, status, returned_by, return_reason, published_by, retired_by, retire_reason)
+  ON curriculum_units TO eduos_app;
+GRANT UPDATE (school_reviewed_by) ON curriculum_units TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_guard(), eduos_curriculum_school_reviewer(uuid) TO eduos_app;
+GRANT SELECT, DELETE ON curriculum_unit_standards TO eduos_app;
+GRANT INSERT (district_id, unit_id, state_standard_id) ON curriculum_unit_standards TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_curriculum_unit_standard_guard() TO eduos_app;
+GRANT INSERT (kind) ON curriculum_units TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_curriculum_full_units_required() TO eduos_app;
+
+-- LRN-05 (309): district assessment item bank.
+GRANT SELECT, INSERT ON assessment_bank_items TO eduos_app;
+GRANT UPDATE (status, approved_by, retired_by, retire_reason) ON assessment_bank_items TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_assessment_bank_access(boolean), eduos_assessment_bank_guard(),
+  eduos_quiz_has_attempts(uuid) TO eduos_app;
+
+-- LRN-08: retire measure definitions and append observations.
+GRANT SELECT, INSERT ON support_plan_measures TO eduos_app;
+GRANT UPDATE (status, retired_by, retire_reason) ON support_plan_measures TO eduos_app;
+GRANT SELECT, INSERT ON support_plan_progress_points TO eduos_app;
+-- The runtime must not be able to attach the owner-run trigger to another table.
+GRANT EXECUTE ON FUNCTION eduos_intervention_progress_access(uuid, uuid, uuid) TO eduos_app;
+
+-- LRN-10: district CTE programs of study and draft course sequences.
+GRANT SELECT ON cte_programs TO eduos_app;
+GRANT INSERT (district_id, title, career_cluster, cip_code, description, created_by) ON cte_programs TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by, retire_reason) ON cte_programs TO eduos_app;
+GRANT SELECT, DELETE ON cte_program_courses TO eduos_app;
+GRANT INSERT (program_id, district_id, course_id, sequence_position, course_role, added_by)
+  ON cte_program_courses TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cte_program_guard(), eduos_cte_program_course_guard() TO eduos_app;
+
+GRANT SELECT ON cte_program_participants TO eduos_app;
+GRANT INSERT (district_id, school_id, student_id, program_id, started_on, started_by)
+  ON cte_program_participants TO eduos_app;
+GRANT UPDATE (status, ended_by, end_reason) ON cte_program_participants TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cte_participant_guard(), eduos_cte_courses_completed(uuid) TO eduos_app;
+
+-- LRN-09 reading proficiency (db/314)
+GRANT SELECT ON reading_proficiency_programs, reading_proficiency_bands, reading_screening_results TO eduos_app;
+GRANT INSERT (district_id, name, screener_name, grade_min, grade_max, created_by) ON reading_proficiency_programs TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by) ON reading_proficiency_programs TO eduos_app;
+GRANT INSERT (district_id, program_id, label, min_score, max_score, sort_order) ON reading_proficiency_bands TO eduos_app;
+GRANT INSERT (district_id, school_id, student_id, program_id, score, screening_window, school_year, administered_on, recorded_by)
+  ON reading_screening_results TO eduos_app;
+GRANT UPDATE (voided_by, void_reason) ON reading_screening_results TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_school_year(date), eduos_reading_program_guard(), eduos_reading_band_guard(),
+  eduos_reading_result_guard(), eduos_clear_draft_reading_bands(uuid) TO eduos_app;
+
+-- LRN-11 milestone catalog and factual completion records (db/315).
+GRANT SELECT ON readiness_milestones, student_readiness_records TO eduos_app;
+GRANT INSERT (district_id, code, grade_min, grade_max, created_by) ON readiness_milestones TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by) ON readiness_milestones TO eduos_app;
+GRANT INSERT (district_id, school_id, student_id, milestone_id, completed_on, recorded_by)
+  ON student_readiness_records TO eduos_app;
+GRANT UPDATE (voided_by, void_reason) ON student_readiness_records TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_readiness_milestone_guard(), eduos_readiness_record_guard() TO eduos_app;
+
+-- LRN-12 workforce credential catalog and factual attainments (db/316).
+GRANT SELECT ON workforce_credentials, student_credential_attainments TO eduos_app;
+GRANT INSERT (district_id, credential_code, created_by) ON workforce_credentials TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by) ON workforce_credentials TO eduos_app;
+GRANT INSERT (district_id, school_id, student_id, credential_id, earned_on, expires_on, verification_code, recorded_by)
+  ON student_credential_attainments TO eduos_app;
+GRANT UPDATE (voided_by, void_reason_code) ON student_credential_attainments TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_workforce_credential_guard(), eduos_workforce_credential_attainment_guard() TO eduos_app;
+
+-- LRN-13 district continuing education catalog and staff completion records (db/317).
+GRANT SELECT ON continuing_education_activities, staff_continuing_education_completions TO eduos_app;
+GRANT INSERT (district_id, topic_code, credit_type, credit_amount, delivery_code, provider_code, created_by)
+  ON continuing_education_activities TO eduos_app;
+GRANT UPDATE (status, published_by, retired_by) ON continuing_education_activities TO eduos_app;
+GRANT INSERT (district_id, staff_user_id, activity_id, completed_on, verification_code, recorded_by)
+  ON staff_continuing_education_completions TO eduos_app;
+GRANT UPDATE (voided_by, void_reason_code) ON staff_continuing_education_completions TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_continuing_education_staff(), eduos_continuing_education_manager(),
+  eduos_continuing_education_target(uuid, boolean),
+  eduos_continuing_education_lock_staff(uuid, uuid, uuid, boolean) TO eduos_app;
+
+-- FIN-11. Decision actors and balances are set by triggers.
+GRANT SELECT ON grant_awards, grant_expenditures TO eduos_app;
+GRANT INSERT (school_id, grant_code, title, grantor_name, fiscal_year, awarded_cents,
+  currency, starts_on, ends_on, reporting_due_on, notes), UPDATE (status) ON grant_awards TO eduos_app;
+GRANT INSERT (grant_id, amount_cents, purpose, category, financial_action_id) ON grant_expenditures TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_grant_decision() TO eduos_app;
+
+-- 336 (WATCH-01 slice 1): viewer accounts. No table grants: the runtime role
+-- signs viewers in and reads their sessions only through these definers.
+GRANT EXECUTE ON FUNCTION eduos_viewer_begin_login(text,text,text,text,integer), eduos_viewer_take_login(text,text),
+  eduos_viewer_sign_in(text,text,text,text,text,text,text,integer,integer,text), eduos_viewer_session(text,integer),
+  eduos_viewer_sign_out(text), eduos_ctx_viewer() TO eduos_app;
+-- 337 (WATCH-01 slice 1b): viewer passkeys, definers only like 336.
+GRANT EXECUTE ON FUNCTION eduos_viewer_passkey_challenge(text,text,uuid), eduos_viewer_passkey_take_challenge(text,text,uuid),
+  eduos_viewer_passkey_add(uuid,text,jsonb,integer,bigint,text), eduos_viewer_passkeys(uuid), eduos_viewer_passkey_remove(uuid,uuid),
+  eduos_viewer_passkey_key(text), eduos_viewer_passkey_sign_in(uuid,bigint,text,text,integer,integer,text) TO eduos_app;
+-- 340 (WATCH-01 slice 2): the district's public-streams switch and the viewer catalog definer.
+GRANT UPDATE (public_streams_allowed) ON district_stream_settings TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_public_streams_allowed(uuid), eduos_viewer_event_catalog(integer) TO eduos_app;
+
+-- 344 (TRN-04): only the closing fields can change.
+GRANT SELECT, INSERT ON transport_substitute_handoffs TO eduos_app;
+GRANT UPDATE (status, ended_by, ended_at) ON transport_substitute_handoffs TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_handoff_manager(uuid), eduos_transport_substitute_active(uuid),
+  eduos_transport_is_substitute(), eduos_substitute_riders(uuid[]) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_transport_handoff_run_guard() FROM eduos_app;
+-- 350 (WATCH-01 slice 3): a viewer's buyer row, where a pass can be bought, and where each order lives.
+-- The runtime role writes viewer_pass_orders rows (its own viewer only, by row security) and reads them through the definer.
+GRANT INSERT ON viewer_pass_orders TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_viewer_buyer_user(uuid), eduos_viewer_pass_orders(uuid), eduos_viewer_pass_place(uuid,uuid) TO eduos_app;
+
+-- ATH-14 part B slice 1 (db/345): open challenges and games between districts
+-- on this deployment. Settings are written by the superintendent; challenges
+-- and the accepting side's game row by the athletic director; who changes
+-- which game field is checked by its guard. Messages, the posting side's game
+-- row and every field from the other district are written only by
+-- eduos_athletic_challenge_deliver.
+GRANT SELECT, INSERT ON athletic_exchange_settings TO eduos_app;
+GRANT UPDATE (enabled, state_model, closed_retention_days, state_rule_reference, share_eligibility, changed_by, changed_at) ON athletic_exchange_settings TO eduos_app;
+GRANT SELECT ON athletic_challenges, athletic_cross_district_games, athletic_challenge_messages TO eduos_app;
+GRANT INSERT (id, district_id, school_id, activity_id, registration_id, school_name, sport, level, association_ref, gender_division, grouping_name,
+  window_from, window_to, home_away, note, contact, posted_by, envelope, sha256) ON athletic_challenges TO eduos_app;
+GRANT UPDATE (status, reason_code, closed_by) ON athletic_challenges TO eduos_app;
+GRANT INSERT (district_id, school_id, challenge_ref, game_ref, other_district_id, other_school_name, other_contact, own_contact,
+  is_host, proposed_starts_at, registration_id, own_confirmed_by) ON athletic_cross_district_games TO eduos_app;
+GRANT UPDATE (status, reason_code, own_confirmed_by, own_approved_by, closed_by, contest_id) ON athletic_cross_district_games TO eduos_app;
+REVOKE DELETE, TRUNCATE ON athletic_exchange_settings, athletic_challenges, athletic_cross_district_games, athletic_challenge_messages FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_athletic_challenge_guard(), eduos_athletic_cross_district_game_guard(),
+  eduos_athletic_challenge_board(), eduos_athletic_challenge_deliver(text,uuid,jsonb,text,text) TO eduos_app;
+
+-- ATH-14 part B slice 3 (db/346): the other team's roster, name and eligible
+-- only. The receiving school's athletic director reads it; only
+-- eduos_athletic_roster_deliver writes it and eduos_athletic_roster_withdraw_all
+-- removes it.
+GRANT SELECT ON athletic_cross_district_rosters TO eduos_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_rosters FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athletic_roster_deliver(uuid,jsonb,text),
+  eduos_athletic_roster_withdraw_all() TO eduos_app;
+
+-- ATH-14 part C step A (db/347): the athletic trainer role, closed by default
+-- like the volunteer. The closing helper runs only in migrations.
+REVOKE ALL ON FUNCTION eduos_close_to_athletic_trainer(regclass) FROM eduos_app;
+
+-- ATH-14 part C step B (db/348): the district sports slip. Definer-only, like
+-- the Health Office: the superintendent writes and closes a season's slip, a
+-- guardian signs it for their own child. eduos_sports_slip_granted is read only
+-- inside the medical-card definers.
+REVOKE ALL ON district_sports_slips, district_sports_slip_signatures FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_sports_slip_guard(), eduos_sports_slip_granted(uuid, uuid, date) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_sports_slip_write(text, date, date, text), eduos_sports_slip_close(uuid), eduos_sports_slips(),
+  eduos_sports_slip_family(), eduos_sports_slip_sign(uuid, uuid, text, text, text, uuid) TO eduos_app;
+-- SIGN-01: a guardian's yes on the slip needs a fresh sign-in proof (db/372 replaces
+-- the unsigned eduos_sports_slip_sign). The hash is the signing route's, for its own child only.
+GRANT EXECUTE ON FUNCTION eduos_sports_slip_signing_sha256(uuid, uuid) TO eduos_app;
+
+-- ATH-14 part C step C (db/349): medical action cards for traveling teams.
+-- Definer-only, like the Health Office: no table access. The helpers run only
+-- inside the definers; the athletic_trainer role reaches nothing else.
+REVOKE ALL ON athletic_game_trainers, athletic_sent_medical_cards, athletic_received_medical_cards FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_game_agreed(athletic_cross_district_games), eduos_athletic_game_pair(athletic_cross_district_games),
+  eduos_athletic_school_tz(uuid, uuid), eduos_athletic_card_expiry(athletic_cross_district_games), eduos_athletic_game_day(athletic_cross_district_games),
+  eduos_athletic_card_sender(athletic_cross_district_games), eduos_athletic_card_receiver(athletic_cross_district_games),
+  eduos_athletic_card_send_refusal(athletic_cross_district_games, uuid), eduos_athletic_card_still_valid(uuid, uuid),
+  eduos_athletic_card_log(uuid, uuid, text, uuid, integer), eduos_retention_feature_medical_cards(jsonb) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_athletic_medical_card_games(), eduos_athletic_medical_card_athletes(uuid),
+  eduos_athletic_medical_card_prepare(uuid, uuid), eduos_athletic_medical_card_deliver(uuid, uuid, uuid, jsonb, text, text),
+  eduos_athletic_medical_cards(uuid), eduos_athletic_medical_card_treated(uuid), eduos_athletic_medical_card_follow_ups(),
+  eduos_athletic_medical_card_log_updated(uuid), eduos_athletic_game_trainer(uuid), eduos_athletic_game_trainer_set(uuid, uuid) TO eduos_app;
+-- 351 (WATCH-01 slice 4): where a viewer can watch an event (its district and school, while its stream is public).
+GRANT EXECUTE ON FUNCTION eduos_viewer_event_place(uuid,uuid) TO eduos_app;
+
+-- ATH-14 part C follow-up (db/353): an athletic trainer reads its own school's
+-- athletes' shared action cards. Definer-only; no table.
+GRANT EXECUTE ON FUNCTION eduos_athletic_home_cards() TO eduos_app;
+-- 354 (WATCH-01 slice 5): a viewer's phone sign-in (native handoff), definers only like 336.
+GRANT EXECUTE ON FUNCTION eduos_viewer_begin_login(text,text,text,text,integer,text,text), eduos_viewer_native_handoff(text,text,text,text,text,text,text,integer),
+  eduos_viewer_native_redeem(text,text,text,text,integer,integer) TO eduos_app;
+
+-- ATH-14 state association accounts, slice 1 (db/355). Outside every district
+-- tenant and definer-only, like WATCH-01 viewer accounts: no table access.
+-- The public page and list need no session; the district definers check the
+-- caller is a superintendent or district IT; the staff definers take the
+-- viewer's id. The helpers run only inside the definers.
+REVOKE ALL ON state_associations, state_association_vouches, state_association_titles, state_association_staff,
+  state_association_chairs, state_association_audit_events FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_state_association_audit_fixed(), eduos_state_association_log(uuid,text,uuid,text,text),
+  eduos_state_association_district_leader(), eduos_state_association_member(uuid,uuid), eduos_state_association_require_admin(uuid,uuid),
+  eduos_state_association_keep_admin(uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_state_associations_public(), eduos_state_association_page(uuid), eduos_state_associations_district(),
+  eduos_state_association_propose(text,text,text,text,text,text[],text,text), eduos_state_association_vouch(uuid),
+  eduos_state_association_viewer(uuid), eduos_state_association_accept(uuid,uuid), eduos_state_association_admin(uuid,uuid),
+  eduos_state_association_set_page(uuid,uuid,text,text,date,text[]), eduos_state_association_title_add(uuid,uuid,text,text),
+  eduos_state_association_title_set(uuid,uuid,uuid,text,text), eduos_state_association_staff_add(uuid,uuid,text,text,uuid),
+  eduos_state_association_staff_remove(uuid,uuid,uuid,text), eduos_state_association_chair_add(uuid,uuid,uuid,text,text),
+  eduos_state_association_chair_remove(uuid,uuid,uuid), eduos_state_association_my_contact(uuid,uuid),
+  eduos_state_association_set_my_contact(uuid,uuid,boolean,boolean,boolean,text,text) TO eduos_app;
+
+-- ATH-14 state associations, slice 2 (db/357): district links, state-overseen
+-- games and the association's roster. Definer-only: no table access, and the
+-- runtime role can't set a game's overseen_by (no column grant). The district
+-- definers check the superintendent or the game's athletic director; the
+-- staff definer takes the viewer's id. The helpers and the purge run only
+-- inside the definers or as the owner.
+REVOKE ALL ON district_association_links, state_association_games, state_association_rosters FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_district_association_superintendent(), eduos_athletic_association_shared(uuid,uuid,uuid),
+  eduos_athletic_association_send_refusal(athletic_cross_district_games), eduos_athletic_association_granted(athletic_cross_district_games),
+  eduos_retention_feature_association_rosters(jsonb) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_association_links(), eduos_district_association_link(uuid), eduos_district_association_unlink(uuid),
+  eduos_athletic_association_oversight(uuid), eduos_athletic_association_oversee(uuid,uuid,boolean), eduos_athletic_association_roster_athletes(uuid),
+  eduos_athletic_association_roster_deliver(uuid,jsonb,text), eduos_state_association_overseen_games(uuid,uuid) TO eduos_app;
+
+-- ATH-14 state associations, slice 3 (db/359): the association's officials and
+-- their playoff assignments (owner-only), and each district's received copies
+-- (district tenant, definer-only). No table access and no column grant on the
+-- playoff mark. The staff definers take the viewer's id and check the Officials
+-- or admin group; the district reader checks the game's own school.
+REVOKE ALL ON state_association_officials, state_association_official_assignments, athletic_association_officials_received FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_state_association_require_officials(uuid,uuid),
+  eduos_state_association_official_message_ok(jsonb,uuid,uuid,text,text,text) FROM eduos_app;
+-- The ATH-08 assignment guard runs as the caller and asks this definer whether the contest is an overseen playoff game.
+GRANT EXECUTE ON FUNCTION eduos_official_contest_playoff(uuid), eduos_athletic_association_officials(uuid), eduos_state_association_officials(uuid,uuid),
+  eduos_state_association_official_add(uuid,uuid,text,text,text[],date,date), eduos_state_association_official_retire(uuid,uuid,uuid,text),
+  eduos_state_association_playoff_games(uuid,uuid), eduos_state_association_official_assign(uuid,uuid,uuid,uuid,text,jsonb),
+  eduos_state_association_official_unassign(uuid,uuid,uuid,uuid,text,jsonb) TO eduos_app;
+-- ATH-13 sanctions, slice 1 (db/369): the member list and sanctions (owner-only),
+-- and each district's received copies (district tenant, definer-only). No table
+-- access. The district definers check the superintendent, the school's principal
+-- or athletic director, or the named coach; the staff definers take the viewer's
+-- id and check the athletics or admin group. The helpers and triggers run only
+-- inside the definers or as the owner.
+REVOKE ALL ON state_association_members, state_association_sanctions, state_association_sanction_versions, state_association_sanction_events,
+  athletic_sanctions_received, athletic_sanction_messages_received FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_sanction_history_fixed(), eduos_athletic_sanction_coach(uuid,uuid,text), eduos_district_association_member_schools(uuid,text),
+  eduos_athletic_contest_result_sanction_guard(), eduos_athletic_sanction_notify(), eduos_state_association_require_athletics(uuid,uuid),
+  eduos_state_association_sanction_message(uuid,text,text), eduos_state_association_sanction_version_add(uuid,uuid,integer,text,jsonb,uuid),
+  eduos_state_association_sanction_deliver(uuid,uuid,text,text,jsonb,uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_district_association_members_preview(uuid,text),
+  eduos_district_association_members_send(uuid,text,jsonb), eduos_athletic_association_notices(), eduos_state_association_sanctions(uuid,uuid),
+  eduos_state_association_sanction_issue(uuid,uuid,uuid,uuid,text,uuid,uuid,text,text,jsonb,jsonb),
+  eduos_state_association_sanction_amend(uuid,uuid,uuid,jsonb,text,jsonb,jsonb),
+  eduos_state_association_sanction_change(uuid,uuid,uuid,text,text,jsonb) TO eduos_app;
+-- ATH-13 appeals, slice 2 (db/383): each appeal and its history on the association's side
+-- (owner-only) and on the district's (district tenant, definer-only). No table access.
+-- The district definers check the superintendent or the sanctioned school's principal
+-- (filing and withdrawing) and answer every other reader through slice 1's notices rule;
+-- the staff definers take the viewer's id and check the athletics or admin group
+-- (hearing date) or the admin group, never the version's issuer (decision). db/383
+-- replaces the slice 1 amend with one more argument (the superseded appeal's message).
+REVOKE ALL ON state_association_sanction_appeals, state_association_sanction_appeal_events,
+  athletic_sanction_appeals, athletic_sanction_appeal_messages FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_athletic_sanction_appeal_filer(uuid), eduos_athletic_sanction_appeal_message(uuid,uuid,text,text),
+  eduos_athletic_sanction_appeal_target(uuid), eduos_athletic_sanction_appeal_send(uuid,text,text,jsonb),
+  eduos_state_association_appeal_message(uuid,text,text), eduos_state_association_appeal_deliver(uuid,uuid,text,text,jsonb,uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_athletic_sanction_appeal_file(uuid,uuid,text,jsonb), eduos_athletic_sanction_appeal_withdraw(uuid,text,jsonb),
+  eduos_athletic_sanction_appeals(), eduos_state_association_appeals(uuid,uuid), eduos_state_association_appeal_hearing(uuid,uuid,uuid,date,jsonb),
+  eduos_state_association_appeal_decide(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb) TO eduos_app;
+-- 356 (WATCH-01 slice 6): the livestream credentials of one live stream in the caller's district, to sign its playback address.
+GRANT EXECUTE ON FUNCTION eduos_stream_playback_secret(uuid) TO eduos_app;
+
+-- COX-01 (db/358): no raw table grants; only role-scoped projections and commands.
+REVOKE ALL ON classroom_exchange_schools, classroom_exchange_lots,
+  classroom_exchange_claims, classroom_exchange_events FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_cox_actor(), eduos_cox_enabled(uuid,uuid),
+  eduos_cox_sync_school(), eduos_cox_network_label(text), eduos_cox_pair(uuid,uuid,uuid,uuid,text) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cox_can_save(), eduos_cox_catalog_ids() TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cox_remove_favorite(uuid) TO eduos_app;
+GRANT SELECT, INSERT ON classroom_exchange_favorites TO eduos_app;
+GRANT SELECT, INSERT, UPDATE (search, category, condition), DELETE ON classroom_exchange_saved_searches TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cox_dashboard(), eduos_cox_set_school(uuid,boolean,boolean),
+  eduos_cox_command(text,uuid,uuid,jsonb) TO eduos_app;
+-- COX-03C1: only the guarded district review command; no raw access.
+GRANT EXECUTE ON FUNCTION eduos_cox_review_pickup(uuid,uuid,text) TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cox_resolve_pickup(uuid,uuid,text) TO eduos_app;
+
+-- 360 (WATCH-01 slice 7): the crew's blur flag. Definer-only table; the lead sets flags, the event's crew reads the list.
+REVOKE ALL ON event_stream_blur_flags FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_stream_blur_lead(uuid), eduos_stream_blur_crew(uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_stream_blur_set(uuid, uuid, boolean), eduos_stream_blur_list(uuid) TO eduos_app;
+-- 361 (WATCH-01 slice 7): recorded shows. Definer-only table; the lead publishes and withdraws, the gate reads what can be watched.
+REVOKE ALL ON event_stream_recordings FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_viewer_recording_catalog_rows() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_stream_recording_available(uuid), eduos_stream_recording_publish(uuid, text, timestamptz, boolean),
+  eduos_stream_recording_withdraw(uuid), eduos_stream_recording_history(uuid), eduos_viewer_recording_catalog(integer),
+  eduos_viewer_recording_place(uuid, uuid) TO eduos_app;
+-- 365 (WATCH-01 slice 8): star ratings and show stats. Definer-only table; a pass holder sets their own stars, viewers read totals.
+REVOKE ALL ON event_show_ratings FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_show_rating_pass(uuid), eduos_viewer_show_stats_rows() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_show_rate(uuid, integer), eduos_show_my_rating(uuid), eduos_viewer_show_stats() TO eduos_app;
+-- 368 (WATCH-01 slice 9): refund helpers. Definer-only tables; the lead names helpers and decides, a helper asks.
+REVOKE ALL ON viewer_refund_delegates, viewer_refund_requests FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_viewer_refund_helper() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_viewer_refund_delegate_set(uuid, uuid, timestamptz, boolean), eduos_viewer_refund_delegates(uuid),
+  eduos_viewer_sales(uuid), eduos_viewer_refund_request(uuid), eduos_viewer_refund_requests(uuid),
+  eduos_viewer_refund_decide(uuid, boolean) TO eduos_app;
+
+-- COX-04 dispatch runs without a signed-in actor. Only the owner accesses stamps.
+REVOKE ALL ON classroom_exchange_reminders FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_cox_staff(uuid,uuid,uuid) FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_cox_event_notices(uuid,uuid,uuid), eduos_cox_stage_reminders(timestamptz) TO eduos_app;
+
+GRANT EXECUTE ON FUNCTION eduos_ho_form_retention(integer), eduos_physical_form_school(uuid,boolean),
+  eduos_add_physical_form(uuid,text,integer,text,text), eduos_physical_forms(uuid), eduos_review_physical_form(uuid,uuid),
+  eduos_physical_link(uuid,text), eduos_open_physical_form(text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_retention_feature_physical_forms(jsonb) FROM eduos_app;
+
+-- 374 (LRN-06 slice 1): course groups and assignment versions. Learners and
+-- families never read these tables; they get their own version's values from
+-- eduos_learner_version_of. Quiz questions are removed only by the definer.
+GRANT SELECT, INSERT, DELETE ON course_groups, course_group_members TO eduos_app;
+GRANT UPDATE (name, archived_at, updated_at) ON course_groups TO eduos_app;
+GRANT SELECT, INSERT ON assignment_versions TO eduos_app;
+GRANT UPDATE (instructions, due_at, updated_at) ON assignment_versions TO eduos_app;
+REVOKE TRUNCATE ON course_groups, course_group_members, assignment_versions FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_assignment_current_version(uuid, uuid), eduos_quiz_items_of(uuid), eduos_assignment_version_stamp() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_course_group_teacher(uuid), eduos_course_group_reader(uuid), eduos_course_group_member_ok(uuid, uuid, uuid),
+  eduos_assignment_version_group_ok(uuid, uuid), eduos_attempt_item_version(uuid), eduos_learner_version_of(uuid, uuid, boolean),
+  eduos_quiz_item_visible(uuid, uuid), eduos_assignment_version_has_work(uuid), eduos_assignment_version_remove(uuid, boolean) TO eduos_app;
+
+-- 375 (HD-02): support requests. A requester writes their own, then only closes
+-- one or replies to it; nothing is edited or deleted.
+REVOKE ALL ON support_requests, support_request_replies FROM eduos_app;
+GRANT SELECT ON support_requests, support_request_replies TO eduos_app;
+-- By column: status, reference and times are always the database's own on insert.
+GRANT INSERT (district_id, school_id, requester_user_id, category, impact, subject, description) ON support_requests TO eduos_app;
+GRANT INSERT (district_id, request_id, author_user_id, body) ON support_request_replies TO eduos_app;
+GRANT UPDATE (status, updated_at) ON support_requests TO eduos_app;
+-- 376 (LRN-06 follow-ups): a course's learners' own version due dates in one query, for the gradebook.
+GRANT EXECUTE ON FUNCTION eduos_course_version_dues(uuid, uuid[]) TO eduos_app;
+
+-- 379 FIN-05 purchase order receiving
+GRANT SELECT ON purchase_order_receipts TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_purchase_order_receipt_record(uuid,integer,integer,text,uuid,text) TO eduos_app;
+
+-- 380 (HD-04): the support queue. resolved_at is set only by the guard trigger.
+GRANT UPDATE (priority, assignee_user_id, escalated_at) ON support_requests TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_support_staff(uuid, timestamptz) TO eduos_app;
+
+-- 384 (ATH-07D): return-to-play holds. The ho_rtp_* tables have no grants; these definers are the only way in.
+GRANT EXECUTE ON FUNCTION eduos_rtp_rules(), eduos_rtp_save_rules(text[],text[]), eduos_rtp_place(uuid,text), eduos_rtp_holds(uuid),
+  eduos_rtp_family(uuid), eduos_rtp_held(uuid), eduos_rtp_step(uuid,date), eduos_rtp_lift(uuid,text,text,integer,text),
+  eduos_rtp_note_link(uuid,text), eduos_open_rtp_note(text), eduos_rtp_notice_targets(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_rtp_guard(), eduos_rtp_coach_of(uuid), eduos_retention_feature_rtp_holds(jsonb) FROM eduos_app;
+-- 400 (ATH-07): the job's 30-day expiry notice. The function refuses any signed-in session; the stamps have no grant.
+REVOKE ALL ON physical_expiry_notices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_physical_expiry_stage(timestamptz, integer) TO eduos_app;
+
+-- 385 (TRN-06 slice 1): bus eligibility rules and decisions. The tables have no grants; these definers are the only way in.
+GRANT EXECUTE ON FUNCTION eduos_trn_elig_learner(uuid), eduos_trn_elig_rules(), eduos_trn_elig_save_rules(jsonb,text[],text[],boolean,text),
+  eduos_trn_elig_decide(uuid,text,text,text,text,numeric), eduos_trn_elig_history(uuid), eduos_trn_elig_rider_check(uuid,uuid),
+  eduos_trn_elig_unmatched(uuid), eduos_trn_elig_unmatched_counts() TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_trn_valid_limits(jsonb), eduos_trn_elig_guard(), eduos_trn_elig_manager(uuid), eduos_trn_elig_current(uuid,uuid),
+  eduos_retention_feature_trn_eligibility(jsonb) FROM eduos_app;
+
+-- 388 (TRN-06 slice 2): the learner's home address, a closed record. The table has no grants; these definers are the only way in.
+GRANT EXECUTE ON FUNCTION eduos_trn_addr_get(uuid), eduos_trn_addr_set(uuid,text,text,text,text) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_trn_addr_school(uuid), eduos_trn_addr_on_leave() FROM eduos_app;
+
+-- 389 (TRN-06 slice 3): guardian requests and the one second look. The tables have no grants; these definers are the only way in.
+GRANT EXECUTE ON FUNCTION eduos_trn_req_file(uuid,text,text,text,text,text,text,text), eduos_trn_req_can(uuid), eduos_trn_req_list(uuid), eduos_trn_req_open(uuid),
+  eduos_trn_req_notice(uuid), eduos_trn_second_look_ask(uuid,uuid,text), eduos_trn_second_look_list(uuid), eduos_trn_second_look_open(),
+  eduos_trn_second_look_answer(uuid,text,text,text,text,numeric) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_trn_req_answer(uuid,uuid,uuid,text,timestamptz), eduos_trn_req_guardians(uuid), eduos_trn_req_staff(uuid),
+  eduos_retention_feature_trn_requests(jsonb) FROM eduos_app;
+
+-- 394 (HD-05): totals only, for /metrics.
+GRANT EXECUTE ON FUNCTION eduos_support_backlog() TO eduos_app;
+
+-- 399 (TRN-07): a work order is opened, then closed once; never deleted. The
+-- guard is a trigger function only.
+GRANT SELECT ON transport_work_orders TO eduos_app;
+GRANT INSERT (district_id, school_id, bus_label, inspection_id, title, detail, opened_by) ON transport_work_orders TO eduos_app;
+GRANT UPDATE (status, resolution) ON transport_work_orders TO eduos_app;
+REVOKE DELETE, TRUNCATE ON transport_work_orders FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_transport_work_order_guard() FROM eduos_app;
+
+-- 404 (SAFE-06): a school's own uncleared notices (the function checks the sender).
+GRANT EXECUTE ON FUNCTION eduos_school_notices_sent() TO eduos_app;

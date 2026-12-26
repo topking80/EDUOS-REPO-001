@@ -29,9 +29,9 @@ test("webhook lease is renewed only after a concurrency slot is acquired", async
         order.push("subscription");
         return { rows: [{ id: "sub-1", url: "https://hooks.example.org/events" }], rowCount: 1 };
       }
-      if (sql.includes("SET lease_until=now()")) {
+      if (sql.includes("lease_until=CASE WHEN s.status='active' THEN now()")) {
         order.push("renew");
-        return { rows: [], rowCount: 1 };
+        return { rows: [{ id: "sub-1", url: "https://hooks.example.org/events", status: "processing" }], rowCount: 1 };
       }
       if (sql.includes("INSERT INTO webhook_deliveries")) {
         order.push("ledger");

@@ -1,4 +1,5 @@
 // TEACH-03: merging two people's edits to a co-written draft. PURE: no I/O.
+import { isDeepStrictEqual } from "node:util";
 import { cleanPlanBody, missingForPlan } from "./coaching-plan.js";
 //
 // A save carries the version the editor started from (base). If someone else
@@ -6,11 +7,11 @@ import { cleanPlanBody, missingForPlan } from "./coaching-plan.js";
 // field: a field only one of them changed takes that change; a field both
 // changed to the same value is fine; a field both changed differently is a
 // conflict, and nothing is saved. In a unit, lessons merge one by one when
-// neither side added or removed lessons; otherwise only one side may have
-// touched the lesson list.
+// neither side added, removed or detectably moved lessons; otherwise only
+// one side may have touched the lesson list.
 
 const LESSON_FIELDS = ["title", "objective", "content", "standards", "sources"];
-const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const same = (a, b) => isDeepStrictEqual(a ?? null, b ?? null);
 
 function mergeFields(fields, base, mine, theirs, path, conflicts) {
   const out = {};
@@ -26,13 +27,20 @@ function mergeFields(fields, base, mine, theirs, path, conflicts) {
 
 const ITEM_FIELDS = ["kind", "title", "minutes", "description", "equipment"];
 
-/** Merge a list item by item when neither side added or removed items; else only one side may have touched it. */
+// Rows have no permanent IDs. An unchanged row at a different position is
+// evidence of a move, even when another row was added or replaced.
+const hasMovedRow = (base, list) => list.some((item, i) =>
+  !same(base[i], item) && base.some((other, j) => j !== i && same(other, item)));
+
+/** Merge nonstructural edits item by item; conflicting structural changes need review. */
 function mergeList(key, fields, base, mine, theirs, body, conflicts) {
   const [b, m, t] = [base?.[key] || [], mine?.[key] || [], theirs?.[key] || []];
-  if (b.length === m.length && b.length === t.length) body[key] = m.map((x, i) => mergeFields(fields, b[i], x, t[i], `${key}[${i}].`, conflicts));
-  else if (same(m, b)) body[key] = t;
+  if (same(m, b)) body[key] = t;
   else if (same(t, b)) body[key] = m;
-  else { conflicts.push(key); body[key] = t; }
+  else if (b.length === m.length && b.length === t.length &&
+      (same(m, t) || (!hasMovedRow(b, m) && !hasMovedRow(b, t)))) {
+    body[key] = m.map((x, i) => mergeFields(fields, b[i], x, t[i], `${key}[${i}].`, conflicts));
+  } else { conflicts.push(key); body[key] = t; }
 }
 
 /** Merge a lesson, unit, practice plan or playbook body. Returns { body, conflicts: ["lessons[1].content", ...] }. */

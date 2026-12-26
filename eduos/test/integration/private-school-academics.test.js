@@ -144,6 +144,15 @@ describe("HSP-04 private school admissions and academics", { skip }, () => {
     assert.ok(week.length > 0 && week.every(m => m.name === "Math 4"), JSON.stringify(week.map(m => m.name)));
   });
 
+  it("only the campus office takes a learner off a class roster, and their marks stay", async () => {
+    const path = `/api/private-school/classes/${ids.math}/roster/${ids.bo}/remove`;
+    for (const who of ["t1", "p2", "pb", "supt1b"]) assert.ok([403, 404].includes((await as(who)("POST", path, {})).status), who);
+    assert.equal((await as("p1")("POST", `/api/private-school/classes/${ids.math}/roster/x/remove`, {})).status, 400);
+    ok(await as("p1")("POST", path, {}));
+    assert.equal((await as("p1")("POST", path, {})).body.error, "not_on_roster");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM ps_attendance WHERE learner_id=$1", [ids.bo])).rows[0].n, 3);
+  });
+
   it("another school and a district reach none of it, as the runtime role too", async () => {
     const r = ok(await as("supt1b")("POST", "/api/private-school/schools", { legalName: "Other Prep LLC", displayName: "Other Prep", campusName: "Campus" }), 201);
     await switchTo("supt1b", r.membershipId);

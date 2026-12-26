@@ -4,7 +4,25 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'activity_rolls_screen.dart';
+import 'association_memberships_screen.dart';
+import 'athletic_dashboard_screen.dart';
+import 'trip_program_approvals_screen.dart';
+import 'championships_screen.dart';
+import 'competition_placements_screen.dart';
+import 'contests_screen.dart';
+import 'cross_district_games_screen.dart';
 import 'messages_screen.dart';
+import 'officials_screen.dart';
+import 'operations_analytics_screen.dart';
+import 'participation_report_screen.dart';
+import 'question_bank_screen.dart';
+import 'readiness_screen.dart';
+import 'rulebooks_screen.dart';
+import 'standard_resources_screen.dart';
+import 'state_associations_screen.dart';
+import 'state_standards_screen.dart';
+import 'team_registrations_screen.dart';
 import 'web_fallback_screen.dart';
 
 class _Overview {
@@ -89,6 +107,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
                     Expanded(child: StatTile(integer(d['absences_7d']), 'absences (7 days)', warnWhenPositive: true)),
                   ]),
           ]),
+          const StaffRolls(),
           SectionCard(title: 'Needs attention', children: [
             _CountRow('Christie chats where a learner asked for an adult', o.flagged),
             _CountRow('Reported messages to review', o.openReports),
@@ -97,8 +116,28 @@ class _OverviewScreenState extends State<OverviewScreen> {
             const SizedBox(height: 8),
             OutlinedButton.icon(icon: const Icon(Icons.open_in_new), label: const Text('Review approvals on the web'), onPressed: () => openWebApp(context, path: '/app/#/approvals')),
           ]),
+          const OperationsAnalyticsEntry(),
           if (principal) SectionCard(title: 'Announce to the school', children: [_AnnounceForm(onPosted: () => setState(() => _key = UniqueKey()))]),
           SectionCard(title: 'Announcements', children: [AnnouncementList(o.announcements.take(3).toList(), onChanged: reload)]),
+          const AssociationMembershipsEntry(),
+          const CompetitionPlacementsEntry(),
+          const RulebooksEntry(),
+          const OfficialsEntry(),
+          const TeamRegistrationsEntry(),
+          const ContestsEntry(),
+          const ChampionshipsEntry(),
+          const ParticipationReportEntry(),
+          const StateStandardsEntry(),
+          const StandardResourcesEntry(),
+          const QuestionBankEntry(),
+          // ATH-14: last, so the athletics entries above keep their place in the list.
+          const AthleticDashboardEntry(),
+          const ReadinessEntry(),
+          const CrossDistrictGamesEntry(),
+          const StateAssociationsEntry(),
+          const AssociationNoticesEntry(),
+          // OPS-11: after the entries above, for the same reason.
+          const TripProgramApprovalsEntry(),
         ]);
       },
     );
@@ -165,7 +204,7 @@ class _AnnounceFormState extends State<_AnnounceForm> {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         TextField(controller: _title, maxLength: 120, decoration: const InputDecoration(labelText: 'Title')),
         TextField(controller: _body, maxLength: 4000, minLines: 3, maxLines: 8, decoration: const InputDecoration(labelText: 'Message')),
-        Text('Goes to everyone at your school, in the app.', style: Theme.of(context).textTheme.bodySmall),
+        Text('Goes to teachers, families, students and bus drivers at your school, in the app.', style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 8),
         FilledButton(onPressed: _busy ? null : _post, child: const Text('Post')),
       ]);

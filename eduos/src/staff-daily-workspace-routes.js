@@ -39,7 +39,7 @@ export function registerStaffDailyWorkspaceRoutes(app){
  });
  app.post("/api/staff-workspace/handoffs/:id/acknowledge",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor;if(!STAFF.includes(a.role))return res.status(403).json({error:"handoff_access_denied"});
-  try{const data=await withTenantTransaction(a,async c=>{const q=await c.query(`UPDATE school_staff_handoffs SET acknowledged_at=now() WHERE id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3) AND (to_user_id IS NULL OR to_user_id=$4) AND from_user_id<>$4 RETURNING id,acknowledged_at`,[req.params.id,a.districtId,scope(a),a.userId]);if(!q.rowCount)throw new HttpError(404,"handoff_not_found_or_not_assigned");return q.rows[0]});res.json({data})}catch(e){fail(res,next,e)}
+  try{const data=await withTenantTransaction(a,async c=>{const q=await c.query(`UPDATE school_staff_handoffs SET acknowledged_at=now() WHERE acknowledged_at IS NULL AND id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3) AND (to_user_id IS NULL OR to_user_id=$4) AND from_user_id<>$4 RETURNING id,acknowledged_at`,[req.params.id,a.districtId,scope(a),a.userId]);if(!q.rowCount)throw new HttpError(404,"handoff_not_found_or_not_assigned");return q.rows[0]});res.json({data})}catch(e){fail(res,next,e)}
  });
  app.post("/api/staff-workspace/announcements",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor,b=req.body||{};if(!LEADS.includes(a.role)||!a.schoolId)return res.status(403).json({error:"announcement_publish_denied"});

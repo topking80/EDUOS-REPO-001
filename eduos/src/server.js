@@ -12,6 +12,9 @@ import { config } from "./config.js";
 import { parse as parseCookies } from "./cookies.js";
 import { pool, listen, withTenantTransaction, assertSafeRuntimeRole, assertSchemaReady } from "./db.js";
 import { beginLogin, completeLogin, exchangeNativeLogin, requireSession, requireCsrf, issueCsrfToken, logout, listMemberships, switchMembership, listContexts, switchContext, sessionIsLive } from "./auth.js";
+import { registerViewerRoutes } from "./viewer-auth.js";
+import { registerViewerPassRoutes } from "./viewer-passes.js";
+import { registerViewerWatchRoutes } from "./viewer-watch.js";
 import { startDeviceSignIn, redeemDeviceSignIn, checkDeviceSignIn, approveDeviceSignIn, denyDeviceSignIn } from "./device-sign-in.js";
 import { requirePermission, requireSchoolScope, canPerform, isGrantable, isDistrictRole } from "./policy.js";
 import { writeAudit } from "./audit.js";
@@ -37,6 +40,7 @@ import { registerHomeRoutes } from "./home-routes.js";
 import { registerTeacherDashboardRoutes } from "./teacher-dashboard-routes.js";
 import { registerBrandingRoutes } from "./branding-routes.js";
 import { registerTransportRoutes } from "./transport-routes.js";
+import { registerTransportMaintenanceRoutes } from "./transport-maintenance-routes.js";
 import { registerTransportDriverScheduleRoutes } from "./transport-driver-schedule-routes.js";
 import { registerSubstituteCoverageRoutes } from "./substitute-coverage-routes.js";
 import { registerCounselorInterventionsRoutes } from "./counselor-interventions-routes.js";
@@ -49,10 +53,13 @@ import { registerTeacherNetworkRoutes } from "./teacher-network-routes.js";
 import { registerMaterialsRoutes } from "./materials-routes.js";
 import { registerDraftsRoutes } from "./drafts-routes.js";
 import { registerClassPlanRoutes } from "./class-plan-routes.js";
+import { registerLessonStudioRoutes } from "./lesson-studio-routes.js";
 import { registerClassroomMediaRoutes } from "./classroom-media-routes.js";
 import { registerCoachRoutes } from "./coach-routes.js";
 import { registerCoachingRoutes } from "./coaching-routes.js";
 import { registerStateRoutes } from "./state-routes.js";
+import { registerDistrictPageRoutes } from "./district-page-routes.js";
+import { registerFederalDirectoryRoutes, DIRECTORY_UPLOAD_PATH } from "./federal-directory-routes.js";
 import { registerDeviceRoutes } from "./device-routes.js";
 import { registerPairingRoutes } from "./pairing-routes.js";
 import { registerClassroomControlRoutes } from "./classroom-control-routes.js";
@@ -62,16 +69,36 @@ import { registerPortfolioRoutes } from "./portfolio-routes.js";
 import { registerStorageRoutes, STORAGE_FILE_PATHS } from "./storage-routes.js";
 import { registerSportsSharingRoutes } from "./sports-sharing-routes.js";
 import { registerAssociationAttestationRoutes } from "./association-attestation-routes.js";
+import { registerAssociationMembershipRoutes } from "./association-membership-routes.js";
+import { registerCompetitionGroupingRoutes } from "./competition-grouping-routes.js";
+import { registerAthleticOfficialRoutes } from "./athletic-official-routes.js";
+import { registerAthleticRulebookRoutes } from "./athletic-rulebook-routes.js";
+import { registerAthleticTeamRegistrationRoutes } from "./athletic-team-registration-routes.js";
+import { registerAthleticChampionshipRoutes } from "./athletic-championship-routes.js";
+import { registerAthleticNationalChampionshipRoutes } from "./athletic-national-championship-routes.js";
+import { registerAthleticParticipationReportRoutes } from "./athletic-participation-report-routes.js";
+import { registerAthleticContestRoutes } from "./athletic-contest-routes.js";
+import { registerAthleticChallengeRoutes } from "./athletic-challenge-routes.js";
+import { registerDistrictSportsSlipRoutes } from "./district-sports-slip-routes.js";
+import { registerStateAssociationRoutes } from "./state-association-routes.js";
+import { registerAthleticMedicalCardRoutes } from "./athletic-medical-card-routes.js";
 import { registerHomeschoolRoutes } from "./homeschool-routes.js";
 import { registerHomeschoolLearningRoutes } from "./homeschool-learning-routes.js";
 import { registerHomeschoolSyllabusRoutes } from "./homeschool-syllabus-routes.js";
 import { registerPrivateSchoolRoutes } from "./private-school-routes.js";
+import { registerPrivateSchoolOperatorRoutes } from "./private-school-operator-routes.js";
 import { registerPrivateSchoolAcademicsRoutes } from "./private-school-academics-routes.js";
 import { registerPrivateSchoolFinanceRoutes } from "./private-school-finance-routes.js";
+import { registerFinancialControlRoutes } from "./financial-control-routes.js";
+import { registerSchoolBudgetRoutes } from "./school-budget-routes.js";
+import { registerGrantRoutes } from "./grants-routes.js";
+import { registerPurchaseRequestRoutes } from "./purchase-request-routes.js";
+import { registerProcurementVendorRoutes } from "./procurement-vendor-routes.js";
 import { registerLearnerTransferRoutes } from "./learner-transfer-routes.js";
 import { registerHomeschoolCoopRoutes } from "./homeschool-coop-routes.js";
 import { registerHomeschoolReadingRoutes } from "./homeschool-reading-routes.js";
 import { registerPrivateSchoolMessageRoutes } from "./private-school-messages-routes.js";
+import { registerPrivateSchoolEmployeeRoutes } from "./private-school-employee-routes.js";
 import { registerComplianceRoutes } from "./compliance-routes.js";
 import { registerLearningResourceRoutes } from "./learning-resource-routes.js";
 import { registerDayPlannerRoutes } from "./day-planner-routes.js";
@@ -86,6 +113,8 @@ import { registerHistoryPrivacyRoutes } from "./history-privacy-routes.js";
 import { registerHistoryExportRoutes } from "./history-export-routes.js";
 import { registerHistoryMediaRoutes, historyMedia } from "./history-media-routes.js";
 import { registerStudentPhotoRoutes } from "./student-photo-routes.js";
+import { registerDistrictAlertRoutes } from "./district-alert-routes.js";
+import { registerLanguageRoutes } from "./language-routes.js";
 import { registerHistoryDocumentRoutes } from "./history-document-routes.js";
 import { registerHistoryPreservationRoutes } from "./history-preservation-routes.js";
 import { registerFamilyStorageRoutes } from "./family-storage-routes.js";
@@ -96,6 +125,11 @@ import { startHistoryPreservationSweep } from "./history-preservation.js";
 import { startDonationScheduleSweep } from "./donation-schedules.js";
 import { startMissingChildSweep } from "./missing-child.js";
 import { startCredentialReminders } from "./credential-reminders.js";
+import { startPsCredentialReminders } from "./ps-credential-reminders.js";
+import { startCoxReminders } from "./cox-reminders.js";
+import { startEmergencyContactCheckReminders } from "./emergency-contact-check-reminders.js";
+import { startStudentPhotoMissingNotices } from "./student-photo-missing-notices.js";
+import { startPhysicalExpiryNotices } from "./physical-expiry-notices.js";
 import { registerHistoryTransferRoutes } from "./history-transfer-routes.js";
 import { registerHistoryImportRoutes, HISTORY_IMPORT_PATHS } from "./history-import-routes.js";
 import { registerPolicyBundleRoutes } from "./policy-bundle-routes.js";
@@ -106,6 +140,7 @@ import { registerSafetyDrillRoutes } from "./safety-drill-routes.js";
 import { registerEmergencyContactCheckRoutes } from "./emergency-contact-check-routes.js";
 import { registerTransportIncidentRoutes } from "./transport-incident-routes.js";
 import { registerSafetyPlanRoutes } from "./safety-plan-routes.js";
+import { registerClassroomExchangeRoutes } from "./classroom-exchange-routes.js";
 import { registerSchoolSupplyRoutes } from "./school-supply-routes.js";
 import { registerSchoolSiteRoutes } from "./school-site-routes.js";
 import { registerTransportAccountabilityRoutes } from "./transport-accountability-routes.js";
@@ -116,9 +151,19 @@ import { registerEnrollmentRoutes } from "./enrollment-routes.js";
 import { registerArrivalRoutes } from "./arrival-routes.js";
 import { registerArrivalExceptionRoutes } from "./arrival-exception-routes.js";
 import { registerLearningRoutes } from "./learning-routes.js";
+import { registerCourseGroupRoutes } from "./course-group-routes.js";
+import { registerLearningStandardsMappingRoutes } from "./learning-standards-mapping-routes.js";
+import { registerCourseCurriculumAlignmentRoutes } from "./course-curriculum-alignment-routes.js";
+import { registerCurriculumUnitRoutes } from "./curriculum-unit-routes.js";
+import { registerCteProgramRoutes } from "./cte-program-routes.js";
+import { registerContinuingEducationRoutes } from "./continuing-education-routes.js";
+import { registerWorkforceCredentialRoutes } from "./workforce-credential-routes.js";
+import { registerReadinessRoutes } from "./readiness-routes.js";
+import { registerReadingProficiencyRoutes } from "./reading-proficiency-routes.js";
+import { registerAssessmentBankRoutes } from "./assessment-bank-routes.js";
 import { registerEdalRoutes } from "./edal-routes.js";
 import { registerWalletRoutes } from "./wallet-routes.js";
-import { registerLibraryRoutes } from "./library-routes.js";
+import { registerLibraryRoutes, LIBRARY_IMPORT_PATH } from "./library-routes.js";
 import { registerLibraryCirculationRoutes } from "./library-circulation-routes.js";
 import { registerLibraryReadingRoutes } from "./library-reading-routes.js";
 import { registerLibraryIntelligenceRoutes } from "./library-intelligence-routes.js";
@@ -138,6 +183,7 @@ import { registerFacilityPartsRoutes } from "./facility-parts-routes.js";
 import { registerSchoolAssetRoutes } from "./school-asset-routes.js";
 import { registerProgramRoutes } from "./program-routes.js";
 import { registerProgramFeeRoutes } from "./program-fee-routes.js";
+import { registerSupportRequestRoutes } from "./support-request-routes.js";
 import { registerVolunteerRoutes } from "./volunteer-routes.js";
 import { registerEmployeeChecklistRoutes } from "./employee-checklist-routes.js";
 import { registerStaffCredentialRoutes } from "./staff-credential-routes.js";
@@ -149,7 +195,7 @@ import { registerMissingAlertRoutes } from "./missing-alert-routes.js";
 import { registerWellbeingRoutes } from "./wellbeing-routes.js";
 import { registerUnifiedSchoolOperationsRoutes } from "./unified-school-operations-routes.js";
 import { registerSchoolOperationsAutomationRoutes } from "./school-operations-automation-routes.js";
-import { registerSchoolOperationsNotificationRoutes } from "./school-operations-notification-routes.js";
+import { registerSchoolOperationsNotificationRoutes, startSchoolOperationsReminders } from "./school-operations-notification-routes.js";
 import { registerNotificationRoutes } from "./notify-routes.js";
 import { registerStaffDailyWorkspaceRoutes } from "./staff-daily-workspace-routes.js";
 import { registerStaffManagementRoutes } from "./staff-management-routes.js";
@@ -178,7 +224,8 @@ app.use(metricsMiddleware);
 app.use(compression());
 // Request-body size limits are DoS protections, not product caps (docs/LIMITS.md).
 // JSON_BODY_LIMIT (default 256kb) everywhere except the SIS import routes, which
-// parse up to SIS_IMPORT_MAX_MB (default 50) only AFTER the session is verified.
+// parse up to SIS_IMPORT_MAX_MB (default 50) only AFTER the session is verified,
+// and the routes below that parse their own body (the library catalogue import: 8 MB).
 const BULK_PATHS = new Set(["/api/integrations/sis/import-csv", "/api/integrations/sis/import"]);
 const smallJson = express.json({ limit: config.jsonBodyLimit, strict: true, verify: (req, _res, buf) => {
   // Provider signatures cover the exact bytes, not re-serialized JSON. Keep a
@@ -190,7 +237,7 @@ const bulkJson = express.json({ limit: config.sisImportMaxBytes, strict: true })
 // that parser keeps the raw text (and allows the larger sealed DECN packages).
 const edenJson = express.json({ limit: "16mb", strict: true, verify: (req, _res, buf) => { req.rawBody = buf.toString("utf8"); } });
 // TEACH-06: a package file (up to 12 MB) is parsed by its own route, after the session is checked.
-app.use((req, res, next) => req.path.startsWith("/api/eden/v1/") ? edenJson(req, res, next) : BULK_PATHS.has(req.path) || STORAGE_FILE_PATHS.has(req.path) || HISTORY_IMPORT_PATHS.has(req.path) ? next() : smallJson(req, res, next));
+app.use((req, res, next) => req.path.startsWith("/api/eden/v1/") ? edenJson(req, res, next) : BULK_PATHS.has(req.path) || STORAGE_FILE_PATHS.has(req.path) || HISTORY_IMPORT_PATHS.has(req.path) || req.path === DIRECTORY_UPLOAD_PATH || req.path === LIBRARY_IMPORT_PATH ? next() : smallJson(req, res, next));
 app.use((req,res,next)=>{ req.requestId=crypto.randomUUID(); res.setHeader("X-Request-Id",req.requestId); next(); });
 // SEC-05: API, sign-in and LTI answers are never stored by a browser or a
 // shared cache unless a route says otherwise (public branding sets its own
@@ -261,7 +308,7 @@ app.get("/health", async (_req,res)=> {
   catch { res.status(503).json({status:"unavailable"}); }
 });
 app.get("/metrics",metricsHandler({token:config.metricsToken,version:APP_VERSION,poolStats:()=>pool.stats(),
-  backlog:cachedBacklog(async()=>(await pool.query("SELECT queue,state,jobs,oldest_seconds FROM eduos_queue_backlog()")).rows),
+  backlog:cachedBacklog(async()=>(await pool.query("SELECT queue,state,jobs,oldest_seconds FROM eduos_queue_backlog() UNION ALL SELECT queue,state,jobs,oldest_seconds FROM eduos_support_backlog()")).rows),
   extra:federationMetrics((sql,params)=>pool.query(sql,params))}));
 app.get("/auth/login",loginLimiter,beginLogin);
 app.get("/auth/callback",loginLimiter,completeLogin);
@@ -278,6 +325,10 @@ app.post("/api/device-sign-in/check",requireSession,requireCsrf,deviceApproveLim
 app.post("/api/device-sign-in/approve",requireSession,requireCsrf,deviceApproveLimiter,approveDeviceSignIn);
 app.post("/api/device-sign-in/deny",requireSession,requireCsrf,deviceApproveLimiter,denyDeviceSignIn);
 app.post("/auth/logout",requireSession,requireCsrf,logout);
+// WATCH-01: viewer accounts for people outside a district (src/viewer-auth.js).
+registerViewerRoutes(app,{loginLimiter,requireSession});
+registerViewerPassRoutes(app,{requireSession});
+registerViewerWatchRoutes(app,{requireSession});
 app.get("/api/csrf",requireSession,issueCsrfToken);
 
 // Public, non-sensitive UI configuration. The browser hides the synthetic
@@ -385,7 +436,8 @@ app.get("/api/family/children/:studentId/summary",requireSession,requireGuardian
           [req.actor.districtId,req.params.studentId]
         ),
         ()=>client.query(
-          `SELECT a.id,a.title,a.due_at,a.status AS assignment_status,
+          // LRN-06 (db/374): the child's own version's due date.
+          `SELECT a.id,a.title,coalesce(v.due_at,a.due_at) AS due_at,a.status AS assignment_status,
                   sub.submitted_at,
                   -- A grade the teacher is holding back (db/174) isn't shown to the family yet.
                   CASE WHEN sub.held_at IS NULL THEN sub.score END AS score,CASE WHEN sub.held_at IS NULL THEN sub.feedback END AS feedback,
@@ -393,8 +445,9 @@ app.get("/api/family/children/:studentId/summary",requireSession,requireGuardian
              FROM assignments a
              LEFT JOIN assignment_submissions sub
                ON sub.assignment_id=a.id AND sub.student_id=$2 AND sub.district_id=a.district_id
+             LEFT JOIN LATERAL eduos_learner_version_of(a.id,$2,false) v ON true
             WHERE a.district_id=$1 AND a.school_id=$3 AND a.status='published'
-            ORDER BY a.due_at DESC NULLS LAST,a.created_at DESC LIMIT 100`,
+            ORDER BY coalesce(v.due_at,a.due_at) DESC NULLS LAST,a.created_at DESC LIMIT 100`,
           [req.actor.districtId,req.params.studentId,linked.rows[0].school_id]
         )
       ]);
@@ -667,7 +720,7 @@ async function importSisBatch(batch,req,res,next){
 // account. Acceptance requires the email the IdP verified at sign-in (see
 // OIDC_EMAIL_VERIFICATION); this workflow never trusts a client-supplied
 // identity claim or upgrades an existing staff membership.
-export const GUARDIAN_EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const GUARDIAN_EMAIL_RE=/^[^\s@]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u;
 app.get("/api/guardian-invitations",requireSession,async(req,res,next)=>{
   const pgn=pageOf(req);
   if(!["principal","superintendent"].includes(req.actor.role))return res.status(403).json({error:"staff_only"});
@@ -1250,10 +1303,22 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
   const pgn=pageOf(req);
   try {
     const result=await withTenantTransaction(req.actor,client=>client.query(
-      `SELECT a.id,a.title,a.instructions,a.due_at,a.status,a.school_id,sc.name AS school_name,
+      // LRN-06 (db/374): a learner's own version; a family gets one row per child, named, when their versions differ.
+      `SELECT a.id,a.title,coalesce(lv.instructions,a.instructions) AS instructions,coalesce(lv.due_at,a.due_at) AS due_at,a.status,a.school_id,sc.name AS school_name,
+              lv.student_id,lv.student_name,
               (SELECT COUNT(*)::int FROM assignment_submissions sub WHERE sub.assignment_id=a.id) AS submission_count,
               eduos_can_manage_assignment(a.id) AS can_grade,eduos_owns_assignment(a.id) AS is_owner
          FROM assignments a JOIN schools sc ON sc.id=a.school_id AND sc.district_id=a.district_id
+         LEFT JOIN LATERAL (WITH c AS (SELECT l.student_id,st.display_name,coalesce(v.instructions,a.instructions) AS instructions,coalesce(v.due_at,a.due_at) AS due_at
+               FROM student_user_links l JOIN students st ON st.id=l.student_id
+               LEFT JOIN LATERAL eduos_learner_version_of(a.id,l.student_id,false) v ON true
+              WHERE $1 IN ('parent','pupil') AND st.school_id=a.school_id AND l.user_id=$3 AND l.status='active'
+                AND (($1='parent' AND l.relationship IN ('parent','guardian')) OR ($1='pupil' AND l.relationship='pupil'))
+                AND eduos_is_linked_student(l.student_id)),   -- never a child the family is kept from (custody)
+             split AS (SELECT count(*)>1 AS yes FROM (SELECT DISTINCT instructions,due_at FROM c) d)
+           SELECT c.student_id,c.display_name AS student_name,c.instructions,c.due_at FROM c,split WHERE split.yes
+           UNION ALL (SELECT NULL,NULL,c.instructions,c.due_at FROM c,split WHERE NOT split.yes LIMIT 1)
+           ORDER BY 2,1) lv ON true
         WHERE $1='superintendent'
            OR ($1 IN ('teacher','principal') AND a.school_id=$2)
            OR ($1 IN ('parent','pupil') AND a.status='published' AND EXISTS (
@@ -1261,7 +1326,7 @@ app.get("/api/assignments",requireSession,requirePermission("assignments","read"
               WHERE st.school_id=a.school_id AND l.user_id=$3 AND l.status='active'
                 AND (($1='parent' AND l.relationship IN ('parent','guardian')) OR ($1='pupil' AND l.relationship='pupil'))
            ))
-        ORDER BY a.created_at DESC ${pageSql(pgn)}`,
+        ORDER BY a.created_at DESC,a.id,lv.student_name,lv.student_id ${pageSql(pgn)}`,
       [req.actor.role,req.actor.schoolId,req.actor.userId]
     ));
     res.json(paged(result.rows,pgn));
@@ -1396,7 +1461,9 @@ app.post("/api/assignments/:assignmentId/submit",requireSession,requireCsrf,requ
       );
       if(!link.rowCount)return {status:403};
       // 32.6.0: quizzes are taken through /api/learning/quizzes (timed, auto-scored).
-      const assignment=await client.query(`SELECT id,school_id,status,due_at FROM assignments WHERE id=$1 AND kind='work'`,[req.params.assignmentId]);
+      // LRN-06 (db/374): the learner's own version's due date (the submission records that version).
+      const assignment=await client.query(`SELECT a.id,a.school_id,a.status,coalesce(v.due_at,a.due_at) AS due_at FROM assignments a
+        LEFT JOIN LATERAL eduos_learner_version_of(a.id,$2,true) v ON true WHERE a.id=$1 AND a.kind='work'`,[req.params.assignmentId,studentId]);
       if(!assignment.rowCount||assignment.rows[0].status!=="published"||
          (assignment.rows[0].due_at && new Date(assignment.rows[0].due_at).getTime()<Date.now()))return {status:404};
       const student=await client.query(`SELECT id FROM students WHERE id=$1 AND school_id=$2`,
@@ -1511,13 +1578,14 @@ app.post("/api/attendance",requireSession,requireCsrf,requirePermission("attenda
   try{observed=queuedAt(req);idempotencyKey(req);}catch(e){return res.status(e.status).json({error:e.code});}
   try{
     const result=await withTenantTransaction(req.actor,async client=>{
-      if(await claimReplay(client,req,"attendance",observed))return {duplicate:true};
       const student=await client.query(
         `SELECT st.id,st.school_id FROM students st WHERE st.id=$1 AND ($2='superintendent' OR st.school_id=$3)
            AND ($2<>'teacher' OR ${rosterSql("st.id","$4")})`,
         [studentId,req.actor.role,req.actor.schoolId,req.actor.userId]
       );
       if(!student.rowCount)return null;
+      // A learner outside the current scope must not consume the replay key.
+      if(await claimReplay(client,req,"attendance",observed))return {duplicate:true};
       // The date window is evaluated in the learner's school's own timezone.
       const win=(await client.query(
         `SELECT $1::date > t AS future, $1::date < make_date(extract(year FROM t)::int - CASE WHEN extract(month FROM t) >= 7 THEN 0 ELSE 1 END, 7, 1) AS earlier_year
@@ -1588,7 +1656,7 @@ app.get("/api/student-360/:studentId",requireSession,requirePermission("students
       const studentId=req.params.studentId;
       const [attendance,assignments,cases,timeline]=await inSequence([
         ()=>client.query(`SELECT id,event_date,status,family_acknowledged_at FROM attendance_current WHERE student_id=$1 ORDER BY event_date DESC LIMIT 100`,[studentId]),
-        ()=>client.query(`SELECT a.id,a.title,a.due_at,a.status,CASE WHEN sub.held_at IS NOT NULL AND $3 IN ('parent','pupil') THEN NULL ELSE sub.score END AS score,CASE WHEN sub.held_at IS NOT NULL AND $3 IN ('parent','pupil') THEN NULL ELSE sub.feedback END AS feedback,sub.submitted_at FROM assignments a LEFT JOIN assignment_submissions sub ON sub.assignment_id=a.id AND sub.student_id=$1 WHERE a.school_id=$2 AND (a.status<>'draft' OR $3 IN ('superintendent','principal','teacher')) ORDER BY a.created_at DESC LIMIT 100`,[studentId,profile.rows[0].school_id,req.actor.role]),
+        ()=>client.query(`SELECT a.id,a.title,coalesce(v.due_at,a.due_at) AS due_at,a.status,CASE WHEN sub.held_at IS NOT NULL AND $3 IN ('parent','pupil') THEN NULL ELSE sub.score END AS score,CASE WHEN sub.held_at IS NOT NULL AND $3 IN ('parent','pupil') THEN NULL ELSE sub.feedback END AS feedback,sub.submitted_at FROM assignments a LEFT JOIN assignment_submissions sub ON sub.assignment_id=a.id AND sub.student_id=$1 LEFT JOIN LATERAL eduos_learner_version_of(a.id,$1,false) v ON true WHERE a.school_id=$2 AND (a.status<>'draft' OR $3 IN ('superintendent','principal','teacher')) ORDER BY a.created_at DESC LIMIT 100`,[studentId,profile.rows[0].school_id,req.actor.role]),
         ()=>client.query(`SELECT c.id,c.category,c.priority,c.status,c.title,c.summary,c.family_visible,c.follow_up_at,c.created_at,c.updated_at,owner.display_name AS owner_name
            FROM student_intervention_cases c LEFT JOIN users owner ON owner.id=c.owner_user_id
           WHERE c.student_id=$1 AND ($2 IN ('superintendent','principal','teacher') OR ($2='parent' AND c.family_visible=true))
@@ -1792,9 +1860,14 @@ const EXPORT_SHAPED=new Set(["attendance_events","assignment_submissions","stude
   "student_user_links","transport_rider_assignments","transport_checkins","christie_sessions","christie_turns","student_skill_mastery",
   "comms_threads","safety_rollcall_entries","pickup_adults","pickup_restrictions","pickup_early_dismissals","pickup_events","course_enrollments",
   "quiz_attempts","student_accommodations","mastery_evidence","standard_mastery","course_final_grades","credentials","edal_entries",
-  "reunification_records","transport_handoffs"]);
-// Never exported: clinical records, confidential counselor notes, audit logs, and redaction tokens.
-const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|student_redact_tokens$|counselor_case_notes$)/;
+  "reunification_records","transport_handoffs","transport_eligibility_decisions","transport_eligibility_requests","transport_eligibility_second_looks"]);
+// The district learner export skips private-school invoice lines, the billing
+// rows with a learner ID. It also skips clinical records, confidential counselor
+// notes, audit logs, redaction tokens, and staff continuing education completions.
+// LRN-06 course group memberships stay out too: an export can reach the family, and
+// families never see a group or its id (owner, 23 December 2026, "Leave them out").
+// TRN-06 (db/388): the home address stays out too; the guardian gave it and holds it (requirements section 9).
+const EXPORT_NEVER=/^(ho_|audit_events$|family_audit_events$|private_school_audit_events$|ps_invoice_lines$|student_redact_tokens$|counselor_case_notes$|staff_continuing_education_completions$|course_group_members$|transport_home_addresses$)/;
 const EXPORT_SECRET_COLUMN=/(hash|token|secret|password|storage_key|object_key)$/i;
 async function otherLearnerRecords(client,studentId){
   const cols=(await client.query(`SELECT c.table_name::text AS t,c.column_name::text AS col FROM information_schema.columns c
@@ -1807,7 +1880,10 @@ async function otherLearnerRecords(client,studentId){
     try{
       const r=await client.query(`SELECT * FROM ${JSON.stringify(t)} WHERE ${JSON.stringify(col)}=$1`,[studentId]);   // complete: a records request has no cap
       await client.query("RELEASE SAVEPOINT export_table");
-      if(r.rows.length)(otherRecords[t]||=[]).push(...r.rows.map(row=>Object.fromEntries(Object.entries(row).filter(([k])=>!EXPORT_SECRET_COLUMN.test(k)))));
+      if(r.rows.length)(otherRecords[t]||=[]).push(...r.rows.map(row=>Object.fromEntries(Object.entries(row)
+        .filter(([key,value])=>!EXPORT_SECRET_COLUMN.test(key)
+          && !(["reading_screening_results","student_readiness_records"].includes(t) && value===null && ["voided_by","voided_at","void_reason"].includes(key))
+          && !(t==="student_credential_attainments" && value===null && ["expires_on","voided_by","voided_at","void_reason_code"].includes(key))))));
     }catch(e){
       await client.query("ROLLBACK TO SAVEPOINT export_table");
       if(e.code!=="42501")throw e;
@@ -1817,6 +1893,11 @@ async function otherLearnerRecords(client,studentId){
   return {otherRecords,notReadableByYourRole:[...new Set(notReadable)],
     healthOffice:"Health office records are clinical records, exported separately by the health office (HO-00), never in this export."};
 }
+
+// Instructions and due date of the LRN-06 version a submission or attempt (alias w) was made on,
+// with its version joined as v: the base assignment's where it was made on the base.
+const workVersionSql=w=>`CASE WHEN ${w}.assignment_version_id IS NULL THEN a.instructions WHEN v.id IS NOT NULL THEN coalesce(v.instructions,a.instructions) END AS instructions,
+  CASE WHEN ${w}.assignment_version_id IS NULL THEN a.due_at WHEN v.id IS NOT NULL THEN coalesce(v.due_at,a.due_at) END AS due_at`;
 
 // ---- 32.0.53: FERPA record requests (export / delete) ----
 // Export: superintendent (any school) or principal (own school). Delete:
@@ -1832,7 +1913,9 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
       const q=(sql)=>client.query(sql,[id]).then(r=>r.rows);
       const out={exportedAt:new Date().toISOString(),student:student.rows[0],
         attendance:await q(`SELECT id,event_date,status,family_acknowledged_at FROM attendance_events WHERE student_id=$1 ORDER BY event_date`),
-        submissions:await q(`SELECT sub.id,a.title,sub.response_text,sub.submitted_at,sub.score,sub.feedback,sub.graded_at FROM assignment_submissions sub JOIN assignments a ON a.id=sub.assignment_id WHERE sub.student_id=$1 ORDER BY sub.submitted_at`),
+        // LRN-06 (db/374): the instructions and due date of the version the work was made on (never a
+        // group or version id). A version this office can't read (another school's) exports them as null.
+        submissions:await q(`SELECT sub.id,a.title,${workVersionSql("sub")},sub.response_text,sub.submitted_at,sub.score,sub.feedback,sub.graded_at FROM assignment_submissions sub JOIN assignments a ON a.id=sub.assignment_id LEFT JOIN assignment_versions v ON v.id=sub.assignment_version_id WHERE sub.student_id=$1 ORDER BY sub.submitted_at`),
         cases:await q(`SELECT id,category,priority,status,title,summary,support_plan,family_visible,follow_up_at,created_at,closed_at FROM student_intervention_cases WHERE student_id=$1 ORDER BY created_at`),
         caseNotes:await q(`SELECT id,case_id,note,family_visible,created_at FROM student_case_notes WHERE student_id=$1 ORDER BY created_at`),
         familyMessages:await q(`SELECT id,sender_user_id,recipient_user_id,body,created_at,read_at FROM family_messages WHERE student_id=$1 ORDER BY created_at`),
@@ -1855,9 +1938,14 @@ app.post("/api/students/:studentId/records-export",requireSession,requireCsrf,as
           FROM reunification_records r JOIN reunification_events e ON e.id=r.event_id WHERE r.student_id=$1 ORDER BY r.accounted_at`),
         transportHandoffs:await q(`SELECT id,route_id,service_date,status,boarded_at,released_at,returned_at
           FROM transport_handoffs WHERE student_id=$1 ORDER BY boarded_at`),
+        // TRN-06 (db/386): bus eligibility decisions as school year, outcome and basis only (requirements section 9).
+        transportEligibility:await q(`SELECT school_year,outcome,basis FROM eduos_trn_elig_history($1) ORDER BY decided_at,id`),
+        // TRN-06 (db/389): bus requests and second looks as school year, program and dates; no note or address.
+        transportBusRequests:await q(`SELECT school_year,program,entered_by_school,requested_at FROM eduos_trn_req_list($1) ORDER BY requested_at,id`),
+        transportSecondLooks:await q(`SELECT school_year,asked_at,answer_decision_id IS NOT NULL AS answered FROM eduos_trn_second_look_list($1) ORDER BY asked_at,id`),
         // 32.6.0: learning core (courses, quizzes, mastery evidence, final grades, credentials, EDAL records about the learner).
         courseEnrollments:await q(`SELECT e.course_id,c.title,e.status,e.enrolled_at FROM course_enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=$1 ORDER BY e.enrolled_at`),
-        quizAttempts:await q(`SELECT q.id,a.title,q.attempt_no,q.status,q.started_at,q.submitted_at,q.late,q.total_points,q.possible_points,coalesce((SELECT json_agg(json_build_object('item',r.item_id,'response',r.response,'auto',r.auto_points,'teacher',r.teacher_points,'comment',r.teacher_comment)) FROM quiz_responses r WHERE r.attempt_id=q.id),'[]'::json) AS responses FROM quiz_attempts q JOIN assignments a ON a.id=q.assignment_id WHERE q.student_id=$1 ORDER BY q.started_at`),
+        quizAttempts:await q(`SELECT q.id,a.title,${workVersionSql("q")},q.attempt_no,q.status,q.started_at,q.submitted_at,q.late,q.total_points,q.possible_points,coalesce((SELECT json_agg(json_build_object('item',r.item_id,'response',r.response,'auto',r.auto_points,'teacher',r.teacher_points,'comment',r.teacher_comment)) FROM quiz_responses r WHERE r.attempt_id=q.id),'[]'::json) AS responses FROM quiz_attempts q JOIN assignments a ON a.id=q.assignment_id LEFT JOIN assignment_versions v ON v.id=q.assignment_version_id WHERE q.student_id=$1 ORDER BY q.started_at`),
         accommodations:await q(`SELECT extra_time_pct,read_aloud,notes,updated_at FROM student_accommodations WHERE student_id=$1`),
         masteryEvidence:await q(`SELECT e.standard_id,ls.code,e.source,e.label,e.score,e.weight,e.observed_at FROM mastery_evidence e JOIN learning_standards ls ON ls.id=e.standard_id WHERE e.student_id=$1 ORDER BY e.observed_at`),
         standardMastery:await q(`SELECT m.standard_id,ls.code,m.mastery,m.level,m.evidence_count,m.mastered_at FROM standard_mastery m JOIN learning_standards ls ON ls.id=m.standard_id WHERE m.student_id=$1 ORDER BY ls.code`),
@@ -1912,7 +2000,11 @@ app.post("/api/students/:studentId/records-delete",requireSession,requireCsrf,as
     // nightly retention run.
     const files=await withTenantTransaction(req.actor,client=>drainStorageDeletions(client,historyMedia().storage)).catch(()=>({removed:0,failed:0,waiting:null}));
     res.json({deleted:true,counts:result.counts,files});
-  }catch(e){next(e)}
+  }catch(e){
+    if(e.code==="23514"&&e.message==="legal_hold")return res.status(409).json({error:"legal_hold"});
+    if(e.code==="42501"&&e.message==="superintendent_required")return res.status(403).json({error:"superintendent_required"});
+    next(e);
+  }
 });
 
 // ---- Phase 32.0.44: cross-profile flow events and signed outbound webhooks ----
@@ -2236,6 +2328,7 @@ registerTeacherDashboardRoutes(app);
 registerBrandingRoutes(app,{emitServerFlow});
 // 32.4.0: mobile role apps (transport, Christie tutor, Comms Hub).
 registerTransportRoutes(app);
+registerTransportMaintenanceRoutes(app);
 registerTransportDriverScheduleRoutes(app);
 registerSubstituteCoverageRoutes(app);
 registerCounselorInterventionsRoutes(app);
@@ -2248,10 +2341,13 @@ registerTeacherNetworkRoutes(app);
 registerMaterialsRoutes(app);
 registerDraftsRoutes(app);
 registerClassPlanRoutes(app);
+registerLessonStudioRoutes(app);
 registerClassroomMediaRoutes(app);
 registerCoachRoutes(app);
 registerCoachingRoutes(app);
 registerStateRoutes(app);
+registerDistrictPageRoutes(app);
+registerFederalDirectoryRoutes(app);
 registerDeviceRoutes(app);
 registerPairingRoutes(app);
 registerClassroomControlRoutes(app);
@@ -2261,16 +2357,36 @@ registerPortfolioRoutes(app);
 registerStorageRoutes(app);
 registerSportsSharingRoutes(app);
 registerAssociationAttestationRoutes(app);
+registerAssociationMembershipRoutes(app);
+registerCompetitionGroupingRoutes(app);
+registerAthleticOfficialRoutes(app);
+registerAthleticRulebookRoutes(app);
+registerAthleticTeamRegistrationRoutes(app);
+registerAthleticContestRoutes(app);
+registerAthleticChallengeRoutes(app);
+registerDistrictSportsSlipRoutes(app); // ATH-14 part C: the district sports slip (db/348)
+registerStateAssociationRoutes(app); // ATH-14: state association accounts, vouching and page (db/355)
+registerAthleticMedicalCardRoutes(app); // ATH-14 part C: medical action cards for traveling teams (db/349)
+registerAthleticChampionshipRoutes(app);
+registerAthleticNationalChampionshipRoutes(app);
+registerAthleticParticipationReportRoutes(app);
 registerHomeschoolRoutes(app);
 registerHomeschoolLearningRoutes(app);
 registerHomeschoolSyllabusRoutes(app);
 registerPrivateSchoolRoutes(app);
+registerPrivateSchoolOperatorRoutes(app);
 registerPrivateSchoolAcademicsRoutes(app);
 registerPrivateSchoolFinanceRoutes(app);
+registerFinancialControlRoutes(app);
+registerSchoolBudgetRoutes(app);
+registerGrantRoutes(app);
+registerPurchaseRequestRoutes(app);
+registerProcurementVendorRoutes(app);
 registerLearnerTransferRoutes(app);
 registerHomeschoolCoopRoutes(app);
 registerHomeschoolReadingRoutes(app);
 registerPrivateSchoolMessageRoutes(app);
+registerPrivateSchoolEmployeeRoutes(app);
 registerComplianceRoutes(app);
 registerLearningResourceRoutes(app);
 registerDayPlannerRoutes(app);
@@ -2285,6 +2401,8 @@ registerHistoryPrivacyRoutes(app);
 registerHistoryExportRoutes(app);
 registerHistoryMediaRoutes(app);
 registerStudentPhotoRoutes(app);
+registerDistrictAlertRoutes(app);
+registerLanguageRoutes(app);
 registerHistoryDocumentRoutes(app);
 registerHistoryTransferRoutes(app);
 registerHistoryImportRoutes(app);
@@ -2302,6 +2420,7 @@ registerEmergencyContactCheckRoutes(app);
 registerTransportIncidentRoutes(app);
 registerSafetyPlanRoutes(app);
 registerSchoolSupplyRoutes(app);
+registerClassroomExchangeRoutes(app);
 registerSchoolSiteRoutes(app);
 registerTransportAccountabilityRoutes(app);
 registerWeatherRoutes(app);
@@ -2310,6 +2429,16 @@ registerEnrollmentRoutes(app);
 registerArrivalRoutes(app);
 registerArrivalExceptionRoutes(app);
 registerLearningRoutes(app);
+registerCourseGroupRoutes(app);
+registerLearningStandardsMappingRoutes(app);
+registerCourseCurriculumAlignmentRoutes(app);
+registerCurriculumUnitRoutes(app);
+registerCteProgramRoutes(app);
+registerReadingProficiencyRoutes(app);
+registerReadinessRoutes(app);
+registerWorkforceCredentialRoutes(app);
+registerContinuingEducationRoutes(app);
+registerAssessmentBankRoutes(app);
 registerEdalRoutes(app);
 registerWalletRoutes(app);
 registerLibraryRoutes(app);
@@ -2338,7 +2467,7 @@ registerOperationsAnalyticsRoutes(app);
 registerFacilityInspectionRoutes(app);
 registerFacilityPartsRoutes(app);
 registerSchoolAssetRoutes(app);
-registerProgramRoutes(app);registerProgramFeeRoutes(app);registerVolunteerRoutes(app);
+registerProgramRoutes(app);registerProgramFeeRoutes(app);registerVolunteerRoutes(app);registerSupportRequestRoutes(app);
 registerEmployeeChecklistRoutes(app);
 registerStaffCredentialRoutes(app);
 registerSigningRoutes(app);
@@ -2374,6 +2503,8 @@ app.use((err,req,res,_next)=>{
   if(Number.isInteger(err?.status)&&err.status>=400&&err.status<500&&err.expose)
     return res.status(err.status).json({error:"bad_request",requestId:req.requestId});
   console.error("Request failed", {requestId:req.requestId, message:err.message});
+  // A malformed id or date that reached PostgreSQL is the caller's mistake.
+  if(["22P02","22007","22008"].includes(err?.code))return res.status(400).json({error:"invalid_value",requestId:req.requestId});
   res.status(500).json({error:"internal_server_error",requestId:req.requestId});
 });
 
@@ -2429,7 +2560,7 @@ export { app };
 if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1])){
   try{await assertSafeRuntimeRole();await assertSchemaReady();}
   catch(error){console.error(error.message);process.exit(1);}
-  app.listen(config.port,()=>{
+  const server=app.listen(config.port,()=>{
     console.log(`EduOS API listening on ${config.port}${config.nodeTier?` (EDEN ${config.nodeTier} tier)`:""}`);
     startWebhookSweep();
     startWeatherSweep();
@@ -2443,6 +2574,15 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
     startDonationScheduleSweep();
     startMissingChildSweep();
     startCredentialReminders();
+    startPsCredentialReminders();
+    startCoxReminders();
+    startEmergencyContactCheckReminders();
+    startStudentPhotoMissingNotices();
+    startPhysicalExpiryNotices();
+    startSchoolOperationsReminders();
     if(config.nodeTier==="school"&&process.env.EDEN_AGENT!=="off")startAgent();
   });
+  // Outlast proxy and client idle timeouts to avoid closing sockets as they are reused.
+  server.keepAliveTimeout=65_000;
+  server.headersTimeout=66_000;
 }

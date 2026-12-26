@@ -1,8 +1,11 @@
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/app/app_controller.dart';
+import 'package:eduos_mobile_branding/app/app_scope.dart';
+import 'package:eduos_mobile_branding/ui/screens/shared_materials_screen.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/format.dart';
+import 'package:eduos_mobile_branding/core/models.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/main.dart';
 import 'package:eduos_mobile_branding/app/role_tabs.dart';
@@ -10,6 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
+import 'operations_screens_test.dart' show meRole;
 
 final server = Uri.parse('https://eduos.example.test');
 const course = 'ffffffff-0000-4000-8000-000000000001';
@@ -35,7 +40,7 @@ class FakeServer {
         requests.add(r);
         final key = '${r.method} ${r.url.path}';
         final common = <String, Handler>{
-          'GET /api/me': (_) => {'userId': 'u-t', 'displayName': 'Ms. Rivera', 'role': role, 'districtId': 'd1', 'schoolId': role == 'superintendent' ? null : 's1'},
+          'GET /api/me': (_) => {'userId': 'u-t', 'displayName': 'Ms. Rivera', ...meRole(role), 'districtId': 'd1', 'schoolId': role == 'superintendent' ? null : 's1'},
           'GET /api/branding/current': (_) => {'data': {'school': {'name': 'Maple Elementary'}, 'branding': {}}},
           'GET /api/safety/status': (_) => {'data': {'incidents': [], 'canInitiate': false, 'canLead': false}},
           'GET /api/notifications': (_) => {'data': {'unread': 0, 'items': []}},
@@ -174,6 +179,14 @@ void main() {
     }
   });
 
+  testWidgets('a dashboard that fails to load says so, and never looks like a quiet day', (tester) async {
+    final fake = FakeServer({'GET /api/teacher/dashboard': (_) => http.Response('{"error":"internal_error"}', 500)});
+    await launch(tester, fake);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Alerts and safety'), findsNothing);
+    expect(fake.sent('GET', '/api/staff-workspace'), isEmpty);
+  });
+
   testWidgets('dashboard uses unified /api/teacher/dashboard payload when available', (tester) async {
     final fake = FakeServer({
       'GET /api/teacher/dashboard': (_) => {'data': {
@@ -246,6 +259,8 @@ void main() {
     expect(find.text('Alerts and safety'), findsOneWidget);
     expect(find.text('Weather advisories'), findsOneWidget);
     expect(find.text('Winter Weather Advisory'), findsOneWidget);
+    final until = date('2026-11-25T22:00:00-05:00');
+    expect(find.text('Snow expected this afternoon · Until ${fmtDay(until)}, ${fmtTime(until)}'), findsOneWidget, reason: 'in this phone\'s own time');
     expect(find.text('Bus 12 delayed'), findsOneWidget);
     expect(find.text('Attendance marked today: 20/24'), findsOneWidget);
     expect(find.text("Today's schedule"), findsOneWidget);
@@ -278,7 +293,8 @@ void main() {
           {'itemId': 'cli1', 'title': 'Morning Library Check', 'label': 'Unlock media cart', 'domain': 'library'},
         ]},
         'connections': {'unreadMessages': 0, 'pendingHandoffsCount': 1, 'recentHandoffs': [
-          {'id': 'h1', 'domain': 'library', 'summary': 'Cart ready', 'next_action': 'Shelve returns', 'acknowledged_at': null},
+          {'id': 'h1', 'from_user_id': 'u9', 'domain': 'library', 'summary': 'Cart ready', 'next_action': 'Shelve returns', 'acknowledged_at': null},
+          {'id': 'h2', 'from_user_id': 'u-t', 'domain': 'general', 'summary': 'Room 12 projector out', 'next_action': null, 'acknowledged_at': null},
         ], 'staffAnnouncements': []},
         'alerts': {'unreadNotifications': 1, 'notifications': [
           {'id': 'n1', 'kind': 'safety', 'title': 'Bus 12 delayed', 'body': 'Arriving at 8:10', 'read_at': null},
@@ -308,6 +324,7 @@ void main() {
     expect(fake.sent('POST', '/api/staff-workspace/checklists/cli1/complete'), hasLength(1));
     expect(find.text('Checklist item completed.'), findsOneWidget);
 
+    expect(find.text('Left by you'), findsOneWidget, reason: 'no Acknowledge on the teacher\'s own handoff');
     await tester.tap(find.text('Acknowledge'));
     await tester.pump();
     expect(fake.sent('POST', '/api/staff-workspace/handoffs/h1/acknowledge'), hasLength(1));
@@ -402,6 +419,39 @@ void main() {
     await tester.tap(find.text('Post'));
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.sent('POST', '/api/learning/courses/$course/final-grades').single.body), {'studentId': ada});
+  });
+
+  testWidgets('courses: a teacher sends a curriculum unit for review and can\'t publish', (tester) async {
+    final fake = FakeServer({
+      'GET /api/learning/courses/$course/curriculum-units': (_) => {'data': [
+        {'id': 'cu1', 'title': 'Fractions', 'version': 1, 'status': 'draft', 'authored_by': 'u-t', 'body': 'Week 1: halves.'},
+        {'id': 'cu2', 'title': 'Decimals', 'version': 2, 'status': 'submitted', 'authored_by': 'u-other', 'body': 'Tenths.'},
+      ]},
+      'POST /api/learning/curriculum-units/cu1/submit': (_) => {'data': {'id': 'cu1', 'status': 'submitted'}},
+      'GET /api/learning/courses/$course/curriculum-coverage': (_) => {'data': {'course_id': course, 'sets': [
+        {'state_standard_set_id': 'set1', 'standards': [{'id': 'st1', 'code': 'NF.1', 'description': 'Explain fractions.'}], 'totals': {}},
+      ]}},
+      'PUT /api/learning/curriculum-units/cu1/standards': (_) => {'data': {'id': 'cu1', 'status': 'draft'}},
+    });
+    await launch(tester, fake);
+    await openTab(tester, 'Courses');
+    await tester.tap(find.text('Curriculum'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fractions · version 1'), findsOneWidget);
+    expect(find.text('Decimals · version 2'), findsOneWidget);
+    expect(find.text('Waiting for review'), findsOneWidget);
+    expect(find.text('Publish'), findsNothing);
+    expect(find.text('Approve for district'), findsNothing);
+    await tester.tap(find.text('Standards'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('NF.1'));
+    await tester.tap(find.text('Save standards'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PUT', '/api/learning/curriculum-units/cu1/standards').single.body), {'state_standard_ids': ['st1']});
+    await tester.tap(find.text('Send for review'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/learning/curriculum-units/cu1/submit'), hasLength(1));
+    expect(find.text('Sent for review.'), findsOneWidget);
   });
 
   testWidgets('Christie copilot: read a flagged conversation and mark it reviewed', (tester) async {
@@ -728,6 +778,125 @@ void main() {
     });
     expect(find.text('Conversation'), findsOneWidget);
     expect(find.text('Planning together'), findsOneWidget);
+  });
+
+  testWidgets('APP-03 teacher browses shared lesson and unit previews, with read-only requests', (tester) async {
+    const lessonId = 'ffffffff-0000-4000-8000-000000000081';
+    const unitId = 'ffffffff-0000-4000-8000-000000000082';
+    final lesson = <String, Object?>{
+      'id': lessonId, 'kind': 'lesson', 'title': 'Fraction models', 'subject': 'Math', 'grade_level': '4',
+      'status': 'shared', 'version': 2, 'author': 'Teacher Example', 'school': 'Example School', 'summary': 'Visual fraction models',
+    };
+    final unit = <String, Object?>{...lesson, 'id': unitId, 'kind': 'unit', 'title': 'Fraction unit'};
+    final body = <String, Object?>{'title': 'Fraction models', 'objective': 'Compare parts', 'content': 'Draw equal-sized parts.',
+      'standards': [{'code': 'M-4'}], 'sources': [{'title': 'Original classroom reference'}]};
+    final fake = FakeServer({
+      'GET /api/branding/current': (_) => {'data': {'school': {'name': 'Example School'}, 'branding': {},
+        'preferences': {'textSize': 'larger', 'theme': 'high_contrast', 'reduceMotion': true, 'readingSpacing': true}}},
+      'GET /api/network/colleagues': (_) => {'data': {'colleagues': [], 'schools': []}},
+      'GET /api/network/groups': (_) => {'data': []},
+      'GET /api/materials': (r) => {'data': [r.url.queryParameters['kind'] == 'unit' ? unit : lesson,
+        {...lesson, 'id': '../bad', 'title': 'Invalid ID'}, {...lesson, 'status': 'withdrawn', 'title': 'Withdrawn listing'},
+        {...lesson, 'kind': 'practice', 'title': 'Coaching practice'}]},
+      'GET /api/materials/$lessonId': (_) => {'data': {...lesson, 'body': body}},
+      'GET /api/materials/$unitId': (_) => {'data': {...unit, 'body': {'title': 'Fraction unit', 'summary': 'Unit overview', 'lessons': [body]}}},
+    });
+    await launch(tester, fake);
+    await openTab(tester, 'School day');
+    await tester.tap(find.text('Colleagues'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/materials'), isEmpty);
+    await tester.tap(find.text('Browse shared materials'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    final mq = MediaQuery.of(tester.element(find.text('Search')));
+    expect(mq.highContrast, isTrue);
+    expect(mq.disableAnimations, isTrue);
+    expect(mq.textScaler.scale(10), closeTo(13, 0.01));
+    expect(tester.getSize(find.widgetWithText(FilledButton, 'Search')).height, greaterThanOrEqualTo(44));
+    expect(fake.sent('GET', '/api/materials').single.url.queryParameters, {'kind': 'lesson'});
+    expect(find.text('Invalid ID'), findsNothing);
+    expect(find.text('Withdrawn listing'), findsNothing);
+    expect(find.text('Coaching practice'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, 'Title, subject or note'), 'part & whole');
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/materials').last.url.queryParameters, {'kind': 'lesson', 'q': 'part & whole'});
+    await tester.ensureVisible(find.text('Preview Fraction models'));
+    await tester.tap(find.text('Preview Fraction models'));
+    await tester.pumpAndSettle();
+    expect(find.text('Goal: Compare parts'), findsOneWidget);
+    expect(find.text('Draw equal-sized parts.'), findsOneWidget);
+    expect(find.text('Standards: M-4'), findsOneWidget);
+    expect(find.text('Primary sources: Original classroom reference'), findsOneWidget);
+    expect(fake.sent('GET', '/api/materials/$lessonId'), hasLength(1));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Units').last);
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/materials').last.url.queryParameters, {'kind': 'unit', 'q': 'part & whole'});
+    await tester.ensureVisible(find.text('Preview Fraction unit'));
+    await tester.tap(find.text('Preview Fraction unit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unit overview'), findsOneWidget);
+    expect(find.text('Draw equal-sized parts.'), findsOneWidget);
+    expect(fake.sent('GET', '/api/materials/$unitId'), hasLength(1));
+    expect(fake.requests.where((r) => r.url.path.startsWith('/api/materials') && r.method != 'GET'), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('APP-03 withdrawn shared material never displays preview content', (tester) async {
+    const id = 'ffffffff-0000-4000-8000-000000000083';
+    final material = <String, Object?>{'id': id, 'kind': 'lesson', 'title': 'Shared example', 'status': 'shared', 'version': 1};
+    final fake = FakeServer({
+      'GET /api/network/colleagues': (_) => {'data': {'colleagues': [], 'schools': []}},
+      'GET /api/network/groups': (_) => {'data': []},
+      'GET /api/materials': (_) => {'data': [material]},
+      'GET /api/materials/$id': (_) => {'data': {...material, 'status': 'withdrawn', 'body': {'title': 'Do not display', 'content': 'Withdrawn text'}}},
+    });
+    await launch(tester, fake);
+    await openTab(tester, 'School day');
+    await tester.tap(find.text('Colleagues'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Browse shared materials'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Preview Shared example'));
+    await tester.pumpAndSettle();
+    expect(find.text('Something went wrong'), findsOneWidget);
+    expect(find.text('Withdrawn text'), findsNothing);
+    expect(find.text('Do not display'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('APP-03 a denied shared list shows retry, not an empty or cached list', (tester) async {
+    final fake = FakeServer({
+      'GET /api/network/colleagues': (_) => {'data': {'colleagues': [], 'schools': []}},
+      'GET /api/network/groups': (_) => {'data': []},
+      'GET /api/materials': (_) => http.Response('{"error":"teacher_network_only"}', 403),
+    });
+    await launch(tester, fake);
+    await openTab(tester, 'School day');
+    await tester.tap(find.text('Colleagues'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Browse shared materials'));
+    await tester.pumpAndSettle();
+    expect(find.text('Something went wrong'), findsOneWidget);
+    expect(find.text('No shared materials match. Try another search or material type.'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/materials'), hasLength(2));
+  });
+
+  testWidgets('APP-03 shared materials entry is hidden from a pupil even if mounted', (tester) async {
+    final fake = FakeServer({}, role: 'pupil');
+    final app = await launch(tester, fake);
+    await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: Scaffold(body: SharedMaterialsEntry()))));
+    await tester.pumpAndSettle();
+    expect(find.text('Browse shared materials'), findsNothing);
+    expect(fake.sent('GET', '/api/materials'), isEmpty);
   });
 
   testWidgets('classes: first attendance after arrival uses the verified handoff endpoint', (tester) async {

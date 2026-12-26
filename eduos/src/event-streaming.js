@@ -14,14 +14,20 @@ function keyBytes(signingSecret) {
   return createHash("sha256").update(`eduos-stream-token:${signingSecret}`).digest();
 }
 
-export function signStreamToken(claims, signingSecret, ttlSeconds = 900) {
-  const exp = Math.floor(Date.now() / 1000) + Math.max(60, Math.min(3600, ttlSeconds));
+export function signStreamToken(claims, signingSecret, ttlSeconds = 900, { maxExpiresAt, nowMs = Date.now() } = {}) {
+  const nowSec = Math.floor(nowMs / 1000);
+  let exp = nowSec + Math.max(1, Math.min(3600, Math.floor(ttlSeconds)));
+  if (maxExpiresAt != null) {
+    const cutoff = Math.floor((typeof maxExpiresAt === "number" ? maxExpiresAt : Date.parse(maxExpiresAt)) / 1000);
+    if (!Number.isFinite(cutoff) || cutoff <= nowSec) throw new Error("stream_token_window_expired");
+    exp = Math.min(exp, cutoff);
+  }
   const payload = Buffer.from(JSON.stringify({ ...claims, exp })).toString("base64url");
   const sig = createHmac("sha256", keyBytes(signingSecret)).update(payload).digest("base64url");
   return { token: `${payload}.${sig}`, expiresAt: new Date(exp * 1000).toISOString() };
 }
 
-export function verifyStreamToken(token, signingSecret, expected = {}) {
+export function verifyStreamToken(token, signingSecret, expected = {}, { nowMs = Date.now() } = {}) {
   if (typeof token !== "string" || !token.includes(".")) return { ok: false, reason: "invalid_stream_token" };
   const [payload, sig] = token.split(".");
   if (!payload || !sig) return { ok: false, reason: "invalid_stream_token" };
@@ -31,7 +37,7 @@ export function verifyStreamToken(token, signingSecret, expected = {}) {
   if (got.length !== want.length || !timingSafeEqual(got, want)) return { ok: false, reason: "invalid_stream_token" };
   let parsed;
   try { parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")); } catch { return { ok: false, reason: "invalid_stream_token" }; }
-  if (!parsed || typeof parsed.exp !== "number" || parsed.exp < Math.floor(Date.now() / 1000)) return { ok: false, reason: "stream_token_expired" };
+  if (!parsed || typeof parsed.exp !== "number" || parsed.exp <= Math.floor(nowMs / 1000)) return { ok: false, reason: "stream_token_expired" };
   for (const [k, v] of Object.entries(expected)) {
     if (v !== undefined && parsed[k] !== v) return { ok: false, reason: "stream_token_scope_mismatch" };
   }

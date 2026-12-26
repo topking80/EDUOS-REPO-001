@@ -6,10 +6,12 @@ import 'app/app_scope.dart';
 import 'core/device_profile.dart';
 import 'core/models.dart';
 import 'branding/eduos_brand_theme.dart';
+import 'branding/eduos_tokens.dart';
 import 'ui/device_sign_in_screen.dart';
 import 'ui/lock_screen.dart';
 import 'ui/shell.dart';
 import 'ui/sign_in_screen.dart';
+import 'ui/viewer_home_screen.dart';
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,28 +37,23 @@ class EduOsApp extends StatelessWidget {
       child: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
-          const defaults = EduOsBrandTheme();
-          final brand = defaults.copyWith(
-            primary: parseHex(controller.brand?.primaryHex),
-            accent: parseHex(controller.brand?.accentHex),
-          );
           final tv = controller.isTv;
           final display = controller.brand?.display ?? const DisplayPrefs();
-          final scheme = ColorScheme.fromSeed(seedColor: brand.primary, contrastLevel: display.highContrast ? 1.0 : 0.0);
+          ThemeData themed(Brightness brightness, {bool highContrast = false}) =>
+              eduosTheme(controller.brand, brightness: brightness, highContrast: highContrast || display.highContrast, tv: tv);
           return MaterialApp(
+            // Locks are a navigation boundary, not just a replacement home.
+            // Drop pushed screens and dialogs immediately on lock/unlock.
+            key: ValueKey(controller.locked),
             title: 'EduOS',
             debugShowCheckedModeBanner: false,
             // TV remotes: OK / select and game-pad A press the focused control.
             shortcuts: tv ? tvShortcuts : null,
-            theme: readingSpaced(ThemeData(
-              colorScheme: scheme,
-              scaffoldBackgroundColor: brand.surface,
-              extensions: [brand],
-              useMaterial3: true,
-              // 10-foot UI: roomier controls and a strong focus highlight.
-              visualDensity: tv ? VisualDensity.comfortable : null,
-              focusColor: tv ? scheme.primary.withOpacity(0.28) : null,
-            ), display.readingSpacing),
+            theme: themed(Brightness.light),
+            darkTheme: themed(Brightness.dark),
+            highContrastTheme: themed(Brightness.light, highContrast: true),
+            highContrastDarkTheme: themed(Brightness.dark, highContrast: true),
+            themeMode: switch (controller.brand?.appearance) { 'dark' => ThemeMode.dark, 'device' => ThemeMode.system, _ => ThemeMode.light },
             builder: (context, child) {
               // TV: larger text. Everyone: their own display settings, on top of the device's.
               final mq = MediaQuery.of(context);
@@ -79,6 +76,7 @@ class EduOsApp extends StatelessWidget {
               AppStage.signedOut when controller.device.usesDeviceSignIn => const DeviceSignInScreen(),
               AppStage.signedOut || AppStage.offline => const SignInScreen(),
               AppStage.signedIn when controller.locked => const LockScreen(),
+              AppStage.signedIn when controller.isViewer => const ViewerHomeScreen(),
               AppStage.signedIn => const Shell(),
             },
           );
@@ -86,6 +84,46 @@ class EduOsApp extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The person's built-in palette (surfaces and text) with the school's colours
+/// (primary and accent), matching the web app.
+ThemeData eduosTheme(Brand? brand, {required Brightness brightness, bool highContrast = false, bool tv = false}) {
+  final palettes = brightness == Brightness.dark ? EduOsThemes.builtIn : EduOsThemes.builtInLight;
+  final p = palettes[brand?.themeId] ?? palettes[EduOsThemes.defaultThemeId]!;
+  final colors = EduOsBrandTheme(
+    primary: parseHex(brand?.primaryHex) ?? p.primary,
+    accent: parseHex(brand?.accentHex) ?? p.accent,
+    secondary: p.accent,
+    surface: p.background,
+    ink: p.text,
+  );
+  // High contrast: secondary text becomes body text, and faint lines become muted ones.
+  final muted = highContrast ? p.text : p.muted;
+  final line = highContrast ? p.muted : p.line;
+  final scheme = ColorScheme.fromSeed(seedColor: colors.primary, brightness: brightness, contrastLevel: highContrast ? 1.0 : 0.0).copyWith(
+    surface: p.background,
+    onSurface: p.text,
+    onSurfaceVariant: muted,
+    surfaceContainerLowest: p.surface,
+    surfaceContainerLow: p.surface,
+    surfaceContainer: p.surface,
+    surfaceContainerHigh: p.surface2,
+    surfaceContainerHighest: p.surface2,
+    outline: p.muted,
+    outlineVariant: line,
+    error: p.danger,
+    onError: p.background,
+  );
+  return readingSpaced(ThemeData(
+    colorScheme: scheme,
+    scaffoldBackgroundColor: p.background,
+    extensions: [colors],
+    useMaterial3: true,
+    // 10-foot UI: roomier controls and a strong focus highlight.
+    visualDensity: tv ? VisualDensity.comfortable : null,
+    focusColor: tv ? scheme.primary.withValues(alpha: 0.28) : null,
+  ), brand?.display.readingSpacing ?? false);
 }
 
 /// Remote-control keys on Android TV / Fire TV, on top of Flutter's defaults.

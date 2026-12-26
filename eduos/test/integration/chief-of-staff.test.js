@@ -145,6 +145,13 @@ describe("COS-01 Chief of Staff against real PostgreSQL", { skip }, () => {
     assert.deepEqual(Object.keys(o.followups).sort(), ["doneThisWeek", "dueThisWeek", "open", "overdue"]);
     assert.ok(!/Alice|Bob|Carol|Learner|Number|COS-/.test(JSON.stringify(o)), "no names or numbers of people");
     assert.ok(!o.schools.some(x => x.schoolId === ID.sd2), "own district only");
+    assert.equal(o.morningBrief.generatedAt, o.generatedAt);
+    assert.equal(o.morningBrief.status, "partial", "suppressed attendance is not invented");
+    assert.equal(o.morningBrief.schools.find(x => x.schoolId === ID.s1).attendanceMarked, null);
+    assert.equal(o.morningBrief.schools.find(x => x.schoolId === ID.s2).attendanceMarked, 6);
+    assert.equal(o.morningBrief.schools.find(x => x.schoolId === ID.s1).attention.find(x => x.kind === "coverageNeeded").count, 3);
+    assert.ok(!o.morningBrief.schools.some(x => x.schoolId === ID.sd2));
+    assert.ok(!JSON.stringify(withNote.morningBrief).includes(noteText));
     assert.equal((await as("supt1")("GET", "/api/cos/overview")).status, 200, "the superintendent sees it too");
     for (const name of ["p1", "t1", "pa", "pu"]) assert.equal((await as(name)("GET", "/api/cos/overview")).status, 403, name);
     assert.equal((await asRole("teacher", USERS.t1[0], ID.s1, "SELECT eduos_cos_overview() AS o"))[0].o, null, "the definer answers only the office");

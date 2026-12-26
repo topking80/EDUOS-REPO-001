@@ -89,7 +89,7 @@ class _CoTeachersScreenState extends State<CoTeachersScreen> {
                 const EmptyState('No other teachers at this school to add.')
               else ...[
                 DropdownButtonFormField<String>(
-                  value: _pick,
+                  initialValue: _pick,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Teacher'),
                   items: [for (final t in teachers) DropdownMenuItem(value: t.userId, child: Text(t.name, overflow: TextOverflow.ellipsis))],

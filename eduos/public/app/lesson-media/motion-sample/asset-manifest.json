@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "id": "motion-manifest",
+      "path": "motion-manifest.json",
+      "sha256": "ee507c7a4a6c98c57f144a3a7a380bff73d2b6cad59e5e3e030379db535073c2",
+      "rights": "original",
+      "sourceUrl": null,
+      "attribution": "Original EduOS fraction lesson and diagrams",
+      "reviewReference": "APP-03 · scripts/lesson-media/quarters.js (teacher review pending)"
+    },
+    {
+      "id": "captions",
+      "path": "captions.vtt",
+      "sha256": "5be9a4c33e6e0a43ff2629bcfc07976f88a88685497caeae556b593bfe6da6de",
+      "rights": "original",
+      "sourceUrl": null,
+      "attribution": "Original EduOS fraction lesson and diagrams",
+      "reviewReference": "APP-03 · scripts/lesson-media/quarters.js (teacher review pending)"
+    },
+    {
+      "id": "transcript",
+      "path": "transcript.txt",
+      "sha256": "6e63fbc13d2a743e2d89f8245f7d6d7f6e78e182a4ac14ee9a5d3276a9b1e992",
+      "rights": "original",
+      "sourceUrl": null,
+      "attribution": "Original EduOS fraction lesson and diagrams",
+      "reviewReference": "APP-03 · scripts/lesson-media/quarters.js (teacher review pending)"
+    },
+    {
+      "id": "quarters",
+      "path": "quarters.mp4",
+      "sha256": "bbdee9ce9aaf448bfe3d4eab062ec84a85a1cf479b912580bcb19bf02f11b81e",
+      "rights": "original",
+      "sourceUrl": null,
+      "attribution": "Original EduOS fraction lesson and diagrams",
+      "reviewReference": "APP-03 · scripts/lesson-media/quarters.js (teacher review pending)"
+    },
+    {
+      "id": "scene-01",
+      "path": "stills/scene-01.png",
+      "sha256": "24f9ac262c7ab856c6a01b94d984f523032e551616f08dbf40faeb4923f131e5",
+      "rights": "original",
+      "sourceUrl": null,
+      "attribution": "Original EduOS fraction lesson and diagrams",
+      "reviewReference": "APP-03 · scripts/lesson-media/quarters.js (teacher review pending)"
+    },
+    {
+      "id": "scene-02",
+      "path": "stills/scene-02.png",
+      "sha256": "6f75360ef17f1c68ba876a55e21e42891cf8c395b8eedc9484da4ea64527cc41",
+      "rights": "original",
+      "sourceUrl": null,
+      "attribution": "Original EduOS fraction lesson and diagrams",
+      "reviewReference": "APP-03 · scripts/lesson-media/quarters.js (teacher review pending)"
+    }
+  ]
+}

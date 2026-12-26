@@ -31,7 +31,7 @@ const policyOut = p => p ? { imagesEnabled: p.images_enabled, maxImageBytes: p.m
   { ...DEFAULTS, documentsEnabled: false, maxDocumentBytes: 1048576, maxDocumentsPerContribution: 5 };
 const IDEMPOTENCY_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const BEGIN_ERRORS = { entry_not_found: 404, entry_not_editable: 409, contribution_not_found: 404, contribution_not_editable: 409, capsule_not_found: 404, capsule_not_a_draft: 409,
-  photos_not_enabled: 409, photo_too_large: 413, too_many_photos: 409, student_storage_full: 409, student_not_found: 404 };
+  photos_not_enabled: 409, photos_restricted: 409, photo_too_large: 413, too_many_photos: 409, student_storage_full: 409, student_not_found: 404 };
 // Where a photo is being added: a history item, or a guardian's pending contribution.
 const TARGETS = {
   entry: { begin: "eduos_history_media_begin", set: "eduos_history_media_set" },

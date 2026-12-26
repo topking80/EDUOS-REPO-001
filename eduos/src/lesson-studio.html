@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lesson Studio · EduOS</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="stylesheet" href="/app/lesson-studio.css" />
+  </head>
+  <body>
+    <header>
+      <span class="brand">EduOS</span><a class="return" href="/app/#/courses">Back to Courses</a>
+    </header>
+    <main>
+      <div class="hero">
+        <div>
+          <p class="eyebrow">Teacher workspace</p>
+          <h1>Lesson Studio</h1>
+          <p class="dim">Choose sources. Build the lesson. Decide what students see.</p>
+        </div>
+        <div class="buttons">
+          <button id="goLibrary">Find sources</button><button id="goDraft">Go to draft</button>
+        </div>
+      </div>
+      <div class="layout" id="studio">
+        <section class="box" aria-labelledby="library-title">
+          <h2 id="library-title" tabindex="-1">Source library</h2>
+          <p class="fine">Open the original or attach its link. Nothing is imported or embedded.</p>
+          <section class="sep lab-add-ons" aria-labelledby="creative-labs-title">
+            <h3 id="creative-labs-title">Optional creative practice labs</h3>
+            <p class="fine">Review these separate, independent student workspaces before sharing a link through your existing course workflow. Nothing is assigned automatically. Browser practice needs no vendor account; native tool setup remains teacher approved.</p>
+            <ul class="cards">
+              <li><a href="/app/creative-practice-lab.html?lab=timeline" target="_blank" rel="noopener noreferrer">Animation timeline lab</a><p class="fine">Plan and scrub an original explainer.</p></li>
+              <li><a href="/app/creative-practice-lab.html?lab=rive" target="_blank" rel="noopener noreferrer">Rive concepts lab</a><p class="fine">Build and test a state machine.</p></li>
+              <li><a href="/app/creative-practice-lab.html?lab=unity" target="_blank" rel="noopener noreferrer">Unity concepts lab</a><p class="fine">Explore position, rotation and scale.</p></li>
+              <li><a href="/app/creative-practice-lab.html?lab=effects" target="_blank" rel="noopener noreferrer">Pixel effects lab</a><p class="fine">Draw original frames and download a local sprite sheet with placement metadata.</p></li>
+            </ul>
+          </section>
+          <details class="sep" id="bookDiscovery">
+            <summary>Find books and textbooks</summary>
+            <p class="fine">Catalog links only. Enter a public title, subject keyword or ISBN, never student or staff information. EduOS does not send your draft, create accounts, download books, or check a license for you. A search link sends only the bibliographic query when you open it in a new tab.</p>
+            <form id="bookSearchForm" class="grid" method="post" autocomplete="off">
+              <label>Search by<select id="bookSearchKind"><option value="keyword">Title or subject keyword</option><option value="isbn">ISBN</option></select></label>
+              <label>Book title, subject or ISBN<input id="bookQuery" required maxlength="100" /></label>
+              <div><button>Prepare catalog links</button></div>
+            </form>
+            <p id="bookSearchStatus" class="fine" role="status"></p>
+            <ul class="cards" id="bookLinks"></ul>
+            <h3>Attach a reviewed edition or item</h3>
+            <p class="fine" id="bookRightsHelp">Check the exact edition, access conditions and rights on its original site. Free reading, a catalog entry or a lending option does not promise copying or redistribution. OpenStax licenses differ by edition; many require attribution, noncommercial use and share-alike. For Gutenberg check location and individual rights; Library of Congress items have their own Rights and Access statements. Only attach a link, not the book or an account address.</p>
+            <form id="bookAttachForm" class="grid" method="post" autocomplete="off">
+              <label>Catalog<select id="bookProvider" required><option value="">Choose a catalog</option><option value="gutenberg">Project Gutenberg</option><option value="openlibrary">Open Library</option><option value="openstax">OpenStax</option><option value="loc">Library of Congress</option></select></label>
+              <label>Public book title<input id="bookTitle" required maxlength="160" /></label>
+              <label class="span">Exact original edition or item link<input id="bookUrl" type="url" required maxlength="600" placeholder="https://…"/></label>
+              <label class="span">Edition or passage note (optional)<input id="bookNote" maxlength="180" placeholder="Edition, year, pages or chapter"/></label>
+              <label class="span book-review-choice"><input id="bookReview" type="checkbox" required /> I checked the exact record, its access, reuse terms and suitability for my class. This is a link only; copying is not approved here.</label>
+              <div><button>Add reviewed book link</button></div>
+            </form>
+            <p class="fine" id="bookAttachStatus" role="status"></p>
+          </details>
+          <div class="grid">
+            <label
+              >Search<input id="search" type="search" placeholder="Title, collection, or topic" /></label
+            ><label>Subject filter<select id="filter"></select></label>
+          </div>
+          <p class="fine" id="count" aria-live="polite"></p>
+          <ul class="cards" id="catalog"></ul>
+          <details>
+            <summary>Add a teacher-selected link</summary>
+            <form id="custom" class="grid" method="post">
+              <label>Source title<input name="title" required maxlength="160" /></label
+              ><label>Original HTTPS link<input name="url" type="url" required maxlength="600" /></label
+              ><label class="span"
+                >Source note (optional)<input
+                  name="note"
+                  maxlength="180"
+                  placeholder="Example: pages 12–15"
+              /></label>
+              <div><button>Add link to draft</button></div>
+            </form>
+          </details>
+        </section>
+        <section class="box" aria-labelledby="draft-title">
+          <div class="bar">
+            <h2 id="draft-title" tabindex="-1">Lesson draft</h2>
+            <span class="pill">Not published</span>
+          </div>
+          <p class="fine">
+            The working lesson and checkpoints last only while this page is open. Download a copy or
+            save a curriculum draft from preview before leaving. Do not enter student information.
+          </p>
+          <form id="editor" method="post">
+            <div class="grid">
+              <label class="span"
+                >Lesson title<input
+                  name="title"
+                  maxlength="160"
+                  placeholder="Example: The irony of the gifts"
+              /></label>
+              <label>Subject<select name="subject" id="subject"></select></label
+              ><label>Grade<select name="grade" id="grade"></select></label>
+              <label>Minutes<input type="number" name="minutes" min="5" max="180" value="45" /></label
+              ><label>Unit or standard (optional)<input name="standard" maxlength="120" /></label>
+              <label class="span"
+                >Learning objective<textarea
+                  name="objective"
+                  maxlength="1600"
+                  placeholder="Students will be able to…"
+                ></textarea>
+              </label>
+            </div>
+            <section class="sep" aria-labelledby="attached-title">
+              <h3 id="attached-title">Lesson sources</h3>
+              <p class="fine">Use the note to point to a passage, object detail, or timestamp.</p>
+              <ul class="attached" id="attached"></ul>
+              <button type="button" id="exportSources">Download source collection (RTF)</button>
+              <p class="fine">An editable citation list, not a copy of the source material. Check reuse terms before adapting.</p>
+            </section>
+            <div class="buttons">
+              <button type="button" id="template">Fill empty sections</button
+              ><button type="button" id="example">Load matching sample</button>
+            </div>
+            <p class="fine">
+              Optional starters, not AI. Samples assume 45 minutes. Existing text isn’t overwritten.
+            </p>
+            <div class="grid">
+              <label class="span">Teacher plan<textarea name="plan" maxlength="8000"></textarea></label>
+              <label class="span"
+                >Student directions<textarea name="student" maxlength="8000"></textarea>
+              </label>
+              <label class="span">Exit ticket<textarea name="exit" maxlength="4000"></textarea></label>
+              <label class="span"
+                >Answer key or rubric (teacher only)<textarea name="key" maxlength="8000"></textarea>
+              </label>
+            </div>
+            <details id="alternatives" class="sep">
+              <summary>Compare two lesson alternatives</summary>
+              <p class="fine">Write two possible explanations, instructions or exit questions. No AI is used. Only the option you choose becomes part of the lesson.</p>
+              <label>Copy into
+                <select id="alternativeTarget">
+                  <option value="student">Student directions</option>
+                  <option value="plan">Teacher plan</option>
+                  <option value="exit">Exit ticket</option>
+                </select>
+              </label>
+              <div class="grid alternative-grid">
+                <div>
+                  <label>Alternative A<textarea id="alternativeA" maxlength="8000" rows="6"></textarea></label>
+                  <button type="button" id="useAlternativeA">Use alternative A</button>
+                </div>
+                <div>
+                  <label>Alternative B<textarea id="alternativeB" maxlength="8000" rows="6"></textarea></label>
+                  <button type="button" id="useAlternativeB">Use alternative B</button>
+                </div>
+              </div>
+              <div id="alternativeReview" hidden>
+                <p id="alternativeReviewText" aria-live="polite"></p>
+                <div class="buttons">
+                  <button type="button" id="cancelAlternative" aria-describedby="alternativeReviewText">Keep original</button>
+                  <button type="button" id="replaceAlternative" aria-describedby="alternativeReviewText">Replace text</button>
+                </div>
+              </div>
+              <p class="fine">Unselected alternatives are not included in checkpoints or downloads. You can keep writing after choosing.</p>
+            </details>
+            <details class="sep" id="storyboardEditor">
+              <summary>Build a lesson storyboard</summary>
+              <p class="fine">Plan up to eight short scenes. Narration and captions appear in the student preview and handout. Visual cues are teacher-only. No media is generated, uploaded or published.</p>
+              <div id="storyboardScenes"></div>
+              <div class="buttons">
+                <button type="button" id="addScene">Add a scene</button>
+                <span id="sceneCount" class="fine" aria-live="polite"></span>
+              </div>
+            </details>
+            <section class="sep" aria-labelledby="activity-title">
+              <h3 id="activity-title">Lesson activity</h3>
+              <p class="fine">Optional. Pick a model, choose an example, and try it in the student preview. Print and download include a paper alternative.</p>
+              <div class="grid">
+                <label>Activity template<select id="activity" name="activity"></select></label>
+                <label id="activity-choice-label" hidden>Starting example<select id="activityChoice" name="activityChoice"></select></label>
+              </div>
+            </section>
+            <section class="sep" aria-labelledby="practice-title" id="practiceEditor">
+              <h3 id="practice-title">Reusable practice</h3>
+              <p class="fine">Optional. Write a prompt and three items. Students can check their work in the preview without saving a grade.</p>
+              <label>Practice type
+                <select id="practiceKind">
+                  <option value="">No practice</option>
+                  <option value="evidence">Sort evidence and interpretation</option>
+                  <option value="sequence">Put steps in order</option>
+                  <option value="compare">Compare three options</option>
+                </select>
+              </label>
+              <div class="practice-response" id="practiceFields" hidden>
+                <div><button type="button" id="practiceSample">Use a blank-draft example</button></div>
+                <label>Practice prompt<textarea id="practicePrompt" maxlength="320"></textarea></label>
+                <label>Item A<input class="practice-item" maxlength="180" /></label>
+                <label>Item B<input class="practice-item" maxlength="180" /></label>
+                <label>Item C<input class="practice-item" maxlength="180" /></label>
+                <fieldset class="practice-response">
+                  <legend>Correct answer (teacher only)</legend>
+                  <p class="fine">Changing the practice type clears the answer settings, but keeps the prompt and items.</p>
+                  <div id="practiceAnswers" class="practice-response"></div>
+                </fieldset>
+                <label>Explanation shown after a correct response<textarea id="practiceExplanation" maxlength="420"></textarea></label>
+              </div>
+            </section>
+            <div class="buttons sep">
+              <button class="primary" type="button" id="showPreview">Preview student handout</button
+              ><button type="button" id="save">Keep a checkpoint</button
+              ><button type="button" id="exportTeacher">Download teacher copy</button
+              ><button type="button" id="exportTeacherEditable">Editable teacher copy (RTF)</button
+              ><button type="button" id="fresh">New draft</button>
+            </div>
+          </form>
+          <details id="versions">
+            <summary>Session checkpoints <span id="versionCount"></span></summary>
+            <ul class="saved" id="saved"></ul>
+          </details>
+        </section>
+      </div>
+      <section class="box preview" id="preview" aria-labelledby="preview-title" hidden>
+        <div class="bar no-print">
+          <h2 id="preview-title" tabindex="-1">Student handout preview</h2>
+          <button id="back">Back to draft</button>
+        </div>
+        <p class="fine no-print">This preview is not shared with students.</p>
+        <article id="handout"></article>
+        <div class="buttons sep no-print">
+          <button id="exportStudent">Download student copy</button
+          ><button id="exportStudentEditable">Editable student copy (RTF)</button
+          ><button id="print">Print handout</button>
+        </div>
+      </section>
+      <template id="handoffTemplate">
+        <section class="sep no-print" id="handoff" aria-labelledby="handoffTitle">
+          <h2 id="handoffTitle">Save as curriculum draft</h2>
+          <p>Copy the teacher text, including answers, visual cues, paper activities and source citations.
+            Only authorized staff can read the draft. Nothing is published. To revise a saved draft in this session,
+            go back, edit, preview and confirm again. Later edits go through Curriculum.</p>
+          <p id="omissions"></p>
+          <div class="grid">
+            <label>Course<select id="draftCourse"><option value="">Choose a course</option></select></label>
+            <label>Draft type<select id="draftKind">
+              <option value="unit">Full curriculum unit</option>
+              <option value="outline">Unit outline</option><option value="syllabus">Syllabus</option>
+            </select></label>
+          </div>
+          <label class="buttons"><input type="checkbox" id="reviewCheck" disabled />
+            <span id="reviewLabel"></span></label>
+          <button id="saveDraft" disabled>Save draft</button>
+          <p id="draftStatus" tabindex="-1" role="status" aria-live="polite"></p>
+        </section>
+      </template>
+      <p class="feedback no-print" id="feedback" role="status"></p>
+    </main>
+    <script type="module" src="/app/lesson-studio.js"></script>
+  </body>
+</html>

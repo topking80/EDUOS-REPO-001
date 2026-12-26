@@ -74,13 +74,13 @@ export function baseEnv(extra = {}) {
     // No time-server checks unless a test asks (it then runs a local SNTP server).
     TIME_SERVER: "off",
     // The job runs on the real clock; tests that need it call it with their own "now".
-    MISSING_CHILD_INTERVAL_SECONDS: "0", CREDENTIAL_REMINDER_INTERVAL_SECONDS: "0", ...extra
+    MISSING_CHILD_INTERVAL_SECONDS: "0", CREDENTIAL_REMINDER_INTERVAL_SECONDS: "0", PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS: "0", ...extra
   };
 }
 
-export function run(args, env) {
+export function run(args, env, cwd = ROOT) {
   return new Promise(resolve => {
-    const child = spawn(process.execPath, args, { cwd: ROOT, env });
+    const child = spawn(process.execPath, args, { cwd, env });
     let out = ""; child.stdout.on("data", d => out += d); child.stderr.on("data", d => out += d);
     child.on("exit", code => resolve({ code, out }));
   });
@@ -107,6 +107,13 @@ export async function createDatabase() {
       await c.end();
     }
   };
+}
+
+// Keep all-day slots and school-local dates away from midnight throughout the suite.
+export async function setDaytimeSchoolZone(admin) {
+  await admin.query(`UPDATE schools SET timezone = CASE
+    WHEN extract(hour FROM now() AT TIME ZONE 'UTC') BETWEEN 6 AND 17 THEN 'UTC'
+    ELSE 'Pacific/Tarawa' END WHERE id=$1`, [ID.s1]);
 }
 
 export async function seed(adminUrl, issuer) {
@@ -136,8 +143,8 @@ export async function freePort() {
   const { port } = s.address(); await new Promise(r => s.close(r)); return port;
 }
 
-export async function startServer(env) {
-  const child = spawn(process.execPath, ["src/server.js"], { cwd: ROOT, env: { ...env, PORT: String(await freePort()) } });
+export async function startServer(env, cwd = ROOT) {
+  const child = spawn(process.execPath, ["src/server.js"], { cwd, env: { ...env, PORT: String(await freePort()) } });
   let out = "";
   const port = await new Promise((resolve, reject) => {
     const onData = d => { out += d; const m = /listening on (\d+)/.exec(out); if (m) resolve(Number(m[1])); };

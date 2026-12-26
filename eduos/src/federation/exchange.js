@@ -7,15 +7,13 @@
 // before the recipient can read it. No dataset here can carry a student
 // identifier or a per-student row, and the checker refuses anything outside
 // the allow-list.
-import crypto from "node:crypto";
-import { canonical, sha256, fingerprintOf, parsePublicKey } from "./policy-bundle.js";
+import { parsePublicKey, signerKeys, signBody, checkBody } from "./policy-bundle.js";
 
 export const ENVELOPE_FORMAT = "eduos-exchange-1";
 export const TERMS_FORMAT = "eduos-exchange-terms-1";
 export const MIN_CELL_FLOOR = 5;       // no agreement may allow smaller cells
 export const DEFAULT_MIN_CELL = 10;
 export const MAX_ROWS = 5000;
-const PKCS8_ED25519 = Buffer.from("302e020100300506032b657004220420", "hex");
 const LABEL = "eduos-exchange-signing-v1";
 
 /**
@@ -62,17 +60,13 @@ export function minimize(datasetId, rows, fields, minCell) {
 export function exchangeKeys(secret) {
   if (!secret) return null;
   if (secret.length < 32) throw new Error("EXCHANGE_SIGNING_SECRET must be at least 32 characters");
-  const seed = crypto.createHmac("sha256", secret).update(LABEL).digest();
-  const priv = crypto.createPrivateKey({ key: Buffer.concat([PKCS8_ED25519, seed]), format: "der", type: "pkcs8" });
-  const pub = crypto.createPublicKey(priv).export({ type: "spki", format: "der" }).toString("base64");
-  return { private: priv, public: pub, fingerprint: fingerprintOf(pub) };
+  return signerKeys(secret, LABEL);
 }
 
 export function signEnvelope(body, keys) {
   if (body?.format !== ENVELOPE_FORMAT) throw new TypeError("not an exchange envelope");
   if (!keys) throw new Error("exchange_signing_not_configured");
-  const text = canonical(body);
-  return { ...body, signature: { alg: "Ed25519", keyFingerprint: keys.fingerprint, sha256: sha256(text), value: crypto.sign(null, Buffer.from(text), keys.private).toString("base64") } };
+  return signBody(body, keys);
 }
 
 /**
@@ -82,14 +76,9 @@ export function signEnvelope(body, keys) {
  */
 export function checkEnvelope(pkg, agreement) {
   if (!pkg || typeof pkg !== "object" || pkg.format !== ENVELOPE_FORMAT) return { ok: false, reason: "not_an_exchange_envelope" };
-  const { signature, ...body } = pkg;
-  if (!signature || signature.alg !== "Ed25519" || typeof signature.value !== "string") return { ok: false, reason: "malformed" };
-  let text; try { text = canonical(body); } catch { return { ok: false, reason: "malformed" }; }
-  if (sha256(text) !== signature.sha256) return { ok: false, reason: "altered" };
-  const key = parsePublicKey(agreement.producer_public_key || "");
-  if (!key || signature.keyFingerprint !== key.fingerprint) return { ok: false, reason: "wrong_key" };
-  let good = false; try { good = crypto.verify(null, Buffer.from(text), key.key, Buffer.from(signature.value, "base64")); } catch { good = false; }
-  if (!good) return { ok: false, reason: "bad_signature" };
+  const v = checkBody(pkg, parsePublicKey(agreement.producer_public_key || ""));
+  if (!v.ok) return v;
+  const { body } = v;
   const fail = (reason, detail) => ({ ok: false, reason, detail });
   if (body.agreement_id !== agreement.id) return fail("wrong_agreement");
   if (body.producer?.tenant_ref !== agreement.producer_tenant_ref) return fail("wrong_producer");
@@ -122,7 +111,7 @@ export function checkEnvelope(pkg, agreement) {
     const lone = [...groups.entries()].filter(([g, n]) => n === 1 && body.rows.filter(r => r[ds.group] === g).length > 1);
     if (lone.length) return fail("not_minimized", `secondary suppression missing for ${lone.length} group(s)`);
   }
-  return { ok: true, body, sha256: signature.sha256 };
+  return v;
 }
 
 // ---- Agreement terms ----------------------------------------------------------
@@ -131,12 +120,11 @@ export function checkEnvelope(pkg, agreement) {
 // FED-05). EduOS builds a report only from verified terms, so the fields,
 // purpose and minimum cell size are exactly what both sides approved.
 
-/** Sign terms with Master Control's policy keys ({private, fingerprint}). */
+/** Sign terms with Master Control's policy keys (bundleKeys). */
 export function signTerms(body, keys) {
   if (body?.format !== TERMS_FORMAT) throw new TypeError("not exchange terms");
   if (!keys) throw new Error("policy_signing_not_configured");
-  const text = canonical(body);
-  return { ...body, signature: { alg: "Ed25519", keyFingerprint: keys.fingerprint, sha256: sha256(text), value: crypto.sign(null, Buffer.from(text), keys.private).toString("base64") } };
+  return signBody(body, keys);
 }
 
 /**
@@ -145,13 +133,9 @@ export function signTerms(body, keys) {
  */
 export function verifyTerms(pkg, trusted, tenantRef, on) {
   if (!pkg || typeof pkg !== "object" || pkg.format !== TERMS_FORMAT) return { ok: false, reason: "not_exchange_terms" };
-  const { signature, ...body } = pkg;
-  if (!signature || signature.alg !== "Ed25519" || typeof signature.value !== "string") return { ok: false, reason: "malformed" };
-  let text; try { text = canonical(body); } catch { return { ok: false, reason: "malformed" }; }
-  if (sha256(text) !== signature.sha256) return { ok: false, reason: "altered" };
-  if (!trusted || signature.keyFingerprint !== trusted.fingerprint) return { ok: false, reason: "wrong_key" };
-  let good = false; try { good = crypto.verify(null, Buffer.from(text), trusted.key, Buffer.from(signature.value, "base64")); } catch { good = false; }
-  if (!good) return { ok: false, reason: "bad_signature" };
+  const v = checkBody(pkg, trusted);
+  if (!v.ok) return v;
+  const { body } = v;
   const ds = DATASETS[body.dataset];
   if (!ds || !Array.isArray(body.fields) || body.fields.some(f => !ds.fields.includes(f)) || ds.required.some(f => !body.fields.includes(f))
       || !PURPOSES[body.purpose] || !Number.isInteger(body.min_cell_size) || body.min_cell_size < MIN_CELL_FLOOR || !/^xa-[0-9a-f]{16}$/.test(body.agreement_id || "")

@@ -14,6 +14,8 @@ import { promisify } from "node:util";
 import pg from "pg";
 import { PG_URL, ROOT, startIdp, baseEnv, run, createDatabase, freePort } from "./harness.js";
 import { verifyBundle, parsePublicKey, bundleKeys } from "../../src/federation/policy-bundle.js";
+import { verifyDirectory } from "../../src/federation/district-directory.js";
+import { verifyIntegrity } from "../../src/master-control/integrity.js";
 import { registerSigningKey } from "../../src/master-control/security.js";
 import { ENVELOPE_FORMAT, DATASETS, minimize, exchangeKeys, signEnvelope, verifyTerms } from "../../src/federation/exchange.js";
 
@@ -41,22 +43,22 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     return { base: `http://127.0.0.1:${port}`, log: () => out, stop: () => new Promise(r => { child.removeAllListeners("exit"); child.on("exit", r); child.kill(); }) };
   }
   const pick = (res, prefix) => res.headers.getSetCookie().map(c => c.split(";")[0]).find(c => c.startsWith(prefix) && !c.endsWith("="));
-  async function signIn(sub, { via = "primary", invite, claims = {} } = {}) {
-    const start = await fetch(`${mc.base}/mc/auth/login?idp=${via}${invite ? `&invite=${encodeURIComponent(invite)}` : ""}`, { redirect: "manual" });
+  async function signIn(sub, { via = "primary", invite, claims = {}, base = mc.base } = {}) {
+    const start = await fetch(`${base}/mc/auth/login?idp=${via}${invite ? `&invite=${encodeURIComponent(invite)}` : ""}`, { redirect: "manual" });
     if (start.status !== 302) return { status: start.status };
     const loc = new URL(start.headers.get("location"));
     const code = crypto.randomBytes(8).toString("hex");
     const mock = [idp, idpTx, idpD1].find(x => x && loc.href.startsWith(x.issuer));
     mock.codes.set(code, { sub, nonce: loc.searchParams.get("nonce"), ...claims });
-    const cb = await fetch(`${mc.base}/mc/auth/callback?code=${code}&state=${encodeURIComponent(loc.searchParams.get("state"))}`,
+    const cb = await fetch(`${base}/mc/auth/callback?code=${code}&state=${encodeURIComponent(loc.searchParams.get("state"))}`,
       { redirect: "manual", headers: { cookie: pick(start, "eduos_mc_state=") } });
     const cookie = pick(cb, "eduos_mc=");
     if (cb.status !== 303 || !cookie) return { status: cb.status };
-    const me = (await (await fetch(`${mc.base}/mc/api/me`, { headers: { cookie } })).json()).data;
+    const me = (await (await fetch(`${base}/mc/api/me`, { headers: { cookie: `bad=%E0%A4%A; stray; ${cookie}` } })).json()).data;
     return { status: 303, cookie, csrf: me.csrfToken, me };
   }
-  const as = who => async (method, path, body, { csrf = true } = {}) => {
-    const r = await fetch(`${mc.base}/mc/api${path}`, { method, headers: { cookie: s[who].cookie, ...(body ? { "content-type": "application/json" } : {}), ...(method !== "GET" && csrf ? { "x-csrf-token": s[who].csrf } : {}) },
+  const as = (who, base = mc.base) => async (method, path, body, { csrf = true } = {}) => {
+    const r = await fetch(`${base}/mc/api${path}`, { method, headers: { cookie: s[who].cookie, ...(body ? { "content-type": "application/json" } : {}), ...(method !== "GET" && csrf ? { "x-csrf-token": s[who].csrf } : {}) },
       body: body ? JSON.stringify(body) : undefined });
     return { status: r.status, body: await r.json() };
   };
@@ -76,7 +78,8 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     env = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "development", MC_DATABASE_URL: mcUrl, MC_PUBLIC_ORIGIN: "http://localhost",
       MC_OIDC_ISSUER: idp.issuer, MC_OIDC_CLIENT_ID: "eduos-it", MC_OIDC_CLIENT_SECRET: "it-secret", MC_OIDC_REDIRECT_URI: "http://localhost/mc/auth/callback",
       MC_IDP_SECRET_TX: "it-secret", MC_IDP_SECRET_D1: "it-secret", MC_POLICY_SIGNING_SECRET: crypto.randomBytes(24).toString("hex"),
-      MC_METRICS_TOKEN: crypto.randomBytes(24).toString("hex") };
+      MC_METRICS_TOKEN: crypto.randomBytes(24).toString("hex"),
+      MC_RATE_LIMIT_PER_MINUTE: "600" }; // on a fast machine this suite passes the default 300 a minute
     const m = await run(["src/master-control/migrate.js"], { ...env, MC_MIGRATE_DATABASE_URL: db.ownerUrl, MC_APP_ROLE: mcRole });
     assert.equal(m.code, 0, m.out);
     const b = await run(["src/master-control/bootstrap.js", "--subject", "op", "--name", "Platform Operator", "--approval", "board-2026-01"], env);
@@ -112,6 +115,35 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal(s.op.status, 303);
     assert.deepEqual(s.op.me.roles.map(r => [r.role_id, r.node_id, r.inForce]), [["platform-operator", "platform", true]]);
     assert.equal((await as("op")("POST", "/nodes", { parentId: "platform", kind: "state_education_authority", name: "x", approvalReference: "y" }, { csrf: false })).status, 403);
+  });
+
+  it("national directory is authenticated, read-only and release-scoped", async () => {
+    const anonymous = await fetch(mc.base + "/mc/api/directory/districts");
+    assert.equal(anonymous.status, 401);
+    const release = (await admin.query("INSERT INTO master_control.district_directory_releases(reporting_year,source_url,source_sha256) VALUES ($1,$2,$3) RETURNING id",["2024-2025","https://nces.ed.gov/fixture.zip","a".repeat(64)])).rows[0].id;
+    await admin.query("INSERT INTO master_control.district_directory_agencies(release_id,nces_lea_id,jurisdiction,name) VALUES ($1,'0100001','AL','Fixture Alpha'),($1,'0100002','AL','Fixture Beta'),($1,'6600002','GU','Fixture Guam')",[release]);
+    const first=ok(await as("op")("GET","/directory/districts?jurisdiction=AL&limit=1"));
+    assert.equal(first.records[0].nces_lea_id,"0100001");
+    assert.equal(first.nextCursor,"0100001");
+    const second=ok(await as("op")("GET","/directory/districts?jurisdiction=AL&limit=1&after="+first.nextCursor+"&releaseId="+release));
+    assert.equal(second.records[0].nces_lea_id,"0100002");
+    assert.equal(second.nextCursor,null);
+    const lookup=ok(await as("op")("GET","/directory/districts/6600002?releaseId="+release));
+    assert.equal(lookup.record.jurisdiction,"GU");
+    assert.equal((await as("op")("GET","/directory/districts?limit=101")).status,400);
+    // DIST-LINKS 03: the release as the signed file a district's superintendent uploads.
+    const fileRes=await as("op")("GET","/directory/releases/"+release+"/file");
+    assert.equal(fileRes.status,200,JSON.stringify(fileRes.body));
+    const checked=verifyDirectory(fileRes.body,parsePublicKey(bundleKeys(env.MC_POLICY_SIGNING_SECRET).public));
+    assert.equal(checked.ok,true,checked.reason);
+    assert.deepEqual(checked.body.records.map(r=>[r.nces_lea_id,r.jurisdiction]),[["0100001","AL"],["0100002","AL"],["6600002","GU"]]);
+    assert.equal(checked.body.release.id,release);
+    ids.directoryRelease=release;
+    const c=new pg.Client(mcUrl);await c.connect();
+    try {
+      assert.equal((await c.query("SELECT * FROM master_control.district_directory_agencies")).rowCount,0);
+      await assert.rejects(c.query("DELETE FROM master_control.district_directory_agencies"),/permission denied/);
+    } finally {await c.end();}
   });
 
   it("the platform enrols state authorities, districts and schools; the model check refuses bad shapes", async () => {
@@ -325,6 +357,25 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.ok(log.some(e => e.action === "release_policies" && e.decision === "denied"));
   });
 
+  it("refuses to roll back a release that a newer release already superseded", async () => {
+    const ret = b => b.policies.find(p => p.id === "history.retention.minimum_years").value;
+    ok(await as("tea")("POST", "/policy-settings", { policyId: "history.retention.minimum_years", nodeId: ids.tx, value: 7, reason: "set R1 value" }), 201);
+    const r1 = ok(await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "release R1" }), 201);
+    ok(await as("tea")("POST", "/policy-settings", { policyId: "history.retention.minimum_years", nodeId: ids.tx, value: 11, reason: "set R2 value" }), 201);
+    const r2 = ok(await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "release R2" }), 201);
+    const stale = await as("tea")("POST", `/policy-releases/${r1.id}/rollback`, { reason: "stale rollback" });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.error, "release_superseded");
+    const rels = ok(await as("tea")("GET", `/policy-releases?nodeId=${ids.tx}`));
+    assert.equal(rels.find(r => r.id === r1.id).status, "published");
+    const latest = ok(await as("sup1")("GET", `/districts/${ids.d1}/policy-bundles`))[0];
+    assert.equal(ret(latest), 11);
+    const back = ok(await as("tea")("POST", `/policy-releases/${r2.id}/rollback`, { reason: "roll back R2" }));
+    assert.equal(back.status, "rolled_back");
+    const after = ok(await as("sup1")("GET", `/districts/${ids.d1}/policy-bundles`))[0];
+    assert.equal(ret(after), 7);
+  });
+
   it("a release can't start in the past; promotion past an unanswered pilot needs force and a written note, and is audited", async () => {
     const yesterday = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
     const back = await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "backdated", effectiveFrom: yesterday });
@@ -536,7 +587,13 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     const next = exchangeKeys(crypto.randomBytes(24).toString("hex"));
     assert.equal((await as("tea")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: next.public, reason: "planned rotation" })).status, 403, "only the producer's sharer");
     assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: ids.xkeys.public, reason: "same key" })).status, 422);
-    ok(await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey: next.public, reason: "planned yearly rotation" }));
+    const rotate = (publicKey, reason) => as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/rotate-key`, { publicKey, reason });
+    const old = next.public.split(".")[0];
+    ok(await rotate(old, "planned yearly rotation"));
+    ok(await rotate(next.public, "SEC-09: add the quantum-safe half"));
+    assert.equal((await rotate(old, "take it away again")).status, 422);
+    const oneSignature = resign(ids.xenv(), { agreement_id: ids.xconsent }, next); delete oneSignature.signature.pq;
+    assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, oneSignature)).body.error, "missing_quantum_safe_signature");
     assert.equal((await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, resign(ids.xenv(), { agreement_id: ids.xconsent }, ids.xkeys))).body.error, "wrong_key");
     ids.xdnew = ok(await as("sup1")("POST", `/exchange-agreements/${ids.xconsent}/deliveries`, resign(ids.xenv(), { agreement_id: ids.xconsent }, next)), 201).id;
     ids.xnext = next;
@@ -561,6 +618,132 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal((await as("tea")("GET", `/exchange-deliveries/${ids.xdnew}`)).status, 200, "the freeze ends with the incident");
     const log = ok(await as("sup1")("GET", `/audit?nodeId=${ids.d1}&limit=500`));
     for (const a of ["open_incident", "close_incident", "rotate_exchange_key"]) assert.ok(log.some(e => e.action === a && e.decision === "allowed"), a);
+  });
+
+  it("FED-09 records closed-period allocations with exact shares and independent approval", async t => {
+    const isolated = await startMc();
+    t.after(isolated.stop);
+    const call = who => as(who, isolated.base);
+    ok(await call("op")("POST", "/assignments", { nodeId: "platform", roleId: "platform-operator",
+      subject: "catalog-reviewer", displayName: "Catalog Reviewer", approvalReference: "fed09-test" }), 201);
+    s.catalogReviewer = await signIn("catalog-reviewer", { base: isolated.base });
+    assert.equal(s.catalogReviewer.status, 303);
+    const service = { key: "regional-support", name: "Regional support", description: "Shared support", billingUnit: "flat" };
+    const catalogPath = "/service-catalog";
+    const allocations = "/cost-allocations";
+    const districtEntitlements = id => `/districts/${id}/service-entitlements`;
+    assert.equal((await fetch(`${isolated.base}/mc/api${allocations}`)).status, 401);
+    assert.equal((await call("sup1")("POST", catalogPath, service)).status, 403);
+    assert.equal((await call("sup1")("GET", districtEntitlements(ids.d1))).status, 403);
+    assert.equal((await call("op")("POST", catalogPath, service, { csrf: false })).body.error, "csrf_failed");
+    ok(await call("op")("POST", catalogPath, service), 201);
+    const entitlement = { serviceKey: service.key, effectiveFrom: "2020-01-01", effectiveTo: "2020-01-31" };
+    const e1 = ok(await call("op")("POST", districtEntitlements(ids.d1), entitlement), 201);
+    ok(await call("op")("POST", districtEntitlements(ids.d2), { ...entitlement, effectiveFrom: "2020-01-15", effectiveTo: undefined }), 201);
+    assert.equal((await call("op")("POST", districtEntitlements(ids.d1), { ...entitlement, effectiveFrom: "2020-01-31", effectiveTo: undefined })).status, 409);
+    assert.equal((await call("op")("POST", districtEntitlements(ids.k1), entitlement)).status, 400);
+    const nextEntitlement = ok(await call("op")("POST", districtEntitlements(ids.d1), { ...entitlement, effectiveFrom: "2020-02-01", effectiveTo: "2020-02-28" }), 201);
+    assert.ok(!("revoked_at" in nextEntitlement));
+    assert.deepEqual(ok(await call("op")("GET", districtEntitlements(ids.d1))).map(e => e.id), [e1.id, nextEntitlement.id]);
+    const past = ok(await call("op")("POST", districtEntitlements(ids.d1), { ...entitlement, effectiveFrom: "1900-01-01", effectiveTo: "1900-01-01" }), 201);
+    assert.equal(ok(await call("op")("POST", `/service-entitlements/${past.id}/revoke`, { reason: "Historical correction" })).effective_to, "1900-01-01");
+    const future = ok(await call("op")("POST", districtEntitlements(ids.d1), { serviceKey: service.key, effectiveFrom: "9999-12-31" }), 201);
+    assert.ok(!("effective_to" in future));
+    assert.equal(ok(await call("op")("POST", `/service-entitlements/${future.id}/revoke`, { reason: "Future grant canceled" })).effective_to, "9999-12-30");
+
+    const clients = [new pg.Client(mcUrl), new pg.Client(mcUrl)];
+    try {
+      for (const client of clients) {
+        await client.connect();
+        await client.query("SELECT set_config('mc.principal_id', $1, false)", [s.op.me.principalId]);
+      }
+      const sql = `INSERT INTO master_control.service_entitlements(id,district_node_id,service_key,effective_from,effective_to,granted_by)
+        VALUES ($1,$2,$3,'2000-01-01','2000-01-31',$4)`;
+      const results = await Promise.allSettled(clients.map((client, i) => client.query(sql,
+        [`ent-000000000000000${i + 1}`, ids.d1, service.key, s.op.me.principalId])));
+      assert.deepEqual(results.map(result => result.status === "fulfilled" ? "inserted" : result.reason.code).sort(), ["23P01", "inserted"]);
+    } finally { await Promise.all(clients.map(client => client.end())); }
+    ok(await call("op")("POST", `${catalogPath}/${service.key}/retire`, { reason: "Program ended" }));
+    assert.equal((await call("op")("POST", districtEntitlements(ids.d1), entitlement)).status, 400);
+
+    const record = { serviceKey: service.key, periodStart: "2020-01-01", periodEnd: "2020-01-31", totalCents: 5, basis: "equal" };
+    for (const change of [{ periodEnd: today() }, { periodEnd: "9999-12-31" }, { periodEnd: "2020-02-30" }, { totalCents: 1.5 },
+      { currency: "EUR" }, { basis: "per_student", studentCounts: { [ids.d1]: 5 } },
+      { basis: "per_student", studentCounts: { [ids.d1]: 5, [ids.k1]: 1 } },
+      { basis: "per_student", studentCounts: { [ids.d1]: 0, [ids.d2]: 0 } }]) {
+      assert.equal((await call("op")("POST", allocations, { ...record, ...change })).status, 400, JSON.stringify(change));
+    }
+    assert.equal((await call("op")("POST", allocations, { ...record, periodStart: "2010-01-01", periodEnd: "2010-01-31" })).status, 400);
+    const equal = ok(await call("op")("POST", allocations, record), 201);
+    assert.equal(equal.status, "draft");
+    assert.ok(!("approved_by" in equal));
+    assert.deepEqual(equal.lines.map(line => line.district_node_id), [ids.d1, ids.d2].sort());
+    assert.deepEqual(equal.lines.map(line => line.share_cents), ["3", "2"]);
+    const weighted = ok(await call("op")("POST", allocations, { ...record, periodEnd: "2020-02-01",
+      totalCents: "9223372036854775807", basis: "per_student", studentCounts: { [ids.d1]: 1, [ids.d2]: 2 } }), 201);
+    assert.deepEqual(Object.fromEntries(weighted.lines.map(line => [line.district_node_id, line.share_cents])),
+      { [ids.d1]: "3074457345618258602", [ids.d2]: "6148914691236517205" });
+    assert.equal(weighted.lines.reduce((sum, line) => sum + BigInt(line.share_cents), 0n), BigInt(weighted.total_cents));
+
+    const actor = s.op.me.principalId, reviewer = s.catalogReviewer.me.principalId;
+    const c = new pg.Client(mcUrl);
+    await c.connect();
+    try {
+      await c.query("SET search_path = master_control, pg_temp");
+      const context = principal => c.query("SELECT set_config('mc.principal_id', $1, false)", [principal]);
+      assert.equal((await c.query("SELECT * FROM cost_allocations")).rowCount, 0);
+      await context(s.sup1.me.principalId);
+      assert.equal((await c.query("SELECT * FROM service_entitlements")).rowCount, 0);
+      await assert.rejects(c.query("INSERT INTO service_catalog(key,name,description,billing_unit) VALUES ('denied','Test','Test','flat')"), { code: "42501" });
+      await context(actor);
+      assert.equal((await c.query("SELECT count(*)::int AS n FROM cost_allocations")).rows[0].n, 2);
+      const insert = `INSERT INTO cost_allocations(id,service_key,period_start,period_end,total_cents,basis,recorded_by)
+        VALUES ('ca-0000000000000000',$1,'2020-01-01',$2,5,'equal',$3)`;
+      for (const end of [today(), "9999-12-31"]) await assert.rejects(c.query(insert, [service.key, end, actor]), { code: "23514" });
+      await assert.rejects(c.query(`INSERT INTO service_entitlements(id,district_node_id,service_key,effective_from,granted_by)
+        VALUES ('ent-0000000000000000',$1,$2,'2020-01-01',$3)`, [ids.d1, service.key, actor]), /active_service_required/);
+      await assert.rejects(c.query("UPDATE cost_allocations SET status='approved', approved_by=$2 WHERE id=$1", [equal.id, actor]), { code: "23514" });
+      await assert.rejects(c.query("UPDATE cost_allocations SET status='approved', approved_by=$2 WHERE id=$1", [equal.id, reviewer]), { code: "42501" });
+      assert.equal((await call("op")("POST", `${allocations}/${equal.id}/approve`)).body.error, "different_operator_required");
+      assert.equal((await call("sup1")("POST", `${allocations}/${equal.id}/approve`)).status, 403);
+      assert.equal(ok(await call("catalogReviewer")("POST", `${allocations}/${equal.id}/approve`)).approved_by, reviewer);
+      await context(reviewer);
+      await assert.rejects(c.query("UPDATE cost_allocations SET total_cents=8 WHERE id=$1", [equal.id]), { code: "42501" });
+      await assert.rejects(c.query("UPDATE cost_allocations SET status='approved', approved_by=$2 WHERE id=$1", [equal.id, reviewer]), /invalid_allocation_transition/);
+      await assert.rejects(c.query("UPDATE cost_allocation_lines SET share_cents=8 WHERE allocation_id=$1", [equal.id]), { code: "42501" });
+      await assert.rejects(c.query("INSERT INTO cost_allocation_lines VALUES ($1,$2,1,1)", [equal.id, ids.k1]), { code: "42501" });
+      await assert.rejects(c.query("DELETE FROM service_catalog WHERE key=$1", [service.key]), { code: "42501" });
+      await assert.rejects(c.query("UPDATE service_entitlements SET district_node_id=$2 WHERE id=$1", [e1.id, ids.d2]), { code: "42501" });
+    } finally { await c.end(); }
+
+    assert.equal(ok(await call("op")("POST", `${allocations}/${weighted.id}/void`, { reason: "Draft withdrawn" })).status, "void");
+    const voided = ok(await call("catalogReviewer")("POST", `${allocations}/${equal.id}/void`, { reason: "Ledger correction" }));
+    assert.equal(voided.approved_by, reviewer);
+    assert.equal((await call("op")("POST", `${allocations}/${equal.id}/void`, { reason: "Duplicate void" })).status, 409);
+    assert.equal(ok(await call("op")("GET", `${allocations}/${equal.id}`)).status, "void");
+    assert.ok(ok(await call("op")("GET", allocations)).some(row => row.id === equal.id));
+    const { rows: audit } = await admin.query(`SELECT target_id, decision, reason, detail FROM master_control.audit_log
+      WHERE action IN ('create_service','void_cost_allocation','approve_cost_allocation') ORDER BY seq`);
+    assert.ok(audit.some(row => row.target_id === equal.id && row.decision === "allowed"));
+    assert.ok(audit.some(row => row.reason === "different_operator_required" && row.decision === "denied"));
+    assert.ok(audit.every(row => row.detail === null && row.reason !== "Ledger correction"));
+  });
+
+  it("FED-09 limits each signed-in operator independently", async t => {
+    const isolated = await startMc();
+    t.after(isolated.stop);
+    const call = who => as(who, isolated.base);
+    for (const subject of ["catalog-limit-one", "catalog-limit-two"]) {
+      ok(await call("op")("POST", "/assignments", { nodeId: "platform", roleId: "platform-operator",
+        subject, displayName: "Catalog Rate Test", approvalReference: "fed09-test" }), 201);
+      s[subject] = await signIn(subject, { base: isolated.base });
+      assert.equal(s[subject].status, 303);
+    }
+    const get = who => fetch(`${isolated.base}/mc/api/cost-allocations`, { headers: who ? { cookie: s[who].cookie } : {} });
+    assert.equal((await get()).status, 401);
+    for (let i = 0; i < 60; i++) assert.equal((await get("catalog-limit-one")).status, 200);
+    assert.equal((await get("catalog-limit-one")).status, 429);
+    assert.equal((await get("catalog-limit-two")).status, 200);
   });
 
   // ---- FED-10: resilience ------------------------------------------------------
@@ -616,6 +799,27 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     await assert.rejects(admin.query("DELETE FROM master_control.restore_events"), /append-only/);
   });
 
+  it("SEC-09: a key registered before its quantum-safe half gains it, older bundles still check out, and a stripped one doesn't", async () => {
+    const keys = bundleKeys(env.MC_POLICY_SIGNING_SECRET);
+    const c = new pg.Client(db.adminUrl); await c.connect();
+    try {
+      await c.query("SET search_path = master_control"); await c.query("BEGIN");
+      const problems = async () => (await verifyIntegrity(c)).bundles.problems.map(p => [p.version, p.problem]);
+      const { rows: chain } = await c.query(`SELECT id, version FROM policy_bundles WHERE district_node_id=$1 ORDER BY version`, [ids.d1]);
+      assert.ok(chain.length > 2); assert.deepEqual(await problems(), []);
+      await c.query("SET LOCAL session_replication_role = replica"); // past the append-only trigger, in this rolled-back transaction only
+      const strip = b => c.query("UPDATE policy_bundles SET bundle = bundle #- '{signature,pq}' WHERE id=$1", [b.id]);
+      await strip(chain[0]);
+      await c.query("UPDATE policy_bundles SET issued_at='2026-12-01' WHERE id=$1", [chain[0].id]); // before the older signature's last day
+      assert.deepEqual(await problems(), [], "the first ones were issued before the second key");
+      await c.query("UPDATE signing_keys SET public_key=$2 WHERE fingerprint=$1", [keys.fingerprint, keys.public.split(".")[0]]);
+      assert.deepEqual(await registerSigningKey(c, keys), { rotated: false });
+      assert.equal((await c.query("SELECT public_key FROM signing_keys WHERE fingerprint=$1", [keys.fingerprint])).rows[0].public_key, keys.public);
+      await strip(chain.at(-1));
+      assert.deepEqual(await problems(), [[chain.at(-1).version, "missing_quantum_safe_signature"]], "once the chain has two signatures it keeps them");
+    } finally { await c.query("ROLLBACK").catch(() => {}); await c.end(); }
+  });
+
   it("signing keys rotate in the registry; a revoked key is never used again", async () => {
     const configured = bundleKeys(env.MC_POLICY_SIGNING_SECRET);
     let keys = ok(await as("op")("GET", "/signing-keys"));
@@ -639,7 +843,10 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal(rv.stillConfigured, true); assert.ok(rv.bundlesSigned > 0);
     const rel = await as("tea")("POST", "/policy-releases", { nodeId: ids.tx, reason: "after revocation" });
     assert.equal(rel.status, 503); assert.equal(rel.body.error, "policy_key_revoked");
-    assert.equal((await as("op")("GET", "/policy-signing-key")).body.data.status, "revoked");
+    const list = await as("op")("GET", `/directory/releases/${ids.directoryRelease}/file`);
+    assert.deepEqual([list.status, list.body], [503, { error: "policy_key_revoked" }], "the district list file is refused too");
+    const shown = (await as("op")("GET", "/policy-signing-key")).body.data;
+    assert.deepEqual([shown.status, shown.publicKey, shown.fingerprint], ["revoked", configured.public, configured.fullFingerprint]);
     const alerts = ok(await as("op")("GET", "/security/alerts"));
     assert.ok(alerts.some(a => a.kind === "revoked_key_configured" && a.severity === "critical"));
     const check = await run(["src/master-control/security-check.js"], { ...env });

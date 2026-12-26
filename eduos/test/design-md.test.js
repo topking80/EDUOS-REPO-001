@@ -4,7 +4,7 @@
 // code changes and the file doesn't, so it can't quietly go stale.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 const read = p => readFileSync(new URL(p, import.meta.url), "utf8");
 const design = read("../../DESIGN.md");
@@ -38,4 +38,22 @@ test("contrast thresholds, preference hooks, brand fonts and target size match t
 
 test("AGENTS.md sends UI changes to DESIGN.md", () => {
   assert.ok(read("../../AGENTS.md").includes("[`DESIGN.md`](DESIGN.md)"));
+});
+
+test("the web app sets no text below the 11px floor that DESIGN.md states", () => {
+  assert.match(design, /Text size floor: 11px/);
+  for (const f of ["../public/app/app.css", "../public/app/eduos-tokens.css"]) {
+    const sizes = [...read(f).matchAll(/font-size:\s*([0-9.]+)(px|rem)/g)].map(m => (m[2] === "rem" ? Number(m[1]) * 16 : Number(m[1])));
+    const small = sizes.filter(px => px < 11);
+    assert.deepEqual(small, [], `${f} has text below 11px`);
+  }
+});
+
+// `font: 600 1rem/1.2 inherit` is invalid CSS: the browser drops the whole line, and buttons and inputs fall back to its own small text.
+test("no stylesheet mixes inherit into a font shorthand", () => {
+  const dir = new URL("../public/", import.meta.url);
+  const files = readdirSync(dir, { recursive: true }).filter(f => f.endsWith(".css"));
+  assert.ok(files.includes("association/association.css"), "found the stylesheets");
+  const bad = files.flatMap(f => [...read(`../public/${f}`).matchAll(/[{;\s]font:\s*[^;}]*\S\s+inherit\b[^;}]*/g)].map(m => `${f}: ${m[0].slice(1).trim()}`));
+  assert.deepEqual(bad, []);
 });

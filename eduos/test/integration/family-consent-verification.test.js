@@ -11,6 +11,7 @@ import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startS
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const AG = "a6000000-0000-4000-8000-000000000002";
 const NONE = "00000000-0000-4000-8000-000000000000";
+const APP = "org.eduos.app:/oauth2redirect";
 
 describe("family consents need a fresh sign-in (SIGN-01)", { skip, concurrency: false }, () => {
   let db, idp, server, admin, app, s = {};
@@ -26,7 +27,7 @@ describe("family consents need a fresh sign-in (SIGN-01)", { skip, concurrency: 
 
   before(async () => {
     db = await createDatabase(); idp = await startIdp();
-    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app });
+    const env = baseEnv({ OIDC_ISSUER: idp.issuer, EDUOS_APP_ROLE: db.names.app, NATIVE_APP_REDIRECT_URIS: APP });
     const m = await run(["src/migrate.js"], { ...env, DATABASE_URL: db.ownerUrl }); assert.equal(m.code, 0, m.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
@@ -38,6 +39,17 @@ describe("family consents need a fresh sign-in (SIGN-01)", { skip, concurrency: 
     app = new pg.Client(db.appUrl); await app.connect();
   });
   after(async () => { await app?.end(); await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
+
+  it("the phone app gets the proof back on its registered redirect, and nowhere else", async () => {
+    const request = { kind: "wellbeing_consent", subject: { studentId: ID.alice, noticeVersion: "v1" } };
+    const native = await verifySigning(server.base, idp, s.pa, "pa", { ...request, next: "native", appRedirect: APP });
+    assert.equal(native.callback, 303);
+    assert.ok(native.id);
+    assert.equal((await as("pa")("POST", "/api/wellbeing/consent", { studentId: ID.alice, decision: "opted_in", noticeVersion: "v1", verificationId: native.id })).status, 201);
+    for (const bad of [{ next: "native" }, { next: "native", appRedirect: "org.other.app:/oauth2redirect" }, { next: "native", appRedirect: APP + "/x" }, { next: "/app/", appRedirect: APP }])
+      assert.equal((await as("pa")("POST", "/api/signing/verifications", { ...request, ...bad })).status, 400, JSON.stringify(bad));
+    assert.equal((await verifySigning(server.base, idp, s.pa, "pa", { ...request, next: "native", appRedirect: APP }, { as: "pb" })).callback, 403, "another person signing in");
+  });
 
   it("a notice edited after the sign-in voids it", async () => {
     const early = await sign("pa", "wellbeing_consent", { studentId: ID.alice, noticeVersion: "v1" });

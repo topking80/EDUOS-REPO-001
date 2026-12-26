@@ -76,9 +76,11 @@ export function registerHomeRoutes(app) {
             `SELECT s.id,s.display_name,s.grade_level,s.school_id,sc.name AS school_name,
                     (SELECT count(*) FROM (SELECT DISTINCT ON(e.event_date) e.event_date,e.status FROM attendance_current e WHERE e.student_id=s.id AND e.event_date BETWEEN eduos_school_today(s.school_id)-29 AND eduos_school_today(s.school_id) ORDER BY e.event_date,e.observed_at DESC NULLS LAST,e.id DESC) latest WHERE status='absent')::int AS absences_30d,
                     (SELECT count(*) FROM attendance_current e WHERE e.student_id=s.id AND e.status IN ('absent','tardy') AND e.family_acknowledged_at IS NULL)::int AS to_acknowledge,
-                    (SELECT count(*) FROM assignments x WHERE x.school_id=s.school_id AND x.status='published' AND x.due_at BETWEEN now() AND now()+interval '7 days'
+                    (SELECT count(*) FROM assignments x LEFT JOIN LATERAL eduos_learner_version_of(x.id,s.id,false) v ON true
+                      WHERE x.school_id=s.school_id AND x.status='published' AND coalesce(v.due_at,x.due_at) BETWEEN now() AND now()+interval '7 days'
                        AND NOT EXISTS(SELECT 1 FROM assignment_submissions sub WHERE sub.assignment_id=x.id AND sub.student_id=s.id))::int AS due_7d,
-                    (SELECT count(*) FROM assignments x WHERE x.school_id=s.school_id AND x.status='published' AND x.due_at<now()
+                    (SELECT count(*) FROM assignments x LEFT JOIN LATERAL eduos_learner_version_of(x.id,s.id,false) v ON true
+                      WHERE x.school_id=s.school_id AND x.status='published' AND coalesce(v.due_at,x.due_at)<now()
                        AND NOT EXISTS(SELECT 1 FROM assignment_submissions sub WHERE sub.assignment_id=x.id AND sub.student_id=s.id))::int AS overdue,
                     (SELECT count(*) FROM assignment_submissions sub WHERE sub.student_id=s.id AND sub.score IS NOT NULL AND sub.held_at IS NULL AND sub.graded_at>now()-interval '14 days')::int AS recently_graded,
                     ${a.role === "parent" ? `(SELECT count(*) FROM student_intervention_cases c WHERE c.student_id=s.id AND c.status<>'closed' AND c.family_visible)::int` : "0"} AS shared_plans

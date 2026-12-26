@@ -235,6 +235,10 @@ describe("SAFE-07 / TRN-08 custody handoffs", { skip, concurrency: false }, () =
     assert.equal(afterClose.status, 409); assert.equal(afterClose.body.error, "invalid_transition");
     const detail = await as("t1")("GET", `/api/reunification/events/${eventId}`, undefined, false);
     assert.equal(detail.body.data.counts.released, 1);
+    const aliceName = (await admin.query("SELECT display_name FROM students WHERE id=$1", [ID.alice])).rows[0].display_name;
+    assert.equal(detail.body.data.records[0].display_name, aliceName);
+    const recordList = await as("t1")("GET", `/api/reunification/events/${eventId}/records`, undefined, false);
+    assert.equal(recordList.body.data[0].display_name, aliceName);
     const exported = await as("p1")("POST", `/api/students/${ID.alice}/records-export`, {});
     assert.equal(exported.status, 200, JSON.stringify(exported.body));
     assert.equal(exported.body.reunificationTimeline[0].status, "released");
@@ -289,6 +293,10 @@ describe("SAFE-07 / TRN-08 custody handoffs", { skip, concurrency: false }, () =
     }
     const boarded = await as("t1")("POST", "/api/transport/handoffs", { runId, studentId: ID.alice });
     assert.equal(boarded.status, 201, JSON.stringify(boarded.body)); handoffId = boarded.body.data.id;
+    const runList = await as("drvs")("GET", `/api/transport/handoffs?runId=${runId}`, undefined, false);
+    assert.equal(runList.status, 200, JSON.stringify(runList.body));
+    assert.equal(runList.body.data.find(row => row.id === handoffId).display_name,
+      (await admin.query("SELECT display_name FROM students WHERE id=$1", [ID.alice])).rows[0].display_name);
     const adultChoices = await as("drvs")("GET", `/api/transport/handoffs/${handoffId}/adults`, undefined, false);
     assert.equal(adultChoices.status, 200, JSON.stringify(adultChoices.body));
     assert.deepEqual(Object.keys(adultChoices.body.data).sort(), ["adults", "custodyOrderOnFile"]);

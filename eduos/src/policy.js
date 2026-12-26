@@ -139,7 +139,10 @@ export const ROLE_PERMISSIONS = Object.freeze({
   // the superintendent designates a secretary as a donation finance reviewer.
   school_secretary: { schools:["read"], branding:["read"], safety:["read"] },
   // OPS-11 slice 5a (db/259): closed by default, like the chief of staff; nothing is opened until slice 5b.
-  volunteer: {}
+  volunteer: {},
+  // ATH-14 part C (db/340): an athletic trainer or medical examiner at one school.
+  // Closed by default like the volunteer; the traveling-team action cards open on purpose.
+  athletic_trainer: {}
 });
 
 // District-level roles hold memberships without a school (school_id NULL).

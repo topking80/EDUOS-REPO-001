@@ -72,6 +72,19 @@ describe("classroom media consent needs a fresh sign-in (SIGN-01)", { skip, conc
     assert.equal((await consent("pb", { studentId: ID.bob, decision: "approved", verificationId: forAlice.id })).body.error, "signing_verification_required");
   });
 
+  it("only the course's staff read its media roster, and the read is logged", async () => {
+    const roster = who => as(who)("GET", `/api/classroom-media/courses/${COURSE}/roster`);
+    const mine = await roster("t1");
+    assert.equal(mine.status, 200, JSON.stringify(mine.body));
+    assert.deepEqual(mine.body.data.students.map(x => x.id).sort(), [ID.alice, ID.bob].sort());
+    assert.equal(mine.headers.get("cache-control"), "no-store");
+    for (const who of ["pa", "pu"]) assert.equal((await roster(who)).status, 403, who);
+    assert.equal((await as("t1")("GET", "/api/classroom-media/courses/nope/roster")).status, 400);
+    assert.equal((await as("t1")("GET", `/api/classroom-media/courses/${crypto.randomUUID()}/roster`)).status, 404);
+    const log = await admin.query("SELECT actor_user_id, detail FROM audit_events WHERE resource_type='classroom_media_roster' AND resource_id=$1", [COURSE]);
+    assert.deepEqual(log.rows, [{ actor_user_id: USERS.t1[0], detail: "students=2" }]);
+  });
+
   it("the runtime role can reach classroom consent only through the signed wrapper", async () => {
     const asParent = async (fn) => {
       await app.query("BEGIN");

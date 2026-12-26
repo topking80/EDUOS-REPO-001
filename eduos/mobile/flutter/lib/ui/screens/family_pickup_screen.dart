@@ -261,7 +261,7 @@ class _EarlyDismissalFormState extends State<_EarlyDismissalForm> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Early dismissal', style: Theme.of(context).textTheme.titleSmall),
       DropdownButtonFormField<String>(
-        value: _adultId,
+        initialValue: _adultId,
         decoration: const InputDecoration(labelText: 'Who will collect'),
         items: [for (final a in widget.approved) DropdownMenuItem(value: a.id, child: Text('${a.fullName} (${a.relationship})'))],
         onChanged: (v) => setState(() => _adultId = v ?? _adultId),

@@ -5,9 +5,29 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    /**
+     * TRN-GPS: keeps the screen on only while the driver's run screen is
+     * sharing the bus location (lib/core/bus_location_sharing.dart).
+     */
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "eduos/screen").setMethodCallHandler { call, result ->
+            if (call.method == "keepOn" && call.arguments is Boolean) {
+                val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                if (call.arguments as Boolean) window.addFlags(flag) else window.clearFlags(flag)
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
     /**
      * Tells the Dart side what kind of screen this is before the first frame
      * (lib/core/device_profile.dart, DeviceProfile.fromLaunch):

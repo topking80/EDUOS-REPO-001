@@ -123,7 +123,11 @@ describe("live event tickets & paywalled streams against real PostgreSQL", { ski
       liveEnabled: true, mediaConsentRequired: true, unconsentedMinorsMasked: true
     })).status, 200);
     assert.equal((await as("pa")("POST", `/api/events/${play.id}/stream/access`)).body.error, "stream_pass_required");
-    assert.equal((await as("pb")("POST", `/api/events/${play.id}/stream/access`)).body.error, "stream_pass_required");
+    const denied = await as("pb")("POST", `/api/events/${play.id}/stream/access`);
+    assert.equal(denied.status, 403); assert.equal(denied.body.error, "stream_pass_required");
+    // Audit SRV-5: the denial's audit row is kept (it used to roll back with the error).
+    const deniedRows = await admin.query("SELECT detail, outcome FROM audit_events WHERE resource_type='event_stream' AND action='stream_access_denied' AND detail='reason=stream_pass_required'");
+    assert.ok(deniedRows.rows.length >= 2, "both denials are on the audit log");
 
     // pa buys per-event stream pass via sandbox -> access granted + token verified.
     const passOrder = await as("pa")("POST", `/api/events/${play.id}/tickets`, {

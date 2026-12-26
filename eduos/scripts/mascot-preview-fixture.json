@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "scope": "fictional-preview",
+  "beats": [
+    { "actor": "mascot-a", "effect": "comic-surprise", "prop": "none" },
+    { "actor": "mascot-b", "effect": "silly-pose", "prop": "paper-star" },
+    { "actor": "mascot-a", "effect": "recover", "prop": "none" },
+    { "actor": "mascot-b", "effect": "recover", "prop": "none" },
+    { "actor": "mascot-a", "effect": "confetti-burst", "prop": "confetti" },
+    { "actor": "mascot-a", "effect": "recover", "prop": "none" }
+  ]
+}

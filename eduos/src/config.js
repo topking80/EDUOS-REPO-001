@@ -42,6 +42,45 @@ export function parseNativeRedirectUris(value) {
   return uris;
 }
 
+/**
+ * WATCH-01: the public sign-in providers viewer accounts use (src/viewer-auth.js).
+ * A provider is on when its client ID is set. The issuer defaults to the
+ * provider's own; Microsoft defaults to personal accounts (the consumers
+ * tenant). How far a provider's email claim is trusted follows
+ * OIDC_EMAIL_VERIFICATION's modes. No credentials ship with EduOS.
+ */
+export function parseViewerProviders(env = process.env, publicOrigin = env.PUBLIC_ORIGIN || "", nodeEnv = env.NODE_ENV || "development") {
+  const origin = String(publicOrigin).replace(/\/+$/, "");
+  const defs = {
+    google: { issuer: "https://accounts.google.com", emailVerification: "claim" },
+    microsoft: { issuer: "https://login.microsoftonline.com/9188040d-6c67-4c5b-b053-a3673ad5f6ad/v2.0", emailVerification: "entra" },
+    apple: { issuer: "https://appleid.apple.com", emailVerification: "claim" }
+  };
+  const out = {};
+  for (const [name, def] of Object.entries(defs)) {
+    const P = `VIEWER_${name.toUpperCase()}`;
+    const clientId = (env[`${P}_CLIENT_ID`] || "").trim();
+    if (!clientId) continue;
+    const p = { name, clientId, issuer: (env[`${P}_ISSUER`] || def.issuer).trim().replace(/\/$/, ""),
+      emailVerification: (env[`${P}_EMAIL_VERIFICATION`] || def.emailVerification).trim(), redirectUri: `${origin}/auth/viewer/${name}/callback` };
+    if (name === "apple") {
+      // Apple's client secret is a short-lived JWT signed with the team's key (made per sign-in).
+      Object.assign(p, { teamId: (env.VIEWER_APPLE_TEAM_ID || "").trim(), keyId: (env.VIEWER_APPLE_KEY_ID || "").trim(), privateKeyFile: (env.VIEWER_APPLE_PRIVATE_KEY_FILE || "").trim() });
+      if (!/^[A-Z0-9]{10}$/.test(p.teamId) || !/^[A-Z0-9]{10}$/.test(p.keyId) || !p.privateKeyFile)
+        throw new Error("VIEWER_APPLE_CLIENT_ID needs VIEWER_APPLE_TEAM_ID, VIEWER_APPLE_KEY_ID (10 letters or digits each) and VIEWER_APPLE_PRIVATE_KEY_FILE");
+    } else {
+      p.clientSecret = env[`${P}_CLIENT_SECRET`] || "";
+      if (!p.clientSecret) throw new Error(`${P}_CLIENT_ID needs ${P}_CLIENT_SECRET`);
+    }
+    if (!["claim", "entra", "trusted"].includes(p.emailVerification)) throw new Error(`${P}_EMAIL_VERIFICATION must be claim, entra or trusted`);
+    let issuer;
+    try { issuer = new URL(p.issuer); } catch { throw new Error(`${P}_ISSUER must be a URL`); }
+    if (nodeEnv === "production" && issuer.protocol !== "https:") throw new Error(`${P}_ISSUER must use HTTPS in production`);
+    out[name] = p;
+  }
+  return out;
+}
+
 const ltiPrivateKey = process.env.LTI_PLATFORM_PRIVATE_KEY || "";
 const ltiPreviousPrivateKey = process.env.LTI_PLATFORM_PRIVATE_KEY_PREVIOUS || "";
 const ltiSubjectKey = process.env.LTI_PLATFORM_SUBJECT_KEY || "";
@@ -173,6 +212,15 @@ export const config = {
   missingChildIntervalSeconds: Number(process.env.MISSING_CHILD_INTERVAL_SECONDS ?? 60),
   // OPS-04: how often the API sends staff credential expiry reminders (0 = off, e.g. when cron runs it).
   credentialReminderIntervalSeconds: Number(process.env.CREDENTIAL_REMINDER_INTERVAL_SECONDS ?? 3600),
+  // HSP-10: the same for private-school staff credentials, as in-app notices (0 = off).
+  psCredentialReminderIntervalSeconds: Number(process.env.PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS ?? 3600),
+  coxReminderIntervalSeconds: Number(process.env.COX_REMINDER_INTERVAL_SECONDS ?? 3600),
+  contactCheckReminderIntervalSeconds: Number(process.env.CONTACT_CHECK_REMINDER_INTERVAL_SECONDS ?? 3600),
+  // OPS-01: how often the API sends in-app reminders for school operations work that is due (0 = off).
+  schoolOpsReminderIntervalSeconds: Number(process.env.SCHOOL_OPS_REMINDER_INTERVAL_SECONDS ?? 3600),
+  photoMissingNoticeIntervalSeconds: Number(process.env.PHOTO_MISSING_NOTICE_INTERVAL_SECONDS ?? 21600),
+  // ATH-07: how often the API tells families, nurses and trainers about a physical that expires within 30 days (0 = off).
+  physicalExpiryNoticeIntervalSeconds: Number(process.env.PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS ?? 3600),
   capsuleReleaseIntervalSeconds: Number(process.env.CAPSULE_RELEASE_INTERVAL_SECONDS ?? 300),
   // Native mobile app sign-in (RFC 8252). Comma-separated redirect URIs the
   // EduOS app may return to after district sign-in, e.g.
@@ -266,7 +314,8 @@ export const config = {
   // Consent-gated exceptions to the aggregate-only rule: OFF unless "on".
   edenConsentExceptions: process.env.EDEN_CONSENT_EXCEPTIONS === "on",
   edenSyncNowPerMinute: Math.min(60, Math.max(1, Number(process.env.EDEN_SYNC_NOW_PER_MINUTE || 6))),
-  edenAllowInsecureHub: process.env.EDEN_ALLOW_INSECURE_HUB === "true" && (process.env.NODE_ENV || "development") !== "production"
+  edenAllowInsecureHub: process.env.EDEN_ALLOW_INSECURE_HUB === "true" && (process.env.NODE_ENV || "development") !== "production",
+  viewerProviders: parseViewerProviders()
 };
 
 if (!["", "district", "school"].includes(config.nodeTier)) throw new Error('EDUOS_NODE_TIER must be "", "district" or "school"');
@@ -390,6 +439,12 @@ intIn("COMMERCE_RECONCILE_INTERVAL_SECONDS", config.commerceReconcileIntervalSec
 intIn("COMMERCE_RECONCILE_STALE_SECONDS", config.commerceReconcileStaleSeconds, 10, 86400);
 intIn("MISSING_CHILD_INTERVAL_SECONDS", config.missingChildIntervalSeconds, 0, 3600);
 intIn("CREDENTIAL_REMINDER_INTERVAL_SECONDS", config.credentialReminderIntervalSeconds, 0, 86400);
+intIn("PS_CREDENTIAL_REMINDER_INTERVAL_SECONDS", config.psCredentialReminderIntervalSeconds, 0, 86400);
+intIn("COX_REMINDER_INTERVAL_SECONDS", config.coxReminderIntervalSeconds, 0, 86400);
+intIn("CONTACT_CHECK_REMINDER_INTERVAL_SECONDS", config.contactCheckReminderIntervalSeconds, 0, 86400);
+intIn("SCHOOL_OPS_REMINDER_INTERVAL_SECONDS", config.schoolOpsReminderIntervalSeconds, 0, 86400);
+intIn("PHOTO_MISSING_NOTICE_INTERVAL_SECONDS", config.photoMissingNoticeIntervalSeconds, 0, 86400);
+intIn("PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS", config.physicalExpiryNoticeIntervalSeconds, 0, 86400);
 intIn("CAPSULE_RELEASE_INTERVAL_SECONDS", config.capsuleReleaseIntervalSeconds, 0, 86400);
 intIn("HISTORY_PRESERVE_INTERVAL_SECONDS", config.historyPreserveIntervalSeconds, 0, 604800);
 intIn("DONATION_SCHEDULE_INTERVAL_SECONDS", config.donationScheduleIntervalSeconds, 0, 604800);

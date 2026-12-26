@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:eduos_mobile_branding/main.dart';
 import 'package:eduos_mobile_branding/ui/screens/class_share_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/courses_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/student_help_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -270,7 +271,14 @@ void main() {
   testWidgets('Help: who to ask, 988, and display settings saved with the account and applied', (tester) async {
     Map<String, Object?>? saved;
     final fake = FakeServer({
-      'GET /api/resources': (_) => {'data': [{'id': 'r1', 'title': 'Fractions picture book', 'source': {'name': 'Open Library', 'url': 'https://example.org/f'}}]},
+      'GET /api/resources': (_) => {'data': [{'id': 'r1', 'title': 'Fractions picture book', 'source': {'name': 'Open Library', 'url': 'https://example.org/f'},
+        'futureField': 'Unknown metadata'},
+        {'title': 'Archive images', 'source': {'name': 'School', 'url': 'https://example.org/images'},
+          'provenance': {'source': 'National Archives', 'use': 'redistributable', 'checked': '2026-12-23',
+            'rights': 'Credit <em>Archives</em>', 'rightsUrl': 'https://example.org/rights'}},
+        {'title': 'Transcript', 'source': {'name': 'Archives', 'url': 'http://example.org'},
+          'provenance': {'source': 'National Archives', 'use': 'link_only', 'checked': '2026-12-23',
+            'rights': 'none on the page', 'rightsUrl': 'http://example.org/unsafe'}}]},
       'PUT /api/me/preferences': (r) { saved = jsonDecode(r.body) as Map<String, Object?>; return http.Response(jsonEncode({'data': saved}), 200); },
     });
     await launch(tester, fake);
@@ -282,6 +290,19 @@ void main() {
     expect(find.textContaining('call or text 988'), findsOneWidget);
     expect(find.text('Ms. Rivera · Grade 4 Math'), findsOneWidget);
     expect(find.text('Fractions picture book'), findsOneWidget);
+    expect(find.text('Open Library'), findsOneWidget);
+    expect(find.textContaining('Unknown metadata'), findsNothing);
+    final original = StudentHelpScreen.opener;
+    addTearDown(() => StudentHelpScreen.opener = original);
+    final opened = <Uri>[];
+    StudentHelpScreen.opener = (u) async => opened.add(u);
+    await tester.scrollUntilVisible(find.text('Rights page'), 100);
+    expect(find.textContaining('National Archives · Checked 2026-12-23 · Redistributable\nCredit <em>Archives</em>'), findsOneWidget);
+    expect(find.textContaining('agent source check, not a district approval'), findsNWidgets(2));
+    expect(find.textContaining('Link only\nnone on the page'), findsOneWidget);
+    expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Transcript')).onTap, isNull);
+    await tester.tap(find.text('Rights page'));
+    expect(opened, [Uri.parse('https://example.org/rights')]);
     expect(find.textContaining('no student-to-student messaging'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Save settings'), 200);
     await tester.tap(find.text('Larger'));
@@ -302,6 +323,13 @@ void main() {
     final body = Theme.of(tester.element(find.text('Save settings'))).textTheme.bodyMedium!;
     expect(body.height, 1.5);
     expect(body.letterSpacing, closeTo((body.fontSize ?? 14) * 0.12, 0.001), reason: 'WCAG 1.4.12 text spacing');
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    tester.state<ScrollableState>(find.byType(Scrollable)).position.jumpTo(0);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Rights page'), 200);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Credit <em>Archives</em>'), findsOneWidget);
   });
 
   testWidgets('Help: schedule reminders appear once the district offers them, and the choice is saved', (tester) async {

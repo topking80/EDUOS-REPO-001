@@ -6,13 +6,14 @@ import { readFile } from "node:fs/promises";
 import { evaluateStudent, evaluateTeam } from "../src/sports-eligibility.js";
 
 const root = new URL("../", import.meta.url);
-const policy = { minCoursePercent: 60, minAttendancePercent: 90, windowDays: 30, minRecords: 5 };
+// physicalRule "off": these cases are about grades and attendance; ATH-07's physical rule has its own test file.
+const policy = { minCoursePercent: 60, minAttendancePercent: 90, windowDays: 30, minRecords: 5, physicalRule: "off" };
 const now = new Date("2026-11-17T12:00:00Z");
 const course = (title, pct) => ({ title, weights: { Classwork: 100 }, work: [{ id: "w", kind: "work", category: "Classwork", points: 100, dueAt: "2026-11-01", submission: { pointsEarned: pct, gradedAt: "2026-11-02" } }] });
 const att = (present, absent) => ({ present, absent, tardy: 0, excused: 0, records: present + absent });
 
 test("eligible, not eligible by named rule, or not enough records; never a number", () => {
-  assert.deepEqual(evaluateStudent({ attendance: att(10, 0), courses: [course("Math", 95)] }, policy, now), { status: "eligible", reasons: [] });
+  assert.deepEqual(evaluateStudent({ attendance: att(10, 0), courses: [course("Math", 95)] }, policy, now), { status: "eligible", reasons: [], warnings: [] });
   const bad = evaluateStudent({ attendance: att(5, 5), courses: [course("Math", 40), course("Art", 90)] }, policy, now);
   assert.equal(bad.status, "not_eligible");
   assert.deepEqual(bad.reasons.map(r => r.rule), ["grades", "attendance"]);
@@ -20,7 +21,7 @@ test("eligible, not eligible by named rule, or not enough records; never a numbe
   assert.doesNotMatch(JSON.stringify(bad), /\b(40|50|90)\b/);
   assert.equal(evaluateStudent({ attendance: att(1, 0), courses: [] }, policy, now).status, "not_enough_records");
   const team = evaluateTeam({ policy, students: [{ studentId: "s", name: "A", grade: "9", jersey: 7, attendance: att(10, 0), courses: [] }] }, now);
-  assert.deepEqual(Object.keys(team.students[0]).sort(), ["grade", "jersey", "name", "reasons", "status", "studentId"]);
+  assert.deepEqual(Object.keys(team.students[0]).sort(), ["grade", "jersey", "name", "reasons", "status", "studentId", "warnings"]);
 });
 
 test("db/060 gates eligibility, binds slips by hash and scopes rosters in the database", async () => {

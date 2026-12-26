@@ -75,7 +75,8 @@ void main() {
     expect(tabsFor('parent', tv: true).map((t) => t.id), isNot(contains('pickup')));
     expect(tabsFor('parent', tv: true).map((t) => t.id), contains('capsules'));
     expect(tabsFor('pupil', tv: true).map((t) => t.id), isNot(contains('christie')));
-    expect(tabsFor('nurse', tv: true).map((t) => t.id), isNot(contains('healthoffice')));
+    expect(tabsFor('nurse', tv: true).map((t) => t.id), isNot(anyOf(contains('healthoffice'), contains('alerts'))));
+    expect(tabsFor('nurse').map((t) => t.id), contains('alerts'));
     expect(tabsFor('parent'), roleTabs['parent']);
   });
 
@@ -130,6 +131,24 @@ void main() {
     expect(find.descendant(of: find.byType(NavigationRail), matching: find.text('Time Capsules')), findsOneWidget);
   });
 
+  testWidgets('during reunification a TV keeps the safety screen: it has no pick-up pass to offer', (tester) async {
+    final fake = FakeServer({'GET /api/home': (_) => home, 'GET /api/memberships': (_) => {'data': []}}, role: 'parent', incidents: [
+      {'id': 'i1', 'status': 'reunification', 'kind': 'evacuate', 'isDrill': false, 'schoolName': 'Maple Elementary', 'startedAt': DateTime.now().toIso8601String(),
+       'message': 'Students are safe at the reunification site.', 'reunificationPoint': 'Lake Park pavilion', 'children': []},
+    ]);
+    final kv = MemoryKeyValueStore();
+    final sessions = SessionStore(kv);
+    await sessions.saveServer(server);
+    await sessions.save(Session(serverUrl: server, token: 'tok', csrfToken: 'csrf', expiresAt: DateTime.now().add(const Duration(hours: 8)), readOnly: true));
+    final app = AppController(store: kv, httpClientFactory: fake.client, safetyPollInterval: null, device: tv);
+    addTearDown(app.dispose);
+    await app.start();
+    await tester.pumpWidget(EduOsApp(controller: app));
+    await tester.pumpAndSettle();
+    expect(find.text('REUNIFICATION'), findsOneWidget);
+    expect(find.text('Show my pick-up pass'), findsNothing);
+  });
+
   testWidgets('a phone approves the code a TV shows', (tester) async {
     final fake = FakeServer({
       'GET /api/home': (_) => home,
@@ -181,5 +200,83 @@ void main() {
     app.onBackgrounded();
     await tester.pumpAndSettle();
     expect(find.text('EduOS is locked'), findsOneWidget);
+  });
+
+  testWidgets('Lock now on a pushed settings screen guards the whole route stack', (tester) async {
+    final fake = FakeServer({'GET /api/home': (_) => home, 'GET /api/memberships': (_) => {'data': []}}, role: 'parent');
+    final app = await launch(tester, fake);
+    await app.setPin('2468');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Account'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Screen lock'));
+    await tester.tap(find.text('Screen lock'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lock now'), findsOneWidget);
+
+    await tester.tap(find.text('Lock now'));
+    await tester.pumpAndSettle();
+    expect(app.locked, isTrue);
+    final lockTitle = find.text('EduOS is locked');
+    expect(lockTitle, findsOneWidget);
+    expect(find.text('Lock now', skipOffstage: false), findsNothing);
+    expect(find.byTooltip('Account', skipOffstage: false), findsNothing);
+    expect(Navigator.of(tester.element(lockTitle)).canPop(), isFalse);
+
+    for (final digit in ['2', '4', '6', '8']) {
+      await tester.tap(find.widgetWithText(OutlinedButton, digit));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(app.locked, isFalse);
+    expect(lockTitle, findsNothing);
+    expect(find.byTooltip('Account'), findsOneWidget);
+    expect(find.text('Lock now', skipOffstage: false), findsNothing);
+    // Backgrounding cancels the idle timer rearmed by unlocking.
+    app.onBackgrounded();
+    await tester.pumpAndSettle();
+    expect(app.locked, isTrue);
+    expect(lockTitle, findsOneWidget);
+  });
+
+  testWidgets('background lock dismisses a pushed modal and its settings route', (tester) async {
+    final fake = FakeServer({'GET /api/home': (_) => home, 'GET /api/memberships': (_) => {'data': []}}, role: 'parent');
+    final app = await launch(tester, fake);
+    await app.setPin('2468');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Account'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Screen lock'));
+    await tester.tap(find.text('Screen lock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Change PIN'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a PIN'), findsOneWidget);
+
+    // ActivityWatcher calls this same method when the app is backgrounded.
+    app.onBackgrounded();
+    await tester.pumpAndSettle();
+    final lockTitle = find.text('EduOS is locked');
+    expect(app.locked, isTrue);
+    expect(lockTitle, findsOneWidget);
+    expect(find.text('Choose a PIN', skipOffstage: false), findsNothing);
+    expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
+    expect(find.text('Lock now', skipOffstage: false), findsNothing);
+    expect(Navigator.of(tester.element(lockTitle)).canPop(), isFalse);
+
+    for (final digit in ['2', '4', '6', '8']) {
+      await tester.tap(find.widgetWithText(OutlinedButton, digit));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(app.locked, isFalse);
+    expect(find.byTooltip('Account'), findsOneWidget);
+    expect(find.text('Choose a PIN', skipOffstage: false), findsNothing);
+    expect(find.text('Lock now', skipOffstage: false), findsNothing);
+    // Backgrounding cancels the idle timer rearmed by unlocking.
+    app.onBackgrounded();
+    await tester.pumpAndSettle();
+    expect(app.locked, isTrue);
+    expect(lockTitle, findsOneWidget);
   });
 }

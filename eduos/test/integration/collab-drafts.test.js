@@ -74,6 +74,28 @@ describe("TEACH-03 co-writing drafts against real PostgreSQL", { skip }, () => {
     assert.deepEqual(m.body.lessons.map(l => l.content), ["Shade 3 of 10.", "Shade 30 of 100."]);
   });
 
+  it("a stale lesson edit cannot attach to a reordered lesson or create a revision", async () => {
+    const d = ok(await as("p2")("POST", "/api/drafts", {
+      from: "blank", kind: "unit", title: "Shapes", subject: "Math", gradeLevel: "4"
+    }), 201);
+    ok(await as("p2")("POST", `/api/drafts/${d.id}/editors`, { userIds: [USERS.t1[0]] }));
+    const l = title => ({ title, objective: "Compare shapes", content: "Draw.", standards: [], sources: [] });
+    const base = { title: "Shapes", summary: null, lessons: [l("Squares"), l("Triangles")] };
+    const seeded = ok(await as("p2")("PUT", `/api/drafts/${d.id}`, { baseVersion: 1, body: base }));
+    const reordered = { ...base, lessons: [base.lessons[1], base.lessons[0]] };
+    const saved = ok(await as("p2")("PUT", `/api/drafts/${d.id}`, { baseVersion: seeded.version, body: reordered }));
+    const stale = await as("t1")("PUT", `/api/drafts/${d.id}`, { baseVersion: seeded.version,
+      body: { ...base, lessons: [{ ...base.lessons[0], content: "Draw four equal sides." }, base.lessons[1]] } });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.error, "edit_conflict");
+    assert.deepEqual(stale.body.conflicts, ["lessons"]);
+    assert.deepEqual(stale.body.current.body, reordered);
+    const current = ok(await as("p2")("GET", `/api/drafts/${d.id}`));
+    assert.equal(current.version, saved.version);
+    assert.deepEqual(current.body, reordered);
+    assert.deepEqual(current.revisions.map(r => r.version), [saved.version, seeded.version, 1]);
+  });
+
   it("a save naming a student warns; publishing waits for confirmation", async () => {
     const d = ok(await as("t1")("GET", `/api/drafts/${draft.id}`));
     const w = ok(await as("t1")("PUT", `/api/drafts/${draft.id}`, { baseVersion: d.version, body: { ...d.body, content: `${d.body.content} Bob B showed this well.` } }));

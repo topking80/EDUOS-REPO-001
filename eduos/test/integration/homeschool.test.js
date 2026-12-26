@@ -155,6 +155,18 @@ describe("HSP-01 homeschool family workspace", { skip }, () => {
     assert.equal(made.status, 201, JSON.stringify(made.body));
     assert.equal((await rel("pa", ids.mia, mine)).status, 409, "already related");
     assert.deepEqual((await as("pb")("GET", "/api/homeschool/learners")).body.data.map(l => l.displayName).sort(), ["Leo", "Mia"], "the viewer now sees Mia");
+    // AUD-01: the owner lists every open relationship for Remove access; anyone else gets only their own.
+    const list = who => as(who)("GET", "/api/homeschool/relationships");
+    const owned = await list("pa");
+    assert.equal(owned.status, 200, JSON.stringify(owned.body));
+    assert.equal(owned.headers.get("cache-control"), "no-store");
+    assert.deepEqual(owned.body.data.map(r => [r.learnerName, r.adultName, r.relationship, r.authority]),
+      [["Leo", "Parent Bob", "parent", "view"], ["Mia", "Parent Bob", "legal_guardian", "view"], ["Mia", "Teacher S1", "co_educator", "educational"]]);
+    assert.deepEqual(Object.keys(owned.body.data[0]).sort(), ["adultName", "authority", "id", "learnerName", "relationship", "since"], "no user, membership or learner ids");
+    assert.ok(owned.body.data.some(r => r.id === made.body.data.id));
+    assert.deepEqual((await list("t1")).body.data.map(r => [r.learnerName, r.adultName]), [["Mia", "Teacher S1"]], "a co-educator sees only their own");
+    assert.deepEqual((await list("pb")).body.data.map(r => [r.learnerName, r.adultName]), [["Leo", "Parent Bob"], ["Mia", "Parent Bob"]], "a viewer sees only their own");
+    assert.equal((await as("p1")("GET", "/api/homeschool/relationships")).body.error, "family_context_required", "a district session");
     const revoke = (who, id, body) => as(who)("POST", `/api/homeschool/relationships/${id}/revoke`, body);
     for (const who of ["t1", "pb"]) await ownerOnly(who, "POST", `/api/homeschool/relationships/${made.body.data.id}/revoke`, { reason: "no longer involved" });
     assert.equal((await revoke("pa", made.body.data.id, {})).status, 400, "a reason is required");
@@ -165,7 +177,28 @@ describe("HSP-01 homeschool family workspace", { skip }, () => {
     assert.equal((await revoke("pa", made.body.data.id, { reason: "no longer involved" })).status, 200);
     assert.deepEqual((await as("pb")("GET", "/api/homeschool/learners")).body.data.map(l => l.displayName), ["Leo"], "access to Mia ends at once");
     assert.equal((await revoke("pa", made.body.data.id, { reason: "again" })).status, 404, "already revoked");
+    assert.ok(!(await list("pa")).body.data.some(r => r.id === made.body.data.id), "a removed relationship leaves the list");
+    // AUD-01: the activity log names each actor by user id; a co-educator reads only their own entries.
+    const mineLog = (await as("t1")("GET", "/api/homeschool/audit")).body.data;
+    assert.ok(mineLog.length && mineLog.every(a => a.byUserId === USERS.t1[0]), "the co-educator's own entries, by their id");
+    const ownerLog = (await as("pa")("GET", "/api/homeschool/audit")).body.data;
+    assert.ok(ownerLog.some(a => a.action === "unrelate" && a.byUserId === USERS.pa[0] && a.by === "Parent A"));
+    assert.ok(ownerLog.some(a => a.byUserId === USERS.t1[0]), "the owner reads others' entries with their ids");
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM family_audit_events WHERE action IN ('relate','unrelate')")).rows[0].n, 2);
+  });
+
+  it("a book's progress is changed only by someone who may teach that learner", async () => {
+    const add = async (learner, title) => { const r = await as("pa")("POST", `/api/homeschool/learners/${learner}/reading`, { title }); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.data.id; };
+    const mia = await add(ids.mia, "Charlotte's Web"), leo = await add(ids.leo, "Frog and Toad");
+    const patch = (who, id, body) => as(who)("PATCH", `/api/homeschool/reading/${id}`, body);
+    assert.equal((await patch("pb", leo, { minutes: 5 })).status, 403, "a viewer only reads");
+    assert.equal((await patch("pb", mia, { minutes: 5 })).status, 404, "not their learner");
+    assert.equal((await patch("t1", leo, { minutes: 5 })).status, 404, "not the co-educator's learner");
+    assert.equal((await patch("t1", "x", { minutes: 5 })).status, 400);
+    assert.equal((await patch("t1", mia, { minutes: 0 })).status, 400);
+    const done = await patch("t1", mia, { status: "finished", minutes: 20 });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal((await admin.query("SELECT minutes FROM family_reading WHERE id=$1", [leo])).rows[0].minutes, 0);
   });
 
   it("two families are isolated, a forged family ID changes nothing, and the database enforces it as the runtime role", async () => {
@@ -173,6 +206,7 @@ describe("HSP-01 homeschool family workspace", { skip }, () => {
     await switchTo("p1", { kind: "homeschool_family", membershipId: r.body.data.membershipId });
     fam.b = r.body.data;
     assert.deepEqual((await as("p1")("GET", "/api/homeschool/learners")).body.data, []);
+    assert.deepEqual((await as("p1")("GET", "/api/homeschool/relationships")).body.data, [], "another family's owner lists none of A's relationships");
     assert.equal((await as("p1")("PATCH", `/api/homeschool/learners/${ids.mia}`, { displayName: "Stolen" })).status, 404);
     assert.equal((await as("p1")("POST", `/api/homeschool/calendar/${ids.leoEvent}/cancel`, {})).status, 404);
     assert.equal((await as("p1")("POST", "/api/homeschool/calendar", { title: "Mine", learnerId: ids.mia, ...soon(1) })).status, 404);

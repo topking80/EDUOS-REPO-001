@@ -1,6 +1,6 @@
 # PHOTO-01: profile photos for everyone, shown in attendance and transportation (ENG-04 brief)
 
-Status: **owner answered and confirmed 9 December 2026 (section 9)**. Built so far: slice 1 (students, roll, guardian approval; `db/280`) and slice 2 (assigned driver on the active run, district and school restrictions with the stricter rule winning; `db/281`). Not built: pickup and dismissal, adults' own photos, the family's hide request, the missing-photo notice, withdrawal and retention, and the restriction on taking a photo. This brief follows `ENG-04-REQUIREMENTS.md`. There is no roadmap row for it yet.
+Status: **owner answered 9 December 2026 and again later the same day (section 9); the readings marked "assumed" need a yes**. No code has been written. This brief follows `ENG-04-REQUIREMENTS.md`. There is no roadmap row for it yet.
 
 ## 1. Problem
 
@@ -84,9 +84,15 @@ Status: **owner answered and confirmed 9 December 2026 (section 9)**. Built so f
 
 **Answers to the follow-up questions (9 December, second round):**
 
-1. **Emergency and consent: yes, "to ensure correct identification."** Assumed reading: a photo must exist for every person, a family cannot withdraw it, and staff may see it during an active emergency alert. A family can still ask that it be hidden from screens other than the roll, the active run and pickup. **Confirmed by the owner (9 December).**
-2. **Restrictions: "those are all good options."** The district and a school can each restrict showing a photo on the roll, on the run and at pickup, and restrict taking one. Where they disagree, the stricter rule wins. **Confirmed by the owner (9 December).**
+1. **Emergency and consent: yes, "to ensure correct identification."** Assumed reading: a photo must exist for every person, a family cannot withdraw it, and staff may see it during an active emergency alert. A family can still ask that it be hidden from screens other than the roll, the active run and pickup. Needs a yes.
+2. **Restrictions: "those are all good options."** The district and a school can each restrict showing a photo on the roll, on the run and at pickup, and restrict taking one. Assumed: where they disagree, the stricter rule wins. Needs a yes.
 3. **Adults: yes.** Staff, drivers and guardians approve their own photo.
 4. **Guardian approval follows the custody rules** (db/205). A guardian whose custody is restricted cannot approve; the same check as pickup authorization.
 5. **Existing people:** a profile with no photo creates a **missing-photo notification** to the person (or guardian) and to the school administrator. The notice carries no sensitive words and no name of a child.
 6. **Where it shows: roll, active run, and pickup and dismissal.** At pickup the staff member sees the photo of the child and of the authorized pickup person. It stays a picture for a person to look at: nothing compares a photo with the person at the door.
+
+**Slice 6 (withdrawal and emergency), built 19 December:**
+- A linked guardian (custody rules apply) can withdraw or restore the photo. Withdrawal hides it from the teacher roll, the bus run and the pick-up queue; the family and the school's leaders still see it.
+- Owner decision, no withdrawal during an active emergency: the photo stays visible to staff, and the withdrawal takes effect when the alert ends.
+- Assumed: "emergency" means a live, non-drill district alert that includes the learner's school. A drill does not count. A school's own incident is not read yet.
+- Assumed: the same alert also lifts a roll, run or pickup restriction so children can be identified; taking a new photo stays restricted. This is a reading of "required for emergency but can be restricted". Needs a yes.

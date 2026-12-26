@@ -83,7 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm, cache-dependency-path: eduos/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: eduos/package-lock.json }
       - name: Verify lockfile and package registry policy
         run: npm run verify:dependencies
       - name: Install from lockfile
@@ -125,7 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm, cache-dependency-path: eduos/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: eduos/package-lock.json }
       - run: npm ci
       # CMP-02: axe-core for the accessibility scan. Pinned, installed outside the
       # project (like playwright-core in e2e), scripts disabled.
@@ -139,8 +139,13 @@ jobs:
           EDUOS_REQUIRE_AXE: "1"
           EDUOS_AXE_PATH: ${{ runner.temp }}/a11y/node_modules/axe-core/axe.min.js
 
-  integration:
+  integration-shards:
+    name: integration-shards (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:16-alpine
@@ -149,14 +154,35 @@ jobs:
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
           --health-interval 2s --health-timeout 5s --health-retries 30
+      postgres-restore:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: ci-restore-only-password }
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm, cache-dependency-path: eduos/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: eduos/package-lock.json }
       - run: npm ci
-      - run: npm run test:integration
+      - run: node --test --test-shard=${{ matrix.shard }}/4 test/integration/*.test.js
         env:
           EDUOS_TEST_PG_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/postgres
+          EDUOS_TEST_RESTORE_PG_URL: postgres://postgres:ci-restore-only-password@127.0.0.1:5433/postgres
+
+  integration:
+    if: always()
+    needs: integration-shards
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Require every integration shard to pass
+        env:
+          SHARDS_RESULT: ${{ needs.integration-shards.result }}
+        run: test "$SHARDS_RESULT" = success
 
   edge:
     runs-on: ubuntu-24.04
@@ -198,7 +224,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22 }
+        with: { node-version: 24 }
       - name: Start the stack (make up)
         run: make up
       - name: HTTP smoke test
@@ -226,9 +252,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: '3.24.5'
+          flutter-version: '3.47.9'
           channel: stable
           cache: true
       - name: Resolve Flutter dependencies (from the committed lockfile)
@@ -240,6 +266,11 @@ jobs:
       - name: Run Flutter unit and widget tests
         working-directory: eduos/mobile/flutter
         run: flutter test --reporter expanded
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24 }
+      - name: Prove the app's HTTPS uses the quantum-safe key exchange (SEC-09)
+        working-directory: eduos/mobile/flutter
+        run: node tool/quantum_safe_tls.mjs
       # Maven Central rate-limits shared runners (HTTP 429), and Gradle treats a
       # 429 as fatal rather than trying the next repository. Keep downloaded
       # dependencies between runs so most builds don't ask Maven Central at all.
@@ -249,11 +280,11 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-flutter-3.24.5-${{ hashFiles('eduos/mobile/flutter/android/**/*.gradle*', 'eduos/mobile/flutter/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-flutter-3.24.5-
+          key: gradle-${{ runner.os }}-flutter-3.47.9-${{ hashFiles('eduos/mobile/flutter/android/**/*.gradle*', 'eduos/mobile/flutter/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-flutter-3.47.9-
       - name: Compile Android debug application
         working-directory: eduos/mobile/flutter
-        # Flutter 3.24.5's included Gradle build depends on artifacts from Maven
+        # Flutter 3.47.9's included Gradle build depends on artifacts from Maven
         # Central. Every Maven Central declaration (settings, buildscript and
         # project repositories, in every build) is pointed at Google's read-only
         # mirror, so the rate-limited canonical endpoint (429, fatal to Gradle)
@@ -307,7 +338,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm, cache-dependency-path: eduos/clients/roku/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: eduos/clients/roku/package-lock.json }
       - run: npm ci --ignore-scripts
       - name: Lint the channel (brighterscript + bslint)
         run: npm run lint
@@ -339,6 +370,7 @@ jobs:
       - name: Check changed paths
         id: filter
         shell: bash
+        working-directory: .
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
@@ -353,7 +385,9 @@ jobs:
 
   ios-simulator:
     needs: detect-ios-changes
-    if: needs.detect-ios-changes.outputs.ios == 'true'
+    # Owner-approved temporary deferral; set repository variable EDUOS_IOS_SIMULATOR_ENABLED=true to restore.
+    # A skipped simulator build is not iOS release evidence.
+    if: vars.EDUOS_IOS_SIMULATOR_ENABLED == 'true' && needs.detect-ios-changes.outputs.ios == 'true'
     runs-on: macos-15
     timeout-minutes: 35
     defaults:
@@ -361,9 +395,9 @@ jobs:
         working-directory: eduos/mobile/flutter
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: '3.24.5'
+          flutter-version: '3.47.9'
           channel: stable
           cache: true
       - name: Record Apple toolchain
@@ -379,12 +413,17 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: eduos/mobile/flutter/build/ios/Build/Intermediates.noindex
-          key: ${{ runner.os }}-xcode-${{ steps.toolchain.outputs.version }}-flutter-3.24.5-${{ hashFiles('eduos/mobile/flutter/pubspec.lock', 'eduos/mobile/flutter/ios/Runner.xcodeproj/project.pbxproj') }}-${{ github.sha }}
+          key: ${{ runner.os }}-xcode-${{ steps.toolchain.outputs.version }}-flutter-3.47.9-${{ hashFiles('eduos/mobile/flutter/pubspec.lock', 'eduos/mobile/flutter/ios/Runner.xcodeproj/project.pbxproj') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-xcode-${{ steps.toolchain.outputs.version }}-flutter-3.24.5-${{ hashFiles('eduos/mobile/flutter/pubspec.lock', 'eduos/mobile/flutter/ios/Runner.xcodeproj/project.pbxproj') }}-
+            ${{ runner.os }}-xcode-${{ steps.toolchain.outputs.version }}-flutter-3.47.9-${{ hashFiles('eduos/mobile/flutter/pubspec.lock', 'eduos/mobile/flutter/ios/Runner.xcodeproj/project.pbxproj') }}-
       - name: Resolve Flutter dependencies (from the committed lockfile)
         run: flutter pub get --enforce-lockfile
       - name: Compile iOS Simulator application without signing
+        # TRN-GPS: EduOS asks only for "while using the app" location. This drops
+        # geolocator_apple's code for the "Always" request, which Apple's upload
+        # check flags (ITMS-90683) when no "Always" key is in Info.plist.
+        env:
+          BYPASS_PERMISSION_LOCATION_ALWAYS: "1"
         run: flutter build ios --simulator --no-codesign --debug --no-pub
       - name: Upload iOS Simulator application
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -411,6 +450,24 @@ jobs:
         run: python -m py_compile eduos/tools/graphify-snapshot/build_snapshot.py
       - name: Run snapshot builder safety tests
         run: python -m unittest discover -s eduos/tools/graphify-snapshot -p "test_*.py" -v
+
+  # DIR-06F5F4: synthetic files only; no external geography download or database.
+  directory-boundary-verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24 }
+      - name: Install and identify the CI-only GDAL converter
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdal-bin
+          command -v ogr2ogr
+          ogr2ogr --version
+      - name: Verify TIGER archive, conversion, inventory and offline staging
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_*tiger*.py' -v
 
   # B1: enforce EduOS-specific security invariants on every pull request.
   eduos-semgrep-gates:

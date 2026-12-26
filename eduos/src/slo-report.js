@@ -33,8 +33,15 @@ async function instant(base, query, time, headers) {
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(60000) });
   const body = await res.json().catch(() => null);
   if (!res.ok || body?.status !== "success") throw new Error(`Prometheus query failed (${res.status}): ${body?.error || "no response"}`);
-  const r = body.data.result;
-  return r.length ? Number(r[0].value[1]) : null;
+  const r = body.data?.result;
+  // Each aggregate query must yield a single numeric vector sample.
+  if (body.data?.resultType !== "vector" || !Array.isArray(r) || r.length !== 1) return null;
+  const sample = r[0]?.value;
+  if (!Array.isArray(sample) || sample.length !== 2 || !Number.isFinite(sample[0])) return null;
+  const raw = sample[1];
+  if (typeof raw !== "string" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
 }
 
 /** One row per SLO: measured good ratio, error budget used, met or not. */
@@ -45,11 +52,18 @@ export async function buildReport({ base, period, token }) {
     const [badRatio, events] = await Promise.all([
       instant(base, reportQuery(slo.id, period.days), period.end, headers),
       instant(base, reportTrafficQuery(slo.id, period.days), period.end, headers)]);
-    const noData = badRatio === null || !Number.isFinite(badRatio) || !events;
+    // The minute-resolution uptime query omits absent scrape samples. A ratio
+    // computed from only part of the requested period cannot establish uptime.
+    const expectedMinutes = period.days * 1440;
+    const incompleteUptime = slo.id === "uptime" && (!Number.isSafeInteger(events) ||
+      events < expectedMinutes || events > expectedMinutes + 1);
+    const validEvents = Number.isFinite(events) && events >= 0;
+    const noData = !Number.isFinite(badRatio) || badRatio < 0 || badRatio > 1 ||
+      !validEvents || events === 0 || incompleteUptime;
     const good = noData ? null : 1 - badRatio;
     const budget = 1 - slo.objective;
     rows.push({ id: slo.id, title: slo.title, description: slo.description, objective: slo.objective,
-      measured: good, events: events ?? 0,
+      measured: good, events: validEvents ? events : null,
       budgetUsed: noData ? null : badRatio / budget,
       met: noData ? null : good >= slo.objective,
       ...(slo.id === "uptime" && !noData ? { downMinutes: Math.round(badRatio * period.days * 1440) } : {}) });
@@ -70,7 +84,7 @@ export function toMarkdown(report) {
   if (up?.downMinutes !== undefined) lines.push(`Unreachable for about ${up.downMinutes} minute${up.downMinutes === 1 ? "" : "s"} in the period.`, "");
   for (const r of report.slos) lines.push(`- **${r.title}:** ${r.description}`);
   if (report.slos.some(r => r.met === null))
-    lines.push("", "\"No data\" means Prometheus had no samples for the whole period (retention too short, or EduOS wasn't scraped). It is not a pass.");
+    lines.push("", "\"No data\" means there was no usable measurement, or uptime scrape coverage was incomplete (retention too short, or EduOS wasn't scraped throughout the period). It is not a pass.");
   return lines.join("\n") + "\n";
 }
 

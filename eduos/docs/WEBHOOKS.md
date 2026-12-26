@@ -5,6 +5,18 @@ registers (`POST /api/webhooks`). They stay off unless `WEBHOOK_SIGNING_KEY`
 (32+ characters) is set. Payloads carry event types, opaque references and
 counters, never names.
 
+## District console
+
+The Webhooks tab lists subscriptions via `GET /api/webhooks`. **Add webhook**
+and **Send test** are unavailable when server delivery is disabled. Existing
+subscriptions and delivery history remain visible; administrators can still
+disable active subscriptions. **Send test** on an active subscription calls
+`POST /api/webhooks/:id/test` and sends a real test event to its registered
+receiver. **Deliveries** reads `GET /api/webhooks/:id/deliveries`.
+
+School notices are a separate in-app calendar feed. Reading its screen does
+not create a webhook event or send a test delivery.
+
 ## Delivery
 
 - **Outbox.** Each event is written to a durable outbox in the same

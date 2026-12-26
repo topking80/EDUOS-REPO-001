@@ -82,4 +82,14 @@ describe("37.6.0 marketplace against real PostgreSQL", { skip }, () => {
     assert.equal((await as("supt1")("PATCH", `/api/app-requests/${r.body.data.id}`, { decision: "denied", note: "Under review" })).status, 200);
     await assert.rejects(admin.query("UPDATE marketplace_privacy_reviews SET note='x'"));
   });
+
+  it("only the district unlists and relists a listing", async () => {
+    const path = `/api/marketplace/listings/${listingId}/status`;
+    for (const who of ["p1", "t1", "pa", "pu"]) assert.equal((await as(who)("POST", path, { status: "unlisted" })).status, 403, who);
+    assert.equal((await as("supt2")("POST", path, { status: "unlisted" })).status, 404);
+    assert.equal((await as("supt1")("POST", path, { status: "gone" })).status, 400);
+    assert.equal((await as("supt1")("POST", path, { status: "unlisted" })).status, 200);
+    assert.equal((await as("p1")("GET", "/api/marketplace")).body.data.listings.length, 0);
+    assert.equal((await as("supt1")("POST", path, { status: "listed" })).status, 200);
+  });
 });

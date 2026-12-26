@@ -67,12 +67,19 @@ deployment. Never publish `/metrics` to the public internet.
 
 - Check the deployment's configured notification dispatch job and its last
   successful run, database role, and logs.
-- Confirm the selected adapter is actually implemented and configured.
-  EduOS currently ships `off` and `log` dry-run adapters only; neither sends
-  email, SMS or push notifications.
-- A `skipped` notification is not delivered. Do not report it as sent.
-- Before introducing a real provider, require provider-side idempotency using
-  the notification row ID and test lease expiry, retries and permanent errors.
+- External adapters are off by default. `off` and `log` (dry run) do
+  not send externally. The repository also has email `smtp`, SMS
+  `twilio`, and `native` or `relay` push adapters. Availability in
+  source is not evidence of configured or working delivery at any school.
+- Confirm the selected adapter and its approved configuration; applicable
+  verified-recipient, consent, device and provider checks remain mandatory.
+  `skipped` is not delivered. `accepted` is not confirmed delivery;
+  it is terminal, not queued for retry. See
+  [notification outcomes](RELEASE-GATE.md#what-the-notification-outcomes-mean).
+- Do not retry accepted notifications merely because no final delivery
+  receipt exists. For any proposed real provider, verify its idempotency
+  behavior using the notification row ID; test lease expiry, retries,
+  permanent errors and ambiguous outcomes in approved synthetic staging.
 
 ### Database pool waiting
 
@@ -90,6 +97,16 @@ deployment. Never publish `/metrics` to the public internet.
 - Check recent deployments, database health and dependent service errors.
 - Keep raw URLs, student identifiers, request bodies and notification content
   out of telemetry and alert labels.
+
+### Help request not picked up
+
+- `eduos_queue_jobs{queue="support",state="ready"}` counts help requests still marked new, across the whole
+  installation. The metric names no district, school or person, by design.
+- Remind the schools' principals and vice principals, and the district's superintendent and IT admin, to work
+  **Account → Support queue**. Each sees only their own queue.
+- Check that the schools have an active principal or vice principal: a school without one has nobody to answer.
+- Operators don't read or change requests, in the app or the database.
+- The two-day threshold is a starting point, not a promised response time; it counts weekends and holidays.
 
 ## Recovery and closure
 

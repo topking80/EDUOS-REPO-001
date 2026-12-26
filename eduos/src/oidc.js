@@ -1,20 +1,20 @@
 import crypto from "node:crypto";
 import { config } from "./config.js";
 
-const discoveryUrl = new URL(".well-known/openid-configuration",
-  config.oidcIssuer.endsWith("/") ? config.oidcIssuer : `${config.oidcIssuer}/`);
 let metadata;
 let jwks;
 
-export async function getOidcMetadata() {
-  if (metadata) return metadata;
+// Discover and check an OpenID provider: its metadata must name the issuer
+// that was configured, and the local development provider is refused in
+// production. Untrusted metadata is never returned unchecked.
+async function discover(issuer) {
+  const discoveryUrl = new URL(".well-known/openid-configuration", issuer.endsWith("/") ? issuer : `${issuer}/`);
   const response = await fetch(discoveryUrl, {
     headers: { accept: "application/json" }, signal: AbortSignal.timeout(config.oidcHttpTimeoutMs)
   });
   if (!response.ok) throw new Error(`OIDC discovery failed (${response.status})`);
-  // Validate into locals first: untrusted metadata is never cached.
   const discovered = await response.json();
-  const configuredIssuer = config.oidcIssuer.replace(/\/$/, "");
+  const configuredIssuer = issuer.replace(/\/$/, "");
   const discoveredIssuer = String(discovered?.issuer || "").replace(/\/$/, "");
   if (discoveredIssuer !== configuredIssuer) throw new Error("OIDC issuer mismatch");
   // 32.1.0: the bundled local development provider (dev/dev-idp.js) signs in
@@ -25,10 +25,34 @@ export async function getOidcMetadata() {
     throw new Error("OIDC provider metadata is incomplete");
   }
   const { createRemoteJWKSet } = await import("jose");
-  const keySet = createRemoteJWKSet(new URL(discovered.jwks_uri), { timeoutDuration: config.oidcHttpTimeoutMs });
-  jwks = keySet;
-  metadata = discovered;
+  return { meta: discovered, jwks: createRemoteJWKSet(new URL(discovered.jwks_uri), { timeoutDuration: config.oidcHttpTimeoutMs }) };
+}
+
+export async function getOidcMetadata() {
+  if (metadata) return metadata;
+  const found = await discover(config.oidcIssuer);
+  jwks = found.jwks;
+  metadata = found.meta;
   return metadata;
+}
+
+// WATCH-01: the public providers viewers sign in with (src/viewer-auth.js), one cache entry per issuer.
+const providerCache = new Map();
+export async function getProviderMetadata(issuer) {
+  if (!providerCache.has(issuer)) providerCache.set(issuer, await discover(issuer));
+  return providerCache.get(issuer).meta;
+}
+
+/** Verify a viewer provider's ID token: its issuer, this client as audience, the nonce. */
+export async function verifyProviderIdToken({ issuer, clientId }, idToken, expectedNonce) {
+  await getProviderMetadata(issuer);
+  const { meta, jwks: keys } = providerCache.get(issuer);
+  const { jwtVerify } = await import("jose");
+  const { payload } = await jwtVerify(idToken, keys, { issuer: meta.issuer, audience: clientId, algorithms: ["RS256", "ES256"] });
+  if (typeof payload.sub !== "string" || !payload.sub) throw new Error("OIDC subject is missing");
+  validateAuthorizedParty(payload, clientId);
+  if (typeof expectedNonce !== "string" || payload.nonce !== expectedNonce) throw new Error("OIDC nonce mismatch");
+  return payload;
 }
 
 export function randomSecret(bytes = 32) {

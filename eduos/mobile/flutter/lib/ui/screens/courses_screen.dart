@@ -10,6 +10,8 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'class_share_screen.dart';
+import 'course_coverage_card.dart';
+import 'course_groups_screen.dart';
 import 'health_office_screen.dart';
 import 'learner_screens.dart';
 import 'teacher_screens.dart';
@@ -108,6 +110,8 @@ class CourseScreen extends StatelessWidget {
             if (c.assignments.isEmpty) const EmptyState('Nothing assigned yet.'),
             for (final a in c.assignments) AssignmentTile(a, onReturn: reload),
           ]),
+          if (c.canManage) CourseGroupsCard(courseId: c.id, students: c.students), // LRN-06: staff only, never a learner or family
+          if (c.canManage) CourseCoverageCard(courseId: c.id), // LRN-03
           if (c.canManage) AccommodationsCard(courseId: c.id),
           if (c.canManage) CourseHealthCards(courseId: c.id), // HO-02
           if (c.canManage) EmergencyAccessButton(courseId: c.id), // HO-03
@@ -258,7 +262,14 @@ class AssignmentScreen extends StatelessWidget {
             if (a.instructions != null && a.instructions!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(a.instructions!)),
             if (a.dueAt != null) Text('Due ${fmtDay(a.dueAt)}'),
           ]);
-          if (a.canManage) return ListView(padding: const EdgeInsets.all(16), children: [head, StaffSubmissions(a, onReturn: reload)]);
+          if (a.canManage) {
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              head,
+              if (a.courseId != null) AssignmentVersionsCard(a, onChanged: reload), // LRN-06: managers only
+              StaffSubmissions(a, onReturn: reload),
+            ]);
+          }
+          // A learner or family: the server sends only the learner's own version (LRN-06), and no group.
           if (a.kind != 'quiz') return ListView(padding: const EdgeInsets.all(16), children: [head, _WorkResult(a)]);
           final open = a.open;
           final canStart = (open != null || a.left > 0) && a.status == 'published';
@@ -423,9 +434,9 @@ class _AttemptScreenState extends State<AttemptScreen> {
 
   void _tick() {
     final s = _end!.difference(DateTime.now()).inSeconds.clamp(0, 1 << 30);
-    if (s != _left && (s == 300 || s == 60)) SemanticsService.announce('${s ~/ 60} minute${s > 60 ? 's' : ''} left.', TextDirection.ltr);
+    if (s != _left && (s == 300 || s == 60)) SemanticsService.sendAnnouncement(View.of(context), '${s ~/ 60} minute${s > 60 ? 's' : ''} left.', TextDirection.ltr);
     if (s == 0 && _left != 0) {
-      SemanticsService.announce('Time is up. Submit your quiz now.', TextDirection.ltr);
+      SemanticsService.sendAnnouncement(View.of(context), 'Time is up. Submit your quiz now.', TextDirection.ltr);
       _timer?.cancel();
     }
     if (mounted) setState(() => _left = s);
@@ -513,20 +524,18 @@ class _AttemptScreenState extends State<AttemptScreen> {
       ],
       const SizedBox(height: 6),
       if (it.kind == 'mc')
-        for (final (i, c) in it.choices.indexed)
-          RadioListTile<String>(
-            contentPadding: EdgeInsets.zero,
-            value: '$i',
-            groupValue: _choice[it.id],
-            title: Text(c),
-            onChanged: live
-                ? (v) {
-                    if (v == null) return;
-                    setState(() => _choice[it.id] = v);
-                    _save(it.id, v);
-                  }
-                : null,
-          )
+        RadioGroup<String>(
+          groupValue: _choice[it.id],
+          onChanged: (v) {
+            if (v == null) return;
+            setState(() => _choice[it.id] = v);
+            _save(it.id, v);
+          },
+          child: Column(children: [
+            for (final (i, c) in it.choices.indexed)
+              RadioListTile<String>(contentPadding: EdgeInsets.zero, value: '$i', enabled: live, title: Text(c)),
+          ]),
+        )
       else
         Focus(
           onFocusChange: (has) {

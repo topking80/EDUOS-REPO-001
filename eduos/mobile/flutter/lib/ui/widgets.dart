@@ -92,18 +92,33 @@ class SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: color,
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (title != null) ...[
-            Semantics(header: true, child: Text(title!, style: Theme.of(context).textTheme.titleMedium)),
-            const SizedBox(height: 8),
-          ],
-          ...children,
-        ]),
+    // A card with its own fill (a pale warning on a dark theme) takes the text
+    // and control colours that fill can carry.
+    var theme = Theme.of(context);
+    final fill = color == null ? theme.brightness : ThemeData.estimateBrightnessForColor(color!);
+    if (fill != theme.brightness) {
+      final scheme = ColorScheme.fromSeed(seedColor: theme.colorScheme.primary, brightness: fill);
+      theme = theme.copyWith(
+        colorScheme: scheme,
+        textTheme: theme.textTheme.apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface),
+        iconTheme: IconThemeData(color: scheme.onSurfaceVariant),
+      );
+    }
+    return Theme(
+      data: theme,
+      child: Card(
+        color: color,
+        margin: const EdgeInsets.only(bottom: 12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (title != null) ...[
+              Semantics(header: true, child: Text(title!, style: theme.textTheme.titleMedium)),
+              const SizedBox(height: 8),
+            ],
+            ...children,
+          ]),
+        ),
       ),
     );
   }

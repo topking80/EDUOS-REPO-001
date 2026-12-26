@@ -32,6 +32,7 @@ const CHECKS = {
   "lti-service-token": { source: /serviceToken\(req/ },                 // LTI service bearer token
   "metrics-token": { source: /metrics_token_required/ },                // Prometheus bearer token
   "class-share-link": { source: /link_not_valid/ },                     // one-time, one-minute Class Share download link (CS-02)
+  "association-page-id": { source: /validId\(req\.params\.id\)/ },     // ATH-14: a public page's id is checked before it is read
 };
 
 // limit: "route" = its own limiter on top of the prefix ceiling;
@@ -47,6 +48,15 @@ const PUBLIC = {
   "POST /auth/native/token": { why: "mobile app's PKCE code exchange", check: "sign-in", limit: "route", cache: "no-store" },
   "POST /auth/device/code": { why: "TV / Roku / Windows sign-in start", check: "sign-in", limit: "route", cache: "no-store" },
   "POST /auth/device/token": { why: "device sign-in polling", check: "sign-in", limit: "route", cache: "no-store" },
+  "GET /api/viewer/providers": { why: "WATCH-01: which viewer sign-in options are on (names only)", check: "public", limit: "prefix", cache: "no-store" },
+  "GET /auth/viewer/:provider/login": { why: "WATCH-01: starts a viewer's Google, Apple or Microsoft sign-in", check: "sign-in", limit: "route", cache: "no-store" },
+  "GET /auth/viewer/:provider/callback": { why: "WATCH-01: finishes a viewer's Google or Microsoft sign-in", check: "sign-in", limit: "route", cache: "no-store" },
+  "POST /auth/viewer/:provider/callback": { why: "WATCH-01: finishes a viewer's Apple sign-in (Apple's form post)", check: "sign-in", limit: "route", cache: "no-store" },
+  "POST /auth/viewer/passkey/options": { why: "WATCH-01: a one-time challenge for a viewer's passkey sign-in", check: "sign-in", limit: "route", cache: "no-store" },
+  "POST /auth/viewer/passkey": { why: "WATCH-01: a viewer signs in with a passkey (checked against its stored key and counter)", check: "sign-in", limit: "route", cache: "no-store" },
+  "POST /auth/viewer/native/token": { why: "WATCH-01: the phone app redeems a viewer sign-in handoff with its PKCE verifier (db/354)", check: "sign-in", limit: "route", cache: "no-store" },
+  "GET /api/associations": { why: "ATH-14: active state associations (name, short name, state, website)", check: "public", limit: "prefix", cache: "no-store" },
+  "GET /api/associations/:id": { why: "ATH-14: an active state association's public page (titles; contacts only as each person turned them on)", check: "association-page-id", limit: "prefix", cache: "no-store" },
   "GET /api/app-config": { why: "whether demo mode is on; read before sign-in", check: "public", limit: "prefix", cache: "no-store" },
   "POST /api/commerce/webhooks/:processor/:token": { why: "payment processor callbacks", check: "commerce-webhook", limit: "route", cache: "no-store" },
   "GET /api/public/branding/:districtId/:schoolId": { why: "school name and colours for the sign-in page", check: "public", limit: "route", cache: "public" },
@@ -172,4 +182,12 @@ test("over HTTP: answers without a session, refused or not, are no-store", async
       assert.equal(r.headers.get("cache-control"), "no-store", `${method} ${path}`);
     }
   } finally { server.close(); }
+});
+
+test("physical recording is session-bound, CSRF protected and account limited", () => {
+  const record = unique.get("POST /api/students/:id/physical-clearance");
+  assert.deepEqual(record.guards.slice(0, 3), ["requireSession", "requireCsrf", "rateLimit"]);
+  for (const route of ["GET /api/sports/physical-teams", "GET /api/activities/:id/physicals",
+    "GET /api/students/:id/physical-clearance", "PATCH /api/sports/eligibility/policy"])
+    assert.ok(sessionGuarded(unique.get(route)), route);
 });

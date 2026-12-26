@@ -6,6 +6,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'emergency_contact_check.dart';
 
 const _kindText = {'lockdown': 'LOCKDOWN', 'shelter': 'SHELTER IN PLACE', 'evacuate': 'EVACUATE', 'hold': 'HOLD IN ROOMS'};
 const _reasonText = {
@@ -28,30 +29,142 @@ class StaffPickupScreen extends StatefulWidget {
 }
 
 class _StaffPickupScreenState extends State<StaffPickupScreen> {
-  bool _approvals = false;
+  String _view = 'line';
 
   @override
   Widget build(BuildContext context) {
     final role = AppScope.of(context).me?.role;
+    // A vice principal's session carries the role "principal" (src/auth.js authorityRole).
     final lead = role == 'principal' || role == 'superintendent';
+    final view = lead ? _view : 'line';
     return Column(children: [
       if (lead)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: SegmentedButton<bool>(
-            segments: const [ButtonSegment(value: false, label: Text('Pick-up line')), ButtonSegment(value: true, label: Text('Approvals'))],
-            selected: {_approvals},
-            onSelectionChanged: (v) => setState(() => _approvals = v.first),
+          child: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'line', label: Text('Pick-up line')),
+              ButtonSegment(value: 'approvals', label: Text('Approvals')),
+              ButtonSegment(value: 'releases', label: Text('Releases')),
+            ],
+            selected: {view},
+            onSelectionChanged: (v) => setState(() {
+              _view = v.first;
+            }),
           ),
         ),
       Expanded(
-        child: _approvals
-            ? const PickupApprovals()
-            : role == 'superintendent'
-                ? ListView(padding: const EdgeInsets.all(16), children: const [Notice('Pick-up is verified by staff at each school.')])
-                : const _PickupLine(),
+        child: switch (view) {
+          'approvals' => const PickupApprovals(),
+          'releases' => const ReleaseLedger(),
+          _ => role == 'superintendent'
+              ? ListView(padding: const EdgeInsets.all(16), children: const [Notice('Pick-up is verified by staff at each school.')])
+              : const _PickupLine(),
+        },
       ),
     ]);
+  }
+}
+
+const _ledgerEvent = {
+  'released': ('present', 'Released'),
+  'verified': ('current', 'Pass checked'),
+  'denied': ('denied', 'Refused'),
+  'blocked': ('denied', 'Blocked'),
+};
+
+/// Today's releases at one school (GET /api/pickup/accountability): totals,
+/// then each event with the learner, the adult, who recorded it and why.
+/// Read-only, for a principal (their own school) and the district (pick a
+/// school). It names children and adults, so it is held in memory only and
+/// never cached, exported or sent in a notification.
+class ReleaseLedger extends StatefulWidget {
+  const ReleaseLedger({super.key});
+
+  @override
+  State<ReleaseLedger> createState() => _ReleaseLedgerState();
+}
+
+class _ReleaseLedgerState extends State<ReleaseLedger> {
+  String? _schoolId;
+  Key _key = UniqueKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    // The server always gives a principal their own school and needs a school from the district.
+    final district = app.me?.role != 'principal';
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      if (district)
+        InlineLoader<List<Json>>(
+          load: () async => objs((await app.api.get('/api/schools'))['data']).where((s) => s['status'] != 'inactive').toList(),
+          builder: (context, schools) => DropdownButtonFormField<String>(
+            initialValue: _schoolId,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'School'),
+            items: [for (final s in schools) DropdownMenuItem(value: str(s['id']), child: Text(str(s['name'])))],
+            onChanged: (v) => setState(() {
+              _schoolId = v;
+              _key = UniqueKey();
+            }),
+          ),
+        ),
+      if (district && _schoolId == null)
+        const EmptyState('Choose a school to see today\'s releases.')
+      else
+        InlineLoader<Json>(
+          key: _key,
+          load: () async => obj((await app.api.get(district
+                  ? '/api/pickup/accountability?schoolId=${Uri.encodeQueryComponent(_schoolId!)}'
+                  : '/api/pickup/accountability'))['data']),
+          builder: (context, d) => _ledger(d),
+        ),
+      const Notice('Only school and district leaders see this list. It is not kept on this phone.'),
+    ]);
+  }
+
+  Widget _ledger(Json d) {
+    final t = obj(d['totals']);
+    final events = objs(d['events']);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionCard(title: 'Today\'s releases · ${str(obj(d['school'])['name'])}', children: [
+        Wrap(spacing: 24, runSpacing: 12, children: [
+          StatTile(integer(t['released']), 'Released'),
+          StatTile(integer(t['learners_released']), 'Learners released'),
+          StatTile(integer(t['verified']), 'Passes checked'),
+          StatTile(integer(t['denied']), 'Refused', warnWhenPositive: true),
+          StatTile(integer(t['blocked']), 'Blocked', warnWhenPositive: true),
+        ]),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: () => setState(() {
+              _key = UniqueKey();
+            }),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Refresh'),
+          ),
+        ),
+      ]),
+      SectionCard(title: 'Events today (${events.length})', children: [
+        if (events.isEmpty) const EmptyState('No pick-up events yet today.'),
+        for (final e in events) _event(e),
+        if (events.length >= 100) const Notice('Showing the latest 100 events.'),
+      ]),
+    ]);
+  }
+
+  Widget _event(Json e) {
+    final (status, label) = _ledgerEvent[str(e['event'])] ?? ('waiting', str(e['event']));
+    final relationship = e['relationship'] == null ? '' : ' (${str(e['relationship'])})';
+    final reason = e['reason'] == null ? null : _reasonText[str(e['reason'])] ?? str(e['reason']);
+    final detail = [fmtTime(date(e['at'])), 'Recorded by ${str(e['recorded_by'], 'staff')}', if (reason != null) reason];
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text('${str(e['student_name'])} → ${str(e['adult_name'], 'No adult on file')}$relationship'),
+      subtitle: Text(detail.join(' · ')),
+      trailing: StatusChip(status, text: label),
+    );
   }
 }
 
@@ -352,11 +465,11 @@ class _PickupApprovalsState extends State<PickupApprovals> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.read(context);
-    return Loader<(Json, List<Json>)>(
+    return Loader<(Json, List<Json>?)>(
       key: _key,
       load: () async {
         final admin = obj((await app.api.get('/api/pickup/admin'))['data']);
-        List<Json> students = const [];
+        List<Json>? students;
         try {
           students = objs((await app.api.get('/api/students?limit=200'))['data']);
         } on ApiException catch (e) {
@@ -420,15 +533,77 @@ class _PickupApprovalsState extends State<PickupApprovals> {
             _RestrictionForm(students: students, onSaved: _reload),
             const Notice('Only school leaders see these. Staff on the pick-up line see a flag, never the file.'),
           ]),
+          _EmergencyChecks(students: students),
         ]);
       },
     );
   }
 }
 
+class _LearnerPicker extends StatefulWidget {
+  const _LearnerPicker({required this.students, required this.label, required this.onChanged});
+  final List<Json>? students;
+  final String label;
+  final ValueChanged<Json?> onChanged;
+
+  @override
+  State<_LearnerPicker> createState() => _LearnerPickerState();
+}
+
+class _LearnerPickerState extends State<_LearnerPicker> {
+  late List<Json>? _results = widget.students;
+  String _query = '';
+  bool _busy = false;
+
+  Future<void> _find() async {
+    if (_busy) return;
+    widget.onChanged(null);
+    setState(() => _busy = true);
+    try {
+      final path = '/api/students?q=${Uri.encodeQueryComponent(_query.trim())}&limit=50';
+      _results = objs((await AppScope.read(context).api.get(path))['data']);
+    } on ApiException {
+      _results = null;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final results = _results;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+        decoration: const InputDecoration(labelText: 'Find a learner by name or student number'),
+        onChanged: (v) => _query = v,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => _find(),
+      ),
+      OutlinedButton(onPressed: _busy ? null : _find, child: const Text('Find')),
+      if (_busy)
+        const LinearProgressIndicator()
+      else if (results == null)
+        const Notice("Couldn't load learners. Try Find again.")
+      else if (results.isEmpty)
+        const Notice('No learners found. Try another name or number.')
+      else
+        DropdownButtonFormField<String>(
+          key: ObjectKey(results),
+          isExpanded: true,
+          decoration: InputDecoration(labelText: widget.label),
+          items: [
+            for (final s in results)
+              DropdownMenuItem(value: str(s['id']), child: Text('${str(s['display_name'])} (${str(s['grade_level'], '-')})', overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: (v) => widget.onChanged(results.where((x) => str(x['id']) == v).firstOrNull),
+        ),
+    ]);
+  }
+}
+
 class _RestrictionForm extends StatefulWidget {
   const _RestrictionForm({required this.students, required this.onSaved});
-  final List<Json> students;
+  final List<Json>? students;
   final VoidCallback onSaved;
 
   @override
@@ -454,7 +629,7 @@ class _RestrictionFormState extends State<_RestrictionForm> {
       await AppScope.read(context).api.post('/api/pickup/restrictions', {
         'studentId': _student,
         'kind': _kind,
-        'personName': _person.text.trim().isEmpty ? null : _person.text.trim(),
+        if (_person.text.trim().isNotEmpty) 'personName': _person.text.trim(),
         'detail': _detail.text.trim(),
         'documentOnFile': _document,
       });
@@ -470,18 +645,9 @@ class _RestrictionFormState extends State<_RestrictionForm> {
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Add a restriction', style: Theme.of(context).textTheme.titleSmall),
+      _LearnerPicker(students: widget.students, label: 'Learner', onChanged: (s) => _student = s == null ? null : str(s['id'])),
       DropdownButtonFormField<String>(
-        value: _student,
-        isExpanded: true,
-        decoration: const InputDecoration(labelText: 'Learner'),
-        items: [
-          for (final s in widget.students)
-            DropdownMenuItem(value: str(s['id']), child: Text('${str(s['display_name'])} (${str(s['grade_level'], '-')})', overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: (v) => setState(() => _student = v),
-      ),
-      DropdownButtonFormField<String>(
-        value: _kind,
+        initialValue: _kind,
         decoration: const InputDecoration(labelText: 'Type'),
         items: const [
           DropdownMenuItem(value: 'do_not_release', child: Text('Do not release to')),
@@ -493,6 +659,30 @@ class _RestrictionFormState extends State<_RestrictionForm> {
       TextField(controller: _detail, maxLength: 500, decoration: const InputDecoration(labelText: 'Detail (e.g. court order number)')),
       CheckboxListTile(contentPadding: EdgeInsets.zero, value: _document, onChanged: (v) => setState(() => _document = v ?? false), title: const Text('Document on file')),
       OutlinedButton(onPressed: _save, child: const Text('Add restriction')),
+    ]);
+  }
+}
+
+/// SAFE-08: a leader picks a learner, sees when their emergency contacts were
+/// last verified and confirmed, and records a verification.
+class _EmergencyChecks extends StatefulWidget {
+  const _EmergencyChecks({required this.students});
+  final List<Json>? students;
+
+  @override
+  State<_EmergencyChecks> createState() => _EmergencyChecksState();
+}
+
+class _EmergencyChecksState extends State<_EmergencyChecks> {
+  Json? _student;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _student;
+    return SectionCard(title: 'Emergency contact checks', children: [
+      const Text('Record that you checked a learner\'s emergency contacts. A check says when, and lapses when the contacts change. This screen never shows the contacts.'),
+      _LearnerPicker(students: widget.students, label: 'Learner for emergency contact checks', onChanged: (x) => setState(() => _student = x)),
+      if (s != null) EmergencyContactCheck(key: ValueKey(str(s['id'])), studentId: str(s['id']), name: str(s['display_name']), verify: true),
     ]);
   }
 }

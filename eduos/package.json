@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.7.0"
   },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test",
     "db:migrate": "node src/migrate.js",
+    "db:restore-drill": "node scripts/restore-drill.js",
+    "test:load": "EDUOS_LOAD=1 node --test test/integration/load.test.js",
+    "rollback:rehearsal": "node --test test/integration/rollback.test.js",
     "db:retention": "node src/retention.js",
     "history:preserve": "node src/history-preservation.js",
     "donations:charge": "node src/donation-schedules.js",
@@ -43,9 +46,9 @@
   "dependencies": {
     "compression": "^1.7.5",
     "express": "^5.1.0",
-    "express-rate-limit": "^8.7.5",
-    "helmet": "^8.1.0",
-    "jose": "^6.2.19",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jose": "^6.3.1",
     "pg": "^8.13.1",
     "qrcode": "1.5.4",
     "sharp": "^0.35.6"

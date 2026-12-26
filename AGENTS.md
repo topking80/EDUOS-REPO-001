@@ -1,6 +1,6 @@
 # Working on EduOS (people and coding agents)
 
-EduOS is a school-district platform: a Node 22 / Express 5 API on PostgreSQL 16 with forced row-level security, a plain-JavaScript web app (`eduos/public/app/`), and Flutter apps (`eduos/mobile/flutter/`). Its users are children, families and school staff. Treat every change as one that could expose a child's data.
+EduOS is a school-district platform: a Node 24 / Express 5 API on PostgreSQL 16 with forced row-level security, a plain-JavaScript web app (`eduos/public/app/`), and Flutter apps (`eduos/mobile/flutter/`). Its users are children, families and school staff. Treat every change as one that could expose a child's data.
 
 This file is ENG-01 (the minimal-change standard). `eduos/docs/AUDIT-TEMPLATE.md` is ENG-02 (audits); the pull-request template's headings are ENG-03 (reviews). The "Smallest complete change" and "Reviewing" sections adapt [Ponytail](https://github.com/DietrichGebert/ponytail)'s rules (MIT, see `eduos/docs/THIRD-PARTY-NOTICES.md`).
 
@@ -24,6 +24,7 @@ These come before everything else in this file, including "smallest change":
 
 - For work that is ambiguous or crosses applications, roles, data stores, or school boundaries, use `eduos/docs/ENG-04-REQUIREMENTS.md` to agree on the problem and acceptance criteria before implementation. Keep routine, self-contained fixes lightweight; ENG-04 is a scoping aid, not a paperwork gate.
 - Read the task and the code it touches. List every place the change must reach: callers, tests, fixtures, migrations, grants, the web app, the Flutter app, docs. That's the scope. Extra features aren't.
+- **Keep the codebase map current.** If the change adds, moves or removes a part that [`eduos/docs/CODEBASE-MAP.md`](eduos/docs/CODEBASE-MAP.md) describes (a folder, an app, a job, a CI check, a step a request passes, a rules or roadmap file), update the map in the same pull request. A change the map doesn't describe leaves it alone.
 - Check what the change could break for users: data it could expose or destroy, a role that loses or gains access, a caller that stops working.
 - One roadmap item per pull request, branched from `main`. Merge, never rebase or force-push.
 

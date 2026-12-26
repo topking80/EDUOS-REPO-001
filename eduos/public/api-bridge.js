@@ -239,7 +239,16 @@ html:not([data-eduos-mode="demo"]) #eduos-api-data.api-signed-out{min-height:cal
 html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out{background:#fff;--ink:#000;--ink-soft:#000}
 html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welcome-go button{background:#000;color:#fff;border-color:#000}
 @media(prefers-contrast:more){#eduos-api-data.api-signed-out{background:#fff;--ink:#000;--ink-soft:#000}#eduos-api-data.api-signed-out .api-welcome-go button{background:#000;color:#fff;border-color:#000}}
-@media(forced-colors:active){#eduos-api-data.api-signed-out .api-welcome-go button{border-color:ButtonText}}`;
+@media(forced-colors:active){#eduos-api-data.api-signed-out .api-welcome-go button{border-color:ButtonText}}
+dialog.api-ask{max-width:min(34rem,92vw);border:1px solid #27425f;border-radius:10px;padding:18px;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#10243a}
+dialog.api-ask::backdrop{background:#0008}
+dialog.api-ask h2{margin:0 0 8px;font-size:18px}
+dialog.api-ask label{display:block;margin:10px 0 4px;font-weight:600}
+dialog.api-ask textarea,dialog.api-ask input,dialog.api-ask select{width:100%;box-sizing:border-box;font:inherit;padding:8px;min-height:44px}
+dialog.api-ask .api-ask-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+dialog.api-ask button{min-height:44px;padding:0 16px;font:inherit;border-radius:8px;border:1px solid #27425f;background:#fff;color:#10243a}
+dialog.api-ask button.primary{background:#10243a;color:#fff}
+dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}`;
     document.head.appendChild(css);
     const bar=document.createElement("div");bar.id="eduos-api-bridge";bar.innerHTML=`
 <div class="api-left"><b>EduOS Connected Services</b><span id="eduos-api-state" class="api-pill">Checking session…</span><span id="eduos-api-actor">Local demonstration workspace</span></div>
@@ -279,6 +288,30 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
     bootstrap();
   }
   function state(s,live=false){el("eduos-api-state").textContent=s;el("eduos-api-state").classList.toggle("live",live)}
+  // In-page dialog instead of prompt/confirm/alert (AGENTS.md): labelled, keyboard-friendly, never suppressed by the browser.
+  // fields: [{name,label,type:"textarea"|"text"|"select",options:[[value,text]],required,minlength,maxlength}]. Resolves to {name:value} or true, or null on Cancel.
+  function ask({title,text="",fields=[],confirm="OK",cancel="Cancel",danger=false}){
+    return new Promise(resolve=>{
+      const id="api-ask-"+Math.random().toString(36).slice(2,8),dlg=document.createElement("dialog");
+      dlg.className="api-ask";dlg.setAttribute("aria-labelledby",id+"-t");if(text)dlg.setAttribute("aria-describedby",id+"-d");
+      const form=document.createElement("form"),h2=document.createElement("h2");h2.id=id+"-t";h2.textContent=title;form.append(h2);
+      if(text){const p=document.createElement("p");p.id=id+"-d";p.style.whiteSpace="pre-line";p.textContent=text;form.append(p);}
+      const inputs=fields.map((f,i)=>{
+        const lab=document.createElement("label"),inp=document.createElement(f.type==="select"?"select":f.type==="text"?"input":"textarea");
+        inp.id=`${id}-${i}`;inp.name=f.name;lab.htmlFor=inp.id;lab.textContent=f.label;
+        if(f.type==="select")for(const [v,t] of f.options){const o=document.createElement("option");o.value=v;o.textContent=t;inp.append(o);}
+        else{if(f.type!=="text")inp.rows=f.rows||3;if(f.maxlength)inp.maxLength=f.maxlength;if(f.minlength)inp.minLength=f.minlength;}
+        if(f.required)inp.required=true;form.append(lab,inp);return inp;});
+      const btns=document.createElement("div");btns.className="api-ask-btns";
+      const ok=document.createElement("button");ok.type="submit";ok.className=danger?"danger":"primary";ok.textContent=confirm;
+      const no=document.createElement("button");no.type="button";no.textContent=cancel;btns.append(ok,no);form.append(btns);dlg.append(form);
+      const done=v=>{dlg.close();dlg.remove();resolve(v);};
+      form.addEventListener("submit",e=>{e.preventDefault();const bad=inputs.find(x=>!x.checkValidity()||(x.required&&!x.value.trim()));if(bad){bad.reportValidity();bad.focus();return;}
+        done(fields.length?Object.fromEntries(inputs.map(x=>[x.name,x.value.trim()])):true);});
+      no.addEventListener("click",()=>done(null));dlg.addEventListener("cancel",e=>{e.preventDefault();done(null);});
+      document.body.append(dlg);dlg.showModal();(inputs[0]||ok).focus();
+    });
+  }
   function notify(message){document.querySelectorAll("[data-eduos-toast]").forEach(x=>x.remove());const n=document.createElement("div");n.dataset.eduosToast="";n.setAttribute("role","status");n.textContent=message;n.style.cssText="position:fixed;right:16px;bottom:16px;z-index:10001;background:#10243a;color:white;padding:12px 16px;border-radius:8px;max-width:90vw";document.body.appendChild(n);setTimeout(()=>n.remove(),3500)}
   async function bootstrap(){try{const a=await API.loadSession();el("eduos-api-actor").textContent=`${a.displayName} · ${window.EduOSMesh.roleName(a.role)}`;el("eduos-api-actor").title=`District ${a.districtId}`;el("eduos-api-connect").hidden=true;el("eduos-api-logout").hidden=false;el("eduos-api-refresh").disabled=false;state("Authenticated",true);loadMemberships();
     // 32.3.0: the selected school's published branding (header, homes, tiles, favicon).
@@ -328,7 +361,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
     }catch(e){showError(e.message)}finally{loadingRecords=false;el("eduos-api-content").removeAttribute("aria-busy");}
   }
   function showError(m){el("eduos-api-content").innerHTML=`<p role="alert">${esc(m)}</p><button type="button" data-action="retry-load">Retry loading records</button>`;state("API error")}
-  function hasGrant(resource,action){return data.accessRequests.some(a=>a.status==="approved"&&a.resource===resource&&a.action===action&&(!a.expires_at||Date.parse(a.expires_at)>Date.now()))}
+  function hasGrant(resource,action){return data.accessRequests.some(a=>a.status==="approved"&&a.resource===resource&&a.action===action&&(!a.requested_expires_at||Date.parse(a.requested_expires_at)>Date.now()))}
   // 32.2.0: per-role navigation (Home first), from eduos-mesh.js.
   function tabs(active){const role=API.actor?.role;const list=window.EduOSMesh.tabsFor(role,{sisGrant:hasGrant("schools","update")});
     if(["superintendent","principal","teacher","driver"].includes(role))list.push(["arrival","Arrival register"]);
@@ -416,6 +449,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
     operationalStream.addEventListener("error",()=>{operationalStreamState="reconnecting";const status=el("operations-stream-status");if(status)status.textContent="Reconnecting to the server event stream…";});
   }
   function render(tab){
+    if(tab!=="webhooks")ext.deliveries=null;
     activeTab=tab;
     const role=API.actor?.role||"",schoolOptions=data.schools.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join(""),studentOptions=data.students.map(s=>`<option value="${esc(s.id)}">${esc(s.display_name)} · ${esc(s.grade_level||"Grade not set")}</option>`).join("");
     let body="";
@@ -452,7 +486,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       const canCreate=["superintendent","principal","teacher"].includes(role);
       body=`<div class="api-grid"><div class="api-card"><b>${data.attendance.length}</b><div>Attendance events</div></div><div class="api-card"><b>${data.attendance.filter(a=>a.status==="absent").length}</b><div>Absences in returned records</div></div></div>
       ${canCreate?`<div class="api-card" style="margin-top:10px"><b>Record attendance</b><form data-form="attendance"><label>Student</label><select name="studentId" required>${studentOptions}</select><label>Date</label><input name="eventDate" type="date" required><label>Status</label><select name="status"><option value="present">Present</option><option value="absent">Absent</option><option value="tardy">Tardy</option><option value="excused">Excused</option></select><button class="primary">Save attendance</button></form></div>`:""}
-      <div class="api-card" style="margin-top:10px"><b>Attendance register</b><table class="api-table"><thead><tr><th>Date</th><th>Student</th><th>Status</th><th>Family acknowledgment</th></tr></thead><tbody>${data.attendance.map(a=>`<tr><td>${esc(a.event_date)}</td><td>${esc(a.display_name)}</td><td>${esc(a.status)}</td><td>${esc(a.family_acknowledged_at||"—")}</td><td>${role==="parent"&&!a.family_acknowledged_at?`<button data-action="acknowledge" data-id="${esc(a.id)}">Acknowledge</button>`:""}</td></tr>`).join("")||'<tr><td colspan="5">No attendance events available.</td></tr>'}</tbody></table></div>`;
+      <div class="api-card" style="margin-top:10px"><b>Attendance register</b><table class="api-table"><thead><tr><th>Date</th><th>Student</th><th>Status</th><th>Family acknowledgment</th><th>Action</th></tr></thead><tbody>${data.attendance.map(a=>`<tr><td>${esc(a.event_date)}</td><td>${esc(a.display_name)}</td><td>${esc(a.status)}</td><td>${esc(a.family_acknowledged_at||"—")}</td><td>${role==="parent"&&!a.family_acknowledged_at?`<button data-action="acknowledge" data-id="${esc(a.id)}">Acknowledge</button>`:""}</td></tr>`).join("")||'<tr><td colspan="5">No attendance events available.</td></tr>'}</tbody></table></div>`;
     }
     const warning=Object.entries(data.errors||{}).map(([key,message])=>`<li><b>${esc(key)}</b>: ${esc(message)}</li>`).join("");
     el("eduos-api-content").innerHTML=tabs(tab)+operationalNotices(role)+(warning?`<div class="api-card" role="status" style="margin:8px 0;border-color:#d69b42"><b>Some sections could not be refreshed</b><ul>${warning}</ul><button type="button" data-action="retry-load">Retry</button></div>`:"")+body;
@@ -504,12 +538,12 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       if(await actionExt(b))return;
       if(b.dataset.action==="approve-access"||b.dataset.action==="deny-access"){
         const decision=b.dataset.action==="approve-access"?"approved":"denied";
-        const note=prompt("Optional decision note:")||"";
+        const r=await ask({title:decision==="approved"?"Approve this access request?":"Deny this access request?",fields:[{name:"note",label:"Decision note (optional)",maxlength:1000}],confirm:decision==="approved"?"Approve":"Deny"});if(!r)return;const note=r.note;
         await API.request(`/api/access-requests/${id}/decision`,{method:"POST",body:JSON.stringify({decision,note})});
         notify(`Access request ${decision}.`);await loadAll();render("access_requests");
       }
       if(b.dataset.action==="revoke-access"){
-        const note=prompt("Reason for revoking this grant:")||"";
+        const r=await ask({title:"Revoke this permission grant?",fields:[{name:"note",label:"Reason for revoking",maxlength:1000}],confirm:"Revoke",danger:true});if(!r)return;const note=r.note;
         await API.request(`/api/access-requests/${id}/revoke`,{method:"POST",body:JSON.stringify({note})});
         notify("Permission grant revoked.");await loadAll();render("access_requests");
       }
@@ -523,7 +557,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       }
       if((b.dataset.action==="profile"||b.dataset.action==="case-open")&&el("api-profile"))el("api-profile").scrollIntoView({block:"start"});
       if(b.dataset.action==="close-profile"){const profile=el("api-profile");if(profile)profile.remove();}
-      if(b.dataset.action==="case-note"){const note=prompt("Add a staff case note:");if(note===null||!note.trim())return;await API.request(`/api/cases/${id}/notes`,{method:"POST",body:JSON.stringify({note,familyVisible:false})});notify("Append-only case note saved.");await loadAll();render("cases");}
+      if(b.dataset.action==="case-note"){const r=await ask({title:"Add a staff case note",text:"Case notes are append-only and staff-only.",fields:[{name:"note",label:"Note",required:true,rows:5,maxlength:4000}],confirm:"Save note"});if(!r)return;const note=r.note;await API.request(`/api/cases/${id}/notes`,{method:"POST",body:JSON.stringify({note,familyVisible:false})});notify("Append-only case note saved.");await loadAll();render("cases");}
       if(b.dataset.action==="case-progress"){await API.request(`/api/cases/${id}`,{method:"PATCH",body:JSON.stringify({status:"in_progress"})});notify("Case status updated.");await loadAll();render("cases");}
       if(b.dataset.action==="export-audit"){
         const response=await fetch("/api/audit/export",{method:"POST",credentials:"same-origin",headers:{"X-CSRF-Token":API.csrf}});
@@ -533,7 +567,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
         notify("Server audit CSV exported.");
       }
       if(b.dataset.action==="acknowledge"){await API.request(`/api/attendance/${id}/acknowledge`,{method:"POST",body:JSON.stringify({})});notify("Attendance acknowledged.");await loadAll();render("attendance");}
-      if(b.dataset.action==="submit"){if(!data.students.length)throw new Error("No linked learner record available.");const studentId=data.students.length===1?data.students[0].id:prompt("Enter one of your linked student IDs:\n"+data.students.map(s=>`${s.display_name}: ${s.id}`).join("\n"));if(!studentId)return;if(!data.students.some(s=>s.id===studentId))throw new Error("Select a learner linked to your account.");const responseText=prompt("Enter assignment response:");if(responseText===null)return;await API.request(`/api/assignments/${id}/submit`,{method:"POST",body:JSON.stringify({studentId,responseText})});notify("Submission saved on server.");await loadAll();render("assignments");}
+      if(b.dataset.action==="submit"){if(!data.students.length)throw new Error("No linked learner record available.");const r=await ask({title:"Submit work",fields:[...(data.students.length>1?[{name:"studentId",label:"Learner",type:"select",options:data.students.map(s=>[s.id,s.display_name])}]:[]),{name:"responseText",label:"Your response",rows:8,maxlength:20000}],confirm:"Submit"});if(!r)return;const studentId=r.studentId||data.students[0].id;if(!data.students.some(s=>s.id===studentId))throw new Error("Select a learner linked to your account.");const responseText=r.responseText;await API.request(`/api/assignments/${id}/submit`,{method:"POST",body:JSON.stringify({studentId,responseText})});notify("Submission saved on server.");await loadAll();render("assignments");}
       if(b.dataset.action==="submissions"){const r=await API.request(`/api/assignments/${id}/submissions`);const box=el("api-submissions");box.innerHTML=`<div class="api-card" style="margin-top:10px"><b>Submissions</b>${r.data.map(s=>`<form data-form="grade" data-assignment="${esc(id)}" data-submission="${esc(s.id)}"><p><b>${esc(s.display_name)}</b> · ${esc(s.submitted_at)}</p><p>${esc(s.response_text)}</p><label>Score (0–100)</label><input name="score" type="number" min="0" max="100" step="0.01" value="${esc(s.score??"")}" required><label>Feedback</label><textarea name="feedback">${esc(s.feedback||"")}</textarea><button class="primary">Save grade</button></form><hr>`).join("")||"<p>No submissions yet.</p>"}</div>`;}
     }catch(e){notify(e.message)}
   }
@@ -553,6 +587,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
   const ext={users:[],roles:[],rosters:[],invitations:[],lastInviteUrl:"",sisRuns:[],sisResult:null,webhooks:{enabled:false,eventTypes:[],data:[]},webhookSecret:null,deliveries:null,arrival:{handoffs:[],students:[],teachers:[],transport:null},command:{handoffs:[],transport:null,teachers:[]}};
   function fmtDate(v){if(!v)return "—";const d=new Date(v);return Number.isNaN(d.getTime())?String(v):d.toLocaleString([], {dateStyle:"medium",timeStyle:/T00:00:00/.test(String(v))?undefined:"short"})}
   async function openTab(tab){
+    if(tab!=="webhooks")ext.deliveries=null;
     const role=API.actor?.role,load=async(key,url,pick=r=>r?.data||[])=>{try{ext[key]=pick(await API.request(url));delete data.errors[key];}catch(e){data.errors[key]=e.message;}};
     if(!data.errors)data.errors={};
     if(window.EduOSMesh.TABS.includes(tab)){await window.EduOSMesh.load(tab,meshCtx());render(tab);return;}
@@ -630,7 +665,7 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
         const token=pendingInvite();
         return `<div class="api-card"><b>Link a child to your account</b><p>Your school sends a one-time invitation link. Opening it while signed in fills in the code below; you can also paste the code (the part after <code>guardianInvite=</code>).</p><form data-form="invite-accept"><label>Invitation code</label><input name="token" required minlength="40" maxlength="128" value="${esc(token)}" autocomplete="off"><button class="primary">Accept invitation</button></form><p class="api-muted">The invitation only works for the email address the school verified. Linked children: ${esc(data.students.map(s=>s.display_name).join(", ")||"none yet")}.</p></div>`;
       }
-      return `<div class="api-card"><b>Invite a parent or guardian</b><p class="api-muted">The family member must already have a parent account (see ${isSup?"Administration":"People"}) with the same email. Email delivery is not configured, so copy the one-time link to the verified recipient.</p><form data-form="invite-create"><label>Student</label><select name="studentId" required>${studentOptions}</select><label>Guardian email</label><input name="email" type="email" required><label>Relationship</label><select name="relationship"><option value="parent">Parent</option><option value="guardian">Guardian</option></select><button class="primary">Create invitation</button></form>${ext.lastInviteUrl?`<div class="api-notice info" style="margin-top:8px"><strong>One-time invitation link (shown once)</strong><input readonly value="${esc(ext.lastInviteUrl)}" style="width:100%" id="api-invite-url"><button type="button" data-action="copy" data-target="api-invite-url">Copy link</button></div>`:""}</div>
+      return `<div class="api-card"><b>Invite a parent or guardian</b><p class="api-muted">The family member must already have a parent account (see ${isSup?"Administration":"People"}) with the same email. Email delivery is not configured, so copy the one-time link to the verified recipient.</p><form data-form="invite-create"><label>Student</label><select name="studentId" required>${studentOptions}</select><label>Guardian email</label><input name="email" type="email" required><label>Relationship</label><select name="relationship"><option value="parent">Parent</option><option value="guardian">Guardian</option></select><button class="primary">Create invitation</button></form>${ext.lastInviteUrl?`<div class="api-notice info" style="margin-top:8px"><label for="api-invite-url"><strong>One-time invitation link (shown once)</strong></label><input readonly value="${esc(ext.lastInviteUrl)}" style="width:100%" id="api-invite-url"><button type="button" data-action="copy" data-target="api-invite-url">Copy link</button></div>`:""}</div>
       <div class="api-card" style="margin-top:10px"><b>Invitations</b><table class="api-table"><thead><tr><th>Student</th><th>Email</th><th>Relationship</th><th>Status</th><th>Expires</th><th></th></tr></thead><tbody>${ext.invitations.map(i=>`<tr><td>${esc(i.student_name)}</td><td>${esc(i.invited_email)}</td><td>${esc(i.relationship)}</td><td>${esc(i.status)}</td><td>${esc(fmtDate(i.expires_at))}</td><td>${i.status==="pending"?`<button data-action="invite-revoke" data-id="${esc(i.id)}">Revoke</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6">No invitations yet.</td></tr>'}</tbody></table></div>`;
     }
     if(tab==="sis"){
@@ -643,11 +678,16 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
     }
     if(tab==="webhooks"){
       const w=ext.webhooks;
+      const history=ext.deliveries;
       return `<div class="api-card"><b>Webhooks</b>${w.enabled?"":`<div class="api-notice"><strong>Webhooks are disabled</strong>Set WEBHOOK_SIGNING_KEY on the server to enable deliveries.</div>`}<p class="api-muted">EduOS POSTs signed JSON (no student names or other PII, only ids) to HTTPS endpoints when these events happen. Verify the <code>X-EduOS-Signature</code> header with the secret shown once at creation.</p>
-      <form data-form="webhook-create"><label>Endpoint URL</label><input name="url" type="url" required placeholder="https://hooks.example.org/eduos"><fieldset><legend>Events</legend>${w.eventTypes.map(t=>`<label class="api-check"><input type="checkbox" name="eventTypes" value="${esc(t)}" checked> ${esc(t)}</label>`).join("")}</fieldset><button class="primary" ${w.enabled?"":"disabled"}>Add webhook</button></form>
-      ${ext.webhookSecret?`<div class="api-notice info" style="margin-top:8px"><strong>Signing secret (copy it now; it is not shown again)</strong><input readonly id="api-webhook-secret" value="${esc(ext.webhookSecret)}" style="width:100%"><button type="button" data-action="copy" data-target="api-webhook-secret">Copy secret</button></div>`:""}</div>
-      <div class="api-card" style="margin-top:10px"><b>Subscriptions</b><table class="api-table"><thead><tr><th>URL</th><th>Events</th><th>Status</th><th>Last delivery</th><th></th></tr></thead><tbody>${w.data.map(s=>`<tr><td>${esc(s.url)}</td><td>${esc((s.eventTypes||[]).join(", "))}</td><td>${esc(s.status)}${s.failureCount?` · ${esc(s.failureCount)} failures`:""}</td><td>${esc(fmtDate(s.lastDeliveryAt))} ${esc(s.lastOutcome||"")}</td><td>${s.status==="active"?`<button data-action="webhook-test" data-id="${esc(s.id)}">Send test</button> <button data-action="webhook-deliveries" data-id="${esc(s.id)}">Deliveries</button> <button data-action="webhook-disable" data-id="${esc(s.id)}">Disable</button>`:`<button data-action="webhook-deliveries" data-id="${esc(s.id)}">Deliveries</button>`}</td></tr>`).join("")||'<tr><td colspan="5">No webhooks yet.</td></tr>'}</tbody></table></div>
-      ${ext.deliveries?`<div class="api-card" style="margin-top:10px"><b>Recent deliveries</b><table class="api-table"><thead><tr><th>When</th><th>Event</th><th>Attempt</th><th>Outcome</th><th>HTTP</th><th>ms</th></tr></thead><tbody>${ext.deliveries.map(d=>`<tr><td>${esc(fmtDate(d.occurredAt))}</td><td>${esc(d.eventType)}</td><td>${esc(d.attempt)}</td><td>${esc(d.outcome)}</td><td>${esc(d.statusCode??"—")}</td><td>${esc(d.durationMs??"")}</td></tr>`).join("")||'<tr><td colspan="6">No deliveries yet.</td></tr>'}</tbody></table></div>`:""}`;
+      <form data-form="webhook-create"><label for="api-webhook-url">Endpoint URL</label><input id="api-webhook-url" name="url" type="url" required placeholder="https://hooks.example.org/eduos"><fieldset><legend>Events</legend>${w.eventTypes.map(t=>`<label class="api-check"><input type="checkbox" name="eventTypes" value="${esc(t)}" checked> ${esc(t)}</label>`).join("")}</fieldset><button class="primary" ${w.enabled?"":"disabled"}>Add webhook</button></form>
+      ${ext.webhookSecret?`<div class="api-notice info" style="margin-top:8px"><label for="api-webhook-secret"><strong>Signing secret (copy it now; it is not shown again)</strong></label><input readonly id="api-webhook-secret" value="${esc(ext.webhookSecret)}" style="width:100%"><button type="button" data-action="copy" data-target="api-webhook-secret">Copy secret</button></div>`:""}</div>
+      <div class="api-card" style="margin-top:10px"><b>Subscriptions</b><table class="api-table"><thead><tr><th>URL</th><th>Events</th><th>Status</th><th>Last delivery</th><th></th></tr></thead><tbody>${w.data.map(s=>`<tr><td>${esc(s.url)}</td><td>${esc((s.eventTypes||[]).join(", "))}</td><td>${esc(s.status)}${s.failureCount?` · ${esc(s.failureCount)} failures`:""}</td><td>${esc(fmtDate(s.lastDeliveryAt))} ${esc(s.lastOutcome||"")}</td><td>${s.status==="active"?`<button data-action="webhook-test" data-id="${esc(s.id)}"${w.enabled?"":" disabled"}>Send test</button> <button type="button" data-action="webhook-deliveries" data-id="${esc(s.id)}" aria-pressed="${history?.id===s.id}" aria-label="Deliveries for ${esc(s.url)}">Deliveries</button> <button data-action="webhook-disable" data-id="${esc(s.id)}">Disable</button>`:`<button type="button" data-action="webhook-deliveries" data-id="${esc(s.id)}" aria-pressed="${history?.id===s.id}" aria-label="Deliveries for ${esc(s.url)}">Deliveries</button>`}</td></tr>`).join("")||'<tr><td colspan="5">No webhooks yet.</td></tr>'}</tbody></table></div>
+      ${history?`<section class="api-card" style="margin-top:10px" aria-labelledby="api-webhook-history">
+        <h2 id="api-webhook-history">Recent deliveries</h2><p class="api-muted">${esc(history.url)}</p>
+        ${history.error?'<p role="status">Could not load delivery history. Select Deliveries to try again.</p>':!history.rows?'<p role="status">Loading deliveries…</p>':
+          `<div class="api-scroll"><table class="api-table"><caption class="sr-only">Deliveries for ${esc(history.url)}</caption><thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Attempt</th><th scope="col">Outcome</th><th scope="col">HTTP</th><th scope="col">ms</th></tr></thead><tbody>${history.rows.map(d=>`<tr><td>${esc(fmtDate(d.occurredAt))}</td><td>${esc(d.eventType)}</td><td>${esc(d.attempt)}</td><td>${esc(d.outcome)}</td><td>${esc(d.statusCode??"—")}</td><td>${esc(d.durationMs??"")}</td></tr>`).join("")||'<tr><td colspan="6">No deliveries yet.</td></tr>'}</tbody></table></div>`}
+      </section>`:""}`;
     }
     if(tab==="command"){
       const c=ext.command||{handoffs:[],transport:null,teachers:[]};
@@ -668,12 +708,12 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       ${pending?`<tr><td>Student arrival</td><td>${pending} pending handoff(s)</td><td>Confirm independent receipt before first attendance</td><td><button data-tab="arrival">Open arrival register</button></td></tr>`:""}
       ${urgent?`<tr><td>Student support</td><td>${urgent} high / urgent open case(s)</td><td>Review assigned support plans and next steps</td><td><button data-tab="cases">Open cases</button></td></tr>`:""}
       ${overdue?`<tr><td>Follow-up</td><td>${overdue} overdue case follow-up(s)</td><td>Review and update follow-up status</td><td><button data-tab="cases">Open cases</button></td></tr>`:""}
-      ${activeRuns===0?`<tr><td>Transportation</td><td>No active route runs returned</td><td>Check assigned routes and run status</td><td><button data-tab="transport">Open transportation</button></td></tr>`:""}
+      ${activeRuns===0?`<tr><td>Transportation</td><td>No active route runs returned</td><td>Check assigned routes and run status</td><td><a class="api-linkbtn" href="/app/#/transport">Open transportation</a></td></tr>`:""}
       ${reconOpen.length?`<tr><td>AM arrival readiness</td><td>${reconOpen.length} assigned rider(s) need review</td><td>Resolve missing check-ins, handoffs, or first attendance</td><td><button data-tab="arrival-reconciliation">Open reconciliation</button></td></tr>`:""}
       ${!pending&&!urgent&&!overdue&&!reconOpen.length&&activeRuns>0?'<tr><td colspan="4">No priority signals in the currently loaded records.</td></tr>':""}</tbody></table></div>
       <div class="api-card" style="margin-top:10px"><b>Morning readiness</b><p class="api-muted">AM reconciliation coverage is calculated from assigned riders with a completed check-in, independently received school handoff, and first attendance. “Not riding” records are excluded from the completed count.</p><div class="api-grid"><div class="api-card"><b>${reconComplete}</b><div>Reconciled riders</div></div><div class="api-card"><b>${reconOpen.length}</b><div>Riders needing review</div></div><div class="api-card"><b>${coverage===null?"—":coverage+"%"}</b><div>Completion rate</div></div></div><button data-tab="arrival-reconciliation">Review route-by-route details</button></div>
       <div class="api-card" style="margin-top:10px"><b>School attendance accountability</b><p class="api-muted">School-level completion is calculated from assigned AM bus riders in the authenticated reconciliation feed. It is not a whole-school attendance census; car riders and walk-ins are not included in this denominator.</p><div class="api-scroll"><table class="api-table"><thead><tr><th>School</th><th>Assigned bus riders</th><th>Reconciled</th><th>Needs review</th><th>Missing first attendance</th><th>Coverage</th></tr></thead><tbody>${schoolReadiness.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.assigned}</td><td>${x.complete}</td><td>${x.review}</td><td>${x.attendanceMissing}</td><td>${Math.round(x.complete/Math.max(1,x.assigned)*100)}%</td></tr>`).join("")||'<tr><td colspan="6">No school-level rider data is available for this school day.</td></tr>'}</tbody></table></div><button data-tab="arrival-reconciliation">Review student-level accountability</button></div>
-      <div class="api-grid"><div class="api-card"><b>Attendance & arrivals</b><p>Review daily attendance and independently confirmed student handoffs.</p><button data-tab="attendance">Attendance</button> <button data-tab="arrival">Arrival register</button></div><div class="api-card"><b>Transportation</b><p>Review active route runs and operational status.</p><button data-tab="transport">Transportation</button></div><div class="api-card"><b>Student support</b><p>Review open cases, priority, and follow-up dates.</p><button data-tab="cases">Intervention cases</button></div></div>`;
+      <div class="api-grid"><div class="api-card"><b>Attendance & arrivals</b><p>Review daily attendance and independently confirmed student handoffs.</p><button data-tab="attendance">Attendance</button> <button data-tab="arrival">Arrival register</button></div><div class="api-card"><b>Transportation</b><p>Review active route runs and operational status.</p><a class="api-linkbtn" href="/app/#/transport">Transportation</a></div><div class="api-card"><b>Student support</b><p>Review open cases, priority, and follow-up dates.</p><button data-tab="cases">Intervention cases</button></div></div>`;
     }
     if(tab==="notifications"){
       const result=ext.notifications?.data||{},items=Array.isArray(result.items)?result.items:[];
@@ -765,22 +805,34 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       notify("Notification status updated.");await openTab("notifications");return true;
     }
     if(a==="exception-ack"){await post(`/api/arrival/exceptions/${encodeURIComponent(id)}/${encodeURIComponent(b.dataset.kind)}/acknowledge`,{});notify("Exception acknowledged.");await openTab("arrival-exceptions");return true;}
-    if(a==="exception-resolve"){const note=prompt("Describe the corrective action taken (required):");if(note===null)return true;await post(`/api/arrival/exceptions/${encodeURIComponent(id)}/${encodeURIComponent(b.dataset.kind)}/resolve`,{note});notify("Exception resolution saved.");await openTab("arrival-exceptions");return true;}
-    if(a==="exception-history"){const r=await API.request(`/api/arrival/exceptions/${encodeURIComponent(id)}/history`);const lines=(r.data||[]).map(x=>`${fmtDate(x.occurred_at)} · ${x.event} · ${x.actor_user_id}`).join("\\n");alert(lines||"No resolution history recorded.");return true;}
+    if(a==="exception-resolve"){const r=await ask({title:"Resolve this exception",fields:[{name:"note",label:"Corrective action taken",required:true,maxlength:1000}],confirm:"Save resolution"});if(!r)return true;const note=r.note;await post(`/api/arrival/exceptions/${encodeURIComponent(id)}/${encodeURIComponent(b.dataset.kind)}/resolve`,{note});notify("Exception resolution saved.");await openTab("arrival-exceptions");return true;}
+    if(a==="exception-history"){const r=await API.request(`/api/arrival/exceptions/${encodeURIComponent(id)}/history`);const lines=(r.data||[]).map(x=>`${fmtDate(x.occurred_at)} · ${x.event} · ${x.actor_user_id}`).join("\n");await ask({title:"Resolution history",text:lines||"No resolution history recorded.",confirm:"Close",cancel:"Back"});return true;}
     if(a==="arrival-receive"){await post(`/api/arrival/handoffs/${encodeURIComponent(id)}/receive`,{});notify("Independent staff receipt recorded.");await openTab("arrival");return true;}
     if(a==="arrival-attendance"||a==="arrival-tardy"){
       const body={status:a==="arrival-tardy"?"tardy":"present"};
-      if(b.dataset.override){const reason=prompt("You didn't receive this student. Why are you recording first attendance for the receiving staff member? (required, logged)");if(reason===null)return true;body.overrideReason=reason;}
+      if(b.dataset.override){const r=await ask({title:"Record first attendance for someone else?",text:"You didn't receive this student. The reason is logged.",fields:[{name:"reason",label:"Why are you recording it for the receiving staff member?",required:true,minlength:3,maxlength:300}],confirm:"Record with reason"});if(!r)return true;body.overrideReason=r.reason;}
       await post(`/api/arrival/handoffs/${encodeURIComponent(id)}/first-attendance`,body);notify(body.overrideReason?"First attendance saved as a logged override.":"First attendance saved.");await openTab("arrival");return true;}
     if(a==="copy"){const t=el(b.dataset.target);if(t){t.select();try{await navigator.clipboard.writeText(t.value);notify("Copied.");}catch{document.execCommand("copy");}}return true;}
     if(a==="school-status"){await post(`/api/schools/${id}`,{status:b.dataset.status},"PATCH");notify("School updated.");await loadAll();await openTab("admin");return true;}
     if(a==="membership-status"){await post(`/api/memberships/${id}`,{status:b.dataset.status},"PATCH");notify(b.dataset.status==="active"?"Role enabled.":"Role disabled; it stops working immediately.");await openTab("admin");return true;}
-    if(a==="user-status"){if(b.dataset.status==="disabled"&&!confirm("Disable this account? The person is signed out of EduOS immediately."))return true;await post(`/api/users/${id}`,{status:b.dataset.status},"PATCH");notify("Account updated.");await openTab("admin");return true;}
+    if(a==="user-status"){if(b.dataset.status==="disabled"&&!(await ask({title:"Disable this account?",text:"The person is signed out of EduOS immediately.",confirm:"Disable account",danger:true})))return true;await post(`/api/users/${id}`,{status:b.dataset.status},"PATCH");notify("Account updated.");await openTab("admin");return true;}
     if(a==="roster-remove"){await API.request(`/api/rosters/${b.dataset.teacher}/${id}`,{method:"DELETE"});notify("Removed from roster.");await openTab("rosters");return true;}
     if(a==="invite-revoke"){await post(`/api/guardian-invitations/${id}/revoke`,{});notify("Invitation revoked.");await openTab("guardians");return true;}
     if(a==="webhook-test"){const r=await post(`/api/webhooks/${id}/test`,{});notify(`Test delivery: ${r.outcome}${r.statusCode?` (HTTP ${r.statusCode})`:""}.`);await openTab("webhooks");return true;}
-    if(a==="webhook-deliveries"){const r=await API.request(`/api/webhooks/${id}/deliveries`);ext.deliveries=r.data||[];render("webhooks");return true;}
-    if(a==="webhook-disable"){if(!confirm("Disable this webhook?"))return true;await API.request(`/api/webhooks/${id}`,{method:"DELETE"});ext.webhookSecret=null;notify("Webhook disabled.");await openTab("webhooks");return true;}
+    if(a==="webhook-deliveries"){
+      const subscription=ext.webhooks.data.find(s=>s.id===id), actor=API.actor;
+      if(!subscription)return true;
+      const history={id,url:subscription.url,rows:null,error:false};
+      ext.deliveries=history;
+      render("webhooks");
+      try{
+        const r=await API.request(`/api/webhooks/${id}/deliveries`);
+        history.rows=r.data||[];
+      }catch{history.error=true;}
+      if(ext.deliveries===history&&activeTab==="webhooks"&&API.actor===actor)render("webhooks");
+      return true;
+    }
+    if(a==="webhook-disable"){if(!(await ask({title:"Disable this webhook?",confirm:"Disable webhook",danger:true})))return true;await API.request(`/api/webhooks/${id}`,{method:"DELETE"});ext.webhookSecret=null;notify("Webhook disabled.");await openTab("webhooks");return true;}
     if(a==="assignment-status"){await post(`/api/assignments/${id}`,{status:b.dataset.status},"PATCH");notify(`Assignment ${b.dataset.status}.`);await loadAll();render("assignments");return true;}
     if(a==="records-export"){
       const r=await post(`/api/students/${id}/records-export`,{});
@@ -789,8 +841,9 @@ html[data-eduos-theme="high_contrast"] #eduos-api-data.api-signed-out .api-welco
       notify("Education record exported (audited).");return true;
     }
     if(a==="records-delete"){
-      const number=prompt(`Permanently delete this student's education record?\nType the local student number (${b.dataset.number}) to confirm:`);if(number===null)return true;
-      const reason=prompt("Reason for deletion (20–1,000 characters, recorded in the audit log):");if(reason===null)return true;
+      const f=await ask({title:"Permanently delete this student's education record?",text:"This can't be undone. The reason is recorded in the audit log.",danger:true,confirm:"Delete permanently",
+        fields:[{name:"number",label:`Type the local student number (${b.dataset.number}) to confirm`,type:"text",required:true,maxlength:64},{name:"reason",label:"Reason for deletion (20 to 1,000 characters)",required:true,minlength:20,maxlength:1000}]});if(!f)return true;
+      const number=f.number,reason=f.reason;
       const r=await post(`/api/students/${id}/records-delete`,{confirmLocalStudentNumber:number,reason});
       notify(`Record deleted (${Object.values(r.counts||{}).reduce((s,n)=>s+Number(n||0),0)} rows).`);const p=el("api-profile");if(p)p.remove();await loadAll();return true;
     }

@@ -25,7 +25,8 @@ class FakeEduOs {
         expect(r.headers['authorization'], startsWith('Bearer '));
         final key = '${r.method} ${r.url.path}';
         Object? body = switch (key) {
-          'GET /api/me' => {'userId': 'u-parent', 'displayName': 'Pat Parent', 'role': 'parent', 'districtId': 'd1', 'schoolId': 's1'},
+          'GET /api/me' => extra['GET /api/me ${r.headers['authorization']}'] ??
+              {'userId': 'u-parent', 'displayName': 'Pat Parent', 'role': 'parent', 'districtId': 'd1', 'schoolId': 's1'},
           'GET /api/branding/current' => {'data': {'school': {'name': 'Maple Elementary'}, 'districtName': 'Lake District', 'branding': {'primary': '#2f6fbf', 'accent': '#f6c445'}}},
           'GET /api/safety/status' => {'data': {'incidents': incidents, 'canInitiate': false, 'canLead': false}},
           'GET /api/notifications' => {'data': {'unread': 2, 'items': [{'kind': 'transport', 'title': 'Bus 4 is running late', 'body': 'About 10 minutes', 'created_at': DateTime.now().toIso8601String(), 'read_at': null}]}},
@@ -98,6 +99,27 @@ void main() {
     final post = fake.requests.lastWhere((r) => r.url.path == '/api/session/membership');
     expect(jsonDecode(post.body), {'membershipId': 'm-teacher'});
     expect(fake.requests.last.headers['authorization'], 'Bearer tok-2', reason: 'the new session is used from then on');
+  });
+
+  testWidgets('switching to the same role at another school reloads the open tab', (tester) async {
+    // Audit 12 December 2026, FLT-3: kept tabs were keyed by role only, so a
+    // parent switching to their Hill County profile kept the Lake District screen.
+    final fake = FakeEduOs();
+    fake.extra['GET /api/memberships'] = {'data': [
+      {'id': 'm-parent', 'role': 'parent', 'district_id': 'd1', 'district_name': 'Lake District', 'school_id': 's1', 'school_name': 'Maple Elementary', 'current': true},
+      {'id': 'm-hill', 'role': 'parent', 'district_id': 'd2', 'district_name': 'Hill County', 'school_id': 's9', 'school_name': 'Hill Primary', 'current': false},
+    ]};
+    fake.extra['POST /api/session/membership'] = {'role': 'parent', 'districtId': 'd2', 'schoolId': 's9', 'csrfToken': 'csrf-1',
+        'sessionToken': 'tok-2', 'expiresAt': DateTime.now().add(const Duration(hours: 8)).toIso8601String()};
+    fake.extra['GET /api/me Bearer tok-2'] = {'userId': 'u-parent', 'displayName': 'Pat Parent', 'role': 'parent', 'districtId': 'd2', 'schoolId': 's9'};
+    await signedInApp(tester, fake);
+    expect(find.text('Ada Lovelace'), findsOneWidget);
+    await tester.tap(find.byTooltip('Switch profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Family · Hill Primary · Hill County'));
+    await tester.pumpAndSettle();
+    final homes = fake.requests.where((r) => r.method == 'GET' && r.url.path == '/api/home');
+    expect(homes.last.headers['authorization'], 'Bearer tok-2', reason: 'the Children tab loads again under the new profile');
   });
 
   testWidgets('one profile: no switch button', (tester) async {

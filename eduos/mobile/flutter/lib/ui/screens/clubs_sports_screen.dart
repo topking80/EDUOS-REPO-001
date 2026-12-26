@@ -6,8 +6,17 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'tickets_screen.dart';
 
+const _physical = {
+  'cleared': ('present', 'Physical on file'),
+  'expiring': ('expected', 'Physical expiring'),
+  'expired': ('absent', 'Physical expired'),
+  'missing': ('absent', 'No physical on file'),
+  'not_cleared': ('absent', 'Not cleared'),
+};
+
 class _ClubsSportsData {
-  const _ClubsSportsData({required this.activities, required this.events});
+  const _ClubsSportsData({required this.activities, required this.events, required this.physicals});
+  final List<Json> physicals;
   final List<Json> activities;
   final List<Json> events;
 }
@@ -25,7 +34,15 @@ class ClubsSportsScreen extends StatelessWidget {
       api.get('/api/activities'),
       api.get('/api/events'),
     ]);
+    // ATH-07: the learner's own status; the rest of the screen still shows if it can't load.
+    var physicals = const <Json>[];
+    try {
+      physicals = objs((await api.get('/api/my/sports-clearance'))['data']);
+    } on ApiException {
+      physicals = const [];
+    }
     return _ClubsSportsData(
+      physicals: physicals,
       activities: objs(results[0]['data']),
       events: objs(results[1]['data']),
     );
@@ -59,6 +76,15 @@ class ClubsSportsScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              for (final c in data.physicals)
+                SectionCard(title: 'Your sports physical', children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: StatusChip(_physical[c['status']]?.$1 ?? 'none', text: _physical[c['status']]?.$2 ?? str(c['status'])),
+                  ),
+                  if (c['expiresOn'] != null) Text('Expires ${str(c['expiresOn'])}'),
+                  if (c['status'] == 'not_cleared') const Text('The school nurse or athletic trainer will tell you when you may play.'),
+                ]),
               const SectionCard(
                 children: [
                   Row(children: [

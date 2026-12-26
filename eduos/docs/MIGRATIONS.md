@@ -59,6 +59,86 @@ procedure on every CI run: it backs up a populated database, restores it into
 a new one, re-applies grants, and checks that the API serves it as the
 runtime role with districts still isolated.
 
+### Recovering after loss of the PostgreSQL server
+
+A database dump does not carry cluster-level login roles or their credentials.
+On the replacement server, before creating the restored database, recreate
+the owner and runtime roles with the exact role names referenced by the dump
+and new credentials from your secret store. Neither role should be a
+superuser or have `BYPASSRLS`; the runtime role should not own any restored
+objects. Provision any other referenced roles and required extensions before
+restoring. Use a database name that is not serving traffic and leave the API
+pointed away from that database until the restore, grants and smoke checks
+are complete. If the restore fails midstream, do not reuse the partial
+database for another attempt; start with a new empty database.
+
+The integration workflow runs this rehearsal against a **second PostgreSQL
+cluster**, then signs in through OIDC and verifies the restored API as the
+runtime role. To run just the drill locally, set `EDUOS_TEST_PG_URL` and
+`EDUOS_TEST_RESTORE_PG_URL` to superuser URLs on two disposable clusters and
+run `node --test test/integration/backup-restore.test.js` from `eduos/`.
+Without a restore URL it runs only the same-cluster rollback case. Do not
+point the rehearsal at a live cluster. This drill does not validate
+production backup retention, point-in-time recovery, or recovery times.
+
+## Restore rehearsal (INF-05)
+
+Use only trusted synthetic data on isolated disposable clusters. From `eduos/`,
+use a private directory with fresh filenames and keep the completed files
+unchanged. A checksum detects corruption but cannot authenticate a dump.
+Use matching PostgreSQL clients on PATH or set `PG_BIN` to their directory.
+Supply credentials through a protected `PGPASSFILE` or inject `PGPASSWORD`
+through the environment. Example for a local throwaway cluster with the
+roles above and at least two districts with students (demo seed alone has one):
+
+```sh
+export PGHOST=127.0.0.1 PGPORT=5481 PGUSER=postgres
+PGDATABASE=eduos_demo npm run db:restore-drill -- snapshot demo.dump demo.sha256 demo.json
+PGDATABASE=postgres npm run db:restore-drill -- restore demo.dump demo.sha256 demo.json eduos_copy eduos_owner eduos_app report.json
+```
+
+Snapshot needs all-table read access, RLS bypass and permission to run
+`pg_control_system()`. It keeps a read-only
+repeatable-read transaction open for `pg_dump -Fc --snapshot`. The sidecar
+is a bare SHA-256 hex digest. JSON contains `source` (database name), `systemId`
+(cluster system identifier as a string), `sha256`, `constraints` (public
+constraint entries with `relname`, `conname` and `convalidated`),
+`counts` (public table names to decimal strings), `forced` (forced RLS table
+names) and `districts` (number with students).
+
+For restore, point the environment at the target cluster's maintenance
+database as superuser. After the three files, pass the new database, existing
+owner and runtime login roles, and new report path. Use simple lowercase SQL
+identifiers. The drill checks the digest and archive listing before creation,
+rejects the source name on the same cluster, and allows it on a replacement
+cluster with a different system identifier. It uses
+`CREATE DATABASE ... TEMPLATE template0` so an existing name fails atomically.
+It checks emptiness and never drops anything. Keep failed copies isolated
+for diagnosis and use a fresh name for each retry.
+
+The drill compares the exact shipped migration names, counts, forced RLS
+and public constraint names, tables and validation states. Checks deferred
+by migrations 138, 220 and 319 stay deferred. Invalid indexes fail the drill.
+It compares direct runtime grants before and after applying the release
+template as owner, then rolls back the transaction. When the runtime role
+has another name, direct table, column, sequence or function grants to
+`eduos_app` also fail the check. It tests the restored permissions for
+own-district visibility and cross-district denial under runtime session
+authorization. Fewer than two populated districts fails. Master Control
+archives stop before creation with instructions to run `npm run mc:after-restore`
+before serving a separately restored Master Control instance. With migration
+017, recording a restore appends a clear to existing boundary selection history.
+A backup may predate a withdrawal or clear. Check current publication and
+withdrawal records before an operator selects again or uses an explicit
+release ID. Districts need no such step.
+
+Exit 0 means success, 1 failure, 2 bad usage. Restore writes JSON with
+`ok`, `created`, total `ms`, `checks` keyed by attempted step with `ok` and
+`ms`, and `afterRestore` once identified. It stops at the first failure.
+Timings measure this run only. The owner still supplies the approved recovery
+environment and evidence for real backups, retention, off-site copies,
+point-in-time recovery and recovery times.
+
 ## Writing migrations
 
 - **Changing existing rows:** migrations run as the owner with no district

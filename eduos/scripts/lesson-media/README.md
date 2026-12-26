@@ -1,0 +1,194 @@
+# Lesson Studio bundled media
+
+Maintainer-only authoring, with Python 3.12, FFmpeg and the platform libraries
+required by [Manim Community](https://docs.manim.community/en/stable/installation.html).
+No renderer, Python package, vendor account or external service is needed by the
+web app or in production. All content here is original EduOS instructional
+material: one silent vector scene, two synthesized tones, and analysis of those
+tones. No downloaded artwork, audio, recordings or student data. Output files
+are distributed under this repository's code/content terms; library licenses
+apply to the authoring tools, not to a third-party clip or audio sample.
+
+From the repository root, activate a clean virtual environment and run:
+
+```sh
+python -m pip install -r eduos/scripts/lesson-media/requirements.txt
+python -m manim --renderer=cairo -r 960,540 --fps 24 --disable_caching \
+  --media_dir /tmp/eduos-fractions -o equivalent-fractions \
+  eduos/scripts/lesson-media/fractions.py EquivalentFractions
+video=$(find /tmp/eduos-fractions/videos -name equivalent-fractions.mp4 -print -quit)
+ffmpeg -y -i "$video" -an -c:v libx264 -pix_fmt yuv420p -crf 24 \
+  -movflags +faststart eduos/public/app/lesson-media/equivalent-fractions.mp4
+python eduos/scripts/lesson-media/harmonics.py eduos/public/app/lesson-media
+cd eduos && node --test test/lesson-media.test.js
+```
+
+The WAVs are 1-second, 16 kHz mono PCM with a ramp at both ends. librosa
+measures the steady-state frequency amplitudes, normalized to each sample's
+440 Hz base. The richer synthetic sample adds harmonics at 880, 1320, and 1760 Hz.
+The script verifies them against the authored amplitudes before emitting the
+bundled table. Fonts/encoders may affect video bytes across computers; verify
+its content and duration, not exact video bytes.
+
+The assets are intentionally nonsensitive static files. Only the teacher-only
+Lesson Studio page exposes the controls; the files contain no tenant data.
+The matching fractions or 440 Hz preset shows an optional player in preview.
+Nothing autoplays. Text in the player and the existing printable alternative
+cover the same concepts. Media is not included in text downloads, assigned to
+classes, cached for offline browsing, or published to a third-party host.
+
+## Review a local media staging manifest (dry run only)
+
+Before copying new public or original learning assets into the repository, a
+maintainer can check an isolated local staging directory against a materialized
+review manifest. Do not use this on student, staff, or district recordings,
+untrusted live directories or production file stores. The manifest has the
+following shape (the hash is a placeholder: replace it with the SHA-256 of the
+reviewed bytes):
+
+```json
+{
+  "version": 1,
+  "assets": [
+    {
+      "id": "sample",
+      "path": "media/sample.png",
+      "sha256": "REPLACE_WITH_64_LOWERCASE_HEX_CHARACTERS",
+      "rights": "original",
+      "sourceUrl": null,
+      "attribution": "Original EduOS illustration",
+      "reviewReference": "Maintainer review ticket or evidence reference"
+    }
+  ]
+}
+```
+
+For externally authored assets the source must be a credential-free HTTPS URL,
+and the recorded rights must be `public-domain`, `CC0-1.0`, `CC-BY-4.0` or
+`CC-BY-SA-4.0`. This deliberately narrow policy is for a draft staging check,
+not a finding that the particular content can legally be distributed. Keep
+specific license evidence and attribution separately, and obtain independent
+review before copying or publishing. Link-only resources must stay links,
+rather than being placed in this file manifest.
+
+```sh
+node eduos/scripts/verify-lesson-asset-manifest.js /canonical/path/to/staging /canonical/path/to/manifest.json
+node --test eduos/test/lesson-asset-manifest.test.js
+```
+
+The command reads only explicitly listed, bounded regular files (20 MiB each,
+128 MiB total, 100 files maximum); refuses duplicate IDs/paths, traversal,
+symlinks (including ancestor aliases), hard-linked files, unsupported media extensions, missing rights metadata and changed
+hashes; emits nothing to stdout on failure. It does not fetch sources, modify
+or delete files, decode media, detect malicious payloads, approve a license,
+create catalog records or authorize publication. Any success is byte-integrity
+evidence only. Use canonical absolute paths and keep the staging directory immutable during review. The checks do not provide isolation against concurrent filesystem mutation. The existing
+district catalog, content controls and authorization remain authoritative.
+
+## Offline motion sample
+
+From the repository root, use Node 24 and local FFmpeg with libx264. Use a
+private, empty staging directory with no concurrent writers.
+
+```sh
+out=$(mktemp -d)
+node eduos/scripts/export-lesson-motion.js "$out"
+node eduos/scripts/verify-lesson-asset-manifest.js "$out" "$out/asset-manifest.json"
+sample=eduos/public/app/lesson-media/motion-sample
+node eduos/scripts/verify-lesson-asset-manifest.js "$sample" "$sample/asset-manifest.json"
+node --test eduos/test/lesson-motion-export.test.js
+```
+
+The quarters fixture adds private teacher cues to the shared lesson text.
+The silent preview uses 12 frames per second. End frames are exclusive.
+The timing hash covers compact JSON rows of start and end seconds followed
+by start and end frames. The 200 KiB limit includes both manifests. The
+verifier accepts three additional root files for this export, named
+`motion-manifest.json`, `captions.vtt` and `transcript.txt`. Teacher review
+is pending. The export does not publish or assign the lesson.
+
+## Offline 3D + original artwork intake (APP-03 / MSW-17, MSW-29–32)
+
+Leo can prepare one candidate at a time in a private **local** authoring
+workspace: original concept art → static three-dimensional model → optimized
+GLB → matching PNG/JPEG still → source/rights and teacher review → preflight.
+Plato checks official school mascot identity; Anna checks display context.
+Science/CTE objects additionally need subject-matter and accessibility review.
+For Mascot Wars, original fictional cartoon artwork only and the Rule 00
+safety/release gates in the master PR backlog remain controlling. No model
+or still is published by this tool, nor does it grant student access.
+
+[Meshy](https://docs.meshy.ai/en/webapp/guides/use-cases/game-assets) is an
+optional authoring reference for image-to-3D, retopology, texture and rigging.
+Blender or another local authoring tool can produce the same accepted format.
+Do not send private EdOS artwork, school identity, student or staff imagery,
+district data, credentials or source code to a third party. Work from original,
+non-identifying concepts. Meshy's [community policy](https://help.meshy.ai/en/articles/10225410-what-are-the-community-guidelines-for-meshy)
+distinguishes publicly shared 3D outputs (CC0) from uploaded images
+(CC BY-NC); verify an individual asset's origin, restrictions and attribution,
+rather than assuming that a community post or its illustration is reusable.
+[Free generation](https://help.meshy.ai/en/articles/15696428-what-is-included-on-the-free-plan)
+has restricted downloads and no API access. Do not buy a plan or add an API
+dependency for this workflow. Meshy's [ownership guidance](https://help.meshy.ai/en/articles/10137554-what-is-the-ownership-of-the-generated-models)
+describes the attribution requirement for free-plan output.
+
+Use the existing reviewed manifest (above). Each GLB asset must have a
+separate PNG or JPEG still whose ID equals the model ID followed by
+`-still`. Both have their own checksum, rights, attribution and review
+reference; only the matching IDs are checked automatically. The human
+reviewer must compare teaching information/mascot identity in the model and
+still, write equivalent text and verify print readability. Independently
+review original or properly licensed still-only artwork in the same way.
+
+```sh
+node eduos/scripts/verify-lesson-asset-manifest.js --visual /canonical/staging /canonical/manifest.json
+node --test eduos/test/lesson-asset-manifest.test.js eduos/test/visual-asset-preflight.test.js
+```
+
+Visual mode is deliberately narrow: 5 MiB per static GLB, one basic scene,
+5,000 triangles (including instances), 128 nodes, one embedded binary buffer,
+8 embedded PNG/JPEG textures with at most 4 Mi pixels total. Each still or
+texture is at most 2 MiB, 4,096 pixels per axis and 4 Mi pixels. No external
+or data URIs, extensions, custom extras, animation, skinning, morph targets,
+unknown PNG chunks or JPEG application metadata outside a basic JFIF header.
+Use the [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
+and [PNG specification](https://www.w3.org/TR/png/) for full format requirements.
+Re-export assets that are outside this initial subset; do not relax the gate.
+The default manifest mode is unchanged.
+
+This is a structural size/resource preflight, not complete glTF schema
+validation, image decoding, CRC/entropy validation, malicious-payload
+recognition, copyright determination, mobile performance testing, a
+renderer or a permission check. A success does not establish that a model
+can safely render or that the still is equivalent. Use a subsequent isolated
+full validator/render and measured low-end-device/keyboard/reduced-motion
+and print checks before any app integration. No renderer, model uploader,
+hosted embed, student-facing gallery, vendor credential, rigging or animation
+integration is added by this slice.
+
+## Mascot Wars Rule 00 (MSW-01, local structural fixture only)
+
+A first, deliberately limited scripted preview uses two fictional placeholders,
+`mascot-a` and `mascot-b`, not school or person identities. Its only effects
+are a comic surprise, a silly pose or confetti; its only props are an original
+cartoon paper star, confetti or none. Every temporary comic state requires an
+explicit recovery beat for the same performer before another effect and before
+the preview ends. There is no target, injury, death, blood, gore, realistic
+weapon, text, media input, or administrator/agent override in this vocabulary.
+Rule 00 and the school release gates in the master backlog remain controlling.
+
+```sh
+node eduos/scripts/verify-mascot-preview.js < eduos/scripts/mascot-preview-fixture.json
+node --test eduos/test/mascot-preview-rule00.test.js
+```
+
+The verifier accepts only the version 1 fictional-preview JSON structure,
+2–32 beats, 8 KiB maximum, exact field names and listed values (no duplicate
+keys or escaped alternate tokens). It reads bounded stdin, does not access
+assets, create files, send data, animate, score or publish. Output explicitly
+marks media safety and publication authorization as false. This is not content
+moderation, proof of original artwork, or a launch guarantee. Any later
+renderer must map these tokens to reviewed original artwork and enforce Rule
+00 independently; teacher, district, rights, privacy, accessibility, emergency
+preemption and MSW-51 public-playback gates remain separate and unchanged.
+No gameplay or public playback is enabled.

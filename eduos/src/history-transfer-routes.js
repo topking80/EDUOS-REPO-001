@@ -47,7 +47,7 @@ export function registerHistoryTransferRoutes(app, { keys = transferKeys() } = {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_student_id");
     const list = await rows(c, `SELECT t.*, u.display_name AS requested_by_name, dd.name AS delivered_to_name FROM history_transfers t JOIN users u ON u.id=t.requested_by
         LEFT JOIN districts dd ON dd.id=t.delivered_to WHERE t.student_id=$1 ORDER BY t.created_at DESC LIMIT 50`, [req.params.id]);
-    return { signingReady: Boolean(keys), keyFingerprint: keys?.fingerprint || null, transfers: list.map(out) };
+    return { signingReady: Boolean(keys), keyFingerprint: keys?.fingerprint || null, olderFingerprint: keys?.olderFingerprint || null, transfers: list.map(out) };
   }));
 
   app.post("/api/history-transfers/:id/cancel", requireSession, limiter, requireCsrf, office, run(async (c, req) => {

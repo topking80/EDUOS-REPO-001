@@ -96,6 +96,10 @@ export async function runRetention(settings = retentionSettings()) {
         if (!/^eduos_retention_feature_[a-z0-9_]+$/.test(proname)) continue;
         Object.assign(fr, (await client.query(`SELECT ${proname}($1::jsonb) AS counts`, [JSON.stringify(settings.features || featureRetentionSettings())])).rows[0].counts);
       }
+      // A failed commit must never restore a record after its file was removed.
+      await client.query("COMMIT");
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('app.district_id', $1, true)", [id]);
       const files = await storageRetry(client, settings.storage);
       await client.query("COMMIT");
       summary.districts[id] = { files, ...r.rows[0].counts, ...ra.rows[0].counts, ...or.rows[0].counts, ...er.rows[0].counts, ...fr, ...(raised.length && { minimums_applied: raised }) };

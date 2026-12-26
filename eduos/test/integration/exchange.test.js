@@ -37,7 +37,7 @@ describe("FED-06 aggregate reports for the exchange gateway", { skip }, () => {
 
   it("builds a signed report with only school-level counts, small cells hidden", async () => {
     const info = (await as("supt1")("GET", "/api/district/exchange")).body.data;
-    assert.equal(info.configured, true); assert.equal(info.termsKeyConfigured, true); assert.match(info.fingerprint, /^[0-9a-f]{32}$/);
+    assert.equal(info.configured, true); assert.equal(info.termsKeyConfigured, true); assert.match(info.fingerprint, /^[0-9a-f]{32}\.[0-9a-f]{32}$/);
     const r = await build("supt1", terms());
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const env = r.body;

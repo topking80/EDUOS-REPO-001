@@ -52,3 +52,48 @@ test("the monitor keeps the latest result and logs when the clock goes wrong", a
     assert.equal(warnings.length, 1);
   } finally { m.stop(); await t.close(); }
 });
+
+test("an older clock check cannot overwrite a newer warning or emit a false recovery", async () => {
+  const pending = [], warnings = [], infos = [];
+  const check = () => new Promise(resolve => pending.push(resolve));
+  const m = startClockMonitor({ server: "fixture.invalid", intervalMinutes: 0, check,
+    log: { warn: w => warnings.push(w), info: i => infos.push(i) } });
+  try {
+    const newer = m.checkNow();
+    const bad = { server: "fixture.invalid", ok: false, offsetMs: 30000, checkedAt: "2026-12-25T00:01:00.000Z" };
+    const good = { ...bad, ok: true, offsetMs: 0, checkedAt: "2026-12-25T00:00:00.000Z" };
+    pending[1](bad);
+    await newer;
+    assert.deepEqual(m.latest(), bad);
+    pending[0](good);
+    await m.ready;
+    assert.deepEqual(m.latest(), bad);
+    assert.equal(warnings.length, 1);
+    assert.equal(infos.length, 0);
+  } finally { m.stop(); }
+});
+
+test("overlapping clock checks log transitions against the last published result", async () => {
+  const pending = [], warnings = [], infos = [];
+  const check = () => new Promise(resolve => pending.push(resolve));
+  const m = startClockMonitor({ server: "fixture.invalid", intervalMinutes: 0, check,
+    log: { warn: w => warnings.push(w), info: i => infos.push(i) } });
+  try {
+    const next = m.checkNow();
+    const bad = { server: "fixture.invalid", ok: false, offsetMs: 30000, checkedAt: "2026-12-25T00:00:00.000Z" };
+    pending[0](bad);
+    await m.ready;
+    pending[1]({ ...bad, checkedAt: "2026-12-25T00:01:00.000Z" });
+    await next;
+    assert.equal(warnings.length, 1);
+    const old = m.checkNow(), recovery = m.checkNow();
+    const good = { ...bad, ok: true, offsetMs: 0, checkedAt: "2026-12-25T00:03:00.000Z" };
+    pending[3](good);
+    await recovery;
+    pending[2]({ ...bad, checkedAt: "2026-12-25T00:02:00.000Z" });
+    await old;
+    assert.deepEqual(m.latest(), good);
+    assert.equal(warnings.length, 1);
+    assert.equal(infos.length, 1);
+  } finally { m.stop(); }
+});

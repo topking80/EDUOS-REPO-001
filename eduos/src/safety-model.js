@@ -5,6 +5,16 @@ export const INCIDENT_KINDS = ["lockdown", "shelter", "evacuate", "hold"];
 export const ROLLCALL_STATUSES = ["present", "missing", "extra", "injured"];
 export const LIVE = ["active", "reunification"];
 
+const SRO_STATUS = { requested: "requested", notified: "notified", responding: "responding", on_scene: "on scene", cleared: "cleared", unavailable: "unavailable" };
+/** A responders event's detail as words for the incident log. The officer's status and assignment are stored as JSON. */
+export function responderDetail(detail) {
+  let v; try { v = JSON.parse(detail); } catch { return detail; }
+  if (v?.type === "sro_status") return [`School officer ${SRO_STATUS[v.status] || v.status}`, v.officerName, v.unit, v.note].filter(Boolean).join(" · ");
+  if (v?.type === "sro_assignment") return ["School officer assigned", v.note].filter(Boolean).join(" · ");
+  if (v?.type === "sro_assignment_response") return [`School officer ${v.response === "declined" ? "declined" : "acknowledged"} the assignment`, v.note].filter(Boolean).join(" · ");
+  return detail;
+}
+
 export const KIND_LABEL = { lockdown: "Lockdown", shelter: "Shelter in place", evacuate: "Evacuate", hold: "Hold in rooms" };
 
 // What each audience is told. Families get generic text only: no student,

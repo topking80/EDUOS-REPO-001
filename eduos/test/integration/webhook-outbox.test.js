@@ -154,6 +154,78 @@ describe("37.4.0 webhook outbox lifecycle against real PostgreSQL", { skip }, ()
     assert.equal(sends, 0);
   });
 
+  // Stop precisely between the initial subscription read and the final lease
+  // renewal, with an actual deployment-wide slot acquired after the gate.
+  async function pauseAtGlobalSlot(send) {
+    const { createGlobalSlots } = await import("../../src/webhook-outbox.js");
+    const slots = createGlobalSlots(pool, 1);
+    let entered, resume;
+    const reached = new Promise(resolve => { entered = resolve; });
+    const gate = new Promise(resolve => { resume = resolve; });
+    const worker = work(supt1, { send, globalSlots: {
+      free: () => slots.free(),
+      acquire: async () => { entered(); await gate; return slots.acquire(); },
+      release: holder => slots.release(holder)
+    } });
+    await Promise.race([reached, worker.then(() => assert.fail("worker finished before the capacity gate"))]);
+    return { finish: async () => { resume(); return worker; } };
+  }
+
+  it("disabling a subscription while its worker waits for global capacity cancels the leased job, not its history", async () => {
+    await clearQueue();
+    const s = await subscription(), previous = await job(s);
+    assert.equal(await work(supt1, { send: delivered }), 1);
+    const previousRow = await outbox(previous.id);
+    const previousLedger = await ledger(previous.delivery_id);
+    assert.deepEqual(previousLedger, [{ attempt: 1, outcome: "delivered", status_code: 204 }]);
+    const j = await job(s);
+    let sends = 0;
+    const paused = await pauseAtGlobalSlot(async () => { sends++; return delivered(); });
+    try {
+      assert.equal((await outbox(j.id)).status, "processing");
+      await admin.query("UPDATE webhook_subscriptions SET status='disabled',disabled_at=now() WHERE id=$1", [s]);
+    } finally { assert.equal(await paused.finish(), 1); }
+    const row = await outbox(j.id);
+    assert.equal(sends, 0, "no request starts for the disabled subscription");
+    assert.deepEqual([row.status, row.attempts, row.lease_token, row.lease_until], ["cancelled", 0, null, null]);
+    assert.ok(row.completed_at);
+    assert.deepEqual(await ledger(j.delivery_id), []);
+    assert.deepEqual(await outbox(previous.id), previousRow);
+    assert.deepEqual(await ledger(previous.delivery_id), previousLedger);
+    assert.equal((await sub(s)).status, "disabled");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM webhook_delivery_slots")).rows[0].n, 0);
+  });
+
+  it("the final renewal dispatches only to the latest active subscription URL", async () => {
+    await clearQueue();
+    const s = await subscription(), j = await job(s);
+    const updatedUrl = "https://hooks.example.test/updated-at-capacity-gate";
+    const seen = [];
+    const paused = await pauseAtGlobalSlot(async req => { seen.push(req.url.href); return delivered(); });
+    try {
+      await admin.query("UPDATE webhook_subscriptions SET url=$2 WHERE id=$1", [s, updatedUrl]);
+    } finally { assert.equal(await paused.finish(), 1); }
+    assert.deepEqual(seen, [updatedUrl]);
+    assert.equal((await outbox(j.id)).status, "delivered");
+    assert.deepEqual(await ledger(j.delivery_id), [{ attempt: 1, outcome: "delivered", status_code: 204 }]);
+  });
+
+  it("a disabled subscription does not let a stale worker cancel another worker's lease", async () => {
+    await clearQueue();
+    const s = await subscription(), j = await job(s);
+    const sent = [];
+    const paused = await pauseAtGlobalSlot(async req => { sent.push(req); return delivered(); });
+    let newLease;
+    try {
+      await admin.query("UPDATE webhook_subscriptions SET status='disabled',disabled_at=now() WHERE id=$1", [s]);
+      newLease = (await admin.query("UPDATE webhook_outbox SET lease_token=gen_random_uuid(),lease_until=now()+interval '2 minutes' WHERE id=$1 RETURNING lease_token", [j.id])).rows[0].lease_token;
+    } finally { assert.equal(await paused.finish(), 1); }
+    const row = await outbox(j.id);
+    assert.deepEqual(sent, []);
+    assert.deepEqual([row.status, row.attempts, row.lease_token], ["processing", 0, newLease]);
+    assert.deepEqual(await ledger(j.delivery_id), []);
+  });
+
   it("an expired lease is reclaimed; a live lease is not", async () => {
     await clearQueue();
     const s = await subscription();

@@ -6,7 +6,10 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../arbiter_links.dart';
 import '../widgets.dart';
+import 'coach_plans_screen.dart';
 import 'activity_ops_screens.dart';
+import 'school_supplies_screen.dart';
+import 'state_associations_screen.dart';
 
 /// COACH-01: "My teams" (GET /api/coach/teams): the teams this coach (or
 /// teacher who coaches) has at this school — what's coming up, the roster with
@@ -54,8 +57,14 @@ class CoachTeamsScreen extends StatelessWidget {
                 },
               ),
             ),
+          // ATH-13: a suspension the state association recorded naming this coach, read only.
+          if (teams.isNotEmpty) const AssociationNoticesEntry(),
           for (final t in teams) _team(context, t),
+          // COACH-02: plans belong to the person, team or not.
+          const CoachPlansEntry(),
           if (teams.isNotEmpty) const ArbiterLinksCard(),
+          // OPS-08: the coach has no Staffing tab, so supply requests open from My teams.
+          const SchoolSuppliesEntry(),
         ]);
       },
     );
@@ -102,7 +111,7 @@ class CoachTeamsScreen extends StatelessWidget {
           ),
         if (str(t['kind']) == 'sport')
           OutlinedButton.icon(
-            onPressed: () => ActivityPhysicalsScreen.open(context, activityId: str(t['id']), title: str(t['title'])),
+            onPressed: () => ActivityPhysicalsScreen.open(context, activityId: str(t['id']), title: str(t['title']), coach: true),
             icon: const Icon(Icons.health_and_safety_outlined),
             label: const Text('Physicals'),
           ),

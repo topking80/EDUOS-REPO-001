@@ -6,7 +6,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, setDaytimeSchoolZone, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const COURSE = "c0000000-0000-4000-8000-0000000000c1", UNIT = "c0000000-0000-4000-8000-0000000000e1";
@@ -26,6 +26,7 @@ describe("ROOM-02 remote lessons against real PostgreSQL", { skip }, () => {
     assert.equal(migrated.code, 0, migrated.out);
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
+    await setDaytimeSchoolZone(admin);
     await admin.query(`INSERT INTO courses(id,district_id,school_id,teacher_user_id,title,subject,grade_level) VALUES ($1,$2,$3,$4,'Math 3','Math','3')`, [COURSE, ID.d1, ID.s1, USERS.t1[0]]);
     await admin.query(`INSERT INTO course_enrollments(course_id,district_id,student_id) VALUES ($1,$2,$3),($1,$2,$4)`, [COURSE, ID.d1, ID.alice, ID.bob]);
     await admin.query(`INSERT INTO teacher_student_rosters(district_id,school_id,teacher_user_id,student_id,created_by) VALUES ($1,$2,$3,$4,$5),($1,$2,$3,$6,$5) ON CONFLICT DO NOTHING`,
@@ -53,7 +54,7 @@ describe("ROOM-02 remote lessons against real PostgreSQL", { skip }, () => {
     const again = ok(await put("t1", { joinUrl: "https://US02WEB.zoom.us/j/123" }));
     assert.equal(again.id, session.id, "one per class and day: changing it updates it");
     assert.deepEqual([again.provider, again.joinUrl], ["Zoom", "https://us02web.zoom.us/j/123"]);
-    ok(await put("t1", {}, tomorrow));
+    ok(await put("t1", { starts: "09:00", ends: "10:00" }, tomorrow));
     await assert.rejects(admin.query(`UPDATE class_remote_lessons SET join_url='https://example.org/x' WHERE id=$1`, [session.id]), /check constraint/, "the database keeps the same list");
   });
 

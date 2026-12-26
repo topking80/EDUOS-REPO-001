@@ -5,6 +5,25 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'association_memberships_screen.dart';
+import 'bus_eligibility_screens.dart';
+import 'bus_incident_screens.dart';
+import 'championships_screen.dart';
+import 'competition_placements_screen.dart';
+import 'contests_screen.dart';
+import 'cross_district_games_screen.dart';
+import 'dismissal_crew_screen.dart';
+import 'driver_assignments_screen.dart';
+import 'facility_inspections_screen.dart';
+import 'facility_parts_screen.dart';
+import 'officials_screen.dart';
+import 'operations_analytics_screen.dart';
+import 'participation_report_screen.dart';
+import 'route_stops_screen.dart';
+import 'rulebooks_screen.dart';
+import 'school_assets_screen.dart';
+import 'team_registrations_screen.dart';
+import 'transport_work_orders_screen.dart';
 
 /// Tab id -> work-queue domain. Operations (vice principal) covers every domain.
 const opsTabDomains = {'guidance': 'counseling', 'healthoffice': 'health_office', 'facilities': 'facilities', 'meals': 'meal_service'};
@@ -120,8 +139,9 @@ class _OperationsScreenState extends State<OperationsScreen> {
     final areas = d != null ? [d] : const ['facilities', 'meal_service'];
     final creatable = areas.where((a) => _canCreate[a]!.contains(role)).toList();
     if (creatable.isNotEmpty && !creatable.contains(_area)) _area = creatable.first;
-    final title = _roleText[role]?.$1 ?? (d != null ? _domainText[d]! : 'Operations');
-    final blurb = _roleText[role]?.$2 ?? (d != null ? 'Your team\'s work queue.' : 'Work queues for facilities, meal service, counseling and the health office.');
+    final view = app.me?.viewRole ?? role;
+    final title = _roleText[view]?.$1 ?? (d != null ? _domainText[d]! : 'Operations');
+    final blurb = _roleText[view]?.$2 ?? (d != null ? 'Your team\'s work queue.' : 'Work queues for facilities, meal service, counseling and the health office.');
     return Loader<(List<Json>, List<Json>)>(
       key: _key,
       load: () async {
@@ -144,11 +164,41 @@ class _OperationsScreenState extends State<OperationsScreen> {
               Expanded(child: StatTile(sum('overdue'), 'overdue', warnWhenPositive: true)),
             ]),
           ]),
+          if (d == null && app.me?.isVicePrincipal == true) const OperationsAnalyticsEntry(),
+          if (d == 'facilities' && const {'principal', 'vice_principal', 'maintenance', 'superintendent', 'it_admin'}.contains(role))
+            SectionCard(title: 'Facilities', children: [
+              const Text('Equipment, inspections, maintenance schedules, parts and work orders.'),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const SchoolAssetsScreen(),
+                  )),
+                  icon: const Icon(Icons.inventory_2_outlined),
+                  label: const Text('Open asset register'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const FacilityInspectionsScreen(),
+                  )),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('Open inspections and maintenance'),
+                ),
+                if (facilityPartsRoles.contains(role))
+                  FilledButton.tonalIcon(
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const FacilityPartsScreen(),
+                    )),
+                    icon: const Icon(Icons.handyman_outlined),
+                    label: const Text('Open parts and work orders'),
+                  ),
+              ]),
+            ]),
           if (creatable.isNotEmpty)
             SectionCard(title: 'New work item', children: [
               if (creatable.length > 1)
                 DropdownButtonFormField<String>(
-                  value: _area,
+                  initialValue: _area,
                   decoration: const InputDecoration(labelText: 'Area'),
                   items: [for (final a in creatable) DropdownMenuItem(value: a, child: Text(_domainText[a]!))],
                   onChanged: (v) => setState(() {
@@ -158,13 +208,13 @@ class _OperationsScreenState extends State<OperationsScreen> {
                 ),
               DropdownButtonFormField<String>(
                 key: ValueKey('kind-$_area'),
-                value: _kind,
+                initialValue: _kind,
                 decoration: const InputDecoration(labelText: 'Kind'),
                 items: [for (final k in _kinds[_area]!) DropdownMenuItem(value: k, child: Text(_words(k)))],
                 onChanged: (v) => setState(() => _kind = v ?? _kind),
               ),
               DropdownButtonFormField<String>(
-                value: _priority,
+                initialValue: _priority,
                 decoration: const InputDecoration(labelText: 'Priority'),
                 items: [
                   for (final p in const ['normal', 'low', 'high', 'urgent']) DropdownMenuItem(value: p, child: Text(p))
@@ -225,6 +275,15 @@ class _OperationsScreenState extends State<OperationsScreen> {
                 const Divider(),
               ]),
           ]),
+          if (d == null && app.me?.isVicePrincipal == true) const AssociationMembershipsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const CompetitionPlacementsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const RulebooksEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const OfficialsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const TeamRegistrationsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const ContestsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const ChampionshipsEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const ParticipationReportEntry(),
+          if (d == null && app.me?.isVicePrincipal == true) const CrossDistrictGamesEntry(),
         ]);
       },
     );
@@ -321,6 +380,36 @@ class TransportScreen extends StatelessWidget {
       builder: (context, routes, _) => ListView(padding: const EdgeInsets.all(16), children: [
         Semantics(header: true, child: Text('Transport status', style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 8),
+        const TransportWorkOrdersEntry(),
+        const RouteStopsEntry(),
+        const BusEligibilityEntry(), // TRN-06 slice 5: read only for the school's transport managers
+        if (const {'principal', 'superintendent'}.contains(app.me?.role))
+          SectionCard(title: 'Bus drivers', children: [
+            const Text('Choose who drives each route, and propose or approve weekly driver plans.'),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DriverAssignmentsScreen())),
+              icon: const Icon(Icons.badge_outlined),
+              label: const Text('Manage bus drivers'),
+            ),
+          ]),
+        if (const {'principal', 'superintendent'}.contains(app.me?.role))
+          SectionCard(title: 'Dismissal and transport crew', children: [
+            const Text('See who helps at dismissal. Principals name SROs, counselors and secretaries to the crew.'),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DismissalCrewScreen())),
+              icon: const Icon(Icons.groups_outlined),
+              label: const Text('Open dismissal crew'),
+            ),
+          ]),
+        if (const {'principal', 'superintendent'}.contains(app.me?.role))
+          SectionCard(title: 'Bus incident reports', children: [
+            const Text('Read what drivers report about breakdowns, delays, collisions and road hazards, then follow up and close each one.'),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BusIncidentsScreen())),
+              icon: const Icon(Icons.report_outlined),
+              label: const Text('Open incident reports'),
+            ),
+          ]),
         if (routes.isEmpty) const SectionCard(children: [EmptyState('No routes set up.')]),
         for (final r in routes)
           () {
@@ -359,7 +448,7 @@ class TransportScreen extends StatelessWidget {
               Text('${objs(r['stops']).length} stops${run != null ? ' · started ${fmtTime(date(run['started_at']))}' : ''}', style: Theme.of(context).textTheme.bodySmall),
             ]);
           }(),
-        const Notice('Counts come from driver check-ins at stops. No GPS or location data is collected.'),
+        const Notice('Counts come from driver check-ins at stops. During a run, the driver\'s phone may share the bus\'s latest location; it is never kept per student and is removed when the run ends.'),
       ]),
     );
   }

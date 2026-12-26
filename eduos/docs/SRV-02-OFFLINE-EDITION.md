@@ -1,0 +1,59 @@
+# SRV-02 — Offline coding server readiness
+
+Status: Partial — local payload/evidence/selection helpers merged; no offline installation or local model performance verified. [Master roadmap](MASTER-ROADMAP.md#cross-cutting-developer-infrastructure--edos-coding-server) and [numbered Batch I backlog (23–41)](MASTER-ROADMAP-PR-BACKLOG.md#batch-i-offline-coding-server) are the canonical status and remaining-work register. This file defines the scope and acceptance gates.
+
+Keep SRV-01 online installer unchanged. Offline Edition is a separate, manually built amd64 artifact. Build on a connected trusted machine; installation and normal coding must not require WAN. Use synthetic data only.
+
+## Delivery sequence
+
+- SRV-02: cache manifest, repository bundle, package and container cache, offline preflight.
+- SRV-03: pinned local inference runtime and separately selected licensed model; CPU fallback; benchmark on actual Dell before selecting default.
+- SRV-04: unprivileged local coding worker, one approved roadmap task per isolated worktree; no credentials, production data, Docker socket or host root access.
+- SRV-05: offline unit, database, browser and security tests; record skipped checks explicitly.
+- SRV-06: durable local queue with task ID, base SHA, branch, commit SHA, test evidence and state; atomic updates and restart recovery.
+- SRV-07: separate credential-bearing sync process; push only approved task branches, no force push, create draft PR idempotently, stop on divergence; never merge.
+- SRV-08: independent online review, normal CI and human approval. The merged local review handoff checks exact branch/base/commit, check set and report digest only; review remains pending.
+- SRV-09: assemble the separate pinned offline ISO, exercise a fresh disconnected BIOS/UEFI virtual-machine installation and record owner-controlled Dell evidence.
+
+## Offline artifact contract
+
+Pin Ubuntu image and tool versions; verify hashes and upstream signatures where available. Include apt dependency closure, Node/npm cache, Flutter SDK and pub cache, Android SDK packages and accepted licenses where redistribution permits, browser, PostgreSQL/container images by digest, Git bundle of an approved repository revision, and local test/security tools and databases. Keep models as separately checksummed optional payloads with license notices. Do not embed tokens, SSH private keys or production records. Fail closed on missing payloads; never silently fetch during offline installation. Preserve explicit disk-erasure confirmation. Publish checksum and manifest with artifact; split payloads if artifact limits require it.
+
+## Payload preflight (SRV-02d)
+
+On a trusted local payload, after the existing manifest and repository bundle have been prepared, run:
+
+```sh
+python3 eduos/deploy/coding-server/offline-preflight.py /path/to/payload
+```
+
+Requires Python 3, Git and enough temporary disk space to unpack the repository. No install, checkout, remote, root access or WAN is needed. The command verifies the existing manifest and all cache categories, checks the pinned commit and sole main ref, fetches the bundle into an empty disposable bare repository and runs Git integrity checks. It refuses missing, altered, incremental or damaged payloads. Keep the source media unchanged during verification.
+
+This checks byte integrity and the self-contained Git bundle, not authenticity, apt/npm/Flutter/container dependency closure, or the offline installer itself. Those gates still need testing. The synthetic regression suite is run by `eduos/test/coding-server.test.js`.
+
+## Node/npm cache rehearsal (SRV-02d)
+
+On the trusted connected build machine, collect the pinned Node/npm distribution separately and populate a dedicated npm cache from the approved repository's lockfile using `npm ci --ignore-scripts --no-audit --no-fund --cache /path/to/prepared-cache` in a disposable checkout. Do not include the user's home directory, npm configuration, credentials or logs in the payload. Package the cache's `_cacache` directory under the manifest's npm category. Repeat for each required lockfile.
+
+After verifying the payload manifest and Git bundle, rehearse the locked install on the intended Linux platform, in a disposable environment with networking disabled:
+
+```sh
+python3 eduos/deploy/coding-server/offline-npm-check.py /path/to/trusted/checkout/eduos /path/to/prepared-cache
+```
+
+This copies only the two package manifest files and the prepared npm content cache into a temporary directory. It uses npm's offline mode with lifecycle scripts, audit and funding lookups disabled and empty configuration paths. The source checkout and cache remain unchanged. Missing required cached packages fail the rehearsal. The test fixture in `eduos/test/coding-server.test.js` creates a synthetic local tarball, installs from its prepared cache and checks that missing content fails, with no registry download.
+
+This is a cache-install rehearsal for the trusted registry-based lockfile, not an air-gap or authenticity proof. It needs a separately pinned, installed Node/npm binary, temporary disk space for a copy of the cache, and the intended network-disabled environment. npm can omit optional packages; native/lifecycle builds, platform-specific optional dependencies, the full EdOS lockfile cache and Node distribution provenance still need actual target acceptance. It does not collect packages or enable the offline installer.
+
+## Acceptance
+
+1. Fresh BIOS and UEFI VM installation with WAN disconnected, including first boot.
+2. Verify manifest and repository bundle; reject missing or corrupted payload.
+3. Create branch, edit, test and commit with network disabled.
+4. Run npm and Flutter dependency resolution offline and start cached database/container fixtures without pulling.
+5. Demonstrate local inference and task execution with no cloud fallback; enforce worker resource limits and isolation.
+6. Reboot with queued work; verify no loss or duplicate submissions.
+7. Reconnect in a test repository and create a draft PR once; prove divergence stops synchronization and no merge is possible.
+8. Repeat on actual Dell; record RAM, CPU, disk capacity, inference speed and test timings.
+
+Until these gates pass, do not label the ISO offline-ready. Linux cannot provide native iOS simulator testing; leave that to a supported online/macOS environment.

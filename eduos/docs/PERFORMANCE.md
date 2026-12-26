@@ -11,6 +11,18 @@ repository that runs in CI, so a regression fails the build.
 - Server hot paths at district scale: `EDUOS_TEST_PG_URL=… node --test test/integration/performance-paths.test.js`.
   It uses 180,000 notifications for 3,000 people and a 2,000-student school day.
 
+## Load: many sessions at once
+
+`EDUOS_TEST_PG_URL=… npm run test:load` starts the real server as the runtime role and has concurrent
+sessions (teacher, principal, superintendent, parent, pupil) repeat a school day's requests, including
+attendance marks. It fails on any refused or failed request, or if fewer than the latency objective in
+`src/slo.js` are answered in time. It isn't run in CI. Sizes: `EDUOS_LOAD_SESSIONS` (50),
+`EDUOS_LOAD_SECONDS` (30), `EDUOS_LOAD_STUDENTS` (2000). The per-account request ceiling is lifted for
+the run, because the sessions share five accounts.
+
+One run on a 4-core development container, database on the same machine: 50 sessions, 2,000 students,
+about 500 requests a second, every route's p99 under 250 ms. That is not a production capacity figure.
+
 ## Results (60 ms simulated round trip)
 
 | Path | Before | After |

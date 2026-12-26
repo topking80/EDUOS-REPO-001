@@ -4,11 +4,16 @@ import '../../app/app_scope.dart';
 import '../../app/role_tabs.dart';
 import '../../core/models.dart';
 import '../profile_switcher.dart';
+import '../theme_picker.dart';
 import '../widgets.dart';
 import 'custody_scope_screen.dart';
 import 'device_approval_screen.dart';
+import 'district_pages_screen.dart';
 import 'district_place_screen.dart';
+import 'notification_settings_screen.dart';
 import 'privacy_screen.dart';
+import 'state_artwork_screens.dart';
+import 'support_screen.dart';
 import 'web_fallback_screen.dart';
 
 /// Account: who's signed in, switch profile, send saved changes, sign out.
@@ -26,12 +31,23 @@ class AccountScreen extends StatelessWidget {
         builder: (context, memberships, _) => ListView(padding: const EdgeInsets.all(16), children: [
           SectionCard(children: [
             Text(me?.displayName ?? '', style: Theme.of(context).textTheme.titleLarge),
-            Text('${roleNames[me?.role] ?? me?.role ?? ''} · ${app.brand?.placeName ?? ''}'),
+            Text('${roleNames[me?.viewRole] ?? me?.viewRole ?? ''} · ${app.brand?.placeName ?? ''}'),
             const SizedBox(height: 4),
             Text(app.server?.host ?? '', style: Theme.of(context).textTheme.bodySmall),
           ]),
           if (app.readOnly)
             const Notice('This TV can view EduOS but not change anything. Use the EduOS app on your phone or the website to make changes.'),
+          // NTF-01: the person's own email, text, reminder and bus notice settings; district sessions only.
+          if (me != null && me.inDistrict && !app.readOnly)
+            SectionCard(children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.notifications_outlined),
+                title: const Text('Notifications'),
+                subtitle: const Text('Email, text messages and reminders'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NotificationSettingsScreen())),
+              ),
+            ]),
           SectionCard(title: 'Screens and privacy', children: [
             // Only a phone, tablet or browser approves other screens, never a TV or PC signed in by code.
             if (!app.isDeviceSession)
@@ -72,6 +88,47 @@ class AccountScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DistrictPlaceScreen())),
               ),
             ]),
+          // DIST-LINKS (db/333): every role reads the official pages; staff edit them on the website.
+          SectionCard(title: 'Your district and schools', children: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.public),
+              title: const Text('District and school pages'),
+              subtitle: const Text('Official websites: calendars, athletics, board meetings and more'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DistrictPagesScreen())),
+            ),
+          ]),
+          // HD-03: the person's own support requests.
+          if (me != null && !supportClosedRoles.contains(me.membershipRole))
+            SectionCard(title: 'Help', children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.support_agent),
+                title: const Text('Help requests'),
+                subtitle: const Text('Ask for help with EduOS and follow the answer'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SupportScreen())),
+              ),
+              // HD-04: the school's leads and the district answer them.
+              if (isSupportStaff(me))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.inbox_outlined),
+                  title: const Text('Support queue'),
+                  subtitle: const Text('Requests waiting for your answer'),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SupportQueueScreen())),
+                ),
+            ]),
+          // Pupils have the same card on their Help tab.
+          const ThemePickerCard(),
+          SectionCard(title: 'State and territory artwork', children: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.map_outlined),
+              title: const Text('Select your state or territory'),
+              subtitle: const Text('Territory home screens and district pickers (artwork)'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StatePickerScreen())),
+            ),
+          ]),
           if (memberships.length > 1)
             SectionCard(title: 'Switch profile', children: [
               ProfileList(profiles: memberships, onSwitched: () { if (context.mounted) Navigator.of(context).pop(); }),

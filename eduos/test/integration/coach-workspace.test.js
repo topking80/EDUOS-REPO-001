@@ -30,6 +30,8 @@ describe("COACH-01 cross-school coaches and the coach workspace against real Pos
     other = ok(await as("p2")("POST", "/api/activities", { kind: "sport", title: "S2 Track", status: "published" }), 201);
     await admin.query("INSERT INTO activity_roster_entries(district_id,school_id,activity_id,student_id,jersey_number,added_by) VALUES($1,$2,$3,$4,9,$5)", [ID.d1, ID.s2, team.id, ID.carol, USERS.p2[0]]);
     await admin.query("INSERT INTO activity_roster_entries(district_id,school_id,activity_id,student_id,jersey_number,added_by) VALUES($1,$2,$3,$4,4,$5)", [ID.d1, ID.s2, other.id, ID.carol, USERS.p2[0]]);
+    // ATH-07: Carol's physical is current (block is the default), so her result is about records.
+    await admin.query("INSERT INTO student_physical_clearances(district_id,school_id,student_id,cleared_on,expires_on,recorded_by) VALUES($1,$2,$3,current_date-10,current_date+300,$4)", [ID.d1, ID.s2, ID.carol, USERS.p2[0]]);
     ok(await as("p2")("POST", `/api/activities/${team.id}/events`, { title: "Home game", startsAt: future(24), endsAt: future(26), venue: "Field", publish: true }), 201);
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });

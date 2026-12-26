@@ -311,7 +311,7 @@ describe("EduOS 32.2.0 district resource mesh against real PostgreSQL", { skip }
     assert.doesNotMatch(page.headers.get("content-security-policy"), /script-src 'unsafe-inline'/);
     const html = await page.text();
     const token = /name="id_token" value="([^"]+)"/.exec(html)[1];
-    assert.match(page.headers.get("content-security-policy"), new RegExp(`form-action ${base.replace(/[.:/]/g, "\\$&")}`));
+    assert.match(page.headers.get("content-security-policy"), new RegExp(`form-action ${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
     const { payload, protectedHeader } = await jwtVerify(token, createRemoteJWKSet(new URL(`${server.base}/.well-known/jwks.json`)), { issuer: "http://localhost", audience: "tool-client" });
     assert.equal(protectedHeader.alg, "RS256"); assert.equal(payload.nonce, "n-1");
     const jwksResponse = await lfetch(`${server.base}/.well-known/jwks.json`);
@@ -558,6 +558,21 @@ describe("EduOS 32.2.0 district resource mesh against real PostgreSQL", { skip }
       const plain = await as("it")("PATCH", `/api/apps/${appId}`, { integrationConfig: { ...reg.body.data.integrationConfig, jwksUrl: `${tb}/jwks2` } });
       assert.equal(plain.body.data.registrationStatus, "pending");
     } finally { await new Promise(r => dlTool.close(r)); }
+  });
+
+  it("filters the IT catalog to pending LTI registrations and rejects invalid filters", async () => {
+    const get = query => as("it")("GET", `/api/apps?${query}`);
+    const pending = await get("integrationType=lti13&registrationStatus=pending");
+    assert.equal(pending.status, 200);
+    assert.deepEqual(pending.body.data.map(a => a.name), ["Practice Tool"]);
+    const lti = await get("integrationType=lti13");
+    assert.ok(lti.body.data.some(a => a.registrationStatus === "approved"));
+    assert.ok(lti.body.data.every(a => a.integrationType === "lti13"));
+    for (const [query, error] of [["integrationType=unknown", "invalid_integration_type"], ["registrationStatus=unknown", "invalid_registration_status"]]) {
+      const r = await get(query);
+      assert.equal(r.status, 400);
+      assert.deepEqual(r.body, { error });
+    }
   });
 
   it("LTI-03 NRPS: a course's class list goes only to an approved tool a teacher chose, through a signed token", async () => {

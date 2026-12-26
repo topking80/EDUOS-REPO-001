@@ -43,8 +43,11 @@ export async function commerceStatus(c, districtId) {
 const disabledReason = st => !st.raw.enabled ? "district_commerce_disabled" : "district_payment_provider_not_connected";
 const methodOf = b => { const m = b?.paymentMethod; if (m !== undefined && m !== null && (typeof m !== "string" || m.length > 20)) throw new HttpError(400, "invalid_payment_method"); return m ?? undefined; };
 // Where the hosted page sends the payer back. The app confirms on arrival.
-const returnUrls = (paymentId, view) => ({ returnUrl: `${config.publicOrigin}/app/?commerce_return=${paymentId}#/${view}`,
-  cancelUrl: `${config.publicOrigin}/app/?commerce_return=${paymentId}&commerce_cancel=1#/${view}` });
+// A viewer (WATCH-01) goes back to the viewer page, which has no district view.
+const returnUrls = (paymentId, view, viewer) => (viewer
+  ? { returnUrl: `${config.publicOrigin}/watch/?commerce_return=${paymentId}`, cancelUrl: `${config.publicOrigin}/watch/?commerce_return=${paymentId}&commerce_cancel=1` }
+  : { returnUrl: `${config.publicOrigin}/app/?commerce_return=${paymentId}#/${view}`,
+    cancelUrl: `${config.publicOrigin}/app/?commerce_return=${paymentId}&commerce_cancel=1#/${view}` });
 const rates = s => ({ salesTaxBps: s.sales_tax_bps, networkFeeBps: s.network_fee_bps,
   split: { school: s.school_share_bps, district: s.district_share_bps, state: s.state_share_bps } });
 const jsonLines = lines => lines.map(l => (l.recipientId ? { line: l.line, recipient: l.recipient, amount: l.amount, recipientId: l.recipientId }
@@ -110,7 +113,7 @@ export async function finishCreate(req, paymentId, given = null) {
   if (p.status !== "creating") return p;
   const adapter = await adapterOf(a, p, given);
   const r = await outside(() => adapter.createPayment({ amountCents: p.amount_cents, currency: p.currency, reference: p.id, method: p.payment_method,
-    description: p.description || "EduOS purchase", ...returnUrls(p.id, viewOf(p)) }));
+    description: p.description || "EduOS purchase", ...returnUrls(p.id, viewOf(p), a.role === "viewer") }));
   const done = await tx(a, async c => {
     const cur = await one(c, "SELECT * FROM commerce_payments WHERE id=$1 FOR UPDATE", [p.id]);
     if (cur.status !== "creating") return cur; // finished by a retry, or its hold ran out meanwhile
@@ -141,7 +144,7 @@ async function createdPayment(req, paymentId, given) {
 /** Called by POST /api/events/:id/tickets for a priced ticket type (inside its transaction). */
 export async function startTicketCheckout(c, req, { event, type, quantity, key }) {
   const a = req.actor;
-  if (a.role !== "parent") throw new HttpError(403, "guardian_payment_required", { reason: "Only a parent or guardian can pay. Students can't make purchases." });
+  if (a.role !== "parent" && a.role !== "viewer") throw new HttpError(403, "guardian_payment_required", { reason: "Only a parent or guardian can pay. Students can't make purchases." });
   const st = await commerceStatus(c, a.districtId), wanted = methodOf(req.body);
   if (!st.raw.enabled || (!st.enabled && wanted === undefined)) throw new HttpError(503, "paid_ticketing_not_configured", { checkoutEnabled: false, reason: disabledReason(st) });
   const { adapter, method, processor, mode } = await resolveCheckout(c, a.districtId, wanted);

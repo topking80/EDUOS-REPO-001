@@ -2,9 +2,10 @@
 //
 //   GET  /api/student-photos/settings             whether the district has turned photos on
 //   PUT  /api/student-photos/settings             superintendent: on/off
-//   GET/PUT /api/student-photos/restrictions      superintendent (district) or principal (school): hide photos on the roll or the run
+//   GET/PUT /api/student-photos/restrictions     where a photo is not shown or taken; the stricter of district and school wins
 //   GET  /api/students/:id/profile-photo          the approved photo, and the pending one for those who may see it
 //   POST /api/students/:id/profile-photo/decision a linked guardian approves or rejects the pending photo
+//   GET/PUT /api/students/:id/profile-photo/withdrawal a linked guardian withdraws or restores the photo (takes effect when no emergency is active)
 //   (upload: POST /api/students/:id/profile-photo, in history-media-routes.js, through the same scan and re-encode;
 //    show:   GET /api/history/photos/:assetId)
 //
@@ -12,9 +13,10 @@
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, one, validId, HttpError, sendError } from "./role-app-util.js";
+import { audit, one, rows, validId, keysOnly, HttpError, sendError } from "./role-app-util.js";
 import { historyMedia } from "./history-media-routes.js";
 
+const RESTRICTION_PLACES = ["roll", "run", "pickup", "capture"];
 const DECISION_ERRORS = { not_found: 404, no_pending_photo: 409, invalid_decision: 400 };
 
 export function registerStudentPhotoRoutes(app, providers = historyMedia()) {
@@ -46,28 +48,30 @@ export function registerStudentPhotoRoutes(app, providers = historyMedia()) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  // db/281: where photos show. The superintendent sets the district's rule, a principal their school's; the stricter wins.
+  // Restrictions: where a learner's photo is not shown or not taken. The stricter of district and school wins (db/325).
   app.get("/api/student-photos/restrictions", requireSession, limiter, async (req, res, next) => {
-    if (!["superintendent", "principal"].includes(req.actor.role)) return res.status(403).json({ error: "restrictions_not_allowed" });
+    if (!["superintendent", "principal"].includes(req.actor.role)) return res.status(403).json({ error: "leaders_only" });
     try {
-      const out = await withTenantTransaction(req.actor, c => one(c, `SELECT eduos_student_photo_restrictions() AS out`));
+      const list = await withTenantTransaction(req.actor, c => rows(c, `SELECT * FROM eduos_student_photo_restrictions()`));
       res.setHeader("Cache-Control", "no-store");
-      res.json({ data: out.out });
+      res.json({ data: { places: RESTRICTION_PLACES, restrictions: list.map(r => ({ schoolId: r.school_id, place: r.place, setAt: r.set_at })) } });
     } catch (e) { sendError(res, next, e); }
   });
 
   app.put("/api/student-photos/restrictions", requireSession, limiter, requireCsrf, async (req, res, next) => {
-    if (!["superintendent", "principal"].includes(req.actor.role)) return res.status(403).json({ error: "restrictions_not_allowed" });
-    if (typeof req.body?.roll !== "boolean" || typeof req.body?.run !== "boolean") return res.status(400).json({ error: "invalid_restrictions" });
+    if (!["superintendent", "principal"].includes(req.actor.role)) return res.status(403).json({ error: "leaders_only" });
+    const { place, on } = req.body || {};
+    const schoolId = req.body?.schoolId ?? (req.actor.role === "principal" ? req.actor.schoolId : null);
+    if (!keysOnly(req.body, ["place", "on", "schoolId"]) || !RESTRICTION_PLACES.includes(place) || typeof on !== "boolean" || (schoolId !== null && !validId(schoolId)))
+      return res.status(400).json({ error: "invalid_photo_restriction" });
     try {
-      const out = await withTenantTransaction(req.actor, async c => {
-        const schoolId = req.actor.role === "principal" ? req.actor.schoolId : null;
-        const r = (await one(c, `SELECT eduos_student_photo_restrict($1,$2,$3) AS out`, [schoolId, req.body.roll, req.body.run])).out;
-        if (r.error) throw new HttpError(403, r.error);
-        await audit(c, req, "set", "student_photo_restrictions", schoolId ?? req.actor.districtId, `roll=${req.body.roll} run=${req.body.run}`);
-        return r;
+      const ok = await withTenantTransaction(req.actor, async c => {
+        const done = (await one(c, `SELECT eduos_student_photo_restrict($1,$2,$3) AS ok`, [place, on, schoolId])).ok;
+        if (done) await audit(c, req, on ? "restrict" : "lift", "student_photo_restriction", schoolId, place);
+        return done;
       });
-      res.json({ data: out });
+      if (!ok) return res.status(403).json({ error: "not_allowed_for_this_school" });
+      res.json({ data: { place, on, schoolId } });
     } catch (e) { sendError(res, next, e); }
   });
 
@@ -78,6 +82,30 @@ export function registerStudentPhotoRoutes(app, providers = historyMedia()) {
       res.setHeader("Cache-Control", "no-store");
       if (!out?.out) return res.status(404).json({ error: "not_found" });
       res.json({ data: out.out });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.get("/api/students/:id/profile-photo/withdrawal", requireSession, limiter, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_student_id" });
+    try {
+      const out = await withTenantTransaction(req.actor, c => one(c, `SELECT eduos_student_photo_withdrawn($1) AS w`, [req.params.id]));
+      res.setHeader("Cache-Control", "no-store");
+      if (out?.w === null || out?.w === undefined) return res.status(404).json({ error: "not_found" });
+      res.json({ data: { withdrawn: out.w } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.put("/api/students/:id/profile-photo/withdrawal", requireSession, limiter, requireCsrf, async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_student_id" });
+    if (!keysOnly(req.body, ["withdrawn"]) || typeof req.body?.withdrawn !== "boolean") return res.status(400).json({ error: "invalid_withdrawal" });
+    try {
+      const ok = await withTenantTransaction(req.actor, async c => {
+        const done = (await one(c, `SELECT eduos_student_photo_withdraw($1,$2) AS ok`, [req.params.id, req.body.withdrawn])).ok;
+        if (done) await audit(c, req, req.body.withdrawn ? "withdraw" : "restore", "student_profile_photo", req.params.id, null);
+        return done;
+      });
+      if (!ok) return res.status(404).json({ error: "not_found" });
+      res.json({ data: { withdrawn: req.body.withdrawn } });
     } catch (e) { sendError(res, next, e); }
   });
 

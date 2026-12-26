@@ -116,6 +116,17 @@ describe("TC-05 history privacy controls against real PostgreSQL", { skip }, () 
       [ID.d1, ID.s1, ID.alice, CO]), /check constraint/, "never longer than four hours");
   });
 
+  it("only the person who opened emergency access closes it early, and the records shut at once", async () => {
+    const open = ok(await as("co1")("POST", `/api/students/${ID.alice}/emergency-access`, { reason: "Second incident; need the safety plan again today" }), 201);
+    const close = (who, id = open.id) => as(who)("POST", `/api/emergency-access/${id}/close`);
+    for (const who of ["t1", "p1", "pa", "pu", "supt1"]) assert.equal((await close(who)).status, 403, who);
+    assert.equal((await close("co1", "nope")).status, 400);
+    assert.deepEqual(await titles("co1"), ["Report card"], "still open after every refusal");
+    assert.deepEqual(ok(await close("co1")), { closed: true });
+    assert.equal(await titles("co1"), 404);
+    assert.equal((await close("co1")).body.error, "access_not_found", "already closed");
+  });
+
   it("every read is logged; the student, guardians and the office can see who looked", async () => {
     const log = ok(await as("pu")("GET", `/api/students/${ID.alice}/history-access-log`));
     assert.ok(log.some(l => l.who === "Counselor S1" && l.access === "emergency"), "the emergency read is visible to the student");

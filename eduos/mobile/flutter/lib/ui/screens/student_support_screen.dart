@@ -4,6 +4,8 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'readiness_screen.dart';
+import 'support_plan_measures.dart';
 
 const _planNext = <String, List<String>>{
   'draft': ['active', 'closed'],
@@ -237,7 +239,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                                       ),
                               child: const Text('Rename team')),
                           DropdownButtonFormField<String>(
-                            value: _memberIds[id],
+                            initialValue: _memberIds[id],
                             decoration: const InputDecoration(
                                 labelText: 'Add staff member'),
                             items: [
@@ -283,7 +285,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                     maxLength: 120,
                     decoration: const InputDecoration(labelText: 'Team name')),
                 DropdownButtonFormField<String>(
-                  value: _teamType,
+                  initialValue: _teamType,
                   decoration: const InputDecoration(labelText: 'Team type'),
                   items: [
                     for (final value in [
@@ -300,7 +302,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                 ),
                 if (app.me?.role == 'superintendent')
                   DropdownButtonFormField<String>(
-                    value: _teamSchoolId,
+                    initialValue: _teamSchoolId,
                     decoration: const InputDecoration(labelText: 'School'),
                     items: [
                       for (final school in schools)
@@ -332,7 +334,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
             SectionCard(title: 'Submit referral', children: [
               DropdownButtonFormField<String>(
                 key: const Key('referral-student-picker'),
-                value: selected,
+                initialValue: selected,
                 decoration: const InputDecoration(labelText: 'Student'),
                 items: [
                   for (final student in students)
@@ -343,7 +345,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                 onChanged: (value) => setState(() => _studentId = value),
               ),
               DropdownButtonFormField<String>(
-                  value: _category,
+                  initialValue: _category,
                   decoration: const InputDecoration(labelText: 'Category'),
                   items: [
                     for (final value in [
@@ -361,7 +363,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                   onChanged: (value) =>
                       setState(() => _category = value ?? _category)),
               DropdownButtonFormField<String>(
-                  value: _urgency,
+                  initialValue: _urgency,
                   decoration: const InputDecoration(labelText: 'Urgency'),
                   items: [
                     for (final value in ['routine', 'priority', 'urgent'])
@@ -400,7 +402,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
             SectionCard(title: 'Referrals', children: [
               DropdownButtonFormField<String>(
                 key: const Key('referral-status-filter'),
-                value: _statusFilter,
+                initialValue: _statusFilter,
                 decoration:
                     const InputDecoration(labelText: 'Filter by status'),
                 items: [
@@ -428,7 +430,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
               for (final referral in referrals) ...[
                 ListTile(
                   title: Text(
-                      '${str(referral['category'])} · ${str(referral['urgency'])}'),
+                      '${str(referral['studentName'], 'Student')} · ${str(referral['category'])} · ${str(referral['urgency'])}'),
                   subtitle: Text(
                       '${str(referral['description'])}\n${str(referral['status'])}'),
                 ),
@@ -436,7 +438,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                     false) ...[
                   DropdownButtonFormField<String>(
                     key: ValueKey('referral-next-${referral['id']}'),
-                    value: _nextReferralStatus[str(referral['id'])] ??
+                    initialValue: _nextReferralStatus[str(referral['id'])] ??
                         _referralNext[str(referral['status'])]!.first,
                     decoration: const InputDecoration(
                         labelText: 'Next referral status'),
@@ -457,7 +459,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                           'assigned')
                     DropdownButtonFormField<String>(
                       key: ValueKey('referral-assignee-${referral['id']}'),
-                      value: _assigneeIds[str(referral['id'])],
+                      initialValue: _assigneeIds[str(referral['id'])],
                       decoration: const InputDecoration(labelText: 'Assignee'),
                       items: [
                         const DropdownMenuItem(
@@ -519,7 +521,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
               SectionCard(title: 'Create support plan', children: [
                 DropdownButtonFormField<String>(
                     key: const Key('plan-student-picker'),
-                    value: selected,
+                    initialValue: selected,
                     decoration: const InputDecoration(labelText: 'Student'),
                     items: [
                       for (final student in students)
@@ -594,8 +596,8 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
               if (plans.isEmpty) const EmptyState('No support plans.'),
               for (final plan in plans) ...[
                 ListTile(
-                    title:
-                        Text('Tier ${plan['tier']} · ${str(plan['status'])}'),
+                    title: Text(
+                        '${str(plan['studentName'], 'Student')} · Tier ${plan['tier']} · ${str(plan['status'])}'),
                     subtitle: Text(str(plan['goals']))),
                 for (final session in sessions[str(plan['id'])] ?? [])
                   ListTile(
@@ -662,6 +664,11 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                             },
                       child: const Text('Log session')),
                 ],
+                SupportPlanMeasures(
+                    key: ValueKey('measures-${plan['id']}-$_reload'),
+                    planId: str(plan['id']),
+                    planActive: plan['status'] == 'active',
+                    planStart: str(plan['startDate'])),
               ],
             ]),
             if (counselor)
@@ -670,7 +677,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                 children: [
                   DropdownButtonFormField<String>(
                     key: const Key('case-note-student-picker'),
-                    value: noteStudentId,
+                    initialValue: noteStudentId,
                     decoration: const InputDecoration(labelText: 'Student'),
                     items: [
                       for (final student in students)
@@ -711,6 +718,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                     ListTile(title: Text(str(note['note']))),
                 ],
               ),
+            const ReadinessEntry(),
           ]);
         },
       ),

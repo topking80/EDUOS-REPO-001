@@ -3,6 +3,7 @@ import { parse, serialize } from "./cookies.js";
 import { config } from "./config.js";
 import { pool, withTenantTransaction } from "./db.js";
 import { getOidcMetadata, randomSecret, sha256, verifiedEmailFromClaims, verifyIdToken } from "./oidc.js";
+import { viewerActorFor } from "./viewer-auth.js";
 
 // Secure whenever the public origin is HTTPS (not only NODE_ENV=production).
 const cookieOptions = {
@@ -42,7 +43,7 @@ function cacheSetSession(hash, actor) {
   }
   sessionCache.set(hash, { actor: { ...actor }, exp: Date.now() + config.sessionCacheTtlMs });
 }
-function evictSession(hash) { if (hash) sessionCache.delete(hash); }
+export function evictSession(hash) { if (hash) sessionCache.delete(hash); }
 
 // Give each authorization attempt its own browser cookie so concurrent tabs do
 // not overwrite one another's OIDC state binding.
@@ -183,16 +184,16 @@ function setSessionCookie(res, rawSession, expiresAt) {
  * screen before they sign. Returns the identity provider's address; the
  * callback below records the proof. No session is created or changed.
  */
-export async function beginSigningVerification(actor, kind, sha256Hex, next) {
+export async function beginSigningVerification(actor, kind, sha256Hex, next, appRedirect = null) {
   const meta = await getOidcMetadata();
   const state = randomSecret(24), nonce = randomSecret(24), verifier = randomSecret(48);
   const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
   await pool.query("DELETE FROM oidc_pending_logins WHERE expires_at <= now()");
   await pool.query(
-    `INSERT INTO oidc_pending_logins(state_hash,nonce,code_verifier,expires_at,return_path,purpose,signing_user_id,signing_session_id,signing_kind,signing_sha256)
-     VALUES($1,$2,$3,now() + make_interval(secs => $4),$5,'signing',$6,$7,$8,$9)`,
-    [sha256(state), nonce, verifier, PENDING_LOGIN_TTL_MS / 1000, RETURN_PATHS.has(next) && next !== "/device/" ? next : "/app/",
-     actor.userId, actor.sessionId, kind, sha256Hex]);
+    `INSERT INTO oidc_pending_logins(state_hash,nonce,code_verifier,expires_at,return_path,purpose,signing_user_id,signing_session_id,signing_kind,signing_sha256,app_redirect)
+     VALUES($1,$2,$3,now() + make_interval(secs => $4),$5,'signing',$6,$7,$8,$9,$10)`,
+    [sha256(state), nonce, verifier, PENDING_LOGIN_TTL_MS / 1000, next === "native" || (RETURN_PATHS.has(next) && next !== "/device/") ? next : "/app/",
+     actor.userId, actor.sessionId, kind, sha256Hex, next === "native" ? appRedirect : null]);
   const url = new URL(meta.authorization_endpoint);
   // prompt=login and max_age=0 ask the provider to authenticate the person again.
   url.search = new URLSearchParams({
@@ -222,7 +223,11 @@ async function completeSigning(res, transaction, claims) {
        VALUES($1,$2,$3,$4,$5,to_timestamp($6)) RETURNING id`,
       [s.rows[0].district_id, transaction.signing_user_id, transaction.signing_session_id, transaction.signing_kind, transaction.signing_sha256, claims.auth_time])).rows[0].id);
   res.setHeader("Cache-Control", "no-store");
-  res.redirect(303, `${transaction.return_path}?verification=${id}`);
+  // The phone app: back to its registered redirect, only while it is still listed.
+  const back = transaction.return_path !== "native" ? transaction.return_path
+    : config.nativeAppRedirectUris.includes(transaction.app_redirect) ? transaction.app_redirect : null;
+  if (!back) return res.status(403).send("App redirect is no longer registered");
+  res.redirect(303, `${back}?verification=${id}`);
 }
 
 export async function completeLogin(req, res, next) {
@@ -378,14 +383,19 @@ function guardRefusal(req) { for (const g of sessionGuards) { const code = g(req
 // workspace (/api/homeschool), session and sign-out routes; everything else is
 // a district route and answers district_context_required. District sessions
 // reach /api/homeschool only to create a family or accept an invitation.
-const FAMILY_PATHS = /^\/(api\/homeschool(\/|$)|api\/session\/|api\/csrf$|api\/me$|auth\/logout$)/;
+const FAMILY_PATHS = /^\/(api\/homeschool(\/|$)|api\/private-school\/operators(\/|$)|api\/session\/|api\/csrf$|api\/me$|auth\/logout$)/;
 const FROM_ANY_CONTEXT = /^\/api\/homeschool\/(families|invitations\/accept)$/;
 // HSP-03: the same for an independent private school (/api/private-school).
 const PRIVATE_SCHOOL_PATHS = /^\/(api\/private-school(\/|$)|api\/session\/|api\/csrf$|api\/me$|auth\/logout$)/;
-const PS_FROM_ANY_CONTEXT = /^\/api\/private-school\/(schools|invitations\/accept)$/;
+const PS_FROM_ANY_CONTEXT = /^\/api\/private-school\/(schools|invitations\/accept|operators)(\/|$)/
+// WATCH-01: a viewer (someone outside every district, src/viewer-auth.js) reaches
+// only its own viewer routes, the CSRF token and sign-out. No other session reaches /api/viewer.
+const VIEWER_PATHS = /^\/(api\/viewer(\/|$)|api\/csrf$|auth\/logout$)/;
 addSessionGuard(req => {
   const path = (req.originalUrl || req.url || "").split("?")[0];
   const kind = req.actor?.tenantKind;
+  if (kind === "viewer") return VIEWER_PATHS.test(path) ? null : "district_context_required";
+  if (/^\/api\/viewer(\/|$)/.test(path)) return "viewer_context_required";
   if (kind === "homeschool_family") return FAMILY_PATHS.test(path) || PS_FROM_ANY_CONTEXT.test(path) ? null : "district_context_required";
   if (kind === "private_school") return PRIVATE_SCHOOL_PATHS.test(path) || FROM_ANY_CONTEXT.test(path) ? null : "district_context_required";
   if (/^\/api\/homeschool(\/|$)/.test(path) && !FROM_ANY_CONTEXT.test(path)) return "family_context_required";
@@ -423,7 +433,16 @@ export async function requireSession(req, res, next) {
       if (fam.rowCount !== 1) {
         // HSP-03: an independent private school session.
         const ps = await pool.query("SELECT * FROM eduos_private_school_session($1, $2)", [hash, config.sessionIdleMinutes]);
-        if (ps.rowCount !== 1) return res.status(401).json({ error: "invalid_session" });
+        if (ps.rowCount !== 1) {
+          // WATCH-01: a viewer account's session.
+          const viewer = await viewerActorFor(hash);
+          if (!viewer) return res.status(401).json({ error: "invalid_session" });
+          req.actor = viewer;
+          cacheSetSession(hash, req.actor);
+          const refused = guardRefusal(req);
+          if (refused) return res.status(403).json({ error: refused });
+          return next();
+        }
         const p = ps.rows[0];
         if (p.last_seen_at && Date.now() - new Date(p.last_seen_at).getTime() > SESSION_TOUCH_INTERVAL_MS)
           await pool.query("UPDATE sessions SET last_seen_at=now() WHERE id=$1", [p.session_id]);
@@ -493,6 +512,7 @@ export async function logout(req, res, next) {
     if (raw) {
       const h = sha256(raw);
       await pool.query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL", [h]);
+      if (req.actor?.tenantKind === "viewer") await pool.query("SELECT eduos_viewer_sign_out($1)", [h]);
       evictSession(h); // never serve a logged-out session from cache
     }
     res.setHeader("Set-Cookie", serialize(config.cookieName, "", { ...cookieOptions, maxAge: 0 }));
