@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- Web app, 15 small faults from the December audit. A real district alert asks first, naming the message and who gets it. Checklist, credential and substitute requests say why they were refused. Boarding a student asks for a run. Support plans can be Tier 1 to 3 with any focus area. The coverage pool has its own school choice. Repeat presses can't record a test gift twice. Coach panels no longer stack up. Buttons the server would refuse are no longer shown, and the staff handoff fields have labels.
 - A family could read a bus's live position during a run. Families now get only the preset arrival notices; the driver, the school's leaders and the superintendent keep the position (TRN-GPS, migration 398).
 - Saving notification preferences and confirming a phone number failed on every request, and text messages could not be turned on. All three work.
 - Due-work notices for school operations could not be sent to anyone but the person sending them.

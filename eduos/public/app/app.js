@@ -1714,7 +1714,7 @@ async function staffChecklistPanel() {
         toast("Staff checklist opened.");
         go("staffing", { push: false });
       } catch (err) {
-        toast(err?.error === "checklist_exists" ? "An open checklist of this type already exists." : "Could not open the staff checklist.");
+        toast(err.body?.error === "checklist_exists" ? "An open checklist of this type already exists." : "Could not open the staff checklist.");
       }
     }},
       h("label", { for: "ops03-staff" }, h("span", {}, "Staff member"), staffSelect),
@@ -1733,7 +1733,7 @@ async function staffChecklistPanel() {
               toast("Checklist step recorded.");
               go("staffing", { push: false });
             } catch (err) {
-              toast(err?.error === "checklist_refused" ? "Complete the related account-access change first." : "Could not update that checklist step.");
+              toast(err.body?.error === "checklist_refused" ? "Complete the related account-access change first." : "Could not update that checklist step.");
             }
           }}, "Mark done"))));
       return h("section", { class: "card", "aria-label": `${c.kind} checklist for ${person?.display_name || "staff member"}` },
@@ -1875,8 +1875,8 @@ async function staffCredentialPanel() {
         await api.post("/api/staff-credentials", { userId: staffSelect.value, kind: kindSelect.value, expiresOn: expiry.input.value });
         toast("Credential recorded."); go("staffing", { push: false });
       } catch (err) {
-        toast(err?.error === "credential_exists" ? "An active credential of this type already exists." :
-          err?.error === "credential_refused" ? "This credential could not be recorded for that staff member." : "Could not record the credential.");
+        toast(err.body?.error === "credential_exists" ? "An active credential of this type already exists." :
+          err.body?.error === "credential_refused" ? "This credential could not be recorded for that staff member." : "Could not record the credential.");
       }
     }},
       h("label", {}, h("span", {}, "Staff member"), staffSelect),
@@ -2300,18 +2300,16 @@ VIEWS.reunification = async () => {
     .map(r => [r.run_id, { run: { id: r.run_id, status: r.run_status }, name: r.route_name, bus_label: r.bus_label,
       riders: (runData.riders || []).filter(x => x.run_id === r.run_id) }])).values()];
   const runs = [...routeRuns, ...riderRuns];
+  const run = runs.find(r => r.run.id === state.handoffRunId) || (runs.length === 1 ? runs[0] : null);
   const runSelect = h("select", { "aria-label": "Transport run", onchange: () => { state.handoffRunId = runSelect.value; go("reunification", { push: false }); } },
     h("option", { value: "" }, "Choose an active run"),
-    ...runs.map(r => h("option", { value: r.run.id, selected: r.run.id === state.handoffRunId }, `${r.school_name || r.schoolName || "School"} · ${r.name} · ${r.bus_label}`)));
+    ...runs.map(r => h("option", { value: r.run.id, selected: r === run }, `${r.school_name || r.schoolName || "School"} · ${r.name} · ${r.bus_label}`)));
   const transportStudents = (await safe(api.get("/api/students?limit=200")))?.data || [];
-  const selectedRunData = runs.find(run => run.run?.id === state.handoffRunId ||
-    (!state.handoffRunId && run === runs[0]));
-  const runRiderIds = new Set((selectedRunData?.riders || []).map(rider => rider.student_id || rider.id));
+  const runRiderIds = new Set((run?.riders || []).map(rider => rider.student_id || rider.id));
   const transportStudent = h("select", { "aria-label": "Student" }, h("option", { value: "" }, "Choose a student"),
     ...transportStudents.filter(s => !runRiderIds.size || runRiderIds.has(s.id)).map(s => h("option", { value: s.id }, `${s.display_name} · ${s.grade_level || "Student"}`)));
   const studentId = transportStudent;
-  const selectedRun = state.handoffRunId || runs[0]?.run.id;
-  const runHandoffs = selectedRun ? ((await safe(api.get(`/api/transport/handoffs?runId=${selectedRun}`)))?.data || []) : [];
+  const runHandoffs = run ? ((await safe(api.get(`/api/transport/handoffs?runId=${run.run.id}`)))?.data || []) : [];
   const receiptCards = runHandoffs.map(handoff => {
     const note = staffField("Return note (optional)", "text", { maxlength: 500 });
     const returnButton = h("button", {
@@ -2333,12 +2331,11 @@ VIEWS.reunification = async () => {
     type: "button",
     "data-handoff-action": true,
     onclick: () => {
-      if (runSelect.value && studentId.value) {
-        send("/api/transport/handoffs", {
-          runId: runSelect.value,
-          studentId: studentId.value
-        }, "Student boarded.");
-      }
+      if (!runSelect.value || !studentId.value) return toast("Choose a run and a student.");
+      send("/api/transport/handoffs", {
+        runId: runSelect.value,
+        studentId: studentId.value
+      }, "Student boarded.");
     }
   }, "Board student");
   const bus = h("section", { class: "card" }, h("h2", {}, "Bus handoff"),
@@ -2346,7 +2343,7 @@ VIEWS.reunification = async () => {
     h("label", {}, h("span", {}, "Student"), studentId),
     boardStudent,
     h("h3", {}, "Run handoffs"),
-    receiptCards.length ? h("ul", { class: "list" }, receiptCards) : empty("No handoffs on this run."));
+    receiptCards.length ? h("ul", { class: "list" }, receiptCards) : empty(run || !runs.length ? "No handoffs on this run." : "Choose a run to see its handoffs."));
   return [h("section", { class: "card hero" }, h("p", { class: "small muted" }, "SAFE-07 · TRN-08"), h("h2", {}, "Reunification and bus handoff")),
     ...(lead ? [h("section", { class: "card" }, h("h2", {}, "Open a reunification event"), openForm)] : []),
     h("section", { class: "card" }, h("h2", {}, "Reunification events"), h("label", {}, h("span", {}, "Event"), eventChoice),
@@ -2876,7 +2873,8 @@ VIEWS.interventions = async () => {
     resolved: ["closed"]
   };
   const referralItems = referrals.map(item => {
-    const nextStatuses = referralTransitions[item.status] || [];
+    // Only a manager can choose who a referral is assigned to.
+    const nextStatuses = (referralTransitions[item.status] || []).filter(value => manager || value !== "assigned");
     const status = h(
       "select",
       { id: `ref-state-${item.id}` },
@@ -2936,6 +2934,10 @@ VIEWS.interventions = async () => {
   ...["open", "triaged", "assigned", "in_progress", "resolved", "closed", "declined"]
     .map(value => h("option", { value }, value.replaceAll("_", " "))));
   const planStudent = studentSelect("plan-student");
+  const planTier = h("select", { id: "plan-tier" }, ...[1, 2, 3].map(value => h("option", { value }, `Tier ${value}`)));
+  const planFocus = h("select", { id: "plan-focus" },
+    ...["academic", "attendance", "behavior", "social_emotional", "family", "health", "other"]
+      .map(value => h("option", { value }, value.replaceAll("_", " "))));
   const goals = field("Goals", "textarea", "plan-goals", { required: true, maxlength: 2000 });
   const startDate = field("Start date", "date", "plan-start", { required: true });
   const reviewDate = field("Review date", "date", "plan-review", { required: true });
@@ -2950,8 +2952,8 @@ VIEWS.interventions = async () => {
       }
       await write("post", "/api/interventions/plans", {
         studentId: planStudent.value,
-        tier: 1,
-        focusArea: "academic",
+        tier: Number(planTier.value),
+        focusArea: planFocus.value,
         goals: goals.input.value,
         startDate: startDate.input.value,
         reviewDate: reviewDate.input.value,
@@ -2961,6 +2963,10 @@ VIEWS.interventions = async () => {
   },
   h("label", { for: "plan-student" }, "Student"),
   planStudent,
+  h("label", { for: "plan-tier" }, "Tier"),
+  planTier,
+  h("label", { for: "plan-focus" }, "Focus area"),
+  planFocus,
   goals.node,
   startDate.node,
   reviewDate.node,
@@ -3067,7 +3073,8 @@ VIEWS.interventions = async () => {
         ? h("ul", { class: "list" }, teamCards)
         : empty("No support teams.")),
     manager ? h("section", { class: "card" }, h("h3", {}, "New support team"), teamCreateForm()) : null,
-    h("section", { class: "card" }, h("h3", {}, "Submit referral"), referralForm),
+    // Referrals come from school staff; the server refuses a superintendent's.
+    state.me.role === "superintendent" ? null : h("section", { class: "card" }, h("h3", {}, "Submit referral"), referralForm),
     h("section", { class: "card" }, h("h3", {}, "Referrals"),
       h("label", { for: "referral-status-filter" }, "Filter by status"),
       referralFilter,
@@ -3352,8 +3359,9 @@ async function substituteCoverageView(date) {
       await api.post("/api/substitute-coverage/shifts", body);
       toast("Coverage requested.");
       refresh();
-    } catch {
-      toast("Could not request coverage.");
+    } catch (error) {
+      toast({ handoff_note_not_allowed: `The handoff notes can't be sent. ${error.body?.message || "Remove any student details."}`,
+        invalid_shift_date: "Choose a date from today to 180 days from now." }[error.body?.error] || "Could not request coverage.");
     }
   }},
   school?.node,
@@ -3373,13 +3381,16 @@ async function substituteCoverageView(date) {
   const roles = h("select", {multiple:true, size:5}, ...["teacher", "aide", "nurse", "bus_driver", "office_staff"].map(value =>
     h("option", {value}, value.replaceAll("_", " "))));
   const clearance = h("input", {type:"checkbox"});
+  const poolSchool = district ? h("select", {},
+    h("option", {value:""}, "Every school in the district"),
+    staffSchools.list.map(item => h("option", {value:item.id}, item.name))) : null;
   const poolForm = lead ? h("form", {class:"stack", onsubmit:async event => {
     event.preventDefault();
     try {
       await api.post("/api/substitute-coverage/pool", {
         userId:memberSelect.value,
         coverageRoles:[...roles.selectedOptions].map(option => option.value),
-        ...(school?.body().schoolId ? {schoolIds:[school.body().schoolId]} :
+        ...(poolSchool?.value ? {schoolIds:[poolSchool.value]} :
           role === "principal" || role === "vice_principal" ? {schoolIds:[state.me.schoolId]} : {}),
         clearanceVerified:clearance.checked
       });
@@ -3391,6 +3402,7 @@ async function substituteCoverageView(date) {
   }},
   h("label", {}, h("span", {}, "Pool member"), memberSelect),
   h("label", {}, h("span", {}, "Coverage roles (choose one or more)"), roles),
+  poolSchool ? h("label", {}, h("span", {}, "Can cover at"), poolSchool) : null,
   h("label", {}, h("span", {}, "Clearance verified"), clearance),
   h("button", {class:"btn", type:"submit"}, "Add pool member")) : null;
 
@@ -4020,7 +4032,7 @@ VIEWS.teams = async () => {
   return [isTab ? null : back("activities", "Clubs & Sports"), h("h2", {}, "My teams"), notices, planCard, supplyCard,
     d.teams.length ? null : h("section", { class: "card" }, empty(d.elsewhere.length ? "You don't coach a team at this school." : "You aren't a coach or advisor yet. A principal assigns coaches.")),
     elsewhere.length ? h("div", { class: "stack" }, elsewhere) : null,
-    d.teams.map(t => h("section", { class: "card", "aria-label": t.title },
+    d.teams.map(t => { const detail = h("div", {}); return h("section", { class: "card", "aria-label": t.title },
       h("p", { class: "small muted" }, `${t.kind === "sport" ? "Team" : "Club"} · you're the ${t.role}`), h("h2", {}, t.title),
       t.kind === "sport" ? h("button", { class: "btn small", type: "button", "aria-label": `MaxPreps & Hudl: ${t.title}`, onclick: () => sportsShareDialog(t, true) }, "MaxPreps & Hudl") : null,
       t.meetingDetails ? h("p", { class: "small" }, t.meetingDetails) : null,
@@ -4035,11 +4047,11 @@ VIEWS.teams = async () => {
         h("button", { class: "btn small", type: "button", "aria-label": `Open plan: ${p.title}`, onclick: () => openView("coachplan", { coachPlanId: p.id }) }, "Open"))))] : null,
       t.results.length ? [h("h3", {}, "Recent results"), h("ul", { class: "list" }, t.results.map(x => h("li", { class: "small" }, `${x.title}: vs ${x.opponent} ${x.home_score}–${x.away_score}${x.status === "draft" ? " (waiting for approval)" : ""}`)))] : null,
       h("div", { class: "btns" },
-        t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Eligibility: ${t.title}`, onclick: e => e.target.closest("section").append(eligibilityPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Eligibility") : null,
-        h("button", { class: "btn", type: "button", "aria-label": `Permission slips: ${t.title}`, onclick: e => e.target.closest("section").append(staffSlipsPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Permission slips"),
-        h("button", { class: "btn", type: "button", "aria-label": `Attendance: ${t.title}`, onclick: e => e.target.closest("section").append(attendancePanel({ id: t.id, title: t.title, kind: t.kind })) }, "Attendance"),
-        t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Physicals: ${t.title}`, onclick: e => e.target.closest("section").append(physicalsPanel({ id: t.id, title: t.title, kind: t.kind }, true)) }, "Physicals") : null),
-      t.kind === "sport" ? h("p", { class: "small muted" }, "Eligibility is worked out now from the district's rules and isn't stored. Only you and the athletic director see it.") : null))];
+        t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Eligibility: ${t.title}`, onclick: () => detail.replaceChildren(eligibilityPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Eligibility") : null,
+        h("button", { class: "btn", type: "button", "aria-label": `Permission slips: ${t.title}`, onclick: () => detail.replaceChildren(staffSlipsPanel({ id: t.id, title: t.title, kind: t.kind })) }, "Permission slips"),
+        h("button", { class: "btn", type: "button", "aria-label": `Attendance: ${t.title}`, onclick: () => detail.replaceChildren(attendancePanel({ id: t.id, title: t.title, kind: t.kind })) }, "Attendance"),
+        t.kind === "sport" ? h("button", { class: "btn", type: "button", "aria-label": `Physicals: ${t.title}`, onclick: () => detail.replaceChildren(physicalsPanel({ id: t.id, title: t.title, kind: t.kind }, true)) }, "Physicals") : null),
+      t.kind === "sport" ? h("p", { class: "small muted" }, "Eligibility is worked out now from the district's rules and isn't stored. Only you and the athletic director see it.") : null, detail); })];
 };
 // Game scheduling and officials assigning happen in Arbiter, which many
 // state associations and conferences use. Plain links: EduOS sends nothing
@@ -4638,8 +4650,8 @@ VIEWS.schoolday = async () => {
       !duty.domainShifts.length && !duty.domainChecklists.length && !duty.domainTasks.length
         ? empty("No assignments, checklists or tasks are assigned here today.") : null);
   };
-  const summary = h("textarea", { required: true, maxlength: 500, rows: 3, placeholder: "What should the next staff member know?" });
-  const nextAction = h("input", { maxlength: 300, placeholder: "Suggested next action (optional)" });
+  const summary = h("textarea", { required: true, maxlength: 500, rows: 3 });
+  const nextAction = h("input", { maxlength: 300 });
   const domain = h("select", {}, ...[["library", "Library / media center"], ["meal_service", "Lunchroom"], ["transport", "Transport"], ["general", "General staff"]].map(([v, l]) => h("option", { value: v }, l)));
   const generalItems = checklists.filter(x => x.domain === "general");
 
@@ -4689,6 +4701,7 @@ VIEWS.schoolday = async () => {
       handoffs.length ? h("ul", { class: "list" }, handoffs.map(row => h("li", { class: "row wrap" },
         h("div", { class: "grow" }, h("h3", {}, row.summary), h("p", { class: "small muted" }, [row.domain?.replaceAll("_", " "), row.next_action].filter(Boolean).join(" · "))),
         row.acknowledged_at ? chip("present", "Acknowledged")
+          : row.from_user_id === state.me.userId ? chip("expected", "Left by you")
           : h("button", { class: "btn small", type: "button", onclick: () => ackHandoff(row) }, "Acknowledge")))) : empty("No staff handoffs waiting."),
       h("h3", {}, "Leave a handoff"),
       h("form", { class: "stack", onsubmit: async e => {
@@ -4697,7 +4710,8 @@ VIEWS.schoolday = async () => {
         if (!text) return toast("A handoff summary is required.");
         try { await api.post("/api/staff-workspace/handoffs", { domain: domain.value, summary: text, nextAction: nextAction.value.trim() }); toast("Handoff left for staff."); go("schoolday", { push: false }); }
         catch { toast("Could not leave the handoff."); }
-      }}, h("label", {}, h("span", {}, "Duty area"), domain), summary, nextAction, h("button", { class: "btn primary", type: "submit" }, "Leave handoff")))
+      }}, h("label", {}, h("span", {}, "Duty area"), domain), h("label", {}, h("span", {}, "What the next staff member should know"), summary),
+      h("label", {}, h("span", {}, "Suggested next action (optional)"), nextAction), h("button", { class: "btn primary", type: "submit" }, "Leave handoff")))
   ];
 };
 VIEWS.classes = async () => {
@@ -5242,15 +5256,20 @@ async function donationCard(role) {
   const feeLine = h("span", {});
   const fee = () => { const c = Math.round(Number(amount.value) * 100); feeLine.textContent = c > 0 ? `Estimated fee ${money(Math.round(c * 0.029) + 30)}, so about ${money(Math.max(0, c - Math.round(c * 0.029) - 30))} reaches the fund.` : ""; return feeLine; };
   amount.addEventListener("input", fee);
-  const give = async () => {
-    const cents = Math.round(Number(amount.value) * 100);
+  let giftKey = null, giftKeyFor = null;
+  const give = async e => {
+    const button = e.currentTarget, cents = Math.round(Number(amount.value) * 100);
     if (!(cents >= st.minCents && cents <= st.maxCents)) return toast(`Choose between ${money(st.minCents)} and ${money(st.maxCents)}.`);
+    // The same gift sent again keeps its key, so a repeat press can't record it twice.
+    const gift = { amountCents: cents, schoolId: where.value || null, anonymous: anon.checked, frequency: freq.value };
+    if (giftKeyFor !== JSON.stringify(gift)) { giftKeyFor = JSON.stringify(gift); giftKey = `web-${crypto.randomUUID()}`; }
+    button.disabled = true;
     try {
-      const g = (await api.post("/api/donations", { amountCents: cents, schoolId: where.value || null, anonymous: anon.checked, frequency: freq.value, idempotencyKey: `web-${crypto.randomUUID()}` })).data;
+      const g = (await api.post("/api/donations", { ...gift, idempotencyKey: giftKey })).data;
       const r = (await api.post(`/api/donations/${g.id}/confirm`, { testOutcome: "sandbox_success" })).data;
       toast(r.acknowledgement ? `Thank you. Test gift recorded as ${r.acknowledgement.number}.${g.schedule ? ` It repeats ${g.schedule.frequency === "monthly" ? "every month" : "every year"} until you stop it.` : ""}` : "The test gift didn't go through.");
       go(state.tab, { push: false });
-    } catch { toast("Couldn't record the gift."); }
+    } catch { toast("Couldn't record the gift."); } finally { button.disabled = false; }
   };
   return h("section", { class: "card", "aria-label": "Support preservation" }, h("h3", {}, "Support preservation"),
     h("p", { class: "small" }, st.statement),
@@ -5512,7 +5531,7 @@ VIEWS.capsules = async () => {
     ...pendingInvites.map(i => h("article", { class: "card" },
       h("div", { class: "row" }, h("strong", { class: "grow" }, `From ${i.from}`), h("span", { class: "chip" }, CONSENT_TEXT[i.consent] || i.consent)),
       h("p", { class: "small muted" }, `For ${i.studentName} · ${opensText(i)}`),
-      i.status === "released" ? h("p", { class: "small muted" }, "This capsule has opened; you withdrew, so it's closed to you.")
+      i.status === "released" ? h("p", { class: "small muted" }, `This capsule has opened. ${{ withdrawn: "You withdrew", denied: "You declined it" }[i.consent] || "You hadn't accepted it"}, so it's closed to you.`)
         : h("div", { class: "btns" },
           i.consent !== "approved" ? h("button", { class: "btn primary", type: "button", onclick: () => answer(i.capsuleId, "approved") }, "Accept") : null,
           i.consent === "pending" ? h("button", { class: "btn", type: "button", onclick: () => answer(i.capsuleId, "denied") }, "Decline") : null,
@@ -7713,7 +7732,9 @@ async function openThread(id) {
     t.status === "open" ? h("form", { onsubmit: async (e) => { e.preventDefault(); try { await api.post(`/api/comms/threads/${id}/messages`, { body: input.value }); openThread(id); } catch { toast("Couldn't send."); } } },
       h("label", { for: "reply" }, "Reply"), input, h("button", { class: "btn primary", type: "submit" }, icon("send"), "Send"))
       : h("p", { class: "notice" }, `This conversation was locked by the school${t.lock_reason ? `: ${t.lock_reason}` : ""}.`),
-    ["principal", "superintendent"].includes(state.me.role) && t.status === "open" ? h("button", { class: "btn danger", type: "button", onclick: async () => { const reason = await ask({ title: "Lock this conversation?", label: "Reason (shown to participants)", confirm: "Lock conversation", danger: true }); if (reason) { await api.post(`/api/comms/threads/${id}/lock`, { reason }); openThread(id); } } }, "Lock conversation") : null);
+    ["principal", "superintendent"].includes(state.me.role) && t.status === "open" ? h("button", { class: "btn danger", type: "button", onclick: async () => { const reason = await ask({ title: "Lock this conversation?", label: "Reason (shown to participants)", confirm: "Lock conversation", danger: true }); if (!reason) return;
+        try { await api.post(`/api/comms/threads/${id}/lock`, { reason }); openThread(id); }
+        catch (e) { toast(e.status === 404 ? "Only the school that started this conversation, or the superintendent, can lock it." : "Couldn't lock the conversation."); } } }, "Lock conversation") : null);
   $main().focus();
 }
 // ---- TEACH-01: the district teacher network -----------------------------
@@ -7736,7 +7757,9 @@ async function pickColleagues({ title, confirm, multiple = true, exclude = [] })
         : [h("li", {}, empty("Nobody matches."))]));
     };
     q.addEventListener("input", draw); draw();
-    dlg.append(h("form", { method: "dialog", onsubmit: e => { e.preventDefault(); const ids = [...list.querySelectorAll("input:checked")].map(x => x.value); if (ids.length) done(d.colleagues.filter(c => ids.includes(c.user_id))); } },
+    dlg.append(h("form", { method: "dialog", onsubmit: e => { e.preventDefault(); const ids = [...list.querySelectorAll("input:checked")].map(x => x.value);
+      if (ids.length > 20) return toast("Choose up to 20 colleagues at a time."); // the server's limit
+      if (ids.length) done(d.colleagues.filter(c => ids.includes(c.user_id))); } },
       h("h2", { id: "pick-t" }, title), h("label", { for: q.id }, "Search colleagues across the district"), q, list,
       h("div", { class: "btns" }, h("button", { class: "btn primary", type: "submit" }, confirm), h("button", { class: "btn", type: "button", onclick: () => done(null) }, "Cancel"))));
     dlg.addEventListener("cancel", e => { e.preventDefault(); done(null); });
@@ -8084,6 +8107,7 @@ function districtAlertSendCard() {
     h("label", { for: "da-drill" }, "Type"), drill,
     h("button", { class: "btn primary block", type: "button", onclick: async () => {
       const body = { code: sel.value, isDrill: drill.value === "drill", schoolIds: schools.value === "all" ? null : [schools.value] };
+      if (!body.isDrill && !(await ask({ title: "Send a real alert?", text: `“${sel.selectedOptions[0].textContent}” goes to ${schools.value === "all" ? "every school in the district" : schools.selectedOptions[0].textContent} now. This is not a drill.`, confirm: "Send real alert", danger: true }))) return;
       if (body.code === "weather") body.expiresAt = new Date(Date.now() + 6 * 3600e3).toISOString(); // assumed: weather alerts lapse after 6 hours unless cleared
       try { await api.post("/api/district-alerts", body); toast("District alert sent"); await checkSafety(); } catch (e) { toast(e?.status === 409 ? "That alert is already active." : "Couldn't send the alert."); }
     } }, "Send alert"));
