@@ -822,6 +822,47 @@ async function privateSchoolEntryCard() {
       h("label", { for: "ps-legal" }, "Legal name"), f.legal, h("label", { for: "ps-name" }, "Name families see"), f.name, h("label", { for: "ps-campus" }, "First campus"), f.campus,
       h("label", { for: "ps-domain" }, "Website domain"), f.domain, h("button", { class: "btn", type: "submit" }, "Register"))));
 }
+// HSP-03b: school groups. The list is the person's own memberships and the server
+// decides every change; this only adds or removes the school they are in now.
+const PS_GROUP_ROLE = { operator_owner: "Owner", group_admin: "Group administrator", group_finance_viewer: "Finance viewer", group_auditor: "Auditor" };
+const psGroupErrors = { school_already_associated: "This school is already in that group.", school_admin_and_operator_admin_required: "Only this school's administrator who also manages the group can add it.",
+  operator_admin_required: "Only a group owner or administrator can remove a school.", school_association_not_found: "That school is no longer in the group.", invalid_operator: "Enter both names (2 characters or more)." };
+async function psGroupsCard(sch) {
+  const card = h("section", { class: "card", "aria-label": "School groups" });
+  const failed = (e, fallback) => toast(psGroupErrors[e?.body?.error] || PS_ERRORS[e?.body?.error] || fallback);
+  const draw = async () => {
+    const got = await safe(api.get("/api/private-school/operators"));
+    if (!got) return card.replaceChildren(h("h3", {}, "School groups"), h("p", { role: "alert" }, "Couldn't load your school groups."));
+    const groups = await Promise.all(got.data.map(async g => ({ ...g, schools: (await safe(api.get(`/api/private-school/operators/${g.operator_id}/schools`)))?.data })));
+    const f = { legal: h("input", { id: "psg-legal", required: true, minlength: 2, maxlength: 200 }), name: h("input", { id: "psg-name", required: true, minlength: 2, maxlength: 120 }) };
+    const item = g => {
+      const manages = ["operator_owner", "group_admin"].includes(g.role);
+      const mine = g.schools?.some(s => s.school_id === sch.id);
+      const change = h("button", { class: "btn small", type: "button", onclick: async () => {
+        // Removing takes a second press on a button that says what it will do.
+        if (mine && !change.dataset.sure) { change.dataset.sure = "1"; change.textContent = `Yes, remove ${sch.displayName} from ${g.operator_name}`; return; }
+        const base = `/api/private-school/operators/${g.operator_id}/schools`;
+        try { await (mine ? api.del(`${base}/${sch.id}`) : api.post(base, { schoolId: sch.id })); toast(mine ? "Removed from the group." : "Added to the group."); await draw(); }
+        catch (e) { failed(e, "Couldn't change the group."); }
+      } }, mine ? `Remove this school from ${g.operator_name}` : `Add this school to ${g.operator_name}`);
+      return h("li", { class: "stack" }, h("div", {}, h("b", {}, g.operator_name), ` · ${PS_GROUP_ROLE[g.role] || g.role}`),
+        !g.schools ? h("p", { class: "small", role: "alert" }, "Couldn't load this group's schools.")
+          : g.schools.length ? h("ul", { class: "list small", "aria-label": `Schools in ${g.operator_name}` }, g.schools.map(s => h("li", {}, `${s.school_name} · ${PS_STATUS[s.school_status] || s.school_status}`)))
+          : h("p", { class: "small muted" }, "No schools yet."),
+        manages && g.schools ? h("div", { class: "btns" }, change) : null);
+    };
+    card.replaceChildren(h("h3", {}, "School groups"),
+      h("p", { class: "small muted" }, "A group lets one organization see which of its schools are in EduOS. It doesn't share any school's records."),
+      groups.length ? h("ul", { class: "list" }, groups.map(item)) : h("p", { class: "small" }, "You don't belong to a school group."),
+      h("details", {}, h("summary", {}, "Start a group"), h("form", { class: "stack", onsubmit: async e => {
+        e.preventDefault();
+        try { await api.post("/api/private-school/operators", { legalName: f.legal.value.trim(), displayName: f.name.value.trim() }); toast("Group started."); await draw(); }
+        catch (err) { failed(err, "Couldn't start the group."); }
+      } }, h("label", { for: "psg-legal" }, "Organization's legal name"), f.legal, h("label", { for: "psg-name" }, "Group name"), f.name, h("button", { class: "btn small", type: "submit" }, "Start group"))));
+  };
+  await draw();
+  return card;
+}
 async function renderPrivateSchoolInvite(token) {
   document.getElementById("top").replaceChildren(h("div", { class: "who" }, h("h1", {}, "School invitation")));
   document.getElementById("tabs")?.replaceChildren();
@@ -1230,6 +1271,7 @@ async function renderPrivateSchool() {
   const access = enrolls ? await accessCard("/api/private-school/guardian-links", async x => {
     if (!(await ask({ title: `Remove ${x.adultName}'s access to ${x.learnerName}?`, text: `${x.adultName} stops seeing ${x.learnerName}'s records at once. Their other links stay.`, confirm: "Remove", danger: true }))) return;
     post(`/api/private-school/guardian-links/${x.id}/revoke`, {}, `${x.adultName} can no longer see ${x.learnerName}.`); }) : null;
+  const groups = admin ? await psGroupsCard(sch) : null;
   put(h("h2", {}, sch.displayName),
     sch.status !== "active" ? h("p", { class: "notice" }, `${PS_STATUS[sch.status]}. ${sch.status === "pending_verification" ? "You can set up campuses and staff now; learner records can be added once the platform has verified the school." : ""}`) : null,
     notices,
@@ -1277,6 +1319,7 @@ async function renderPrivateSchool() {
           document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(href), 10000); toast("Exported."); } catch (e) { psErr(e, "Couldn't export."); } } }, "Export the school's records"),
         sch.closureRequestedAt ? h("span", { class: "small muted" }, "Closure requested") : h("span", {}, h("button", { class: "btn small", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why close the school?",
           reason => post("/api/private-school/closure", { reason }, "Closure requested. The platform will confirm with you.")) }, "Ask to close the school")))) : null,
+    groups,
     activity,
     h("p", { class: "small muted" }, "This school's records are separate from any district's. EduOS doesn't accredit schools or file anything with any agency."));
 }
