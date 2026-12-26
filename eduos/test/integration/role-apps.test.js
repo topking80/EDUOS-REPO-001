@@ -314,6 +314,52 @@ describe("EduOS 32.4.0 role apps against real PostgreSQL", { skip }, () => {
     assert.equal((await as("pa")("POST", `/api/comms/announcements/${id}/read`)).status, 200);
   });
 
+  it("comms: a post to staff reaches every staff role at the school, and nobody else", async () => {
+    const roles = ["vice_principal", "librarian", "counselor", "nurse", "maintenance", "lunch_staff", "coach", "school_secretary", "sro", "athletic_trainer", "volunteer"];
+    const at = {};
+    for (const [i, role] of roles.entries()) for (const [school, n] of [[ID.s1, 1], [ID.s2, 2]]) {
+      const id = `a0000000-0000-4000-8000-0000000c${n}${String(i).padStart(3, "0")}`;
+      await admin.query("INSERT INTO users(id,oidc_issuer,oidc_subject,display_name,email) VALUES($1,$2,$3,$4,$5)", [id, idp.issuer, `st-${role}-${n}`, `Staff ${role}`, `st-${role}-${n}@d1.test`]);
+      await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,$4,true)", [id, ID.d1, school, role]);
+      at[`${role}${n}`] = id;
+    }
+    const post = body => as("p1")("POST", "/api/comms/announcements", { scope: "school", title: "Staff meeting", body: "Library, 3 PM.", ...body });
+    const made = await post({ audience: ["staff"] });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const id = made.body.data.id;
+    const told = (await admin.query("SELECT recipient_user_id AS u FROM notification_outbox WHERE ref_type='comms_announcement' AND ref_id=$1 AND channel='in_app'", [id])).rows.map(r => r.u);
+    for (const role of roles) {
+      assert.equal(told.includes(at[`${role}1`]), role !== "volunteer", `${role} is told`);
+      assert.ok(!told.includes(at[`${role}2`]), `${role} at the other school isn't`);
+    }
+    for (const who of ["t1"]) assert.ok(told.includes(USERS[who][0]), who);
+    assert.ok(told.includes(DRIVER) && !told.includes(DRIVER2), "the school's own driver");
+    for (const who of ["pa", "pu", "p1", "p2", "supt2"]) assert.ok(!told.includes(USERS[who][0]), `${who} isn't told`);
+
+    // On direct SQL as the runtime role: the staff roles at the school read it; a family, a learner, a volunteer,
+    // the closed trainer role and the other school don't.
+    const reads = async (role, user, school) => (await asRole(role, user, school, "SELECT id FROM comms_announcements WHERE id=$1", [id])).length;
+    for (const role of roles.filter(r => r !== "vice_principal")) {
+      assert.equal(await reads(role, at[`${role}1`], ID.s1), ["volunteer", "athletic_trainer"].includes(role) ? 0 : 1, role);
+      assert.equal(await reads(role, at[`${role}2`], ID.s2), 0, `${role} at the other school`);
+    }
+    assert.equal(await reads("teacher", USERS.t1[0], ID.s1), 1); assert.equal(await reads("driver", DRIVER, ID.s1), 1);
+    for (const [role, who] of [["parent", "pa"], ["pupil", "pu"]]) assert.equal(await reads(role, USERS[who][0], ID.s1), 0, role);
+
+    // Through the API a nurse and an officer read and mark it, and still can't post or message.
+    for (const role of ["nurse", "sro"]) {
+      s[role] = await login(server.base, idp, `st-${role}-1`, { email_verified: true, email: `st-${role}-1@d1.test` });
+      const list = await as(role)("GET", "/api/comms/announcements");
+      assert.deepEqual([list.status, list.body.data.map(a => [a.title, a.body, a.read_count])], [200, [["Staff meeting", "Library, 3 PM.", null]]], role);
+      assert.equal((await as(role)("POST", `/api/comms/announcements/${id}/read`)).status, 200, role);
+      assert.equal((await as(role)("POST", "/api/comms/announcements", { scope: "school", title: "x", body: "y", audience: ["staff"] })).status, 403, role);
+      for (const path of ["contacts", "threads"]) assert.equal((await as(role)("GET", `/api/comms/${path}`)).status, 403, `${role} ${path}`);
+    }
+    assert.equal((await as("t1")("POST", "/api/comms/announcements", { scope: "class", title: "x", body: "y", audience: ["staff"] })).status, 400, "a class post goes to families and students");
+    assert.equal((await as("p1")("POST", `/api/comms/announcements/${id}/remove`, { reason: "Moved" })).status, 200);
+    assert.equal(await reads("nurse", at.nurse1, ID.s1), 0, "a removed post is gone");
+  });
+
   let thread;
   it("comms: threads follow policy (no pupil DMs), carry read receipts and are moderated", async () => {
     assert.equal((await as("pu")("GET", "/api/comms/threads")).body.policy, "students_read_announcements_only");

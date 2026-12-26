@@ -12,6 +12,9 @@ class _Inbox {
   final List<Announcement> announcements;
 }
 
+/// Who can hold a conversation (comms:message in src/policy.js). Other staff only read the school's announcements.
+const _canMessage = {'parent', 'teacher', 'principal', 'superintendent', 'driver'};
+
 /// Conversations and announcements (GET /api/comms/threads, /api/comms/announcements).
 class MessagesScreen extends StatefulWidget {
   const MessagesScreen({super.key});
@@ -26,6 +29,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.read(context);
+    if (!_canMessage.contains(app.me?.role)) {
+      return Loader<List<Announcement>>(
+        load: () async => objs((await app.api.get('/api/comms/announcements'))['data']).map(Announcement.fromJson).toList(),
+        builder: (context, news, reload) => ListView(padding: const EdgeInsets.all(16), children: [
+          SectionCard(title: 'Announcements', children: [AnnouncementList(news, onChanged: reload)]),
+        ]),
+      );
+    }
     return Loader<_Inbox>(
       load: () async {
         final threads = objs((await app.api.get('/api/comms/threads'))['data']).map(ThreadSummary.fromJson).toList();

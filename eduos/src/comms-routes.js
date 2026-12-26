@@ -21,7 +21,9 @@ import { config } from "./config.js";
 import { enqueueNotifications } from "./notify.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 
-const AUDIENCE = ["principal", "teacher", "parent", "pupil", "driver", "sro"];
+const AUDIENCE = ["principal", "teacher", "parent", "pupil", "driver", "staff"];
+// Who "staff" stands for (db/406). A volunteer isn't staff; the athletic trainer gets the notice but can't open the post (db/347).
+const ALL_STAFF = ["principal", "vice_principal", "teacher", "driver", "sro", "librarian", "counselor", "nurse", "maintenance", "lunch_staff", "coach", "school_secretary", "athletic_trainer"];
 const STAFF = ["principal", "teacher", "driver", "sro"];
 
 // A parent participant reaches a family thread about a learner only while they
@@ -73,7 +75,7 @@ export function registerCommsRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false });
 
   // ---------------- announcements ----------------
-  app.get("/api/comms/announcements", requireSession, requirePermission("comms", "read"), async (req, res, next) => {
+  app.get("/api/comms/announcements", requireSession, requirePermission("comms", "announcements"), async (req, res, next) => {
     try {
       const data = await withTenantTransaction(req.actor, async client => {
         // RLS returns only what this role may see (school, audience, class).
@@ -99,6 +101,7 @@ export function registerCommsRoutes(app) {
         !Array.isArray(audience) || audience.length < 1 || audience.length > 5 || !audience.every(r => AUDIENCE.includes(r)) || new Set(audience).size !== audience.length)
       return res.status(400).json({ error: "invalid_announcement", audience: AUDIENCE });
     if (a.role === "teacher" && scope !== "class") return res.status(403).json({ error: "teachers_post_to_their_class" });
+    if (scope === "class" && audience.includes("staff")) return res.status(400).json({ error: "invalid_announcement", audience: AUDIENCE });
     if (scope === "class" && a.role !== "teacher") return res.status(400).json({ error: "class_scope_is_for_teachers" });
     if (!a.schoolId) return res.status(400).json({ error: "school_required" });
     try {
@@ -109,7 +112,8 @@ export function registerCommsRoutes(app) {
         // Recipients: school scope = active members of the school in the audience;
         // class scope = linked pupils/guardians of the teacher's roster.
         const recipients = scope === "school"
-          ? await rows(client, `SELECT DISTINCT user_id FROM memberships WHERE school_id=$1 AND status='active' AND role=ANY($2) AND user_id<>$3`, [a.schoolId, audience, a.userId])
+          ? await rows(client, `SELECT DISTINCT user_id FROM memberships WHERE school_id=$1 AND status='active' AND role=ANY($2) AND user_id<>$3`,
+              [a.schoolId, audience.includes("staff") ? [...audience, ...ALL_STAFF] : audience, a.userId])
           : await rows(client, `SELECT DISTINCT l.user_id FROM teacher_student_rosters tr JOIN student_user_links l ON l.student_id=tr.student_id AND l.status='active'
                JOIN memberships m ON m.user_id=l.user_id AND m.school_id=$2 AND m.status='active'
               WHERE tr.teacher_user_id=$1 AND ((l.relationship IN ('parent','guardian') AND 'parent'=ANY($3) AND m.role='parent') OR (l.relationship='pupil' AND 'pupil'=ANY($3) AND m.role='pupil'))`,
@@ -123,7 +127,7 @@ export function registerCommsRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/comms/announcements/:id/read", requireSession, requireCsrf, requirePermission("comms", "read"), async (req, res, next) => {
+  app.post("/api/comms/announcements/:id/read", requireSession, requireCsrf, requirePermission("comms", "announcements"), async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
     try {
       const ok = await withTenantTransaction(req.actor, async client => {
