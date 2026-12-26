@@ -42,6 +42,7 @@ class PhoneBusLocationSource implements BusLocationSource {
 const busLocationMinGap = Duration(seconds: 15);
 const busLocationMinMoveM = 25.0;
 const busLocationMaxAccuracyM = 100.0;
+/// Used only when the server sends no sharingEndsAt (a server older than db/405).
 const busLocationMaxSharing = Duration(hours: 3);
 
 const busLocationExplanation = 'While your run is open, EduOS sends this bus\'s location so families get the arrival '
@@ -100,8 +101,8 @@ enum BusShare {
   stopped,
 }
 
-/// When sharing first started for each run on this phone, for the 3-hour stop.
-// shortcut: kept in memory, so restarting the app mid-run starts the 3 hours again; a server-side cap is its own TRN-GPS change.
+/// When sharing first started for each run on this phone, for the 3-hour stop when the server sends no end.
+// shortcut: kept in memory, so restarting the app mid-run starts the fallback 3 hours again; the server's cap (#1045) still holds.
 final Map<String, DateTime> _sharingSince = {};
 
 const _screen = MethodChannel('eduos/screen');
@@ -140,6 +141,10 @@ class BusLocationSharing extends ChangeNotifier with WidgetsBindingObserver {
 
   String? _runId;
   bool? _substitute;
+
+  /// The server's sharing end for this run (GET /api/transport/today run.sharingEndsAt): 3 hours from the run's start,
+  /// or 1 hour after an approved field trip linked to the route is back (db/405).
+  DateTime? _endsAt;
   bool _inFront = true, _tabOpen = true, _explained = false, _sending = false, _stoppedByDriver = false, _disposed = false;
   int _gen = 0;
   StreamSubscription<Position>? _sub;
@@ -150,15 +155,24 @@ class BusLocationSharing extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Follows the driver's open run: [runId] null when none is open, [substitute]
   /// null when coverage couldn't be checked. [ask] allows the permission prompt
-  /// (the driver just tapped to start the run).
-  void follow(String? runId, {required bool? substitute, bool ask = false}) {
-    if (_disposed || (runId == _runId && substitute == _substitute)) return;
+  /// (the driver just tapped to start the run). [endsAt] is the server's sharing
+  /// end for the run, when it sent one.
+  void follow(String? runId, {required bool? substitute, bool ask = false, DateTime? endsAt}) {
+    if (_disposed) return;
+    if (runId == _runId && substitute == _substitute) {
+      // The same run again (a reload): take a newer end from the server, and stop now if it has passed.
+      if (endsAt != null) _endsAt = endsAt;
+      if (runId != null && mode == BusShare.sharing) _timeUp(runId);
+      return;
+    }
     _halt();
     if (runId != _runId) {
       _lastPostAt = null;
       _lastSent = null;
       lastSentAt = null;
+      _endsAt = null;
     }
+    if (endsAt != null) _endsAt = endsAt;
     _runId = runId;
     _substitute = substitute;
     if (runId == null) return _set(BusShare.idle, '');
@@ -247,8 +261,9 @@ class BusLocationSharing extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _timeUp(String runId) {
-    final since = _sharingSince[runId];
-    if (since == null || _clock().difference(since) < busLocationMaxSharing) return false;
+    final ends = _endsAt, since = _sharingSince[runId];
+    final up = ends != null ? !_clock().isBefore(ends) : since != null && _clock().difference(since) >= busLocationMaxSharing;
+    if (!up) return false;
     _halt();
     _set(BusShare.stopped, busLocationTimeUp);
     return true;
@@ -275,7 +290,7 @@ class BusLocationSharing extends ChangeNotifier with WidgetsBindingObserver {
     } on ApiException catch (e) {
       if (gen != _gen) return;
       if (e.error == 'sharing_time_up') {
-        // The server's 3-hour limit from the run's start (it also covers an app restarted mid-run).
+        // The server's sharing end for the run (it also covers an app restarted mid-run, or a phone clock that is off).
         _halt();
         _set(BusShare.stopped, busLocationTimeUp);
       } else if (_refusals.contains(e.error) || const {401, 403, 404, 409}.contains(e.status)) {

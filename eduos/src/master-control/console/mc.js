@@ -68,7 +68,7 @@ async function nodePanel(id) {
   if (d.assignments) out.push(h("section", { class: "card", "aria-label": "Roles here" }, h("h3", {}, "Roles here"),
     d.assignments.length ? h("table", {}, h("tr", {}, h("th", {}, "Who"), h("th", {}, "Role"), h("th", {}, "Period"), h("th", {}, "Action")),
       d.assignments.map(a => h("tr", {}, h("td", {}, a.name || a.principal_id), h("td", {}, a.role), h("td", {}, `${a.effective_from}${a.effective_to ? ` – ${a.effective_to}` : ""} ${a.status}`),
-        h("td", {}, a.status === "active" ? h("button", { class: "link", type: "button", onclick: () => revokeRole(a) }, "Revoke") : "")))) : h("p", { class: "muted" }, "No roles yet.")));
+        h("td", {}, a.status === "active" ? askButton("Revoke", [[`Reason for revoking ${a.role} from ${a.name || a.principal_id}`, { maxlength: 300 }]], reason => send(`/assignments/${encodeURIComponent(a.id)}/revoke`, { reason }, { roles: true })) : "")))) : h("p", { class: "muted" }, "No roles yet.")));
   const roleCap = n.kind === "district" || n.kind === "school" ? "tenant.roles.assign" : "federation.roles.assign";
   if (await can(roleCap) || (n.kind === "district" && await can("federation.membership.manage"))) out.push(assignForm(n));
   if (n.kind !== "school" && await can("federation.membership.manage")) out.push(childForm(n));
@@ -104,8 +104,7 @@ async function reviewCard() {
     h("p", { class: "muted" }, `People you manage who hold roles but haven't signed in for ${r.days} days (or ever).`),
     h("table", {}, h("tr", {}, h("th", {}, "Who"), h("th", {}, "Last sign-in"), h("th", {}, "Roles"), h("th", {}, "")),
       r.accounts.map(a => h("tr", {}, h("td", {}, a.name), h("td", {}, a.lastSignInAt ? new Date(a.lastSignInAt).toLocaleDateString() : "never"), h("td", {}, a.roles.map(x => x.role).join(", ")),
-        h("td", {}, h("button", { class: "link", type: "button", onclick: async () => { const reason = prompt(`Disable ${a.name}'s account? Reason:`); if (!reason) return;
-          try { await api("POST", `/operators/${encodeURIComponent(a.principalId)}/disable`, { reason }); await refresh(); } catch (err) { alertCard(message(err)); } } }, "Disable"))))));
+        h("td", {}, askButton("Disable", [[`Reason for disabling ${a.name}'s account`, { maxlength: 300 }]], reason => send(`/operators/${encodeURIComponent(a.principalId)}/disable`, { reason })))))));
 }
 function childForm(n) {
   const kind = { platform: "state_education_authority", state_education_authority: "district", district: "school" }[n.kind];
@@ -141,19 +140,29 @@ async function auditCard(n) {
 }
 async function delegationPanel() {
   const row = (x, given) => h("tr", {}, h("td", {}, x.nodeName), h("td", {}, x.capabilities.join(", ")), h("td", {}, x.purpose), h("td", {}, `${x.effective_from} – ${x.effective_to} ${x.status}`),
-    h("td", {}, x.status === "active" ? h("button", { class: "link", type: "button", onclick: () => revokeDelegation(x) }, given ? "Revoke" : "Give up") : ""));
+    h("td", {}, x.status === "active" ? askButton(given ? "Revoke" : "Give up", [["Reason", { maxlength: 300 }]], reason => send(`/delegations/${encodeURIComponent(x.id)}/revoke`, { reason }, { roles: true })) : ""));
   const head = h("tr", {}, h("th", {}, "Where"), h("th", {}, "Capabilities"), h("th", {}, "Purpose"), h("th", {}, "Period"), h("th", {}, ""));
   return h("section", { class: "card", "aria-label": "Delegations" }, h("h2", {}, "Delegations"),
     h("h3", {}, "Given by you"), me.delegationsGiven.length ? h("table", {}, head.cloneNode(true), me.delegationsGiven.map(x => row(x, true))) : h("p", { class: "muted" }, "None."),
     h("h3", {}, "Given to you"), me.delegationsReceived.length ? h("table", {}, head.cloneNode(true), me.delegationsReceived.map(x => row(x, false))) : h("p", { class: "muted" }, "None."));
 }
-async function revokeRole(a) {
-  const reason = prompt(`Reason for revoking ${a.role} from ${a.name || a.principal_id}?`); if (!reason) return;
-  try { await api("POST", `/assignments/${encodeURIComponent(a.id)}/revoke`, { reason }); me = await api("GET", "/me"); await refresh(); } catch (err) { alertCard(message(err)); }
+/** Post one change, then redraw. `roles`: the change can alter what I hold. A refusal leaves the page as it is. */
+async function send(path, body, { roles = false } = {}) {
+  try { await api("POST", path, body); if (roles) me = await api("GET", "/me"); await refresh(); } catch (err) { alertCard(message(err)); }
 }
-async function revokeDelegation(x) {
-  const reason = prompt("Reason?"); if (!reason) return;
-  try { await api("POST", `/delegations/${encodeURIComponent(x.id)}/revoke`, { reason }); me = await api("GET", "/me"); await refresh(); } catch (err) { alertCard(message(err)); }
+/**
+ * A button that asks in the page (no browser pop-up) before it sends. `asks` are [label, attributes, tag] with input as the
+ * default tag; a field is required unless its attributes say otherwise. Cancel puts the button back.
+ */
+function askButton(label, asks, submit) {
+  const btn = h("button", { class: "link", type: "button", onclick: () => {
+    const inputs = asks.map(([, attrs, tag = "input"]) => h(tag, { required: true, minlength: 3, ...attrs }));
+    const form = h("form", { "aria-label": label, onsubmit: e => { e.preventDefault(); return submit(...inputs.map(i => i.value.trim())); } },
+      asks.map(([text], i) => field(text, inputs[i])),
+      h("span", {}, h("button", { class: "btn", type: "submit" }, label), " ", h("button", { class: "link", type: "button", onclick: () => { form.replaceWith(btn); btn.focus(); } }, "Cancel")));
+    btn.replaceWith(form); inputs[0].focus();
+  } }, label);
+  return btn;
 }
 
 // FED-05: policy releases (platform/state) and bundles (district).
@@ -168,8 +177,10 @@ async function releasesCard(n) {
     releases.length ? h("table", {}, h("tr", {}, h("th", {}, "Release"), h("th", {}, "Status"), h("th", {}, "Districts"), h("th", {}, "")),
       releases.map(r => h("tr", {}, h("td", {}, `${r.kind === "rollback" ? "Rollback · " : ""}${r.reason}`, h("br"), h("code", {}, r.id)), h("td", {}, r.status),
         h("td", {}, `${r.issued}/${r.targets} issued · ${r.accepted} accepted · ${r.objected} objected`),
-        h("td", {}, r.status === "piloting" ? h("button", { class: "link", type: "button", onclick: () => promote(r) }, "Promote") : null, " ",
-          r.status !== "rolled_back" ? h("button", { class: "link", type: "button", onclick: () => rollback(r) }, "Roll back") : null)))) : h("p", { class: "muted" }, "No releases yet."),
+        h("td", {}, r.status === "piloting" ? askButton("Promote", [["Note for promoting to all districts (needed to override pilots that haven't accepted)", { required: false, maxlength: 500 }]],
+            note => send(`/policy-releases/${encodeURIComponent(r.id)}/promote`, { note: note || undefined, force: !!note })) : null, " ",
+          r.status !== "rolled_back" ? askButton("Roll back", [["Reason for rolling back (each district gets its previous policies again)", { maxlength: 500 }]],
+            reason => send(`/policy-releases/${encodeURIComponent(r.id)}/rollback`, { reason })) : null)))) : h("p", { class: "muted" }, "No releases yet."),
     key.configured ? h("form", { onsubmit: async e => { e.preventDefault();
       try { await api("POST", "/policy-releases", { nodeId: n.id, reason: reason.value, pilotDistrictIds: boxes.filter(b => b.checked).map(b => b.value) }); await refresh(); }
       catch (err) { alertCard(message(err)); } } },
@@ -177,34 +188,22 @@ async function releasesCard(n) {
       districts.length ? h("fieldset", {}, h("legend", {}, "Pilot districts first (optional)"), districts.map((d, i) => h("label", {}, h("span", {}, boxes[i], ` ${d.name}`)))) : null,
       h("button", { class: "btn", type: "submit" }, "Sign and release")) : null);
 }
-async function promote(r) {
-  const typed = prompt("Promote to all districts. Note (required to override pilots that haven't accepted):");
-  if (typed === null) return; // Cancel promotes nothing.
-  const note = typed || undefined;
-  try { await api("POST", `/policy-releases/${encodeURIComponent(r.id)}/promote`, { note, force: !!note }); await refresh(); } catch (err) { alertCard(message(err)); }
-}
-async function rollback(r) {
-  const reason = prompt("Roll back this release? Each district gets its previous policies again. Reason:"); if (!reason) return;
-  try { await api("POST", `/policy-releases/${encodeURIComponent(r.id)}/rollback`, { reason }); await refresh(); } catch (err) { alertCard(message(err)); }
-}
 async function bundlesCard(n, canAck) {
   const list = await api("GET", `/districts/${encodeURIComponent(n.id)}/policy-bundles`);
-  const answer = async (b, decision) => {
-    const note = decision === "objected" ? prompt("What's the objection?") : undefined; if (decision === "objected" && !note) return;
-    try { await api("POST", `/policy-bundles/${encodeURIComponent(b.id)}/acknowledge`, { decision, note }); await refresh(); } catch (err) { alertCard(message(err)); } };
+  const answer = (b, decision, note) => send(`/policy-bundles/${encodeURIComponent(b.id)}/acknowledge`, { decision, note });
   return h("section", { class: "card", "aria-label": "Policy bundles" }, h("h3", {}, "Policy bundles for this district"),
     list.length ? h("table", {}, h("tr", {}, h("th", {}, "Version"), h("th", {}, "Issued"), h("th", {}, "Answer"), h("th", {}, "")),
       list.map(b => h("tr", {}, h("td", {}, `v${b.version} · ${b.stage}`), h("td", {}, new Date(b.issuedAt).toLocaleDateString()),
         h("td", {}, b.ack ? `${b.ack.decision}${b.ack.note ? `: ${b.ack.note}` : ""}` : "waiting"),
         h("td", {}, h("a", { href: `/mc/api/policy-bundles/${encodeURIComponent(b.id)}/file` }, "Download"),
           canAck ? [" ", h("button", { class: "link", type: "button", onclick: () => answer(b, "accepted") }, "Accept"), " ",
-            h("button", { class: "link", type: "button", onclick: () => answer(b, "objected") }, "Object")] : null)))) : h("p", { class: "muted" }, "No bundles yet."));
+            askButton("Object", [["What's the objection?", { maxlength: 1000 }]], note => answer(b, "objected", note))] : null)))) : h("p", { class: "muted" }, "No bundles yet."));
 }
 
 // FED-06: aggregate exchange agreements at this node (as producer or recipient).
 async function exchangeCard(n, isProducer) {
   const list = await api("GET", `/exchange-agreements?nodeId=${encodeURIComponent(n.id)}`);
-  const act = async (a, path, body) => { try { await api("POST", `/exchange-agreements/${encodeURIComponent(a.id)}/${path}`, body); await refresh(); } catch (err) { alertCard(message(err)); } };
+  const act = (a, path, body) => send(`/exchange-agreements/${encodeURIComponent(a.id)}/${path}`, body);
   const deliver = a => { const f = h("input", { type: "file", accept: ".json,application/json" }); f.addEventListener("change", async () => {
     try { const env = JSON.parse(await f.files[0].text()); const r = await api("POST", `/exchange-agreements/${encodeURIComponent(a.id)}/deliveries`, env); alertCard(`Delivered version ${r.version}: ${r.rows} rows, ${r.suppressed} hidden.`); await refresh(); }
     catch (err) { alertCard(message(err)); } }); f.click(); };
@@ -212,17 +211,16 @@ async function exchangeCard(n, isProducer) {
     list.length ? h("table", {}, h("tr", {}, h("th", {}, "Agreement"), h("th", {}, "Status"), h("th", {}, "Deliveries"), h("th", {}, "")),
       list.map(a => h("tr", {}, h("td", {}, `${a.datasetName} → ${a.recipientNodeId} · ${a.purpose} · min ${a.minCellSize}`, h("br"), h("code", {}, a.id), h("span", { class: "muted" }, ` ${a.effectiveFrom} – ${a.effectiveTo}`)),
         h("td", {}, a.status), h("td", {}, String(a.deliveries)),
-        h("td", {}, a.status === "proposed" ? h("button", { class: "link", type: "button", onclick: () => {
-            const publicKey = a.producerNodeId === n.id && isProducer && !a.producerApprovedAt ? prompt("Paste the district EduOS exchange public key:") : undefined;
-            if (publicKey === null) return;
-            const consentReference = publicKey ? prompt("Consent or authorization this relies on (board resolution, consent process, statute). Required where the district's rules say so; leave blank otherwise:") : undefined;
-            if (consentReference === null) return;
-            act(a, "approve", publicKey ? { publicKey, ...(consentReference && { consentReference }) } : {}); } }, "Approve") : null, " ",
+        h("td", {}, a.status !== "proposed" ? null : a.producerNodeId === n.id && isProducer && !a.producerApprovedAt
+            ? askButton("Approve", [["The district EduOS exchange public key", { rows: 4 }, "textarea"],
+                ["Consent or authorization this relies on: board resolution, consent process or statute (leave blank unless the district's rules require it)", { required: false, maxlength: 200 }]],
+                (publicKey, consentReference) => act(a, "approve", { publicKey, ...(consentReference && { consentReference }) }))
+            : h("button", { class: "link", type: "button", onclick: () => act(a, "approve", {}) }, "Approve"), " ",
           a.status === "active" && a.producerNodeId === n.id && isProducer ? [h("a", { href: `/mc/api/exchange-agreements/${encodeURIComponent(a.id)}/terms` }, "Terms file"), " ",
             h("button", { class: "link", type: "button", onclick: () => deliver(a) }, "Deliver report"), " ",
-            h("button", { class: "link", type: "button", onclick: () => { const publicKey = prompt("Paste the district EduOS's new exchange public key:"); if (!publicKey) return;
-              const reason = prompt("Reason for replacing the key (planned rotation, suspected compromise)?"); if (reason) act(a, "rotate-key", { publicKey, reason }); } }, "Replace key"), " "] : null,
-          a.status !== "revoked" ? h("button", { class: "link", type: "button", onclick: () => { const reason = prompt("Reason for revoking?"); if (reason) act(a, "revoke", { reason }); } }, "Revoke") : null)))) : h("p", { class: "muted" }, "No agreements."));
+            askButton("Replace key", [["The district EduOS's new exchange public key", { rows: 4 }, "textarea"], ["Reason for replacing the key (planned rotation, suspected compromise)", { maxlength: 500 }]],
+              (publicKey, reason) => act(a, "rotate-key", { publicKey, reason })), " "] : null,
+          a.status !== "revoked" ? askButton("Revoke", [["Reason for revoking", { maxlength: 500 }]], reason => act(a, "revoke", { reason })) : null)))) : h("p", { class: "muted" }, "No agreements."));
 }
 
 // FED-08: incidents at this node.
@@ -234,8 +232,7 @@ async function incidentsCard(n) {
   const open = list.filter(i => i.status === "open");
   return h("section", { class: "card", "aria-label": "Security incidents" }, h("h3", {}, "Security incidents"),
     open.length ? h("ul", {}, open.map(i => h("li", {}, h("strong", {}, `${i.severity}: `), i.summary, h("span", { class: "muted" }, ` · ${i.nodeId}${i.freezeExchange ? " · exchanges frozen" : ""}${i.signedOut ? ` · ${i.signedOut} sessions ended` : ""} `),
-      h("button", { class: "link", type: "button", onclick: async () => { const note = prompt("What was found and done? (closes the incident)"); if (!note) return;
-        try { await api("POST", `/incidents/${encodeURIComponent(i.id)}/close`, { note }); await refresh(); } catch (err) { alertCard(message(err)); } } }, "Close")))) : h("p", { class: "muted" }, "No open incidents."),
+      askButton("Close", [["What was found and done? (closes the incident)", { minlength: 5, maxlength: 1000 }]], note => send(`/incidents/${encodeURIComponent(i.id)}/close`, { note }))))) : h("p", { class: "muted" }, "No open incidents."),
     h("form", { onsubmit: async e => { e.preventDefault();
         try { await api("POST", "/incidents", { nodeId: n.id, severity: sev.value, summary: summary.value, freezeExchange: freeze.checked, signOut: signOut.checked }); await refresh(); }
         catch (err) { alertCard(message(err)); } } },
@@ -251,21 +248,12 @@ async function securityCard() {
     h("h4", {}, "Alerts"), alerts.length ? h("ul", {}, alerts.map(a => h("li", {}, h("strong", {}, `${a.severity} `), a.kind.replaceAll("_", " "), h("code", {}, ` ${JSON.stringify(a.detail)}`)))) : h("p", { class: "muted" }, "No alerts."),
     h("h4", {}, "Policy signing keys"), keys.keys.length ? h("table", {}, h("tr", {}, h("th", {}, "Fingerprint"), h("th", {}, "Status"), h("th", {}, "Bundles"), h("th", {}, "")),
       keys.keys.map(k => h("tr", {}, h("td", {}, h("code", {}, k.fingerprint), k.fingerprint === keys.configured ? " (configured)" : ""), h("td", {}, k.status), h("td", {}, String(k.bundles)),
-        h("td", {}, k.status !== "revoked" ? h("button", { class: "link", type: "button", onclick: async () => { const reason = prompt("Reason for revoking this key?"); if (!reason) return;
-          try { await api("POST", `/signing-keys/${k.fingerprint}/revoke`, { reason }); await refresh(); } catch (err) { alertCard(message(err)); } } }, "Revoke") : k.revokeReason))))
+        h("td", {}, k.status !== "revoked" ? askButton("Revoke", [["Reason for revoking this key", { maxlength: 500 }]], reason => send(`/signing-keys/${k.fingerprint}/revoke`, { reason })) : k.revokeReason))))
       : h("p", { class: "muted" }, "No key has signed anything yet."));
 }
 // FED-09: service catalog, district entitlements and two-person cost allocation (platform operators).
 const dollars = cents => `$${cents.length > 2 ? cents.slice(0, -2) : "0"}.${cents.slice(-2).padStart(2, "0")}`;
-async function serviceCall(path, body) { try { await api("POST", path, body); await refresh(); } catch (err) { alertCard(message(err)); } }
-// A button that asks for a reason in the page (no browser pop-up) before it posts.
-function reasonButton(label, path) {
-  const btn = h("button", { class: "link", type: "button", onclick: () => {
-    const why = h("input", { required: true, minlength: 3, maxlength: 500 });
-    btn.replaceWith(h("form", { onsubmit: e => { e.preventDefault(); serviceCall(path, { reason: why.value }); } }, field("Reason", why), h("button", { class: "btn", type: "submit" }, label)));
-  } }, label);
-  return btn;
-}
+const reasonButton = (label, path) => askButton(label, [["Reason", { maxlength: 500 }]], reason => send(path, { reason }));
 async function servicesCard() {
   const districts = nodes.filter(x => x.kind === "district");
   if (!districts.some(d => d.id === entDistrict)) entDistrict = districts[0]?.id || null;
@@ -291,23 +279,23 @@ async function servicesCard() {
             linesOut.replaceChildren(h("ul", {}, d.lines.map(l => h("li", {}, `${nameOf(l.district_node_id)}: ${dollars(l.share_cents)}`)))); }
           catch (err) { alertCard(message(err)); } } }, "Lines"), " ",
         // Two-person rule: the API refuses approval by the operator who recorded it, so it's never offered.
-        a.status === "draft" && !own ? h("button", { class: "link", type: "button", onclick: () => serviceCall(`/cost-allocations/${encodeURIComponent(a.id)}/approve`) }, "Approve") : null,
+        a.status === "draft" && !own ? h("button", { class: "link", type: "button", onclick: () => send(`/cost-allocations/${encodeURIComponent(a.id)}/approve`) }, "Approve") : null,
         a.status === "draft" && own ? h("span", { class: "muted" }, "Another operator approves this. ") : null,
         a.status !== "void" ? reasonButton("Void", `/cost-allocations/${encodeURIComponent(a.id)}/void`) : null));
   };
   return h("section", { class: "card", "aria-label": "Services and cost allocation" }, h("h3", {}, "Services and cost allocation"),
     h("h4", {}, "Add a service"),
-    h("form", { onsubmit: e => { e.preventDefault(); serviceCall("/service-catalog", { key: key.value, name: name.value, description: desc.value, billingUnit: unit.value }); } },
+    h("form", { onsubmit: e => { e.preventDefault(); send("/service-catalog", { key: key.value, name: name.value, description: desc.value, billingUnit: unit.value }); } },
       field("Key (lowercase, dashes)", key), field("Name", name), field("Description", desc), field("Billing unit", unit), h("button", { class: "btn", type: "submit" }, "Add service")),
     h("h4", {}, "Retire a service"), h("p", { class: "muted" }, "Existing periods stay for accounting; no new grants."),
-    h("form", { onsubmit: e => { e.preventDefault(); serviceCall(`/service-catalog/${encodeURIComponent(retireKey.value)}/retire`, { reason: retireWhy.value }); } },
+    h("form", { onsubmit: e => { e.preventDefault(); send(`/service-catalog/${encodeURIComponent(retireKey.value)}/retire`, { reason: retireWhy.value }); } },
       field("Service key", retireKey), field("Reason", retireWhy), h("button", { class: "btn", type: "submit" }, "Retire service")),
     h("h4", {}, "District entitlements"),
     districts.length ? [field("District", pick),
       entitlements.length ? h("table", {}, h("tr", {}, h("th", {}, "Service"), h("th", {}, "Period"), h("th", {}, "")),
         entitlements.map(x => h("tr", {}, h("td", {}, x.service_key), h("td", {}, `${x.effective_from} – ${x.effective_to || "open"}${x.revoked_at ? " · revoked" : ""}`),
           h("td", {}, x.revoked_at ? x.revoke_reason : reasonButton("Revoke", `/service-entitlements/${encodeURIComponent(x.id)}/revoke`))))) : h("p", { class: "muted" }, "No entitlements."),
-      h("form", { onsubmit: e => { e.preventDefault(); serviceCall(`/districts/${encodeURIComponent(entDistrict)}/service-entitlements`,
+      h("form", { onsubmit: e => { e.preventDefault(); send(`/districts/${encodeURIComponent(entDistrict)}/service-entitlements`,
           { serviceKey: entKey.value, effectiveFrom: from.value, ...(to.value && { effectiveTo: to.value }) }); } },
         field("Service key", entKey), field("From", from), field("To (optional, inclusive)", to), h("button", { class: "btn", type: "submit" }, "Grant"))]
       : h("p", { class: "muted" }, "No districts yet."),
@@ -316,7 +304,7 @@ async function servicesCard() {
       allocations.map(allocationRow)) : h("p", { class: "muted" }, "No allocations yet."),
     h("form", { onsubmit: e => { e.preventDefault();
         const studentCounts = Object.fromEntries(districts.map((d, i) => [d.id, counts[i].value]).filter(([, v]) => v !== ""));
-        serviceCall("/cost-allocations", { serviceKey: caKey.value, periodStart: start.value, periodEnd: end.value, totalCents: total.value, basis: basis.value,
+        send("/cost-allocations", { serviceKey: caKey.value, periodStart: start.value, periodEnd: end.value, totalCents: total.value, basis: basis.value,
           ...(basis.value === "per_student" && { studentCounts }) }); } },
       h("h4", {}, "Record an allocation (a different operator approves it)"), field("Service key", caKey), field("Period start", start), field("Period end (before today)", end),
       field("Total (US cents)", total), field("Split", basis),

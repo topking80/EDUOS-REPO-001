@@ -10,7 +10,7 @@ import {sha256} from "../../src/master-control/oidc.js";
 
 export async function withBoundaryProvider(run){
  const db=await createDatabase();
- const cfg={databaseUrl:db.appUrl,schema:"master_control",rateLimitPerMinute:100,
+ const cfg={databaseUrl:db.appUrl,schema:"master_control",rateLimitPerMinute:100,loginRateLimitPer15m:100,changeRateLimitPerMinute:100,trustedProxyIps:[],
   oidcIssuer:"https://fixture.test",oidcClientId:"fixture",oidcScopes:["openid"]};
  const runtime=createDb(cfg);
  const owner=new pg.Client(db.ownerUrl),reader=new pg.Client(db.appUrl);

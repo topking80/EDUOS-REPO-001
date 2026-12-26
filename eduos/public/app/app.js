@@ -149,7 +149,13 @@ function applyDisplayPrefs(p) {
 }
 // db/187: Read aloud buttons on reading content when the person turned them on.
 const readAloudOn = () => Boolean(state.brand?.preferences?.readAloud);
+const THEME_NAMES = Object.freeze({ gold: "EdOS Gold", classic: "EdOS Classic", midnight: "EdOS Midnight", slate: "EdOS Slate" });
+const selectedTheme = b => {
+  const value = b?.preferences?.selectedTheme;
+  return Object.hasOwn(THEME_NAMES, value) ? value : "gold";
+};
 function applyBranding(b) {
+  document.documentElement.dataset.theme = selectedTheme(b);
   const root = document.documentElement.style;
   const primary = hex(b?.branding?.primary) || hex("#2f6fbf");
   const accent = hex(b?.branding?.accent) || hex("#f6c445");
@@ -1777,6 +1783,164 @@ async function staffChecklistPanel() {
       h("p", { class: "muted" }, "The checklist workspace is temporarily unavailable. Reload Staffing to try again."));
   }
 }
+// APP-14 (1.11): staff access reviews (src/access-review-routes.js, db/241). The principal
+// (never a vice principal acting for them) marks their school's staff Good standing or Up for
+// review and proposes Suspended or Cancelled; the superintendent and district IT open a review,
+// set any standing and sign off what principals propose. Standings are words; colour only supports them.
+const ARV_STANDING = { green: ["present", "Good standing"], yellow: ["pending", "Up for review"], red: ["absent", "Suspended"], black: ["none", "Cancelled"] };
+const ARV_KIND = { term_start: "Before the term starts", mid_year: "Mid-year", requested: "On request" };
+const ARV_ERR = {
+  access_review_pending: "A change for this account is already waiting for the district.",
+  account_cancelled: "This account is cancelled, and that can't be undone.",
+  district_decides_this_account: "The district decides this account now.",
+  access_review_refused: "That change isn't allowed for this account now. The list shows where it stands.",
+  membership_not_found: "This account isn't on your review list any more.",
+  proposal_not_found: "That proposal couldn't be found. It may have moved out of your view.",
+  proposal_already_decided: "That proposal has already been decided.",
+  school_not_found: "That school wasn't found.",
+  invalid_review_window: "Choose when the review is for.", invalid_standing: "Choose a standing.", invalid_review_decision: "Choose Confirm or Decline."
+};
+async function accessReviewPanel() {
+  if (!checklistLeads.includes(state.me?.role) || state.me?.membershipRole === "vice_principal") return null;
+  const me = state.me, district = ["superintendent", "it_admin"].includes(me.role);
+  const word = s => ARV_STANDING[s]?.[1] || "Unknown standing";
+  const stops = s => s === "red" || s === "black";
+  const schoolName = id => staffSchools.list.find(x => x.id === id)?.name;
+  const nameOf = p => p.display_name || "this staff member";
+  const label = p => `${p.display_name || "Staff member"} · ${String(p.role || "staff").replaceAll("_", " ")}${district && schoolName(p.school_id) ? ` · ${schoolName(p.school_id)}` : ""}`;
+  const heading = h("h2", { tabindex: -1 }, "Staff access reviews");
+  const live = h("div", { class: "stack" });
+  const box = h("section", { class: "card", "aria-label": "Staff access reviews" }, heading,
+    h("p", { class: "small muted" }, district
+      ? "Open a review to mark every account in good standing Up for review. Set any standing, and sign off what principals propose. Suspended and cancelled staff can't sign in, and a cancellation can't be undone."
+      : "Mark your school's staff Good standing or Up for review. Suspended and Cancelled go to the district to sign off. Suspended and cancelled staff can't sign in, and a cancellation can't be undone."));
+  let pending = false, seq = 0, asked = 0, schoolId = "";
+
+  // One write at a time; a reply that comes back after another account signs in is dropped (themePicker's guard).
+  const write = async (btn, call, done) => {
+    if (pending || state.me !== me) return;
+    pending = true; if (btn) btn.disabled = true;
+    try {
+      const r = await call();
+      if (state.me !== me) return;
+      toast(typeof done === "function" ? done(r) : done);
+      await load(true);
+    } catch (e) {
+      if (state.me !== me) return;
+      toast(ARV_ERR[e?.body?.error] || writeFailedText(e) || "That didn't work. Try again.");
+      // The account changed under this screen: show where it stands now.
+      if ([404, 409].includes(e?.status)) await load(true);
+    } finally { pending = false; if (btn?.isConnected) btn.disabled = false; }
+  };
+
+  // Suspended and Cancelled stop the person signing in, and Cancelled is final, so ask first and say so.
+  // No reason is asked for: the API keeps none.
+  const confirmStep = (slot, p, standing, onYes, returnFocus) => {
+    const name = nameOf(p), id = `arv-q-${++asked}`;
+    const effect = standing === "black" ? `${name} won't be able to sign in again. A cancelled account can't be restored.`
+      : `${name} will be signed out and won't be able to sign in until the district restores the account.`;
+    const question = district ? (standing === "black" ? `Cancel ${name}'s account?` : `Suspend ${name}?`)
+      : (standing === "black" ? `Propose cancelling ${name}'s account?` : `Propose suspending ${name}?`);
+    const back = [...slot.childNodes];
+    const yes = h("button", { class: "btn small danger", type: "button", "aria-describedby": id, onclick: e => onYes(e.currentTarget) },
+      district ? (standing === "black" ? "Cancel account" : "Suspend") : "Send to the district");
+    slot.replaceChildren(h("div", { class: "stack", role: "group", "aria-labelledby": id },
+      h("p", { id }, h("strong", {}, question), " ", district ? effect : `The district signs off first, and nothing changes until they do. Then ${effect}`),
+      h("div", { class: "row wrap" }, yes, h("button", { class: "btn small", type: "button", onclick: () => { slot.replaceChildren(...back); returnFocus?.focus(); } }, "Go back"))));
+    yes.focus();
+  };
+
+  const staffRow = p => {
+    const slot = h("div", { class: "row wrap" });
+    let note = null;
+    if (p.standing === "black") note = "A cancelled account can't be changed.";
+    else if (p.proposal_id) note = `Waiting for the district to sign off: ${word(p.proposed_standing)}.`;
+    else if (!district && !["green", "yellow"].includes(p.standing)) note = "The district decides this account now.";
+    else {
+      const offer = Object.keys(ARV_STANDING).filter(s => s !== p.standing);
+      const sel = h("select", { id: `arv-s-${p.membership_id}`, "aria-label": `New standing for ${nameOf(p)}` },
+        offer.map(s => h("option", { value: s }, district || !stops(s) ? word(s) : `${word(s)} (the district signs off)`)));
+      const save = h("button", { class: "btn small", type: "submit" }, "Save");
+      slot.append(h("form", { class: "row wrap", onsubmit: e => {
+        e.preventDefault();
+        const s = sel.value;
+        if (pending || !offer.includes(s)) return;
+        const send = btn => write(btn, () => api.post(`/api/access-reviews/memberships/${encodeURIComponent(p.membership_id)}`, { standing: s }),
+          district || !stops(s) ? `Saved: ${word(s)}.` : "Sent to the district to sign off.");
+        if (stops(s)) confirmStep(slot, p, s, send, save); else send(save);
+      } }, sel, save));
+    }
+    return h("li", { class: "item" }, h("div", { class: "row wrap" }, h("strong", { class: "grow" }, label(p)), chip(...(ARV_STANDING[p.standing] || ["none", word(p.standing)]))),
+      note ? h("p", { class: "small muted" }, note) : null, slot);
+  };
+
+  const proposalRow = (p, names) => {
+    const slot = h("div", { class: "row wrap" });
+    const decide = (decision, btn) => write(btn, () => api.post(`/api/access-reviews/standings/${encodeURIComponent(p.proposal_id)}/decision`, { decision }),
+      decision === "confirm" ? `Confirmed: ${word(p.proposed_standing)}.` : "Declined. The standing stays as it was.");
+    const yes = h("button", { class: "btn small danger", type: "button", "aria-label": `Confirm ${word(p.proposed_standing)} for ${nameOf(p)}`,
+      onclick: e => { if (pending) return; if (stops(p.proposed_standing)) confirmStep(slot, p, p.proposed_standing, btn => decide("confirm", btn), yes); else decide("confirm", e.currentTarget); } }, "Confirm");
+    const no = h("button", { class: "btn small", type: "button", "aria-label": `Decline ${word(p.proposed_standing)} for ${nameOf(p)}`, onclick: e => decide("decline", e.currentTarget) }, "Decline");
+    slot.append(yes, no);
+    return h("li", { class: "item" }, h("div", { class: "row wrap" }, h("strong", { class: "grow" }, label(p)), chip(...(ARV_STANDING[p.proposed_standing] || ["none", word(p.proposed_standing)]))),
+      h("p", { class: "small muted" }, [`Now: ${word(p.standing)}`, `Proposed: ${word(p.proposed_standing)}`, names.get(p.proposed_by) ? `by ${names.get(p.proposed_by)}` : null, p.proposed_at ? fmtDay(p.proposed_at) : null].filter(Boolean).join(" · ")),
+      slot);
+  };
+
+  async function load(moveFocus) {
+    const n = ++seq;
+    let d;
+    try { d = (await api.get(`/api/access-reviews${schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ""}`)).data || {}; }
+    catch {
+      if (n === seq && state.me === me) live.replaceChildren(h("p", { class: "muted" }, "Access reviews are temporarily unavailable. Reload Staffing to try again."));
+      return;
+    }
+    if (n !== seq || state.me !== me) return;
+    const staff = Array.isArray(d.staff) ? d.staff : [];
+    const names = new Map(staff.map(p => [p.user_id, p.display_name]));
+    const waiting = district ? staff.filter(p => p.proposal_id) : [];
+    const windows = (Array.isArray(d.windows) ? d.windows : []).filter(w => district || !w.school_id || w.school_id === me.schoolId).slice(0, 5);
+    live.replaceChildren(...[
+      windows.length ? h("div", { class: "stack" }, h("h3", {}, "Recent reviews"), h("ul", { class: "list" }, windows.map(w => h("li", {},
+        [ARV_KIND[w.kind] || "Review", w.school_id ? schoolName(w.school_id) || (district ? "One school" : "Your school") : "Whole district", `opened ${fmtDay(w.opened_at)}`].join(" · "))))) : null,
+      district ? h("h3", {}, "Waiting for the district") : null,
+      district ? (waiting.length ? h("ul", { class: "list" }, waiting.map(p => proposalRow(p, names))) : empty("Nothing is waiting for you to sign off.")) : null,
+      h("h3", {}, "Staff"),
+      // shortcut: draws every account the API returns (at most 5000); add paging if a large district's list is slow.
+      staff.length ? h("ul", { class: "list" }, staff.map(staffRow)) : empty(district ? "No staff accounts to review here." : "No staff at your school to review yet.")
+    ].filter(Boolean));
+    if (moveFocus && heading.isConnected) heading.focus();
+  }
+
+  if (district) {
+    const tools = [];
+    if (staffSchools.list.length) {
+      const filter = h("select", { id: "arv-school", onchange: () => { schoolId = filter.value; load(); } },
+        h("option", { value: "" }, "All schools"), staffSchools.list.map(x => h("option", { value: x.id }, x.name)));
+      tools.push(h("label", { for: filter.id }, h("span", {}, "Show staff at"), filter));
+    }
+    const kind = h("select", { id: "arv-kind" }, Object.entries(ARV_KIND).map(([v, t]) => h("option", { value: v }, t)));
+    const scope = h("select", { id: "arv-scope" }, h("option", { value: "" }, "Whole district"), staffSchools.list.map(x => h("option", { value: x.id }, x.name)));
+    const openBtn = h("button", { class: "btn", type: "submit" }, "Open review");
+    tools.push(h("details", {}, h("summary", { class: "tap" }, "Open a review"),
+      h("form", { class: "stack", onsubmit: e => {
+        e.preventDefault();
+        if (!Object.hasOwn(ARV_KIND, kind.value)) return toast(ARV_ERR.invalid_review_window);
+        write(openBtn, () => api.post("/api/access-reviews/windows", { kind: kind.value, ...(scope.value ? { schoolId: scope.value } : {}) }), r => {
+          const n = Number(r?.data?.markedYellow) || 0;
+          return `Review opened. ${n === 1 ? "1 account is" : `${n} accounts are`} now up for review.`;
+        });
+      } },
+        h("p", { class: "small muted" }, "Every active account in good standing, in the school you choose or the whole district, turns Up for review. Nobody loses access."),
+        h("label", { for: kind.id }, h("span", {}, "When"), kind),
+        h("label", { for: scope.id }, h("span", {}, "For"), scope),
+        openBtn)));
+    box.append(...tools);
+  }
+  box.append(live);
+  await load(false);
+  return box;
+}
 const credentialKinds = [
   ["teaching_license", "Teaching licence"], ["background_check", "Background check"],
   ["first_aid_cpr", "First aid / CPR"], ["commercial_driver_license", "Commercial driver licence"],
@@ -1944,6 +2108,7 @@ VIEWS.staffing = async () => {
   const pendingAbsences = d.absences.filter(x => x.status === "pending");
   const date = localDay();
   const subCoverage = await substituteCoverageView(date);
+  const reviewPanel = await accessReviewPanel();
   const checklistPanel = await staffChecklistPanel();
   const credentialPanel = await staffCredentialPanel();
   const cePanels = await continuingEducationPanels();
@@ -1989,6 +2154,7 @@ VIEWS.staffing = async () => {
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
     supplyCard,
     libraryCard,
+    reviewPanel,
     checklistPanel,
     credentialPanel,
     ...cePanels,
@@ -3261,6 +3427,24 @@ async function substituteCoverageView(date) {
         }
       }, "Release"));
     }
+    if (kind === "mine" && Date.parse(shift.endsAt) <= Date.now() &&
+        ["claimed", "assigned"].includes(shift.status)) {
+      buttons.push(h("button", {
+        class: "btn primary",
+        type: "button",
+        onclick: async () => {
+          try {
+            await api.post(`/api/substitute-coverage/shifts/${shift.id}/submit`, {});
+            toast("Shift sent to the school office to confirm.");
+          } catch (error) {
+            toast(error.body?.error === "shift_not_submittable"
+              ? "This shift was already sent or closed."
+              : "Could not send this shift.");
+          }
+          refresh();
+        }
+      }, "Mark as done"));
+    }
     if (lead && kind === "all" && shift.status === "open") {
       const substituteSelect = h("select", {
         "aria-label": "Eligible substitute",
@@ -3282,7 +3466,7 @@ async function substituteCoverageView(date) {
         people.find(staffMember => staffMember.userId === person.userId)?.displayName || "Staff member")));
       buttons.push(h("label", {}, h("span", {}, "Eligible substitute"), substituteSelect));
     }
-    if (lead && !["completed", "cancelled"].includes(shift.status)) {
+    if (lead && !["submitted", "completed", "cancelled"].includes(shift.status)) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
@@ -3296,7 +3480,7 @@ async function substituteCoverageView(date) {
         }
       }, "Cancel"));
     }
-    if (lead && ["claimed", "assigned"].includes(shift.status)) {
+    if (lead && ["claimed", "assigned", "submitted"].includes(shift.status)) {
       const endsAt = Date.parse(shift.endsAt);
       const completeDisabled = !Number.isFinite(endsAt) || endsAt > Date.now();
       buttons.push(h("button", {
@@ -3325,8 +3509,8 @@ async function substituteCoverageView(date) {
       h("p", {class:"small muted"}, `${fmtTime(shift.startsAt)}–${fmtTime(shift.endsAt)}`),
       shift.locationLabel ? h("p", {}, shift.locationLabel) : null,
       shift.handoffNotes ? h("p", {class:"small muted"}, shift.handoffNotes) : null,
-      shift.status && Date.parse(shift.endsAt) <= Date.now() &&
-        ["claimed", "assigned"].includes(shift.status) && !lead
+      !lead && (shift.status === "submitted" || kind !== "mine" &&
+        ["claimed", "assigned"].includes(shift.status) && Date.parse(shift.endsAt) <= Date.now())
         ? h("p", {class:"small muted"}, "Awaiting completion by the school office")
         : null,
       shiftActions(shift, kind))))
@@ -4088,6 +4272,7 @@ const TRIP_STATUS = { planned: ["expected", "Planned"], approved: ["present", "A
 const TRIP_ANSWER = { asked: ["expected", "Waiting for a parent"], granted: ["present", "Permission given"], declined: ["absent", "Declined"] };
 const TRIP_ERRORS = { invalid_field_trip: "Check the date and times: today or later, and back after you leave.", trip_not_open: "This trip is no longer open.",
   trip_already_decided: "This trip can't be changed that way any more.", permission_exists: "That family has already been asked.",
+  bus_already_linked: "That bus is already on this trip.", bus_not_linked: "That bus isn't on this trip.", route_not_found: "That bus route isn't active at this school.",
   signing_verification_required: "That sign-in was for a different answer or has expired. Press the button again to sign in." };
 const tripWhen = t => `${t.destination} · ${fmtDay(t.trip_date)}, ${t.departs_at} to ${t.returns_at}`;
 const tripFail = e => toast(TRIP_ERRORS[e?.body?.error] || "Couldn't save that. Please try again.");
@@ -4099,6 +4284,7 @@ async function familyTripsCard() {
   // shortcut: one request per upcoming trip; add a family list route if schools run dozens at once.
   const asked = await Promise.all(trips.map(async t => actList((await safe(api.get(`/api/field-trips/${t.id}/permissions`), { data: [] }))?.data).map(p => [t, p])));
   const rows = asked.flat();
+  const fees = new Map(await Promise.all([...new Set(rows.map(([t]) => t.id))].map(async id => [id, await Promise.all([activityFee(id), activityWaivers(id)])])));
   return h("section", { class: "card", "aria-label": "Field trips" }, h("h3", {}, "Field trips"),
     rows.length ? h("ul", { class: "list" }, rows.map(([t, p]) => {
       const answer = (word, answered) => h("button", { class: `btn small${answered === "granted" ? " primary" : ""}`, type: "button",
@@ -4113,6 +4299,7 @@ async function familyTripsCard() {
         h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, `${t.title} · ${p.display_name}`), h("p", { class: "small muted" }, tripWhen(t))),
           chip(...(TRIP_ANSWER[p.status] || ["none", p.status]))),
         t.description ? h("p", {}, t.description) : null,
+        feeLines(...fees.get(t.id), [{ id: p.student_id }]),
         h("div", { class: "row wrap" }, p.status === "granted" ? null : answer("Give permission", "granted"), p.status === "declined" ? null : answer("Decline", "declined")));
     })) : empty("No field trip permissions to answer."));
 }
@@ -4137,6 +4324,25 @@ async function leadTripsCard() {
         } }, "Ask parents")) : null);
   };
   const decide = (t, decision) => tripSend(() => api.post(`/api/field-trips/${t.id}/decision`, { decision }), decision === "approve" ? "Trip approved." : "Trip cancelled.");
+  // TRN-GPS (db/405): on an approved trip's date, a linked bus shares its position until 1 hour after the trip is back.
+  const buses = async (t, box, focusRoute) => {
+    const list = actList((await safe(api.get(`/api/field-trips/${t.id}/buses`), { data: [] }))?.data);
+    const toggle = async b => {
+      try {
+        await (b.linked ? api.del(`/api/field-trips/${t.id}/buses/${b.route_id}`) : api.post(`/api/field-trips/${t.id}/buses`, { routeId: b.route_id }));
+        toast(b.linked ? "Bus taken off the trip." : "Bus added to the trip."); buses(t, box, b.route_id);
+      } catch (e) { tripFail(e); }
+    };
+    box.replaceChildren(h("section", { class: "stack", "aria-label": `Buses for ${t.title}` }, h("h4", {}, "Buses"),
+      h("p", { class: "small muted" }, "On the trip's day, once it's approved, a bus on this trip shares its location until 1 hour after you're back. Other runs stop after 3 hours."),
+      list.length ? h("ul", { class: "list" }, list.map(b => h("li", { class: "row wrap" },
+        h("span", { class: "grow" }, h("b", {}, b.bus_label), h("p", { class: "small muted" }, `${b.name} · ${b.direction === "am" ? "Morning" : "Afternoon"}`)),
+        b.linked ? chip("present", "On this trip") : null,
+        h("button", { class: `btn small${b.linked ? "" : " primary"}`, type: "button", "aria-label": `${b.linked ? "Take off" : "Add"} ${b.bus_label} ${b.linked ? "from" : "to"} ${t.title}`,
+          "data-route": b.route_id, onclick: () => toggle(b) }, b.linked ? "Take off" : "Add")))) : empty("This school has no active bus routes. Add one in Transport first.")));
+    // Keep keyboard focus on the bus just changed.
+    if (focusRoute) box.querySelector(`[data-route="${focusRoute}"]`)?.focus();
+  };
   const field = (id, label, attrs) => { const input = h(attrs.rows ? "textarea" : "input", { id, ...attrs }); return [input, h("label", { for: id }, label)]; };
   const [title, titleLabel] = field("trip-title", "Trip name", { required: true, minlength: 2, maxlength: 160 });
   const [place, placeLabel] = field("trip-place", "Destination", { required: true, minlength: 2, maxlength: 200 });
@@ -4153,7 +4359,9 @@ async function leadTripsCard() {
         h("div", { class: "row wrap" },
           t.status === "planned" && t.trip_date >= localDay() ? h("button", { class: "btn small primary", type: "button", "aria-label": `Approve ${t.title}`, onclick: () => decide(t, "approve") }, "Approve") : null,
           h("button", { class: "btn small", type: "button", "aria-label": `Permissions: ${t.title}`, onclick: () => panel(t, box) }, "Permissions"),
+          t.status !== "cancelled" && t.trip_date >= localDay() ? h("button", { class: "btn small", type: "button", "aria-label": `Buses: ${t.title}`, onclick: () => buses(t, box) }, "Buses") : null,
           state.me.schoolId ? volunteersButton(t, box) : null,
+          t.status === "cancelled" ? null : feeButton(t, box, async () => actList((await safe(api.get(`/api/field-trips/${t.id}/permissions`), { data: [] }))?.data).filter(p => ["asked", "granted"].includes(p.status)).map(p => ({ id: p.student_id, name: p.display_name }))),
           t.status === "approved" && t.trip_date === localDay() ? rollButton(t, box) : null,
           t.status === "cancelled" ? null : h("button", { class: "btn small", type: "button", "aria-label": `Cancel trip ${t.title}`, onclick: async () => {
             if (await ask({ title: "Cancel this trip?", text: "It can't be turned back on.", confirm: "Cancel trip", cancel: "Keep it", danger: true })) decide(t, "cancel");
@@ -4179,14 +4387,70 @@ const programFail = e => toast(PROGRAM_ERRORS[e?.body?.error] || "Couldn't save 
 const programSend = async (path, body, done) => { try { await api.post(path, body); toast(done); go("activities", { push: false }); } catch (e) { programFail(e); } };
 const programEnrollments = async p => actList((await safe(api.get(`/api/programs/${p.id}/enrollments`), { data: [] }))?.data);
 
+// OPS-11 fees and waivers for programs and trips (db/258). Records only: EduOS
+// collects no money here. The server decides who may set, waive and see.
+const WAIVER_REASONS = [["financial_need", "Financial need"], ["district_policy", "District policy"], ["other", "Other"]];
+const toCents = text => /^\d{1,4}(\.\d{1,2})?$/.test(text.trim()) ? Math.round(Number(text) * 100) : null;
+// {amountCents} when set, {} when the server says none is set, null when it couldn't be read.
+const activityFee = id => api.get(`/api/programs/${id}/fee`).then(r => r.data, e => e?.body?.error === "fee_not_set" ? {} : null);
+const activityWaivers = id => safe(api.get(`/api/programs/${id}/waivers`)).then(r => Array.isArray(r?.data) ? r.data : null);
+
+async function feePanel(activity, box, children) {
+  const [fee, waivers] = await Promise.all([activityFee(activity.id), activityWaivers(activity.id)]);
+  if (!fee || !waivers) return box.replaceChildren(h("p", { role: "alert" }, "Couldn't load the fee. Try again."));
+  const send = async (request, done) => {
+    try { await request(); toast(done); }
+    catch (e) { toast(e?.body?.error === "waiver_exists" ? "That child already has a waiver. End it first." : e?.body?.error === "waiver_refused" ? "The waiver can't be more than the fee, and the child needs a request or a place." : "Couldn't save that. Please try again."); }
+    await feePanel(activity, box, children);
+  };
+  const amount = h("input", { id: `fee-${activity.id}`, inputmode: "decimal", required: true, value: fee.amountCents == null ? "" : (fee.amountCents / 100).toFixed(2) });
+  const open = children.filter(k => !waivers.some(w => w.studentId === k.id));
+  const child = h("select", { id: `wk-${activity.id}` }, open.map(k => h("option", { value: k.id }, k.name)));
+  const waived = h("input", { id: `wa-${activity.id}`, inputmode: "decimal", required: true });
+  const reason = h("select", { id: `wr-${activity.id}` }, WAIVER_REASONS.map(([v, l]) => h("option", { value: v }, l)));
+  box.replaceChildren(...[
+    h("form", { class: "stack", "aria-label": `Fee for ${activity.title}`, onsubmit: e => {
+      e.preventDefault();
+      const cents = toCents(amount.value);
+      if (cents === null || cents > 500000) return toast("Enter an amount from 0 to 5000 dollars.");
+      send(() => api.put(`/api/programs/${activity.id}/fee`, { amountCents: cents }), "Fee saved.");
+    } }, h("label", { for: amount.id }, "Fee in dollars (0 means no fee)"), amount, h("button", { class: "btn small", type: "submit" }, "Save fee")),
+    h("p", { class: "small muted" }, "A record only. EduOS collects no money for this."),
+    waivers.length ? h("ul", { class: "list small", "aria-label": "Waivers" }, waivers.map(w => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, h("b", {}, w.name), ` · waived ${money(w.waivedCents)} · owes ${money(w.owedCents)} · ${WAIVER_REASONS.find(r => r[0] === w.reason)?.[1] || w.reason}`),
+      h("button", { class: "btn small", type: "button", "aria-label": `End waiver for ${w.name}`, onclick: async () => {
+        if (await ask({ title: `End ${w.name}'s waiver?`, text: "The full fee will show as owed.", confirm: "End waiver", cancel: "Keep it", danger: true }))
+          send(() => api.post(`/api/programs/waivers/${w.id}/end`, {}), "Waiver ended.");
+      } }, "End")))) : null,
+    fee.amountCents > 0 && open.length ? h("form", { class: "stack", "aria-label": `Waive the fee for ${activity.title}`, onsubmit: e => {
+      e.preventDefault();
+      const cents = toCents(waived.value);
+      if (!cents || cents > fee.amountCents) return toast(`Enter an amount up to ${money(fee.amountCents)}.`);
+      send(() => api.post(`/api/programs/${activity.id}/waivers`, { studentId: child.value, waivedCents: cents, reason: reason.value }), "Waiver saved.");
+    } }, h("label", { for: child.id }, "Waive for"), child, h("label", { for: waived.id }, "Amount to waive in dollars"), waived,
+      h("label", { for: reason.id }, "Reason"), reason, h("button", { class: "btn small", type: "submit" }, "Save waiver")) : null].filter(Boolean));
+}
+const feeButton = (activity, box, children) => h("button", { class: "btn small", type: "button", "aria-label": `Fee: ${activity.title}`, onclick: async () => feePanel(activity, box, await children()) }, "Fee");
+
+// A family sees the fee, and what their own child's waiver leaves to pay.
+function feeLines(fee, waivers, kids) {
+  if (!fee) return h("p", { class: "small", role: "alert" }, "Couldn't check the fee. Try again later.");
+  if (!fee.amountCents) return null;
+  return h("div", { class: "small" }, h("p", {}, `Fee: ${money(fee.amountCents)}`),
+    !waivers ? h("p", { role: "alert" }, "Couldn't check for a waiver, so the amount to pay isn't confirmed.") : null,
+    (waivers || []).filter(w => kids.some(k => k.id === w.studentId)).map(w => h("p", {}, `${w.name}: ${money(w.waivedCents)} waived, ${money(w.owedCents)} to pay`)));
+}
+
 async function familyProgramsCard() {
   const programs = actList((await safe(api.get("/api/programs"), { data: [] }))?.data).filter(p => p.status === "published");
   // shortcut: one request per program; add a family list route if schools run dozens.
   const all = await Promise.all(programs.map(programEnrollments));
+  const fees = await Promise.all(programs.map(p => Promise.all([activityFee(p.id), activityWaivers(p.id)])));
   return h("section", { class: "card", "aria-label": "Before and after school" }, h("h3", {}, "Before and after school"),
     programs.length ? h("ul", { class: "list" }, programs.map((p, i) => h("li", { class: "stack" },
       h("div", {}, h("b", {}, p.title), h("p", { class: "small muted" }, `${programWhen(p)} · ${Math.max(0, p.capacity - p.enrolled)} of ${p.capacity} places left`)),
       p.description ? h("p", {}, p.description) : null,
+      feeLines(...fees[i], state.family?.kids || []),
       (state.family?.kids || []).filter(k => !k.school_id || k.school_id === p.school_id).map(k => {
         const mine = all[i].filter(e => e.student_id === k.id);
         const current = mine.find(e => e.status === "active" || e.status === "requested");
@@ -4228,6 +4492,7 @@ async function leadProgramsCard() {
         h("div", {}, h("b", {}, p.title), h("p", { class: "small muted" }, `${programWhen(p)} · ${p.enrolled} of ${p.capacity} places taken`)),
         h("div", { class: "row wrap" }, h("button", { class: "btn small", type: "button", "aria-label": `Enrollments: ${p.title}`, onclick: () => panel(p, box) }, "Enrollments"),
           state.me.schoolId ? volunteersButton(p, box) : null,
+          feeButton(p, box, async () => (await programEnrollments(p)).filter(e => ["requested", "active"].includes(e.status)).map(e => ({ id: e.student_id, name: e.display_name }))),
           meetsToday(p) ? rollButton(p, box) : null),
         box);
     })) : empty("No programs yet."),
@@ -4896,12 +5161,12 @@ function announceForm(scope) {
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault();
     try {
-      const r = await api.post("/api/comms/announcements", { scope, title: title.value, body: body.value, audience: scope === "class" ? ["parent", "pupil"] : ["teacher", "parent", "pupil", "driver"] });
+      const r = await api.post("/api/comms/announcements", { scope, title: title.value, body: body.value, audience: scope === "class" ? ["parent", "pupil"] : ["staff", "parent", "pupil"] });
       toast(`Posted to ${r.data.recipients} people`); go(state.tab, { push: false });
     } catch (err) { toast(err.status === 429 ? "Too many posts, try again shortly." : "Couldn't post. Check the title and message."); }
   } },
     h("label", { for: title.id }, "Title"), title, h("label", { for: body.id }, "Message"), body,
-    h("p", { class: "small muted" }, scope === "class" ? "Goes to your roster's families and students, in the app." : "Goes to teachers, families, students and bus drivers at your school, in the app."),
+    h("p", { class: "small muted" }, scope === "class" ? "Goes to your roster's families and students, in the app." : "Goes to all staff, families and students at your school, in the app."),
     h("button", { class: "btn primary", type: "submit" }, "Post"));
   return form;
 }
@@ -7718,7 +7983,11 @@ function onBoardList(r, stop, checkin) {
 }
 
 // ---------------- messages (families, teachers, leaders, drivers) ----------------
+// Who can hold a conversation (comms:message in src/policy.js). Other staff only read the school's announcements.
+const canMessage = () => ["parent", "teacher", "principal", "superintendent", "driver"].includes(state.me?.role);
+const announcementsSection = list => h("section", { class: "card", "aria-label": "Announcements" }, h("h2", {}, "Announcements"), announcementsCard(list));
 VIEWS.messages = async () => {
+  if (!canMessage()) return [announcementsSection((await api.get("/api/comms/announcements")).data)];
   const [threads, news] = await Promise.all([api.get("/api/comms/threads"), safe(api.get("/api/comms/announcements"))]);
   const view = state.msgView || "threads";
   return [seg([["threads", "Conversations"], ["news", "Announcements"]], view, v => { state.msgView = v; go("messages", { push: false }); }),
@@ -9461,6 +9730,39 @@ async function districtPlaceCard() {
     h("p", { class: clock.ok === false ? "notice" : "small muted", role: clock.ok === false ? "alert" : null }, clock.summary || "Not checked yet."),
     clock.checkedAt ? h("p", { class: "small muted" }, `Last checked ${new Date(clock.checkedAt).toLocaleString()}.`) : null);
 }
+// UI-EDOS-THEMES-01: which built-in themes people in the district may pick, and an optional theme for everyone.
+// Superintendent and IT administrator, the roles GET/PUT /api/district/theme-policy accept (isDistrictRole).
+async function districtThemePolicyCard() {
+  if (!["superintendent", "it_admin"].includes(state.me.role)) return null;
+  const r = (await safe(api.get("/api/district/theme-policy")))?.data;
+  const ids = Object.keys(THEME_NAMES);
+  if (!r || !Array.isArray(r.allowed)) return null;
+  const boxes = ids.map(id => h("input", { type: "checkbox", id: `dtp-allow-${id}`, value: id, checked: r.allowed.includes(id) }));
+  const forced = h("select", { id: "dtp-forced", "aria-describedby": "dtp-forced-hint" }, h("option", { value: "", selected: !r.forced }, "None"),
+    ids.map(id => h("option", { value: id, selected: id === r.forced }, THEME_NAMES[id])));
+  let saving = false;
+  return h("section", { class: "card", "aria-label": "District themes" }, h("h3", {}, "District themes"),
+    h("p", { class: "small muted" }, "Choose the themes people in the district can pick for themselves. High contrast, text size, spacing and reduced motion stay each person's own choice."),
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      if (saving) return;
+      const allowed = boxes.filter(b => b.checked).map(b => b.value);
+      if (!allowed.length) { toast("Allow at least one theme."); boxes[0].focus(); return; }
+      if (forced.value && !allowed.includes(forced.value)) { toast("Allow the theme you chose for everyone, or choose None."); forced.focus(); return; }
+      // A reply that lands after a profile switch belongs to the old profile: don't apply it over the new one.
+      const brand = state.brand, me = state.me;
+      saving = true;
+      try {
+        const out = (await api.put("/api/district/theme-policy", { allowed, forced: forced.value || null })).data;
+        if (state.brand !== brand || state.me !== me) return;
+        if (state.brand) { state.brand.themePolicy = out; applyBranding(state.brand); }
+        toast("Saved. People see the change the next time EduOS opens."); go("me", { push: false });
+      } catch (err) { if (state.brand === brand && state.me === me) toast(writeFailedText(err) || "Couldn't save the themes. Try again."); }
+      finally { saving = false; } } },
+      h("fieldset", {}, h("legend", {}, "Themes people can choose"), h("div", { class: "row wrap" }, boxes.map(b => h("label", { class: "inline", for: b.id }, b, ` ${THEME_NAMES[b.value]}`)))),
+      h("label", { for: forced.id }, "Theme for everyone"), forced,
+      h("p", { class: "small muted", id: "dtp-forced-hint" }, "Choose None to let people pick from the themes allowed above."),
+      h("button", { class: "btn primary", type: "submit" }, "Save themes")));
+}
 async function classShareSettingsCard() {
   if (state.me.role !== "superintendent") return null;
   const r = (await safe(api.get("/api/class-share/settings")))?.data;
@@ -10616,6 +10918,9 @@ VIEWS.alerts = async () => {
       h("span", { "aria-hidden": "true" }, icon(i.kind === "transport" ? "bus" : i.kind === "christie" ? "spark" : i.kind === "announcement" ? "news" : i.kind === "safety" ? "shield" : i.kind === "pickup" ? "car" : "chat")),
       h("div", { class: "grow" }, h("h3", {}, i.title), i.body ? h("p", { class: "small" }, i.body) : null, h("p", { class: "small muted" }, ago(i.created_at))),
       i.read_at ? null : h("span", { class: "chip current" }, "New")))) : empty("No alerts."))];
+  // These two have no Messages tab, so the school's posts to staff are read here.
+  const news = ["sro", "coach"].includes(state.me.role) ? await safe(api.get("/api/comms/announcements")) : null;
+  if (news) out.push(announcementsSection(news.data));
   const open = (reports?.data || []).filter(r => r.status === "open");
   if (reports) out.push(h("section", { class: "card", "aria-label": "Moderation" }, h("h2", {}, "Reported messages"),
     open.length ? h("ul", { class: "list" }, open.map(r => h("li", {}, h("h3", {}, `${r.subject}`), h("p", { class: "small muted" }, `${r.author_name} · reported by ${r.reported_by_name}: ${r.reason}`), h("p", {}, r.body || "(hidden)"),
@@ -14476,8 +14781,52 @@ async function notificationsCard() {
       async on => { try { await api.put("/api/transport/arrival-alerts/preference", { enabled: on }); toast(on ? "Bus arrival notices on." : "Bus arrival notices off."); return true; }
         catch { toast("Couldn't save. Try again."); return false; } })));
 }
+// UI-EDOS-THEMES-01: this changes only the person's permitted palette;
+// school branding and accessibility remain separate.
+function themePicker() {
+  const brand = state.brand, me = state.me;
+  const policy = brand?.themePolicy;
+  const allowed = Array.isArray(policy?.allowed) ? [...new Set(policy.allowed.filter(id => Object.hasOwn(THEME_NAMES, id)))] : [];
+  const current = selectedTheme(brand);
+  if (!allowed.length || !allowed.includes(current)) return null;
+  const locked = Boolean(policy.forced);
+  const select = h("select", { id: "pref-palette", disabled: locked },
+    allowed.map(id => h("option", { value: id, selected: id === current }, THEME_NAMES[id])));
+  const save = h("button", { class: "btn primary", type: "submit", disabled: locked }, "Save theme");
+  let pending = false;
+  const active = () => state.brand === brand && state.me === me;
+  const submit = async e => {
+    e.preventDefault();
+    if (!active() || pending || locked || !allowed.includes(select.value)) return;
+    const choice = select.value;
+    if (choice === selectedTheme(brand)) return;
+    pending = true;
+    select.disabled = save.disabled = true;
+    try {
+      const r = (await api.req("PUT", "/api/me/preferences", { selectedTheme: choice })).data;
+      if (!active()) return;
+      if (!r || r.selectedTheme !== choice) throw new Error("Theme not confirmed");
+      brand.preferences = { ...brand.preferences, selectedTheme: r.selectedTheme };
+      applyBranding(brand);
+      toast("Theme saved.");
+    } catch {
+      if (active()) {
+        select.value = selectedTheme(brand);
+        toast("Couldn't save the theme. Reload EduOS and try again.");
+      }
+    } finally {
+      pending = false;
+      select.disabled = save.disabled = locked;
+    }
+  };
+  return h("section", { class: "card", "aria-label": "EdOS theme" }, h("h3", {}, "EdOS theme"),
+    h("p", { class: "small muted" }, locked ? "Your district chooses the theme. Accessibility settings still apply." : "Choose a district-approved palette. Your school's colours and accessibility settings still apply."),
+    h("form", { class: "stack", onsubmit: submit }, h("label", { for: select.id }, "Colour palette"), select, locked ? null : save));
+}
+
 function displaySettings() {
-  const p = state.brand?.preferences || {};
+  const brand = state.brand, me = state.me;
+  const p = brand?.preferences || {};
   const size = ["standard", "large", "larger"].map(v => h("input", { type: "radio", name: "pref-size", id: `pref-size-${v}`, value: v, checked: (p.textSize || "standard") === v }));
   const contrast = h("input", { type: "checkbox", id: "pref-contrast", checked: p.theme === "high_contrast" });
   const motion = h("input", { type: "checkbox", id: "pref-motion", checked: Boolean(p.reduceMotion) });
@@ -14485,10 +14834,12 @@ function displaySettings() {
   const aloud = h("input", { type: "checkbox", id: "pref-aloud", checked: Boolean(p.readAloud) });
   const save = async e => {
     e.preventDefault();
+    if (state.brand !== brand || state.me !== me) return;
     try {
       const r = (await api.req("PUT", "/api/me/preferences", { textSize: size.find(x => x.checked)?.value || "standard", theme: contrast.checked ? "high_contrast" : "school", reduceMotion: motion.checked,
         readingSpacing: spacing.checked, readAloud: aloud.checked })).data;
-      if (state.brand) state.brand.preferences = r;
+      if (state.brand !== brand || state.me !== me) return;
+      if (brand) brand.preferences = { ...r, selectedTheme: brand.preferences?.selectedTheme ?? r.selectedTheme };
       applyDisplayPrefs(r); toast("Saved. These settings follow you to every device you sign in on.");
     } catch { toast("Couldn't save your settings."); }
   };
@@ -14530,6 +14881,7 @@ VIEWS.help = async () => {
         h("a", { class: "btn small secondary", href: r.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open: ${r.title}` }, "Open")))) : h("p", { class: "small muted" }, "Your school hasn't chosen digital resources yet."),
       h("button", { class: "btn", type: "button", onclick: () => go("library") }, icon("book"), "My library")),
     await remindersCard(),
+    themePicker(),
     displaySettings(),
     h("p", { class: "notice" }, "There's no student-to-student messaging in EduOS. If anything here worries you, tell an adult at school.")];
 };
@@ -15107,8 +15459,10 @@ VIEWS.me = async () => {
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
     staffHelp(),
+    themePicker(),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
     await districtPlaceCard(),
+    await districtThemePolicyCard(),
     await languageCard(),
     await notificationsCard(),
     await reminderSettingsCard(),
@@ -16759,6 +17113,8 @@ window.addEventListener("offline", renderNetBar);
 
 function renderSignIn() {
   state.discardGuide?.();
+  state.brand = null;
+  delete document.documentElement.dataset.theme;
   document.getElementById("top").replaceChildren();
   document.getElementById("tabs").replaceChildren();
   put(h("section", { class: "signin" }, h("div", {}, h("div", { class: "logo", "aria-hidden": "true" }), h("h1", {}, "EduOS Mobile"),
@@ -17779,6 +18135,8 @@ async function boot() {
     state.me = await api.get("/api/me");
   } catch (e) { if (e.status === 401) { await OQ.clear().catch(() => {}); return renderSignIn(); } put(empty(navigator.onLine ? "EduOS is unavailable right now." : "You're offline.")); return; }
   budgetCacheReset();
+  // The previous district's palette must not carry into a new context.
+  delete document.documentElement.dataset.theme;
   // HSP-01: a homeschool family session has its own workspace and no district data.
   if (state.me.tenantKind === "homeschool_family") return renderHomeschool();
   if (state.me.tenantKind === "private_school") return renderPrivateSchool();

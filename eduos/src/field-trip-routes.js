@@ -11,6 +11,11 @@
 //   GET  /api/field-trips/:id/permissions              leads and the trip's staff: all; a family: their own children
 //   POST /api/field-trips/:id/permissions              {studentIds: [..]}  (a lead; an approved trip)
 //   POST /api/field-trips/permissions/:id/answer       {answer: grant | decline, verificationId}  (the family; a fresh sign-in, SIGN-01)
+//   GET  /api/field-trips/:id/buses                    a lead: the school's bus routes, each with linked true or false
+//   POST /api/field-trips/:id/buses                    {routeId}  (a lead; a planned or approved trip that hasn't passed)
+//   DELETE /api/field-trips/:id/buses/:routeId         (the same)
+// TRN-GPS (owner, 26 December 2026, db/405): on an approved trip's date, a linked route's run shares the bus's position
+// until 1 hour after the trip's planned return (src/transport-routes.js SHARING_ENDS).
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
@@ -142,6 +147,70 @@ export function registerFieldTripRoutes(app) {
       });
       res.status(201).json({ data });
     } catch (e) { refused(res, next, e); }
+  });
+
+  // A lead's trip that is planned or approved and hasn't passed at its school (db/405's policies make the same test).
+  const openTripForBuses = async (c, a, id) => {
+    const t = await findTrip(c, a, id);
+    if (!t) throw new HttpError(404, "trip_not_found");
+    const local = await one(c, "SELECT to_char(eduos_school_today($1),'YYYY-MM-DD') AS today", [t.school_id]);
+    if (t.status === "cancelled" || t.trip_date < local.today) throw new HttpError(409, "trip_not_open");
+    return t;
+  };
+  const busRefused = (res, next, e) => {
+    if (e?.code === "23505") return res.status(409).json({ error: "bus_already_linked" });
+    // db/405's policies, after the checks below raced with a decision or midnight.
+    if (e?.code === "42501") return res.status(409).json({ error: "trip_not_open" });
+    sendError(res, next, e);
+  };
+
+  app.get("/api/field-trips/:id/buses", requireSession, limit, async (req, res, next) => {
+    const a = req.actor;
+    if (!lead(a)) return res.status(403).json({ error: "trip_lead_required" });
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_trip_id" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const t = await findTrip(c, a, req.params.id);
+        if (!t) throw new HttpError(404, "trip_not_found");
+        return rows(c, `SELECT r.id AS route_id,r.name,r.bus_label,r.direction,(b.route_id IS NOT NULL) AS linked
+          FROM transport_routes r LEFT JOIN field_trip_buses b ON b.route_id=r.id AND b.activity_id=$1
+          WHERE r.district_id=$2 AND r.school_id=$3 AND r.status='active' ORDER BY r.direction,r.name LIMIT 200`, [t.id, a.districtId, t.school_id]);
+      });
+      res.setHeader("Cache-Control", "no-store"); res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/field-trips/:id/buses", requireSession, limit, requireCsrf, async (req, res, next) => {
+    const a = req.actor, routeId = req.body?.routeId;
+    if (!lead(a)) return res.status(403).json({ error: "trip_lead_required" });
+    if (!validId(req.params.id) || !validId(routeId) || Object.keys(req.body || {}).length !== 1) return res.status(400).json({ error: "invalid_trip_bus" });
+    try {
+      const data = await withTenantTransaction(a, async c => {
+        const t = await openTripForBuses(c, a, req.params.id);
+        if (!(await one(c, "SELECT id FROM transport_routes WHERE id=$1 AND district_id=$2 AND school_id=$3 AND status='active'", [routeId, a.districtId, t.school_id])))
+          throw new HttpError(404, "route_not_found");
+        const r = await one(c, `INSERT INTO field_trip_buses(district_id,school_id,activity_id,route_id,linked_by)
+          VALUES($1,$2,$3,$4,$5) RETURNING route_id,linked_at`, [a.districtId, t.school_id, t.id, routeId, a.userId]);
+        await audit(c, req, "link", "field_trip_bus", t.id, `route=${routeId}`);
+        return r;
+      });
+      res.status(201).json({ data });
+    } catch (e) { busRefused(res, next, e); }
+  });
+
+  app.delete("/api/field-trips/:id/buses/:routeId", requireSession, limit, requireCsrf, async (req, res, next) => {
+    const a = req.actor;
+    if (!lead(a)) return res.status(403).json({ error: "trip_lead_required" });
+    if (!validId(req.params.id) || !validId(req.params.routeId)) return res.status(400).json({ error: "invalid_trip_bus" });
+    try {
+      await withTenantTransaction(a, async c => {
+        const t = await openTripForBuses(c, a, req.params.id);
+        const r = await one(c, "DELETE FROM field_trip_buses WHERE activity_id=$1 AND route_id=$2 AND district_id=$3 RETURNING route_id", [t.id, req.params.routeId, a.districtId]);
+        if (!r) throw new HttpError(404, "bus_not_linked");
+        await audit(c, req, "unlink", "field_trip_bus", t.id, `route=${req.params.routeId}`);
+      });
+      res.json({ data: { routeId: req.params.routeId, linked: false } });
+    } catch (e) { busRefused(res, next, e); }
   });
 
   app.post("/api/field-trips/permissions/:id/answer", requireSession, limit, requireCsrf, async (req, res, next) => {

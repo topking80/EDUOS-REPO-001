@@ -5,11 +5,15 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'messages_screen.dart' show AnnouncementList;
 
 class _Alerts {
-  const _Alerts(this.items, this.unread);
+  const _Alerts(this.items, this.unread, this.news);
   final List<AlertItem> items;
   final int unread;
+
+  /// The school's posts to staff, for the two roles with no Messages tab; null for everyone else.
+  final List<Announcement>? news;
 }
 
 IconData alertIcon(String kind) => switch (kind) {
@@ -31,7 +35,15 @@ class AlertsScreen extends StatelessWidget {
     return Loader<_Alerts>(
       load: () async {
         final d = obj((await app.api.get('/api/notifications'))['data']);
-        return _Alerts(objs(d['items']).map(AlertItem.fromJson).toList(), integer(d['unread']));
+        List<Announcement>? news;
+        if (const {'sro', 'coach'}.contains(app.me?.role)) {
+          try {
+            news = objs((await app.api.get('/api/comms/announcements'))['data']).map(Announcement.fromJson).toList();
+          } on ApiException catch (e) {
+            if (e.isUnauthorized) rethrow;
+          }
+        }
+        return _Alerts(objs(d['items']).map(AlertItem.fromJson).toList(), integer(d['unread']), news);
       },
       builder: (context, alerts, reload) => ListView(padding: const EdgeInsets.all(16), children: [
         if (alerts.unread > 0)
@@ -61,6 +73,7 @@ class AlertsScreen extends StatelessWidget {
               trailing: a.read ? null : const StatusChip('current', text: 'New'),
             ),
         ]),
+        if (alerts.news != null) SectionCard(title: 'Announcements', children: [AnnouncementList(alerts.news!, onChanged: reload)]),
       ]),
     );
   }

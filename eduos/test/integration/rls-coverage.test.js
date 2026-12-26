@@ -73,12 +73,26 @@ export const NOT_FORCED = {
   commerce_webhook_events: "db/078: not forced so the owner-run webhook definers work without a tenant; row security still binds the runtime role",
   memberships: "db/186: row security enabled, not forced, only to narrow the chief of staff; the district is checked by the API",
   district_users: "db/186: row security enabled, not forced, only to narrow the chief of staff; the district is checked by the API",
+  users: "db/186: row security enabled, not forced, only to narrow the chief of staff; the district is checked by the API",
+  districts: "row security off: a district's name, status and theme settings, read before sign-in; the runtime role can't write it",
+  oidc_pending_logins: "row security off: one-time OIDC login state, looked up by its unguessable state before any district is known",
+  device_sign_in_requests: "row security off: short-lived device sign-in, looked up by its code's hash before any district is known (db/150)",
+  schema_migrations: "row security off: the names of applied migrations; the runtime role can't write it",
 };
 
 // B6: district tables with row security whose reads the database doesn't pin to the caller's district.
 export const NOT_PINNED = {
   memberships: "db/186 as_before USING (true): the API checks the district (users, memberships and district_users have always been API-scoped)",
   district_users: "db/186 as_before USING (true): the API checks the district (users, memberships and district_users have always been API-scoped)",
+};
+
+// These policies shut out or narrow one role each (db/186, db/259, db/347); they narrow nothing for the others.
+const CLOSED_TO_ONE_ROLE = new Set(["no_chief_of_staff", "no_volunteer", "no_athletic_trainer", "chief_of_staff_staff_only", "volunteer_own_only", "athletic_trainer_own_only"]);
+
+// B6: tables without a district_id whose rows every session may read.
+export const OPEN_WITHOUT_DISTRICT = {
+  users: "db/186 as_before USING (true): the API checks the district (users, memberships and district_users have always been API-scoped)",
+  integration_service_actors: "fixed names of the system's own import and sync actors, no person; the runtime role only reads it",
 };
 
 // B6: tables the runtime role may DELETE from. Everything else keeps its rows (or retires them by status).
@@ -107,6 +121,7 @@ export const DELETE_OK = {
   assignment_co_teachers: "an assignment owner removes a co-teacher",
   course_groups: "LRN-06 (db/374): the course's teacher deletes its groups when the course ends (the owner's decision); versions and work stay",
   course_group_members: "LRN-06 (db/374): the course's teacher moves a learner to another group or takes them out; one group per learner per course",
+  field_trip_buses: "TRN-GPS (db/405): a lead takes a bus off a trip that is still open; the audit log keeps who linked and unlinked it",
 };
 
 describe("SEC-02 row-security coverage for student records", { skip }, () => {
@@ -131,8 +146,7 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
     if (!t.app_select) return { ok: true };
     const reads = t.policies.filter(p => ["SELECT", "ALL"].includes(p.cmd));
     const broad = reads.filter(p => p.permissive && isBroad(p.qual) && !isOwnerOnly(p.qual));
-    // no_chief_of_staff (db/186) shuts out one role; it narrows nothing per student.
-    const narrowing = reads.filter(p => !p.permissive && !isBroad(p.qual) && p.name !== "no_chief_of_staff" && p.name !== "no_volunteer" && p.name !== "no_athletic_trainer");
+    const narrowing = reads.filter(p => !p.permissive && !isBroad(p.qual) && !CLOSED_TO_ONE_ROLE.has(p.name));
     return { ok: broad.length === 0 || narrowing.length > 0, broad: broad.map(p => p.name) };
   };
 
@@ -220,6 +234,7 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
       SELECT k.relname AS name, k.relrowsecurity AS rls, k.relforcerowsecurity AS forced,
         EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.oid AND a.attname = 'district_id' AND a.attnum > 0 AND NOT a.attisdropped) AS district,
         has_any_column_privilege($1, k.oid, 'SELECT') AS app_select, has_table_privilege($1, k.oid, 'DELETE') AS app_delete,
+        has_any_column_privilege($1, k.oid, 'SELECT, INSERT, UPDATE') OR has_table_privilege($1, k.oid, 'DELETE') AS app_any,
         coalesce((SELECT json_agg(json_build_object('name', p.policyname, 'permissive', p.permissive = 'PERMISSIVE', 'cmd', p.cmd, 'qual', p.qual))
           FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = k.relname), '[]') AS policies
       FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace AND n.nspname = 'public'
@@ -233,11 +248,11 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
     }
   };
 
-  it("B6: every district table enables and forces row security, or is reviewed", async () => {
+  it("B6: every district table, and every table the runtime role can use, enables and forces row security, or is reviewed", async () => {
     const tables = await everyTable();
     assert.ok(tables.filter(t => t.district).length >= 300, "found the district tables");
-    reviewed(NOT_FORCED, tables.filter(t => t.district && !(t.rls && t.forced)),
-      "enable and force row security on these district tables (ALTER TABLE … FORCE ROW LEVEL SECURITY), or add them to NOT_FORCED with a reason");
+    reviewed(NOT_FORCED, tables.filter(t => (t.district || t.app_any) && !(t.rls && t.forced)),
+      "enable and force row security on these tables (ALTER TABLE … FORCE ROW LEVEL SECURITY), or add them to NOT_FORCED with a reason");
   });
 
   it("B6: every district table pins the runtime role's reads to its district, or is reviewed", async () => {
@@ -249,6 +264,18 @@ describe("SEC-02 row-security coverage for student records", { skip }, () => {
     });
     reviewed(NOT_PINNED, unpinned,
       "a read policy here doesn't check the district (district_id = eduos_ctx_district()): add a tenant_isolation policy, or add the table to NOT_PINNED with a reason");
+  });
+
+  // A table with no district_id belongs to a family, a private school, a person or everyone.
+  it("B6: a table without a district lets the runtime role read rows by family, school, person or token, or is reviewed", async () => {
+    const open = (await everyTable()).filter(t => {
+      if (t.district || !t.rls || !t.app_select) return false;
+      const reads = t.policies.filter(p => ["SELECT", "ALL"].includes(p.cmd));
+      if (reads.some(p => !p.permissive && !isBroad(p.qual) && !CLOSED_TO_ONE_ROLE.has(p.name))) return false;
+      return reads.some(p => p.permissive && isBroad(p.qual) && !isOwnerOnly(p.qual));
+    });
+    reviewed(OPEN_WITHOUT_DISTRICT, open,
+      "every session can read every row of these: narrow the read policy, or add the table to OPEN_WITHOUT_DISTRICT with a reason");
   });
 
   it("B6: the runtime role deletes only from reviewed tables", async () => {
