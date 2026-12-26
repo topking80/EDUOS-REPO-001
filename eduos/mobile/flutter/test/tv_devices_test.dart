@@ -131,6 +131,24 @@ void main() {
     expect(find.descendant(of: find.byType(NavigationRail), matching: find.text('Time Capsules')), findsOneWidget);
   });
 
+  testWidgets('during reunification a TV keeps the safety screen: it has no pick-up pass to offer', (tester) async {
+    final fake = FakeServer({'GET /api/home': (_) => home, 'GET /api/memberships': (_) => {'data': []}}, role: 'parent', incidents: [
+      {'id': 'i1', 'status': 'reunification', 'kind': 'evacuate', 'isDrill': false, 'schoolName': 'Maple Elementary', 'startedAt': DateTime.now().toIso8601String(),
+       'message': 'Students are safe at the reunification site.', 'reunificationPoint': 'Lake Park pavilion', 'children': []},
+    ]);
+    final kv = MemoryKeyValueStore();
+    final sessions = SessionStore(kv);
+    await sessions.saveServer(server);
+    await sessions.save(Session(serverUrl: server, token: 'tok', csrfToken: 'csrf', expiresAt: DateTime.now().add(const Duration(hours: 8)), readOnly: true));
+    final app = AppController(store: kv, httpClientFactory: fake.client, safetyPollInterval: null, device: tv);
+    addTearDown(app.dispose);
+    await app.start();
+    await tester.pumpWidget(EduOsApp(controller: app));
+    await tester.pumpAndSettle();
+    expect(find.text('REUNIFICATION'), findsOneWidget);
+    expect(find.text('Show my pick-up pass'), findsNothing);
+  });
+
   testWidgets('a phone approves the code a TV shows', (tester) async {
     final fake = FakeServer({
       'GET /api/home': (_) => home,

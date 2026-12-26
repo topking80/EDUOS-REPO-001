@@ -101,6 +101,24 @@ void main() {
     expect(body(fake, 'POST', '/api/facilities/parts/pt1/movements'), {'reason': 'correction', 'change': -2});
   });
 
+  testWidgets('a work order that closed since it was picked is not used', (tester) async {
+    var open2 = true;
+    Map<String, Object?> work(String id, String summary) => {'id': id, 'school_id': 's1', 'domain': 'facilities', 'kind': 'repair', 'status': 'open', 'priority': 'high', 'summary': summary, 'escalation_level': 0, 'created_at': now};
+    final fake = FakeServer({
+      ...api(),
+      'GET /api/school-operations/command-center': (_) => {'data': {'summary': [], 'work': [work('w9', 'Gym door sticks'), if (open2) work('w7', 'Leaking tap')]}},
+    }, role: 'maintenance');
+    await open(tester, fake);
+    await pick(tester, 'What happened', 'Used on a work order');
+    await pick(tester, 'Work order', 'Leaking tap');
+    open2 = false;
+    await save(tester, fake, '1');
+    expect(body(fake, 'POST', '/api/facilities/parts/pt1/movements'), {'reason': 'used', 'change': -1, 'workId': 'w7'});
+    expect(tester.takeException(), isNull);
+    await save(tester, fake, '1');
+    expect(body(fake, 'POST', '/api/facilities/parts/pt1/movements'), {'reason': 'used', 'change': -1, 'workId': 'w9'}, reason: 'the first one still open');
+  });
+
   testWidgets('a principal adds a part and sets a reorder level', (tester) async {
     final fake = FakeServer(api(), role: 'principal');
     await open(tester, fake);

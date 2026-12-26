@@ -93,6 +93,10 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
     );
   }
 
+  // A picked work order that has since closed is no longer in the list, so it falls back to the first open one.
+  String? _orderIn(_Data d) =>
+      d.work.any((w) => str(w['id']) == _order) ? _order : (d.work.isEmpty ? null : str(d.work.first['id']));
+
   Future<void> _record(_Data d) async {
     final part = d.parts.where((p) => p['id'] == (_part ?? d.parts.first['id'])).firstOrNull;
     final n = int.tryParse(_amount.text.trim());
@@ -105,7 +109,7 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
       toast(context, _reason == 'correction' ? 'That matches what\'s on hand.' : 'Enter how many.');
       return;
     }
-    final order = _order ?? (d.work.isEmpty ? null : str(d.work.first['id']));
+    final order = _orderIn(d);
     if (_reason == 'used' && order == null) {
       toast(context, 'Pick the work order the part was used on.');
       return;
@@ -295,7 +299,7 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
                 d.work.isEmpty
                     ? const Text('No open facilities work orders.')
                     : DropdownButtonFormField<String>(
-                        initialValue: _order ?? str(d.work.first['id']),
+                        initialValue: _orderIn(d),
                         decoration: const InputDecoration(labelText: 'Work order'),
                         items: [for (final w in d.work) DropdownMenuItem(value: str(w['id']), child: Text(str(w['summary'])))],
                         onChanged: _busy ? null : (v) => setState(() => _order = v),

@@ -53,6 +53,7 @@ void main() {
       expect(OfflineQueue.isQueueable('POST', runPath), isTrue);
       expect(OfflineQueue.isQueueable('POST', '/api/attendance'), isTrue);
       expect(OfflineQueue.isQueueable('POST', '/api/safety/incidents/11111111-2222-4333-8444-555555555555/rollcall'), isTrue);
+      expect(OfflineQueue.isQueueable('POST', '/api/safety/incidents/11111111-2222-4333-8444-555555555555/room-status'), isTrue);
       expect(OfflineQueue.isQueueable('GET', '/api/attendance'), isFalse);
       expect(OfflineQueue.isQueueable('POST', '/api/pickup/tags'), isFalse, reason: 'pick-up is online-only');
       expect(OfflineQueue.isQueueable('POST', '/api/attendance/x'), isFalse);

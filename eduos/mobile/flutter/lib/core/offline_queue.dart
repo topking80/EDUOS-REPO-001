@@ -109,7 +109,7 @@ class FlushResult {
 }
 
 /// Durable queue for the SAME small allowlist of writes as the web app:
-/// safety roll call, bus check-ins and attendance marks. Everything else
+/// safety roll call and room status, bus check-ins and attendance marks. Everything else
 /// (for example releasing a child at pick-up) is online-only, because
 /// identity has to be checked live. The queue lives in the platform
 /// keystore-backed store, keeps entries for at most 24 hours (the server's
@@ -120,7 +120,7 @@ class FlushResult {
 /// queue is its only writer), so queueing a mark is one keystore write and
 /// sending 200 marks is a few dozen, not a full re-read and re-write per mark.
 /// Marks for different students are sent [concurrency] at a time; marks for
-/// the same student (or the same roll call) stay strictly in order. The server
+/// the same student (or the same roll call or room) stay strictly in order. The server
 /// judges every replay by when it happened (X-EduOS-Queued-At), so sending
 /// different students' marks side by side changes nothing.
 class OfflineQueue {
@@ -131,6 +131,7 @@ class OfflineQueue {
   static const maxAge = Duration(hours: 24);
   static final List<RegExp> queueablePaths = [
     RegExp(r'^/api/safety/incidents/[0-9a-f-]{36}/rollcall$'),
+    RegExp(r'^/api/safety/incidents/[0-9a-f-]{36}/room-status$'),
     RegExp(r'^/api/transport/runs/[0-9a-f-]{36}/checkins$'),
     RegExp(r'^/api/attendance$'),
   ];
