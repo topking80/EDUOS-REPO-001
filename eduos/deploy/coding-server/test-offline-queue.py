@@ -226,6 +226,37 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertEqual(before, (self.queue / "queue.json").read_bytes())
 
+    def test_unavailable_blocks_verification_and_handoff_until_passing_retry(self):
+        self.enqueue()
+        self.report.write_text("unit passed, browser binary unavailable")
+        self.ok(*self.record(FIRST, "unit=pass", "browser=unavailable"))
+        task = self.ok("list")["SRV-06"]
+        self.assertEqual(task["state"], "incomplete")
+        self.assertEqual(task["attempts"][0]["checks"]["browser"], "unavailable")
+        self.refuse_verify("no passing attempt", *self.verify_args())
+        handoff = subprocess.run(
+            [sys.executable, str(SCRIPT.with_name("offline-review-handoff.py")),
+             str(self.root), str(self.queue), "SRV-06", BASE, "offline/srv06", FIRST,
+             "--required-check", "unit", "--required-check", "browser",
+             "--evidence", str(self.report)], capture_output=True, text=True)
+        self.assertEqual(handoff.returncode, 1)
+        self.assertIn("verify-evidence", handoff.stderr)
+        self.assertEqual(handoff.stdout, "")
+
+        self.report.write_text("unit failed, browser binary unavailable")
+        failed = self.ok(*self.record(SECOND, "unit=fail", "browser=unavailable"))["SRV-06"]
+        self.assertEqual(failed["state"], "failed")
+        self.refuse_verify("no passing attempt", *self.verify_args(SECOND))
+
+        self.report.write_text("unit and browser passed")
+        passed = self.ok(*self.record(THIRD, "unit=pass", "browser=pass"))["SRV-06"]
+        self.assertEqual(passed["attempts"][:-1], failed["attempts"])
+        self.assertEqual(passed["attempts"][0], task["attempts"][0])
+        receipt = self.run_cli(*self.verify_args(THIRD))
+        self.assertEqual(receipt.returncode, 0, receipt.stderr)
+        self.assertEqual(json.loads(receipt.stdout)["state"], "matches_recorded_evidence")
+        self.refuse(*self.record(THIRD, "unit=pass", "browser=unavailable"))
+
     def test_evidence_recheck_matches_pinned_commit_checks_and_report(self):
         self.enqueue()
         self.ok(*self.record(FIRST, "unit=pass", "browser=pass"))
