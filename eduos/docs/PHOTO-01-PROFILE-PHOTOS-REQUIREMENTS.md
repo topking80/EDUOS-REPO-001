@@ -119,3 +119,5 @@ Slices 1–6 are on `main` (students; driver on the active run, `db/313`; pickup
 **Out of scope:** matching or identifying anyone by face; photos in notifications or exports; any other screen.
 
 **Not verified:** how profiles are created for staff and drivers today, and whether a profile table could hold a photo reference.
+
+**Owner answers (26 December 2026):** 1. **Yes**: build A (a user's own photo) first; B (a listed pickup adult) later. 2. **Yes**: a staff member's or driver's photo is seen by the school's principal and vice principal, and by the family of a rider only for their child's assigned driver on the active run; not by other staff or the district. Questions 3–5 are not answered yet and block the guardian display, withdrawal and the required-photo rule.
