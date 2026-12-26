@@ -186,6 +186,17 @@ def verify_evidence(args, data):
             "evidence_sha256": attempt["evidence_sha256"], "state": "matches_recorded_evidence"}
 
 
+def select_candidate(args, data):
+    # Inputs are the operator's already approved, dependency-ready roadmap slice IDs.
+    # Existing records (even failed/incomplete) are never selected as new work.
+    for ids in (args.tasks, args.exclude):
+        if len(set(ids)) != len(ids) or any(len(task) > 64 or not TASK.fullmatch(task) for task in ids):
+            raise ValueError("candidate and excluded task IDs must each be unique valid roadmap IDs")
+    excluded = set(args.exclude) | set(data["tasks"])
+    task = next((task for task in args.tasks if task not in excluded), None)
+    return {"task": task, "state": "candidate" if task else "no_eligible_task"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("queue", type=Path, help="dedicated local queue directory")
@@ -205,6 +216,12 @@ def main():
     verify.add_argument("--required-check", action="append", required=True)
     verify.add_argument("--evidence", type=Path, required=True)
     commands.add_parser("list")
+    select = commands.add_parser("select", help="suggest the first approved unqueued roadmap task; does not reserve it",
+                                 description="Supply approved, dependency-ready slice IDs in priority order. "
+                                 "Exclude roadmap IDs that are blocked, completed or in active PRs after auditing the roadmap. "
+                                 "Recheck eligibility before enqueueing; this is not an approval or a claim.")
+    select.add_argument("tasks", nargs="+", help="ordered approved roadmap task IDs")
+    select.add_argument("--exclude", action="append", default=[], help="roadmap task ID to exclude (repeatable)")
     args = parser.parse_args()
     try:
         root = args.queue
@@ -216,6 +233,8 @@ def main():
             data = read_queue(root)
             if args.command == "verify-evidence":
                 print(json.dumps(verify_evidence(args, data), sort_keys=True))
+            elif args.command == "select":
+                print(json.dumps(select_candidate(args, data), sort_keys=True))
             else:
                 if apply(args, data):
                     save_queue(root, data)
