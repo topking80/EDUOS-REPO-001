@@ -72,13 +72,13 @@ Both rows of each pair stay, and both are counted, until the owner says.
 
 ## Mascot Wars / student arts — owner-requested planning track (23 December 2026)
 
-All rows planned; no implementation or CI evidence claimed. Leo owns arts education at every level; Anna coordinates displays, band and cheer; Plato supplies official mascot identity; David/Bia provide sports events, Juan/Rue assist. Original cartoon assets only. Rule 00: nobody ever dies, no permanent injury, blood or gore; complete recovery, comedy and embarrassment over harm. No administrator or agent override. Cartoon props are fictional, not realistic weapons. Preserve official scores. Teacher approval before public display; district policy, rights, privacy, tenant isolation, accessibility and emergency preemption are prerequisites to any applicable release, not deferred until later hardening rows. No public playback before MSW-51 and applicable safety gates pass. ENG-04 scope and source audit required before sensitive implementation. Existing execution queue unchanged.
+Rows remain planned except where a scoped implementation and evidence are recorded below. Leo owns arts education at every level; Anna coordinates displays, band and cheer; Plato supplies official mascot identity; David/Bia provide sports events, Juan/Rue assist. Original cartoon assets only. Rule 00: nobody ever dies, no permanent injury, blood or gore; complete recovery, comedy and embarrassment over harm. No administrator or agent override. Cartoon props are fictional, not realistic weapons. Preserve official scores. Teacher approval before public display; district policy, rights, privacy, tenant isolation, accessibility and emergency preemption are prerequisites to any applicable release, not deferred until later hardening rows. No public playback before MSW-51 and applicable safety gates pass. ENG-04 scope and source audit required before sensitive implementation. Existing execution queue unchanged.
 
 ### Foundation and governance
 
 | ID | Scope | Status |
 |---|---|---|
-| MSW-01 | Cartoon constitution and Rule 00 | Planned |
+| MSW-01 | Cartoon constitution and Rule 00 | Partial: local structural validator merged in [#1041](https://github.com/topking80/EDUOS-REPO-001/pull/1041); all six named synthetic tests passed on main `98904ef` ([CI unit job](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51864462826/job/160346844869)). Validator verifies fictional fixture vocabulary, recovery beats and refusal of override fields only; no visual/audio/gameplay verification, school authorization or public playback. MSW-51 and all applicable safety gates remain required. |
 | MSW-02 | Leo and Anna responsibilities | Planned |
 | MSW-03 | Plato mascot identity | Planned |
 | MSW-04 | Character personalities and abilities | Planned |
