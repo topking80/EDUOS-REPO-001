@@ -16,7 +16,7 @@ BRANCH = re.compile(r"offline/[A-Za-z0-9][A-Za-z0-9._-]*")
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 CHECK = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")
-RESULTS = {"pass", "fail", "skip"}
+RESULTS = {"pass", "fail", "skip", "unavailable"}
 MAX_QUEUE_BYTES = 2 * 1024 * 1024
 MAX_EVIDENCE_BYTES = 16 * 1024 * 1024
 
@@ -36,7 +36,9 @@ def attempt_state(checks):
             or any(not isinstance(name, str) or not CHECK.fullmatch(name)
                    or result not in RESULTS for name, result in checks.items())):
         raise ValueError("invalid test checks")
-    return "failed" if "fail" in checks.values() else "incomplete" if "skip" in checks.values() else "passed"
+    if "fail" in checks.values():
+        return "failed"
+    return "passed" if all(result == "pass" for result in checks.values()) else "incomplete"
 
 
 def validate(data):
@@ -153,7 +155,7 @@ def apply(args, data):
     for value in args.check:
         name, separator, result = value.partition("=")
         if not separator or name in checks:
-            raise ValueError("checks must be unique name=pass|fail|skip")
+            raise ValueError("checks must be unique name=pass|fail|skip|unavailable")
         checks[name] = result
     state = attempt_state(checks)
     if not SHA.fullmatch(args.commit) or args.commit == record["base"]:
@@ -212,7 +214,8 @@ def main():
     record = commands.add_parser("record")
     record.add_argument("task")
     record.add_argument("commit")
-    record.add_argument("--check", action="append", required=True)
+    record.add_argument("--check", action="append", required=True,
+                        help="name=pass|fail|skip|unavailable (repeat for each check)")
     record.add_argument("--evidence", type=Path, required=True)
     verify = commands.add_parser("verify-evidence")
     verify.add_argument("task")
