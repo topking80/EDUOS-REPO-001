@@ -186,7 +186,7 @@ The roadmap row goes in with slice 1.
 | No role gains access | Existing row-level security, grants, route and role tests run unchanged; new columns need no new grants |
 | Upgrade keeps data | `upgrade-path.test.js` with an `eden_nodes` row from before. The columns on `portfolio_packages` and `storage_devices` are newer than that test's starting release, and their migration only raises a length limit |
 | Phones use quantum-safe key exchange | The slice 2 CI connection |
-| Screens | Wording only: "signed with the older method". Browser smoke with axe, and Flutter tests |
+| Screens | Wording only: "signed with the older method". Browser smoke with axe. The phone app has no screen for these files, so it has no such words to test |
 
 Governance: forced row-level security, tenant boundaries and least privilege are untouched. No data goes to anyone new. Logs and audit events keep carrying fingerprints and never keys or contents. None of the blocked capabilities is involved.
 
