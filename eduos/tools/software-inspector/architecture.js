@@ -67,11 +67,16 @@ export function architecture(files, contents) {
     }
   }
   // Who names each route path. A `:param` matches one segment or an interpolation.
-  for (const route of [...new Set(routes.map(r => r.route))]) {
+  const routeFiles = new Map();
+  for (const { route, file } of routes) {
+    if (!routeFiles.has(route)) routeFiles.set(route, new Set());
+    routeFiles.get(route).add(file);
+  }
+  for (const [route, registeredFiles] of routeFiles) {
     if (route.length < 5) continue;
     const rx = new RegExp(`["'\`]${route.split(/:\w+/).map(escape).join(`(?:\\$\\{[^}]*\\}|\\$\\w+|[^/"'\`?]+)`)}(?=["'\`?])`);
     for (const s of sources) {
-      if (s.language === "sql" || routes.some(r => r.file === s.path && r.route === route)) continue;
+      if (s.language === "sql" || registeredFiles.has(s.path)) continue;
       const m = rx.exec(s.text);
       if (!m) continue;
       const test = isTest(s.path);
