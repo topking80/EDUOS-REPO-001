@@ -258,13 +258,17 @@ describe("release gate against real PostgreSQL", { skip }, () => {
       const rows = (await admin.query("SELECT count(*)::int AS n FROM notification_outbox WHERE ref_id=$1 AND channel='email'", [incident])).rows[0].n;
       assert.ok(rows >= 4, `${rows} rows`);
       const sent = [];
-      const slow = () => ({ send: async w => { sent.push(w.id); await sleep(400); return { status: "delivered" }; } });
-      // A claims every row with a 1 s lease, then needs 400 ms per row; B starts
-      // after A's original claims have run out.
-      const a = dispatchPending({ db: ownerPool, adapters: slow, leaseSeconds: 1, sendTimeoutSeconds: 0.8, batch: 50, log: () => {} });
-      await sleep(1100);
-      const b = dispatchPending({ db: ownerPool, adapters: slow, leaseSeconds: 1, sendTimeoutSeconds: 0.8, batch: 50, log: () => {} });
-      const [ta, tb] = await Promise.all([a, b]);
+      const dispatch = send => dispatchPending({ db: ownerPool, batch: 50, log: () => {},
+        adapters: () => ({ send: async w => { sent.push(w.id); await send(w); return { status: "delivered" }; } }) });
+      // A claims every row. During its first send the other claims run out, and A
+      // waits until B has started on them, so the order never depends on timing.
+      let b;
+      const a = dispatch(async w => {
+        if (b) return;
+        await admin.query("UPDATE notification_outbox SET lease_expires_at=now() WHERE ref_id=$1 AND channel='email' AND id<>$2", [incident, w.id]);
+        await new Promise(started => { b = dispatch(started); b.then(started, started); });
+      });
+      const ta = await a, tb = await b;
       assert.equal(sent.length, new Set(sent).size, `a row was sent twice: ${sent.length} sends for ${new Set(sent).size} rows`);
       assert.equal(new Set(sent).size, rows, "and every row was sent");
       assert.ok(ta.lostLease > 0 && tb.delivered > 0, JSON.stringify({ ta, tb }));
