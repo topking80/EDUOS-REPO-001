@@ -1,0 +1,228 @@
+# INF-17: each queue and API alert against synthetic series: quiet, fired, cleared.
+# Each check lists every alert firing at that minute. Run from monitoring/:
+#   promtool test rules eduos-alerts.test.yml
+rule_files:
+  - eduos-alerts.yml
+evaluation_interval: 1m
+tests:
+  - name: healthy service raises nothing
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x200'
+      - series: 'eduos_queue_backlog_up{job="eduos"}'
+        values: '1+0x90'
+      - series: 'eduos_queue_oldest_ready_seconds{job="eduos", queue="webhook"}'
+        values: '300+0x90'
+      - series: 'eduos_queue_oldest_ready_seconds{job="eduos", queue="notification"}'
+        values: '120+0x90'
+      - series: 'eduos_queue_oldest_ready_seconds{job="eduos", queue="support"}'
+        values: '172800+0x90'
+      - series: 'eduos_queue_jobs{job="eduos", queue="webhook", state="dead_letter"}'
+        values: '0+0x90'
+      - series: 'eduos_queue_jobs{job="eduos", queue="notification", state="failed"}'
+        values: '0+0x90'
+      - series: 'eduos_db_pool_connections{job="eduos", state="waiting"}'
+        values: '0+0x90'
+      - series: 'eduos_http_requests_total{job="eduos", status="2xx"}'
+        values: '0+60x90'
+    promql_expr_test:
+      - eval_time: 90m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+  - name: a failed scrape fires and clears
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x4 0+0x9 1+0x9'
+    promql_expr_test:
+      - eval_time: 6m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+      - eval_time: 8m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples:
+          - labels: '{alertname="EduOSScrapeUnavailable"}'
+            value: 1
+      - eval_time: 16m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+  - name: a missing scrape target fires
+    interval: 1m
+    input_series:
+      - series: 'up{job="other"}'
+        values: '1+0x10'
+    promql_expr_test:
+      - eval_time: 1m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+      - eval_time: 3m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples:
+          - labels: '{alertname="EduOSScrapeUnavailable"}'
+            value: 1
+  - name: an unreadable backlog fires and clears
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x200'
+      - series: 'eduos_queue_backlog_up{job="eduos"}'
+        values: '1+0x4 0+0x9 1+0x5'
+    promql_expr_test:
+      - eval_time: 9m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+      - eval_time: 11m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples:
+          - labels: '{alertname="EduOSQueueBacklogUnavailable"}'
+            value: 1
+      - eval_time: 17m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+  - name: an old webhook fires and clears
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x200'
+      - series: 'eduos_queue_oldest_ready_seconds{job="eduos", queue="webhook"}'
+        values: '0+0x4 301+0x14 0+0x5'
+    promql_expr_test:
+      - eval_time: 14m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+      - eval_time: 16m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples:
+          - labels: '{alertname="EduOSWebhookQueueAgeHigh"}'
+            value: 1
+      - eval_time: 22m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+  - name: an old notification fires and clears
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x200'
+      - series: 'eduos_queue_oldest_ready_seconds{job="eduos", queue="notification"}'
+        values: '0+0x4 121+0x14 0+0x5'
+    promql_expr_test:
+      - eval_time: 14m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+      - eval_time: 16m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples:
+          - labels: '{alertname="EduOSNotificationQueueAgeHigh"}'
+            value: 1
+      - eval_time: 22m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+  - name: a dead-lettered webhook fires and clears
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x200'
+      - series: 'eduos_queue_jobs{job="eduos", queue="webhook", state="dead_letter"}'
+        values: '0+0x4 1+0x9 0+0x5'
+    promql_expr_test:
+      - eval_time: 9m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+      - eval_time: 11m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples:
+          - labels: '{alertname="EduOSWebhookDeadLettersPresent"}'
+            value: 1
+      - eval_time: 17m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+  - name: a failed notification fires and clears
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x200'
+      - series: 'eduos_queue_jobs{job="eduos", queue="notification", state="failed"}'
+        values: '0+0x4 1+0x9 0+0x5'
+    promql_expr_test:
+      - eval_time: 9m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+      - eval_time: 11m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples:
+          - labels: '{alertname="EduOSNotificationFailuresPresent"}'
+            value: 1
+      - eval_time: 17m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+  - name: waiting database connections fire and clear
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x200'
+      - series: 'eduos_db_pool_connections{job="eduos", state="waiting"}'
+        values: '0+0x4 1+0x9 0+0x5'
+    promql_expr_test:
+      - eval_time: 9m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+      - eval_time: 11m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples:
+          - labels: '{alertname="EduOSDatabasePoolWaiting"}'
+            value: 1
+      - eval_time: 17m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+  - name: an unanswered help request fires and clears
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x200'
+      - series: 'eduos_queue_oldest_ready_seconds{job="eduos", queue="support"}'
+        values: '0+0x4 172801+0x64 0+0x5'
+    promql_expr_test:
+      - eval_time: 64m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+      - eval_time: 66m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples:
+          - labels: '{alertname="EduOSSupportRequestUnanswered"}'
+            value: 1
+      - eval_time: 72m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+  - name: one in ten requests failing fires, then clears
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x200'
+      - series: 'eduos_http_requests_total{job="eduos", status="2xx"}'
+        values: '0+54x20 1140+60x20'
+      - series: 'eduos_http_requests_total{job="eduos", status="5xx"}'
+        values: '0+6x20 120+0x20'
+    promql_expr_test:
+      - eval_time: 9m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+      - eval_time: 15m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples:
+          - labels: '{alertname="EduOSHttpServerErrorRatioHigh"}'
+            value: 1
+      - eval_time: 30m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
+  - name: errors on a nearly idle service stay quiet
+    interval: 1m
+    input_series:
+      - series: 'up{job="eduos", instance="api:3000"}'
+        values: '1+0x200'
+      - series: 'eduos_http_requests_total{job="eduos", status="5xx"}'
+        values: '0+3x30'
+    promql_expr_test:
+      - eval_time: 30m
+        expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        exp_samples: []
