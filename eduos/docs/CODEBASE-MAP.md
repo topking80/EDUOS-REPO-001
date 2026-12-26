@@ -32,7 +32,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; [operator guide](PRIVATE-STAGING.md) |
 | School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
 | Tests and CI | `eduos/test/`, `.github/workflows/` | Unit, integration on real PostgreSQL, browser, Flutter and security checks |
-| Rules and plans | `AGENTS.md`, `DESIGN.md`, `eduos/docs/`, `skills/` | How work is done and what comes next |
+| Rules and plans | `AGENTS.md`, `DESIGN.md`, `eduos/docs/`, `skills/`, `agent-skills/` with `.agent/skills/`, `.cursor/skills/verify-eduos/` | How work is done and what comes next |
 
 ## How a request moves through the parts
 
@@ -109,6 +109,7 @@ Handlers share helpers from `src/role-app-util.js`: input checks (`validId`, `cl
 | `integrations/` | SIS sync: OneRoster, PowerSchool, Ed-Fi, Canvas, a scheduler |
 | `commerce/`, `wallet/`, `marketplace/` | Payments, credentials wallet, app catalog |
 | `sports-adapters/` | Links to outside sports systems |
+| `federation/` | Signing and checks shared by districts and Master Control: policy bundles, exchange reports, the district directory, the key ring |
 | `eden/` | The offline school node and its district hub |
 | `master-control/` | The federation server (runs on its own) |
 | `locales/` | Translations |
@@ -562,7 +563,7 @@ as the web app.
   tab, and the principal or superintendent follows it up and closes it from Transport
   (`bus_incident_screens.dart`, and `incidentPanel` in the web app). They need a connection and never wait
   in the offline queue.
-- **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg, rive (for the
+- **Packages:** http, flutter_secure_storage, flutter_web_auth_2, url_launcher, flutter_svg, crypto, rive (for the
   mascot), video_player, and geolocator's Android and Apple parts (for TRN-GPS).
 - **Drills and school plans (SAFE-10):** `safety_drills_screen.dart`, and `VIEWS.drills` / `VIEWS.plans` on the
   web, open from the Safety screen: leaders schedule, complete and cancel drills and see the counts; leaders and
@@ -619,6 +620,8 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/SRV-01-CODING-SERVER-DESIGN.md` | Approved design (with `SRV-01-BUILD-PLAN.md`) for the EdOS coding server installer |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
 | `skills/` | Fourteen optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification, animation production, animation verification |
+| `agent-skills/README.md`, `.agent/skills/` | Eight optional playbooks for coding agents: mode, feature, bug fix, investigation, verification, parallel work, arena, shipping |
+| `.cursor/skills/verify-eduos/` | A helper that starts EduOS on a throwaway database with the synthetic demo district, to check a change in the running app |
 | `docs/` (top level) | Federation architecture, the Time Capsule roadmap and its threat model |
 
 Many files in `eduos/docs/` are feature write-ups and release notes kept as history. The `RELEASE-*`,
