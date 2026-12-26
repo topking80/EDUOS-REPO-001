@@ -290,12 +290,14 @@ const MC_TRAINER = "d4444444-0000-4000-8000-000000000004", SS_ID = "5a000001-000
 // FIN-02: the district budget screen reads the school list; most screens don't ask for it.
 let withSchools = false;
 // UI-02: the school theme the app receives; the light pass switches its appearance.
-let appearance = "dark";
+let appearance = "dark", themeFixture = null;
 const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, districtName: "Riverside", mascot: null, publicKey: null,
   branding: { primary: "#1f4e79", secondary: "#2f6f73", accent: "#f2b134", font: "system", appAppearance: appearance, mascotUploadId: null,
     tiles: { preset: "bold", base: { shape: "square", bg: "cycle", glyphMode: "color", glyphColor: "auto", labelColor: "auto", badge: false }, overrides: {} } },
   // db/187: the pupil screens run with reading spacing and Read aloud on, so axe and the 320px reflow check cover them.
-  preferences: role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false } } });
+  preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
+    ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
+  ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
 let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
@@ -2020,7 +2022,16 @@ function startServer() {
       // Student app Phase E: saving display settings answers with what was saved.
       if (pathname === "/api/me/preferences" && req.method === "PUT") {
         let raw = ""; req.on("data", c => { raw += c; });
-        return req.on("end", () => { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: JSON.parse(raw || "{}") })); });
+        return req.on("end", () => {
+          const data = JSON.parse(raw || "{}");
+          if (themeFixture && data.selectedTheme) {
+            if (themeFixture.forced || !themeFixture.allowed.includes(data.selectedTheme)) {
+              res.writeHead(403, { "content-type": "application/json" }); res.end(JSON.stringify({ error: "theme_forced" })); return;
+            }
+            themeFixture.selected = data.selectedTheme;
+          }
+          res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data }));
+        });
       }
       if (pathname === "/api/session/membership" && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -5597,7 +5608,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // Student app Phase E: the pupil's Help page, and display settings applied once saved. Passes axe.
   {
     state.role = "pupil";
+    themeFixture = { allowed: ["gold", "midnight"], forced: null, selected: "gold" };
     const page = await Page.open(chrome.port);
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const wants = ["If you need help right now", "call or text 988", "Talk to an adult at school", "ask any of your teachers", "Check in with a counselor", "Help with your work",
       "hints, not answers", "School resources", "Make EduOS easier to read", "There's no student-to-student messaging"];
     try {
@@ -5606,14 +5619,37 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const end = Date.now() + 5000; Date.now() < end && !wants.every(w => text.includes(w)); await new Promise(r => setTimeout(r, 50))) text = await page.mainText();
       for (const w of wants) if (!text.includes(w)) failures.push(`pupil help: "${w}" is missing`);
       await axeScan(page, "pupil: help", a11y);
+      const palette = await page.eval(`(() => { const s = document.querySelector("#pref-palette"); return s ? { value: s.value, options: Array.from(s.options, o => o.value) } : null; })()`);
+      if (JSON.stringify(palette) !== JSON.stringify({ value: "gold", options: ["gold", "midnight"] })) failures.push(`pupil theme: unexpected picker ${JSON.stringify(palette)}`);
+      if (palette) {
+        await page.eval(`(() => { const s = document.querySelector("#pref-palette"); s.value = "midnight"; s.form.requestSubmit(); })()`);
+        if (!(await waitFor(`document.documentElement.dataset.theme === "midnight"`))) failures.push("pupil theme: did not render confirmed Midnight");
+        const colours = await page.eval(`(() => { const s = getComputedStyle(document.documentElement); return [s.getPropertyValue("--bg").trim(), s.getPropertyValue("--school").trim()]; })()`);
+        if (JSON.stringify(colours) !== JSON.stringify(["#0b1020", "#1f4e79"])) failures.push(`pupil theme: palette or school colours wrong ${JSON.stringify(colours)}`);
+        if (themeFixture.selected !== "midnight") failures.push("pupil theme: preference was not saved");
+        await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+        await axeScan(page, "pupil: Midnight theme (390px)", a11y);
+        await focusScan(page, "pupil: Midnight theme (390px)", a11y);
+      }
       await page.eval(`(() => { document.querySelector("#pref-size-larger").click(); document.querySelector("#pref-contrast").click(); document.querySelector("#pref-motion").click();
         document.querySelector("#pref-motion").form.requestSubmit(); })()`);
       let d = {};
       for (let i = 0; i < 50 && d.text !== "larger"; i++) { await new Promise(r => setTimeout(r, 100)); d = await page.eval(`({ ...document.documentElement.dataset })`); }
       if (d.text !== "larger" || d.contrast !== "more" || d.motion !== "reduce") failures.push(`pupil help: display settings not applied: ${JSON.stringify(d)}`);
       await axeScan(page, "pupil: help (larger text, high contrast)", a11y);
+      if (d.theme !== "midnight") failures.push("pupil theme: accessibility setting replaced the palette");
+      appearance = "light";
+      themeFixture.forced = "gold";
+      await page.send("Page.reload", {});
+      if (!(await waitFor(`document.documentElement.dataset.theme === "gold" && document.documentElement.dataset.appearance === "light" && document.querySelector("#pref-palette")?.disabled === true`)))
+        failures.push("pupil theme: forced Gold/light did not lock the picker");
+      await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "more" }] });
+      const hc = await page.eval(`getComputedStyle(document.documentElement).getPropertyValue("--muted").trim()`);
+      if (hc !== "#1f2b3d") failures.push(`pupil theme: device high contrast not applied in light palette: ${hc}`);
+      await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+      await axeScan(page, "pupil: forced Gold light theme", a11y);
       if (page.errors.length) failures.push(`pupil help: ${page.errors[0].split("\n")[0]}`);
-    } finally { page.close(); }
+    } finally { themeFixture = null; appearance = "dark"; page.close(); }
   }
   // Student app Phase D: a pupil's Home leads with Today at school. Passes axe.
   {

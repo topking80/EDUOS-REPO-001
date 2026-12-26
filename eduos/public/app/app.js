@@ -149,7 +149,13 @@ function applyDisplayPrefs(p) {
 }
 // db/187: Read aloud buttons on reading content when the person turned them on.
 const readAloudOn = () => Boolean(state.brand?.preferences?.readAloud);
+const THEME_NAMES = Object.freeze({ gold: "EdOS Gold", classic: "EdOS Classic", midnight: "EdOS Midnight", slate: "EdOS Slate" });
+const selectedTheme = b => {
+  const value = b?.preferences?.selectedTheme;
+  return Object.hasOwn(THEME_NAMES, value) ? value : "gold";
+};
 function applyBranding(b) {
+  document.documentElement.dataset.theme = selectedTheme(b);
   const root = document.documentElement.style;
   const primary = hex(b?.branding?.primary) || hex("#2f6fbf");
   const accent = hex(b?.branding?.accent) || hex("#f6c445");
@@ -14494,8 +14500,52 @@ async function notificationsCard() {
       async on => { try { await api.put("/api/transport/arrival-alerts/preference", { enabled: on }); toast(on ? "Bus arrival notices on." : "Bus arrival notices off."); return true; }
         catch { toast("Couldn't save. Try again."); return false; } })));
 }
+// UI-EDOS-THEMES-01: this changes only the person's permitted palette;
+// school branding and accessibility remain separate.
+function themePicker() {
+  const brand = state.brand, me = state.me;
+  const policy = brand?.themePolicy;
+  const allowed = Array.isArray(policy?.allowed) ? [...new Set(policy.allowed.filter(id => Object.hasOwn(THEME_NAMES, id)))] : [];
+  const current = selectedTheme(brand);
+  if (!allowed.length || !allowed.includes(current)) return null;
+  const locked = Boolean(policy.forced);
+  const select = h("select", { id: "pref-palette", disabled: locked },
+    allowed.map(id => h("option", { value: id, selected: id === current }, THEME_NAMES[id])));
+  const save = h("button", { class: "btn primary", type: "submit", disabled: locked }, "Save theme");
+  let pending = false;
+  const active = () => state.brand === brand && state.me === me;
+  const submit = async e => {
+    e.preventDefault();
+    if (!active() || pending || locked || !allowed.includes(select.value)) return;
+    const choice = select.value;
+    if (choice === selectedTheme(brand)) return;
+    pending = true;
+    select.disabled = save.disabled = true;
+    try {
+      const r = (await api.req("PUT", "/api/me/preferences", { selectedTheme: choice })).data;
+      if (!active()) return;
+      if (!r || r.selectedTheme !== choice) throw new Error("Theme not confirmed");
+      brand.preferences = { ...brand.preferences, selectedTheme: r.selectedTheme };
+      applyBranding(brand);
+      toast("Theme saved.");
+    } catch {
+      if (active()) {
+        select.value = selectedTheme(brand);
+        toast("Couldn't save the theme. Reload EduOS and try again.");
+      }
+    } finally {
+      pending = false;
+      select.disabled = save.disabled = locked;
+    }
+  };
+  return h("section", { class: "card", "aria-label": "EdOS theme" }, h("h3", {}, "EdOS theme"),
+    h("p", { class: "small muted" }, locked ? "Your district chooses the theme. Accessibility settings still apply." : "Choose a district-approved palette. Your school's colours and accessibility settings still apply."),
+    h("form", { class: "stack", onsubmit: submit }, h("label", { for: select.id }, "Colour palette"), select, locked ? null : save));
+}
+
 function displaySettings() {
-  const p = state.brand?.preferences || {};
+  const brand = state.brand, me = state.me;
+  const p = brand?.preferences || {};
   const size = ["standard", "large", "larger"].map(v => h("input", { type: "radio", name: "pref-size", id: `pref-size-${v}`, value: v, checked: (p.textSize || "standard") === v }));
   const contrast = h("input", { type: "checkbox", id: "pref-contrast", checked: p.theme === "high_contrast" });
   const motion = h("input", { type: "checkbox", id: "pref-motion", checked: Boolean(p.reduceMotion) });
@@ -14503,10 +14553,12 @@ function displaySettings() {
   const aloud = h("input", { type: "checkbox", id: "pref-aloud", checked: Boolean(p.readAloud) });
   const save = async e => {
     e.preventDefault();
+    if (state.brand !== brand || state.me !== me) return;
     try {
       const r = (await api.req("PUT", "/api/me/preferences", { textSize: size.find(x => x.checked)?.value || "standard", theme: contrast.checked ? "high_contrast" : "school", reduceMotion: motion.checked,
         readingSpacing: spacing.checked, readAloud: aloud.checked })).data;
-      if (state.brand) state.brand.preferences = r;
+      if (state.brand !== brand || state.me !== me) return;
+      if (brand) brand.preferences = { ...r, selectedTheme: brand.preferences?.selectedTheme ?? r.selectedTheme };
       applyDisplayPrefs(r); toast("Saved. These settings follow you to every device you sign in on.");
     } catch { toast("Couldn't save your settings."); }
   };
@@ -14548,6 +14600,7 @@ VIEWS.help = async () => {
         h("a", { class: "btn small secondary", href: r.source.url, target: "_blank", rel: "noopener noreferrer", "aria-label": `Open: ${r.title}` }, "Open")))) : h("p", { class: "small muted" }, "Your school hasn't chosen digital resources yet."),
       h("button", { class: "btn", type: "button", onclick: () => go("library") }, icon("book"), "My library")),
     await remindersCard(),
+    themePicker(),
     displaySettings(),
     h("p", { class: "notice" }, "There's no student-to-student messaging in EduOS. If anything here worries you, tell an adult at school.")];
 };
@@ -15125,6 +15178,7 @@ VIEWS.me = async () => {
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
     staffHelp(),
+    themePicker(),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
     await districtPlaceCard(),
     await languageCard(),
@@ -16777,6 +16831,8 @@ window.addEventListener("offline", renderNetBar);
 
 function renderSignIn() {
   state.discardGuide?.();
+  state.brand = null;
+  delete document.documentElement.dataset.theme;
   document.getElementById("top").replaceChildren();
   document.getElementById("tabs").replaceChildren();
   put(h("section", { class: "signin" }, h("div", {}, h("div", { class: "logo", "aria-hidden": "true" }), h("h1", {}, "EduOS Mobile"),
@@ -17797,6 +17853,8 @@ async function boot() {
     state.me = await api.get("/api/me");
   } catch (e) { if (e.status === 401) { await OQ.clear().catch(() => {}); return renderSignIn(); } put(empty(navigator.onLine ? "EduOS is unavailable right now." : "You're offline.")); return; }
   budgetCacheReset();
+  // The previous district's palette must not carry into a new context.
+  delete document.documentElement.dataset.theme;
   // HSP-01: a homeschool family session has its own workspace and no district data.
   if (state.me.tenantKind === "homeschool_family") return renderHomeschool();
   if (state.me.tenantKind === "private_school") return renderPrivateSchool();
