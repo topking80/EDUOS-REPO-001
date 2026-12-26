@@ -9,6 +9,7 @@ import 'substitute_coverage_screen.dart';
 import 'student_support_screen.dart';
 import 'reading_programs_screen.dart';
 import 'reunification_screen.dart';
+import 'access_reviews_screen.dart';
 import 'employee_checklists_screen.dart';
 import 'staff_credentials_screen.dart';
 import 'continuing_education_screen.dart';
@@ -194,8 +195,8 @@ class _StaffingScreenState extends State<StaffingScreen> {
                   ),
               ]),
             ]),
-          // The web app leaves the checklists to the principal, not a vice principal.
-          if (const {'principal', 'superintendent', 'it_admin'}.contains(app.me?.role) && app.me?.isVicePrincipal != true)
+          // The web app leaves the checklists and access reviews to the principal, not a vice principal.
+          if (canReviewAccess(app.me)) ...[
             SectionCard(title: 'Employee onboarding and offboarding', children: [
               const Text('Track staff account setup and departure steps. Account access is managed separately.'),
               FilledButton.tonalIcon(
@@ -206,6 +207,17 @@ class _StaffingScreenState extends State<StaffingScreen> {
                 label: const Text('Manage staff checklists'),
               ),
             ]),
+            SectionCard(title: 'Staff access reviews', children: [
+              const Text('See each staff account\'s standing, mark accounts up for review, and suspend or cancel access.'),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const AccessReviewsScreen(),
+                )),
+                icon: const Icon(Icons.manage_accounts_outlined),
+                label: const Text('Open access reviews'),
+              ),
+            ]),
+          ],
           SectionCard(title: 'Substitute coverage', children: [
             const Text('Request coverage, claim an open shift, or manage shift assignments.'),
             const SizedBox(height: 8),

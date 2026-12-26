@@ -536,6 +536,8 @@ void main() {
       }, role: 'superintendent');
       await launch(tester, fake);
       await openTab(tester, 'Staffing');
+      // The district's Staffing tab is taller than the test screen (access reviews, APP-14).
+      await tester.scrollUntilVisible(find.textContaining('Maple Elementary · instruction'), 300, scrollable: find.byType(Scrollable).first);
       expect(find.textContaining('Maple Elementary · instruction'), findsOneWidget, reason: 'district view says which school');
       await tester.enterText(find.widgetWithText(TextField, 'Role needed (e.g. Substitute teacher)'), 'Substitute teacher');
       expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Create coverage request')).onPressed, isNull, reason: 'no school chosen yet');
