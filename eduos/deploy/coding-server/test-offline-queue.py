@@ -70,6 +70,83 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(before, (self.queue / "queue.json").read_bytes())
         self.refuse(*self.record(SECOND, "unit=pass"))
 
+    def test_real_local_commit_and_test_evidence_survives_restart(self):
+        # Exercise the existing bundle, preflight, restore and queue as one
+        # local-only journey. This is not the disconnected hardware drill.
+        import os
+        here = SCRIPT.resolve().parent
+        source = self.root / "source"
+        payload = self.root / "payload"
+        restored = self.root / "restored"
+        home = self.root / "git-home"
+        home.mkdir()
+        env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home),
+               "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+               "GIT_ALLOW_PROTOCOL": "file", "GIT_TERMINAL_PROMPT": "0"}
+
+        def run(*args, cwd=None):
+            return subprocess.run(args, env=env, cwd=cwd or self.root,
+                                  check=True, capture_output=True, text=True).stdout.strip()
+
+        run("git", "init", "-q", "-b", "main", str(source))
+        run("git", "config", "user.name", "Synthetic fixture", cwd=source)
+        run("git", "config", "user.email", "fixture@example.invalid", cwd=source)
+        (source / "value.py").write_text("value = 1\n")
+        (source / "test_value.py").write_text(
+            "import unittest\nfrom value import value\n"
+            "class ValueTest(unittest.TestCase):\n"
+            "    def test_value(self):\n        self.assertEqual(value, 1)\n")
+        run("git", "add", "value.py", "test_value.py", cwd=source)
+        run("git", "commit", "-qm", "synthetic base", cwd=source)
+        base = run("git", "rev-parse", "HEAD", cwd=source)
+        run("bash", str(here / "offline-repository.sh"), "pack", str(source), str(payload))
+        for category in ("apt", "npm", "flutter", "containers"):
+            (payload / category).mkdir()
+            (payload / category / "fixture").write_bytes(b"synthetic cache marker")
+        run(sys.executable, str(here / "offline-manifest.py"), "build", str(payload))
+        run(sys.executable, str(here / "offline-preflight.py"), str(payload))
+        run("bash", str(here / "offline-repository.sh"), "restore", str(payload), str(restored))
+        self.assertEqual(run("git", "rev-parse", "HEAD", cwd=restored), base)
+        self.assertEqual(run("git", "remote", cwd=restored), "")
+        run("git", "config", "user.name", "Synthetic fixture", cwd=restored)
+        run("git", "config", "user.email", "fixture@example.invalid", cwd=restored)
+        run("git", "switch", "-qc", "offline/srv05", cwd=restored)
+        self.ok("enqueue", "SRV-05", base, "offline/srv05")
+
+        commits = []
+        digests = []
+        for value, expected_exit, status in ((2, 1, "fail"), (1, 0, "pass")):
+            (restored / "value.py").write_text(f"value = {value}\n")
+            run("git", "commit", "-qam", f"fixture value {value}", cwd=restored)
+            commit = run("git", "rev-parse", "HEAD", cwd=restored)
+            run("git", "merge-base", "--is-ancestor", base, commit, cwd=restored)
+            result = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover"],
+                                    cwd=restored, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
+            self.assertIn("Ran 1 test", result.stderr)
+            report = self.root / f"{commit}.txt"
+            report.write_text(f"commit={commit}\nexit={result.returncode}\n"
+                                   + result.stdout + result.stderr)
+            args = ("record", "SRV-05", commit, "--check", f"unit={status}",
+                    "--evidence", str(report))
+            state = self.ok(*args)["SRV-05"]
+            commits.append(commit)
+            digests.append(hashlib.sha256(report.read_bytes()).hexdigest())
+            self.assertEqual(state["state"], "failed" if expected_exit else "passed")
+            # A new process reads the same persisted record; exact retry is a no-op.
+            self.assertEqual(self.ok("list")["SRV-05"], state)
+            before = (self.queue / "queue.json").read_bytes()
+            self.ok(*args)
+            self.assertEqual((self.queue / "queue.json").read_bytes(), before)
+
+        self.assertEqual([a["commit"] for a in state["attempts"]], commits)
+        self.assertEqual([a["evidence_sha256"] for a in state["attempts"]], digests)
+        for commit, digest in zip(commits, digests):
+            self.assertEqual(hashlib.sha256((self.root / f"{commit}.txt").read_bytes()).hexdigest(), digest)
+        self.assertEqual(run("git", "rev-parse", "refs/heads/main", cwd=restored), base)
+        self.assertEqual(run("git", "remote", cwd=restored), "")
+        self.assertEqual(run("git", "status", "--porcelain", cwd=restored), "")
+
     def test_conflicting_task_or_branch_refused(self):
         self.enqueue()
         self.refuse("enqueue", "SRV-06", SECOND, "offline/srv06")
