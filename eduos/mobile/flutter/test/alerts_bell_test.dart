@@ -21,7 +21,7 @@ void main() {
 
   testWidgets('during a live incident the bell stays off, so the safety screen stays in front', (tester) async {
     await launch(tester, FakeServer(notices, role: 'counselor', incidents: [
-      {'id': 'i1', 'kind': 'lockdown', 'status': 'active', 'is_drill': false, 'started_at': now},
+      {'id': 'i1', 'status': 'active', 'kind': 'lockdown', 'isDrill': true, 'schoolName': 'Maple Elementary', 'startedAt': now, 'message': 'Drill.'},
     ]));
     expect(tester.widget<IconButton>(find.ancestor(of: find.byIcon(Icons.notifications_none), matching: find.byType(IconButton))).onPressed, isNull);
   });
