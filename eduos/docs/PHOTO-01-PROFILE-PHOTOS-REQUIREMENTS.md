@@ -96,3 +96,26 @@ Status: **owner answered 9 December 2026 and again later the same day (section 9
 - Owner decision, no withdrawal during an active emergency: the photo stays visible to staff, and the withdrawal takes effect when the alert ends.
 - Assumed: "emergency" means a live, non-drill district alert that includes the learner's school. A drill does not count. A school's own incident is not read yet.
 - Assumed: the same alert also lifts a roll, run or pickup restriction so children can be identified; taking a new photo stays restricted. This is a reading of "required for emergency but can be restricted". Needs a yes.
+
+## 10. Adults' own photos (slice 7, ENG-04 scoping, 26 December 2026)
+
+Slices 1–6 are on `main` (students; driver on the active run, `db/313`; pickup crew, `db/324`; restrictions, `db/325`; missing-photo notices, `db/326`; withdrawal, `db/327`). Section 9, answer 3 says adults approve their own photo, but the brief never says who sees an adult's photo or where. **Nothing is built for adults.**
+
+**What the code shows (read from `main`, not run):** a pickup adult is a `pickup_adults` row (`db/013`): a name the family lists, not necessarily an EduOS user, so the pickup screen cannot show "their" photo from a profile. Staff, drivers and guardians are users.
+
+**Two different features hide in "adults":**
+
+- **A. A user's own photo** (staff, driver, guardian): taken at profile creation, approved by that person, shown where staff already need to know who someone is.
+- **B. A listed pickup adult's photo:** a family uploads or approves a photo of a person who has no account, so the pickup crew can see who should be at the door.
+
+**Questions for the owner (recommended default first):**
+
+1. Build A first, B later? *Recommended: A first. B involves a photo of a person who never agreed to an account, so it needs its own consent step.*
+2. Who sees a staff member's or driver's photo? *Recommended: the school's principal and vice principal, plus the family of a rider only for their child's assigned driver on the active run. Not other staff, not the district.*
+3. Who sees a guardian's photo? *Recommended: the school's leaders and the pickup crew, only at pickup, for guardians authorized for that child.*
+4. Can an adult withdraw their photo? *Recommended: yes, any time, no approval. This differs from students, where the emergency rule blocks a family from withdrawing.*
+5. Is a photo required for an adult? *Recommended: no; the initials avatar is the fallback.*
+
+**Out of scope:** matching or identifying anyone by face; photos in notifications or exports; any other screen.
+
+**Not verified:** how profiles are created for staff and drivers today, and whether a profile table could hold a photo reference.
