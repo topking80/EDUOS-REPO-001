@@ -37,6 +37,8 @@ test("the message list is fixed, every message has text for each audience, and n
       const t = districtAlertMessage(c, a);
       assert.ok(t.length > 10, `${c}/${a}`);
       assert.doesNotMatch(t, /gun|weapon|shoot|armed|threat|knife|bomb|intruder/i, `${c}/${a} stays generic`);
+      // A name of a student, school or room would be a capital inside a sentence, a digit or a value to fill in.
+      assert.doesNotMatch(t, /[a-z,;:'"] +[A-Z]|\d|[{}]/, `${c}/${a} names nobody and nowhere`);
     }
   }
   assert.match(sql, /message_code IN \('weather', 'intruder', 'utility_outage', 'secure_area'\)/);
