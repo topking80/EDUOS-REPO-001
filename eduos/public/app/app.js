@@ -1827,9 +1827,12 @@ async function accessReviewPanel() {
       await load(true);
     } catch (e) {
       if (state.me !== me) return;
-      toast(ARV_ERR[e?.body?.error] || writeFailedText(e) || "That didn't work. Try again.");
-      // The account changed under this screen: show where it stands now.
-      if ([404, 409].includes(e?.status)) await load(true);
+      // No answer, or a gateway's 5xx, can come after the server saved the change: say the outcome is unknown and
+      // show where the account stands now, so nobody suspends someone twice or opens a second review.
+      const lost = !(e instanceof ApiError) || e.status >= 500;
+      toast(lost ? "We couldn't confirm whether that was saved. The list now shows where it stands; check it before trying again."
+        : ARV_ERR[e?.body?.error] || writeFailedText(e) || "That didn't work. Try again.");
+      if (lost || [404, 409].includes(e.status)) await load(true);
     } finally { pending = false; if (btn?.isConnected) btn.disabled = false; }
   };
 

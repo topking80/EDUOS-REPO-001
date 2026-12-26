@@ -15,6 +15,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- Staff access reviews on the web: when a change's answer is lost (no answer, or a gateway error after the server may have saved it), the card now says it couldn't confirm the change and reloads the list, instead of saying the change didn't work.
 - Master Control had one request limit per address and none per account. Sign-in attempts are now limited to 100 per address in 15 minutes and changes to 60 per account a minute (`MC_LOGIN_RATE_LIMIT_PER_15M`, `MC_CHANGE_RATE_LIMIT_PER_MINUTE`). A server behind a proxy sets `MC_TRUSTED_PROXY_IPS`; without it, everyone shared the proxy's limit.
 - A principal's announcement reached only teachers, families, students and bus drivers. It now goes to every staff role at the school as well: counselors, nurses, librarians, facilities and meal staff, coaches, school secretaries, school officers and athletic trainers. Staff read it under Messages, or under Alerts for coaches and school officers; an athletic trainer gets the notice with its first 200 characters. Volunteers are not included, and earlier posts keep their audience (migration 406).
 - A substitute can mark a finished shift as done on the web and the phone. The server took it and told the school's leaders it was ready to confirm, but neither app had the button, and a leader's list offered no Complete for a shift sent that way.

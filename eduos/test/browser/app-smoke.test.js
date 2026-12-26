@@ -181,7 +181,7 @@ let staffNews = null;
 let ops08 = false, ops08Sent = [], ops08Trail = [];
 // APP-14: when set, the access-review routes answer from arv14Staff (Maple's staff in each standing, one waiting proposal
 // at each school) and arv14Windows; arv14Conflict makes the next standing change answer 409 as if another leader got there first.
-let arv14 = false, arv14Sent = [], arv14Trail = [], arv14Conflict = false, arv14Staff = [], arv14Windows = [];
+let arv14 = false, arv14Sent = [], arv14Trail = [], arv14Conflict = false, arv14Lost = false, arv14Staff = [], arv14Windows = [];
 // SAFE-06 / pick-up: when set, the district has one safety lead (Vera Vice) and three principals or vice principals who could be one
 // (Pat Principal listed twice, as one is at two schools; Owen Oak's membership has just ended, so naming him is refused), and Maple
 // has today's pick-ups. saf01Sent lists every write, saf01Trail every leads or ledger request, as "role METHOD path?query".
@@ -1819,6 +1819,8 @@ function startServer() {
             const proposed = !district && ["red", "black"].includes(body.standing);
             if (proposed) Object.assign(p, { proposal_id: `p-${p.membership_id}`, proposed_standing: body.standing, proposed_by: "u1", proposed_at: new Date().toISOString() });
             else p.standing = body.standing;
+            // arv14Lost: the change is saved, then the gateway times out, so the browser never sees the answer.
+            if (arv14Lost) { arv14Lost = false; return reply(504, { error: "gateway_timeout" }); }
             return reply(201, { data: { id: "st1", membership_id: p.membership_id, standing: body.standing, state: proposed ? "proposed" : "in_effect" } });
           }
           const decide = pathname.match(/^\/api\/access-reviews\/standings\/([^/]+)\/decision$/);
@@ -7354,7 +7356,7 @@ test("OPS-08: supply requests open by role and send only what the API takes", { 
 // one click sends one write. A vice principal, a teacher, a nurse and a parent see no card and never call the routes. Passes axe.
 test("APP-14: staff access reviews open by role, ask before suspending or cancelling, and send only what the API takes", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
   const { server, state, port } = await startServer();
-  t.after(() => { server.closeAllConnections?.(); server.close(); arv14 = false; mockSchool = "s1"; });
+  t.after(() => { server.closeAllConnections?.(); server.close(); arv14 = false; arv14Lost = false; mockSchool = "s1"; });
   const chrome = await startChrome(t);
   const person = (membership_id, display_name, role, school_id, standing, extra = {}) => ({ membership_id, user_id: `u-${membership_id}`, display_name, role, school_id,
     membership_status: ["red", "black"].includes(standing) ? "disabled" : "active", standing, proposal_id: null, proposed_standing: null, proposed_by: null, proposed_at: null, ...extra });
@@ -7437,6 +7439,15 @@ test("APP-14: staff access reviews open by role, ask before suspending or cancel
   sent(2, { role: "principal", path: "/api/access-reviews/memberships/m1", standing: "green" }, "good standing, refused");
   assert.equal(await toastText(), "A change for this account is already waiting for the district.");
   assert.ok(arv14Trail.length > reads + 1, "principal: the list wasn't read again after a refusal");
+  // The change was saved but its answer was lost: the outcome is reported as unknown and the list shows the saved standing.
+  const readsBeforeLost = arv14Trail.length;
+  arv14Lost = true;
+  await choose("arv-s-m1", "green"); await submit("arv-s-m1");
+  assert.ok(await wrote(4));
+  await settle();
+  assert.match(await toastText(), /couldn't confirm whether that was saved/);
+  assert.ok(arv14Trail.length > readsBeforeLost + 1, "principal: the list wasn't read again after a lost answer");
+  assert.equal(await page.eval(`document.getElementById("arv-s-m1")?.closest("li")?.querySelector(".chip")?.textContent.trim()`), "Good standing", "principal: the saved standing shows");
   assert.deepEqual(page.errors, [], "principal");
 
   // The superintendent: the whole district, a school filter, review windows and sign-off.
