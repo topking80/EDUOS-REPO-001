@@ -134,7 +134,11 @@ GRANT EXECUTE ON FUNCTION eduos_can_edit_branding(uuid), eduos_in_branding_scope
 -- moderation columns; reads/receipts are insert-only.
 GRANT SELECT, INSERT ON transport_runs TO eduos_app;
 GRANT UPDATE (status, completed_at, arrival_alert_minutes) ON transport_runs TO eduos_app;
-GRANT SELECT, INSERT ON transport_stops TO eduos_app;
+-- TRN-ETA (403): every column but a stop's typed lat/lng. Managers read those through eduos_transport_stop_locations;
+-- the run's driver gets distances through eduos_transport_arrival_distances. A new transport_stops column needs adding here.
+GRANT INSERT ON transport_stops TO eduos_app;
+GRANT SELECT (id, district_id, school_id, route_id, seq, name, scheduled_time, is_school, active) ON transport_stops TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_transport_stop_locations(uuid[]), eduos_transport_arrival_distances(uuid) TO eduos_app;
 -- TRN-03 (231): a rider assignment is only ever revoked, checked by the guard trigger.
 GRANT SELECT, INSERT ON transport_rider_assignments TO eduos_app;
 GRANT UPDATE (revoked_at, revoked_by) ON transport_rider_assignments TO eduos_app;

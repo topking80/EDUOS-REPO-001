@@ -34,13 +34,6 @@ const EVENT_TEXT = { boarded: "boarded", alighted: "got off", not_riding: "is no
 // The estimate uses straight-line distance, which is never longer than the road distance, so a notice can come early but not late; each stop and preset still fires at most once per run.
 const ARRIVAL_FALLBACK_SPEED_MPS = 8;
 
-function metresBetween(a, b) {
-  const rad = n => n * Math.PI / 180;
-  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-}
-
 // The same check db/229's trigger makes: an active driver account and membership at that school.
 async function requireEligibleDriver(client, actor, schoolId, userId) {
   const ok = await one(client, "SELECT eduos_transport_driver_eligible($1,$2,$3) AS ok", [actor.districtId, schoolId, userId]);
@@ -60,12 +53,11 @@ async function driversOpenRun(client, actor, runId) {
 async function evaluateArrivalAlerts(client, req, run, position) {
   if (!run.arrival_alert_minutes?.length) return 0;
   const speed = position.speedMps >= 3 ? position.speedMps : ARRIVAL_FALLBACK_SPEED_MPS;
-  const stops = await rows(client, `SELECT DISTINCT st.id,st.name,st.lat,st.lng
-    FROM transport_stops st JOIN transport_rider_assignments a ON a.stop_id=st.id AND a.route_id=st.route_id AND a.revoked_at IS NULL
-    WHERE st.route_id=$1 AND st.lat IS NOT NULL`, [run.route_id]);
+  // db/403: the distance from the position just stored for this run to each located stop with riders; never a stop's coordinates.
+  const stops = await rows(client, "SELECT stop_id AS id,stop_name AS name,metres FROM eduos_transport_arrival_distances($1)", [run.id]);
   let sent = 0, alerts = 0, recipientsTotal = 0;
   for (const stop of stops) {
-    const eta = metresBetween(position, stop) / speed / 60;
+    const eta = stop.metres / speed / 60;
     const fired = await rows(client, `INSERT INTO transport_arrival_alerts(run_id,district_id,school_id,route_id,stop_id,minutes)
       SELECT $1,$2,$3,$4,$5,due.minutes FROM unnest($6::smallint[]) AS due(minutes) WHERE $7::double precision <= due.minutes
       ON CONFLICT (run_id,stop_id,minutes) DO NOTHING RETURNING minutes`,
@@ -90,11 +82,16 @@ const LATEST = `SELECT DISTINCT ON (c.student_id) c.student_id, c.event, c.recor
 // The route list is selected inside the caller's tenant transaction; all child
 // queries are constrained to those route/run IDs and remain under the same RLS.
 // withLocation adds each stop's typed lat/lng: only for the stop editors (transport manage), never a driver's or family's read.
+// The runtime role can't select those columns; eduos_transport_stop_locations (db/403) gives them to a manager in scope only.
 export async function routeDetails(client, routes, { withRiders, withLocation = false }) {
   if (!routes.length) return [];
   const routeIds = routes.map(r => r.id);
-  const stops = await rows(client, `SELECT id,route_id,seq,name,to_char(scheduled_time,'HH24:MI') AS time,is_school${withLocation ? ",lat,lng" : ""}
+  const stops = await rows(client, `SELECT id,route_id,seq,name,to_char(scheduled_time,'HH24:MI') AS time,is_school
     FROM transport_stops WHERE route_id=ANY($1::uuid[]) AND active ORDER BY route_id,seq`, [routeIds]);
+  if (withLocation) {
+    const located = new Map((await rows(client, "SELECT stop_id,lat,lng FROM eduos_transport_stop_locations($1::uuid[])", [routeIds])).map(l => [l.stop_id, l]));
+    for (const stop of stops) { const l = located.get(stop.id); stop.lat = l?.lat ?? null; stop.lng = l?.lng ?? null; }
+  }
   const runs = await rows(client, `SELECT x.id,x.route_id,x.status,x.started_at,x.completed_at
     FROM transport_runs x JOIN transport_routes r ON r.id=x.route_id
     WHERE x.route_id=ANY($1::uuid[]) AND x.service_date=eduos_school_today(r.school_id)`, [routeIds]);
@@ -693,8 +690,10 @@ export function registerTransportRoutes(app) {
     try {
       const out = await withTenantTransaction(req.actor, async client => {
         const route = await editableRoute(client, req, false);
-        const stop = await one(client, "SELECT id,name,scheduled_time::text AS t,lat,lng FROM transport_stops WHERE id=$1 AND route_id=$2 AND active FOR UPDATE", [req.params.stopId, route.id]);
-        if (!stop) throw new HttpError(404, "stop_not_found");
+        const stop = await one(client, "SELECT id,name,scheduled_time::text AS t FROM transport_stops WHERE id=$1 AND route_id=$2 AND active FOR UPDATE", [req.params.stopId, route.id]);
+        const loc = stop && await one(client, "SELECT lat,lng FROM eduos_transport_stop_locations($1::uuid[]) WHERE stop_id=$2", [[route.id], stop.id]);
+        if (!loc) throw new HttpError(404, "stop_not_found");
+        Object.assign(stop, loc);
         const cur = stop.t ? stop.t.slice(0, 5) : null;
         const want = { name: name === undefined ? stop.name : name.trim(), time: time === undefined ? cur : time,
           lat: located ? round(lat) : stop.lat, lng: located ? round(lng) : stop.lng };

@@ -7114,6 +7114,7 @@ function routeChangeText(c, stopName) {
   if (x.name) parts.push(`${c.stopId ? "Stop" : "Route"} renamed from ${x.name.from} to ${x.name.to}`);
   if (x.bus_label) parts.push(`Bus changed from ${x.bus_label.from} to ${x.bus_label.to}`);
   if (x.time) parts.push(`${stop} time changed from ${changeTime(x.time.from)} to ${changeTime(x.time.to)}`);
+  if (x.location) parts.push(`${stop} location ${x.location}`); // "set", "changed" or "cleared": never the numbers (db/403)
   if (c.kind === "retired") parts.push("Route retired");
   if (c.kind === "stop_added") parts.push(`${stop} added at position ${x.position?.to}`);
   if (c.kind === "stop_retired") parts.push(`${stop} retired from position ${x.position?.from}`);

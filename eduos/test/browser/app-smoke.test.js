@@ -446,6 +446,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "rt0", name: "Old South", bus_label: "Bus 3", direction: "pm", school_id: "s1", driver_user_id: null, driver_name: null, status: "retired", stops: [] }] };
     case "/api/schools": return { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] };
     case "/api/transport/routes/rt1/history": return { data: [
+      { id: "c3", kind: "stop_edited", stopId: "sp1", changes: { location: "set" }, changedAt: now, changedBy: "Smoke Test" },
       { id: "c2", kind: "stops_reordered", stopId: "sp2", changes: { position: { from: 3, to: 2 } }, changedAt: now, changedBy: "Smoke Test" },
       { id: "c1", kind: "route_edited", stopId: null, changes: { name: { from: "Northside", to: "North" } }, comment: "Matches the new subdivision", changedAt: now, changedBy: "Smoke Test" }] };
   }
@@ -5168,6 +5169,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           else {
             if (!(await page.eval(`${card}.innerText.includes("Route renamed from Northside to North")`))) failures.push("principal route history: the rename is missing");
             if (!(await page.eval(`${card}.innerText.includes("Comment: Matches the new subdivision")`))) failures.push("principal route history: the comment is missing");
+            if (!(await page.eval(`${card}.innerText.includes("Stop Oak St location set")`))) failures.push("principal route history: the location change is missing");
             await axeScan(page, "principal: route history", a11y);
           }
 

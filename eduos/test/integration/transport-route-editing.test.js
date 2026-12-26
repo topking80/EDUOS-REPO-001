@@ -6,6 +6,7 @@
 // db/352: an optional staff comment goes with each change into the history, and
 // retiring a route needs one (the reason).
 // TRN-ETA: a manager types a stop's latitude and longitude, or clears both; only the stop editors read them back.
+// db/403: no session selects a stop's lat/lng directly; the managers' definer returns them, and History says only set, changed or cleared.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
@@ -315,5 +316,53 @@ describe("TRN-01 route editing and retirement", { skip, concurrency: false }, ()
     } finally {
       await as("p1")("DELETE", `/api/transport/routes/${r.id}/riders/${ID.alice}`);
     }
+  });
+  it("TRN-ETA (db/403): History says a location was set, changed or cleared; no session selects the coordinates", async () => {
+    const r = await newRoute();
+    const [elm, oak] = r.stops;
+    const url = `/api/transport/routes/${r.id}/stops/${elm.id}`;
+    for (const body of [{ lat: 40.12345, lng: -74.54321 }, { lat: 41.5, lng: -73.25, comment: "Across the road" }, { lat: null, lng: null }, { name: "Elm Corner" }])
+      assert.equal((await as("p1")("PATCH", url, body)).status, 200, JSON.stringify(body));
+    assert.equal((await as("p1")("PATCH", `/api/transport/routes/${r.id}/stops/${oak.id}`, { lat: 40.5, lng: -74.5 })).status, 200);
+    const h = (await history("p1", r.id)).body.data.filter(x => x.stopId === elm.id).reverse();
+    assert.deepEqual(h.map(x => [x.kind, x.changes]), [["stop_edited", { location: "set" }], ["stop_edited", { location: "changed" }],
+      ["stop_edited", { location: "cleared" }], ["stop_edited", { name: { from: "Elm Stop", to: "Elm Corner" } }]], "one entry each, one word, never a number");
+    assert.equal(h[1].comment, "Across the road");
+    const stored = (await admin.query("SELECT kind,changes::text AS changes,comment FROM transport_route_changes WHERE route_id=$1 AND changes ? 'location'", [r.id])).rows;
+    assert.equal(stored.length, 4);
+    assert.ok(stored.every(x => !/\d/.test(`${x.changes} ${x.comment ?? ""}`)), `no digits in any History column: ${JSON.stringify(stored)}`);
+    assert.equal((await as("t1")("GET", `/api/transport/routes/${r.id}/history`)).status, 403, "History is the managers' read; they already read the coordinates");
+
+    // The managers' definer: a principal (or a vice principal acting as one) at the route's school, or the district's superintendent.
+    const located = (role, user, school, membership = role, district = ID.d1) => (async () => {
+      await appDb.query("BEGIN");
+      try {
+        await appDb.query("SELECT set_config('app.district_id',$1,true),set_config('app.user_id',$2,true),set_config('app.role',$3,true),set_config('app.school_id',$4,true),set_config('app.membership_role',$5,true)", [district, user, role, school ?? "", membership]);
+        return (await appDb.query("SELECT stop_id,lat,lng FROM eduos_transport_stop_locations($1::uuid[]) ORDER BY lat NULLS FIRST", [[r.id]])).rows;
+      } finally { await appDb.query("ROLLBACK"); }
+    })();
+    const expected = [{ stop_id: elm.id, lat: null, lng: null }, { stop_id: oak.id, lat: 40.5, lng: -74.5 }];
+    assert.deepEqual(await located("principal", USERS.p1[0], ID.s1), expected);
+    assert.deepEqual(await located("principal", USERS.vp1[0], ID.s1, "vice_principal"), expected, "a vice principal acting as principal");
+    assert.deepEqual(await located("superintendent", USERS.supt1[0], null), expected);
+    for (const [role, user, school, membership, district] of [["parent", USERS.pa[0], ID.s1], ["pupil", USERS.pu[0], ID.s1], ["teacher", USERS.t1[0], ID.s1],
+      ["driver", DRIVER, ID.s1], ["vice_principal", USERS.vp1[0], ID.s1], ["principal", USERS.p2[0], ID.s2], ["principal", USERS.t1[0], ID.s1, "teacher"],
+      ["superintendent", USERS.supt2[0], null, "superintendent", ID.d2]])
+      assert.deepEqual(await located(role, user, school, membership, district), [], `${role} ${membership ?? ""}`);
+
+    // Direct SQL: the runtime role holds no SELECT on lat/lng, so every session is refused, managers included, and the other columns still read.
+    for (const [role, user, school] of [["parent", USERS.pa[0], ID.s1], ["pupil", USERS.pu[0], ID.s1], ["teacher", USERS.t1[0], ID.s1], ["driver", DRIVER, ID.s1],
+      ["vice_principal", USERS.vp1[0], ID.s1], ["sro", USERS.t1[0], ID.s1], ["nurse", USERS.t1[0], ID.s1], ["principal", USERS.p1[0], ID.s1], ["superintendent", USERS.supt1[0], null]]) {
+      for (const sql of ["SELECT lat,lng FROM transport_stops WHERE id=$1", "SELECT * FROM transport_stops WHERE id=$1", "SELECT to_jsonb(s) FROM transport_stops s WHERE id=$1",
+        "SELECT id FROM transport_stops WHERE id=$1 AND lat > 0", "UPDATE transport_stops SET name=name WHERE id=$1 RETURNING lat"])
+        await assert.rejects(asRole(role, user, school, sql, [oak.id]), refused("42501"), `${role}: ${sql}`);
+    }
+    assert.equal((await asRole("driver", DRIVER, ID.s1, "SELECT id,name FROM transport_stops WHERE route_id=$1", [r.id])).rowCount, 2, "the driver still reads the route's stops");
+
+    // A new route with typed locations: the managers' list returns them.
+    const created = await as("p1")("POST", "/api/transport/routes", { name: `TRN-ETA located ${++n}`, busLabel: "Bus 2", direction: "pm", stops: [{ name: "Ash Stop", lat: 39.75, lng: -75.125 }] });
+    assert.equal(created.status, 201);
+    const listed = (await as("p1")("GET", "/api/transport/routes")).body.data.find(x => x.id === created.body.data.id).stops;
+    assert.deepEqual(listed.map(s => [s.name, s.lat, s.lng]), [["Ash Stop", 39.75, -75.125]]);
   });
 });

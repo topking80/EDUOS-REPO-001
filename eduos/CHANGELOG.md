@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- A bus stop's typed latitude and longitude could be read by any session that reads the stop (a family, a learner, a teacher or a driver) by querying the database directly, though the API never returned them. The runtime role can no longer select those two columns; the stop editors read them through `eduos_transport_stop_locations` and arrival notices use distances from `eduos_transport_arrival_distances`, so the API's output is unchanged. Setting, changing or clearing a stop's location now adds a route History entry that says only "location set", "location changed" or "location cleared" (TRN-ETA, migration 403).
 - A family could read a bus's live position during a run. Families now get only the preset arrival notices; the driver, the school's leaders and the superintendent keep the position (TRN-GPS, migration 398).
 - Saving notification preferences and confirming a phone number failed on every request, and text messages could not be turned on. All three work.
 - Due-work notices for school operations could not be sent to anyone but the person sending them.
