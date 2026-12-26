@@ -61,7 +61,7 @@ export function buildCss(tokens) {
   const { dark, light } = tokens.web.contrast;
   lines.push(`html[data-contrast="more"] { ${decl(dark)} }`,
     `html[data-contrast="more"][data-appearance="light"] { ${decl(light)} }`,
-    `@media (prefers-contrast: more) { html:not([data-contrast]) { ${decl(dark)} } }`, "");
+    `@media (prefers-contrast: more) { html:not([data-contrast]) { ${decl(dark)} } html:not([data-contrast])[data-appearance="light"] { ${decl(light)} } }`, "");
   return lines.join("\n");
 }
 
