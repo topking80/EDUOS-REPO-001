@@ -111,6 +111,22 @@ void main() {
     expect(find.text('A change to this account is already waiting for the district.'), findsOneWidget);
   });
 
+  testWidgets('a write whose answer never arrives is reported as unconfirmed and the list is read again', (tester) async {
+    // The server may have saved the change before the connection dropped (ApiClient reports both as status 0).
+    final fake = FakeServer({
+      ..._server(),
+      'POST $_path/memberships/m1': (_) => throw http.ClientException('connection closed'),
+    }, role: 'principal');
+    await launch(tester, fake);
+    await _open(tester);
+    final reads = fake.sent('GET', _path).length;
+    await tester.tap(find.bySemanticsLabel('Up for review: Avery Green'));
+    await tester.pumpAndSettle();
+    expect(find.text('We couldn\'t confirm whether that change was saved. Check the list before trying again.'), findsOneWidget);
+    expect(find.textContaining('Nothing was sent'), findsNothing);
+    expect(fake.sent('GET', _path).length, greaterThan(reads), reason: 'the list is read again');
+  });
+
   testWidgets('a superintendent filters by school, opens a review, cancels an account and decides proposals', (tester) async {
     final fake = FakeServer(_server(), role: 'superintendent');
     await launch(tester, fake);

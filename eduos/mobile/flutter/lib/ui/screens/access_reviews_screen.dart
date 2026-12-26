@@ -49,9 +49,13 @@ class _AccessReviewsScreenState extends State<AccessReviewsScreen> {
       toast(context, done(obj(res.json?['data'])));
       setState(() => _key = UniqueKey());
     } on ApiException catch (e) {
-      if (mounted) {
+      // Status 0 also covers a timeout after the server saved the change, so the outcome is unknown:
+      // say so and read the list again rather than invite a second suspension or review window.
+      if (mounted && e.isOffline) {
+        toast(context, 'We couldn\'t confirm whether that change was saved. Check the list before trying again.');
+        setState(() => _key = UniqueKey());
+      } else if (mounted) {
         toast(context, switch (e.error) {
-          _ when e.isOffline => 'You\'re offline. Nothing was sent; try again when connected.',
           'access_review_pending' => 'A change to this account is already waiting for the district.',
           'account_cancelled' => 'This account is cancelled. That can\'t be undone.',
           'district_decides_this_account' => 'The district decides this account now.',
