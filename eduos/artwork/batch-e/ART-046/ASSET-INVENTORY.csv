@@ -1,0 +1,6 @@
+roadmap_id,file,variant,width,height,bytes,sha256,provenance,status
+ART-046,pixel-effects-dark-desktop.svg,pixel-effects-dark-desktop,1024,1000,17188,76287fe749b8f9d577cfbc4ea265c61a6157b009a5ebbad7c716f8fd639b5734,Original design; existing APP-03 fixture,rendered reference candidate
+ART-046,pixel-effects-dark-phone.svg,pixel-effects-dark-phone,390,1556,17230,a2ccda6fbb4512e73cd26f9eec1ab9aab005b88f98886477aee78a4a3ed965ed,Original design; existing APP-03 fixture,rendered reference candidate
+ART-046,pixel-effects-light-desktop.svg,pixel-effects-light-desktop,1024,1000,17189,f9718b95e2e8b68f1ea5c2d8ae7d25a94aa7be68e6470644b464dfd29620f69d,Original design; existing APP-03 fixture,rendered reference candidate
+ART-046,pixel-effects-light-phone.svg,pixel-effects-light-phone,390,1556,17231,10621a23193d678b69e4ced199730394f3a05f0607a933ff83c7bb2f61c8e39b,Original design; existing APP-03 fixture,rendered reference candidate
+ART-046,rough-concept.svg,rough-concept,900,610,8613,0b5d996548666382b219654b87bb451279d5b86b1e529fdb09050e9c6eeaae1c,Original design; existing APP-03 fixture,rendered reference candidate
