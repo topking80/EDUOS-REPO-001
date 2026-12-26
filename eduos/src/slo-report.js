@@ -45,7 +45,12 @@ export async function buildReport({ base, period, token }) {
     const [badRatio, events] = await Promise.all([
       instant(base, reportQuery(slo.id, period.days), period.end, headers),
       instant(base, reportTrafficQuery(slo.id, period.days), period.end, headers)]);
-    const noData = badRatio === null || !Number.isFinite(badRatio) || !events;
+    // The minute-resolution uptime query omits absent scrape samples. A ratio
+    // computed from only part of the requested period cannot establish uptime.
+    const expectedMinutes = period.days * 1440;
+    const incompleteUptime = slo.id === "uptime" && (!Number.isSafeInteger(events) ||
+      events < expectedMinutes || events > expectedMinutes + 1);
+    const noData = badRatio === null || !Number.isFinite(badRatio) || !events || incompleteUptime;
     const good = noData ? null : 1 - badRatio;
     const budget = 1 - slo.objective;
     rows.push({ id: slo.id, title: slo.title, description: slo.description, objective: slo.objective,
@@ -70,7 +75,7 @@ export function toMarkdown(report) {
   if (up?.downMinutes !== undefined) lines.push(`Unreachable for about ${up.downMinutes} minute${up.downMinutes === 1 ? "" : "s"} in the period.`, "");
   for (const r of report.slos) lines.push(`- **${r.title}:** ${r.description}`);
   if (report.slos.some(r => r.met === null))
-    lines.push("", "\"No data\" means Prometheus had no samples for the whole period (retention too short, or EduOS wasn't scraped). It is not a pass.");
+    lines.push("", "\"No data\" means there was no usable measurement, or uptime scrape coverage was incomplete (retention too short, or EduOS wasn't scraped throughout the period). It is not a pass.");
   return lines.join("\n") + "\n";
 }
 
