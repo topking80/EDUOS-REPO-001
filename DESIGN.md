@@ -23,7 +23,7 @@ name.
 | Design tokens | `eduos/design-tokens/eduos-tokens.json` → `eduos/public/app/eduos-tokens.css` | The source of colours, sizes and fonts (OSS-11 / UI-05). Edit the JSON and run `eduos/scripts/build-tokens.mjs`; never edit the CSS by hand |
 | EduOS app (web, the role apps) | `eduos/public/app/app.css`, `app.js` | Dark by default; light, or the device's setting, per school |
 | Signed-out page at `/` | `eduos/public/api-bridge.js` | A page of an exercise book: ruled lines, a red margin, Atkinson Hyperlegible |
-| Flutter apps (Android, iOS, Windows, TV) | `eduos/mobile/flutter/lib/main.dart`, `lib/ui/widgets.dart` | Material 3, seeded from the school's colour |
+| Flutter apps (Android, iOS, Windows, TV) | `eduos/mobile/flutter/lib/main.dart`, `lib/ui/widgets.dart` | Material 3: the person's built-in palette for surfaces and text, seeded from the school's colour; dark, light or the device's setting, per school |
 | Contrast and branding rules | `eduos/public/eduos-contrast.js`, `eduos-brand-model.js` | Shared by the browser and the API |
 
 ## Colour

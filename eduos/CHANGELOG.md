@@ -7,6 +7,10 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Added
+
+- The Flutter apps draw the person's built-in theme (Gold, Classic, Midnight or Slate) and let them choose among those the district allows, on Account and on a pupil's Help tab. They now follow the school's appearance setting (dark by default, as on the web) instead of always being light (UI-EDOS-THEMES-01).
+
 ### Fixed
 
 - A bus stop's typed latitude and longitude could be read by any session that reads the stop (a family, a learner, a teacher or a driver) by querying the database directly, though the API never returned them. The runtime role can no longer select those two columns; the stop editors read them through `eduos_transport_stop_locations` and arrival notices use distances from `eduos_transport_arrival_distances`, so the API's output is unchanged. Setting, changing or clearing a stop's location now adds a route History entry that says only "location set", "location changed" or "location cleared" (TRN-ETA, migration 403).
