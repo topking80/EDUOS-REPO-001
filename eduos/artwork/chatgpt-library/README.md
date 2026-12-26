@@ -4,11 +4,13 @@ These 44 images came from the ChatGPT EduOS artwork archive. They are source she
 
 `sheets/` holds the images under readable names. `INDEX.csv` maps each readable name to its title and to the original generated filename.
 
-Images 02 and 30 share the Academics, Curriculum & Learning Management Library title, but they are different images. Image 30 is named with an `-alternate` suffix.
+Images 02 and 30 share the Academics, Curriculum & Learning Management Library title, but they are different images. Image 30 is named with an `-alternate` suffix. Images 40 and 46 also share a title (Assessment, Testing, Exams & Academic Evaluation Library) and are different images.
 
 Images 17, 19, and 28 have no banner title. Their names describe the picture.
 
-Sheets 45–53 add nine boards covering navigation, assessment, operations, desktop themes, and district leadership. Their matching packs under `icons/` contain reference cuts with native pixels and transparent square padding. The two icon indexes record each cut’s source sheet and crop box, and `icons/index-with-sections.csv` also records its section.
+Sheets 45–53 add nine boards covering navigation, assessment, operations, desktop themes, and district leadership. Their matching packs under `icons/` contain reference cuts with native pixels and transparent square padding. The two icon indexes record each cut’s source sheet and crop box, and `icons/index-with-sections.csv` also records its section. The 96 icons in `icons/icon-status-library/` are listed only in that folder's own `index.csv`.
+
+The packs numbered 02 to 11 in those indexes were cut from source sheets that are not in `sheets/`: the same numbers there belong to other pictures.
 
 Sheets 54–70 add seventeen Education Destination Portal screens covering state, district and school selection, the destination dashboard, and the Tennessee and California state portals.
 

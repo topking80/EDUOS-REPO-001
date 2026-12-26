@@ -1,6 +1,6 @@
 # SAFE-06: district-wide and cross-school emergency communication (ENG-04 brief)
 
-Status: **slice 2 implemented on this branch; owner decisions B-E recorded below**. This brief follows `ENG-04-REQUIREMENTS.md` for backlog row 4.8, which remains Partial until client screens and full acceptance are complete.
+Status: **slices 1 and 2 merged (#552, #593) and their web and Flutter screens too (#607, #611, #612, #632); owner decisions B-E recorded below**. This brief follows `ENG-04-REQUIREMENTS.md` for backlog row 4.8, which remains Partial until full acceptance is complete.
 
 ## 1. Problem
 
@@ -97,7 +97,7 @@ Owner answers: the superintendent **and a named district safety lead** may send 
 - **Safety lead:** the superintendent names a principal or vice principal (assumed: district IT and chief-of-staff roles hold no safety permission today). Naming and removing is superintendent-only (`db/282`).
 - **Alert:** one of four fixed messages (weather, safety concern, utility outage, secure the area), to chosen schools or all, with a drill flag. Only the district clears it. It sits beside a school incident and never creates, changes or ends one.
 - **Defaults:** a school sees the alert only if it is included; a parent sees it if a linked child is enrolled at an included school; a school sees no recipient list. Slice 2 adds automatic weather expiry.
-- **Not built:** screens, push/SMS delivery, the private-school declaration, or retention changes.
+- **Not built in slice 2:** screens (they came later, see Status), push/SMS delivery, the private-school declaration, or retention changes.
 
 ## 11. Slice 2 as built (December 2026)
 
@@ -105,7 +105,7 @@ Owner answers: the superintendent **and a named district safety lead** may send 
 - The API and database require the sender to supply a weather alert expiry strictly in the future and no more than seven days ahead. The later web send card sets weather alerts to expire automatically after six hours unless cleared earlier. It has no expiry picker. Expired alerts disappear from recipient reads, and a later start retires expired rows before the one-live check.
 - Principals and vice principals send school-to-school administrative notices to one or more other schools in their district. Receiving schools see a generic notice; families and pupils also receive generic text. These rows do not touch `safety_incidents`; the sender school or district clears them.
 - Superintendents set each notice kind's audience groups; the conservative default for in-service is staff only. District senders create snow-day or in-service notices for selected or all schools and cancel them. A separate `GET /api/district-calendar-notices` read returns fixed kind colours (`snow_day` `#1E88E5`, `in_service` `#6B4EFF`); it does not write `school_calendar_days`. Dates are checked against each target school's local date.
-- Audit detail contains only record IDs or counts. No screens, push/SMS delivery, private-school declaration, or retention changes are included.
+- Audit detail contains only record IDs or counts. This slice adds no screens, push/SMS delivery, private-school declaration, or retention changes are included.
 
 **Slice 3 (notifications), built 19 December:** starting a district alert sends one neutral in-app notice to the active staff of each included school and, for a live alert, to guardians linked to a child there whose custody is not blocked. Assumed: a drill notifies staff only. The text carries no hazard, school or child ("Please check EduOS" / "Open EduOS for an important update."); the details stay in EduOS. Not built: notices when an alert is cleared, and snow-day or in-service notices to families (questions B to E).
 

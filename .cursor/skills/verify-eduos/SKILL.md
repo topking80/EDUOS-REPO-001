@@ -7,7 +7,7 @@ description: Verify EduOS through its Node/Express API, PostgreSQL with forced R
 
 ## Launch
 
-From the repository root, with PostgreSQL 17 at the configured local test URL and `eduos/node_modules` installed:
+From the repository root, with PostgreSQL 16 (15 or later works) at the configured local test URL and `eduos/node_modules` installed:
 
 ```sh
 node .cursor/skills/verify-eduos/control-eduos.mjs launch --pg-url 'postgres://postgres@127.0.0.1:55432/postgres'
