@@ -2408,8 +2408,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   // 37.7.1: district payment setup from Ticketing & revenue or Data links.
   const SUBVIEWS = { parent: ["tickets", "portfolio", "capsule"], pupil: ["tickets"], principal: ["commerce"], superintendent: ["commerce", "payments"], it_admin: ["payments"] };
   for (const [role, roleTabList] of Object.entries(roleTabs)) {
-    // The Account page ("me") is opened from the header, not a tab: visit it for every role too.
-    for (const tab of [...roleTabList, ...(SUBVIEWS[role] || []), ...(roleTabList.includes("me") ? [] : ["me"])]) {
+    // Account ("me") and Alerts (the bell) are opened from the header, a tab or not: visit them for every role too.
+    for (const tab of [...roleTabList, ...(SUBVIEWS[role] || []), ...["me", "alerts"].filter(x => !roleTabList.includes(x))]) {
       state.role = role;
       if (tab === "grants" && role === "superintendent") mockSchool = null;
       const page = await Page.open(chrome.port);
@@ -2423,6 +2423,13 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           : !text ? "blank"
           : hash !== `#/${tab}` ? `was sent to ${hash}` : null;
         if (problem) failures.push(`${role} #/${tab}: ${problem}`);
+        if (!problem && tab === "me") {
+          await page.eval('document.querySelector(\'#top button[aria-label^="Alerts"]\').click()');
+          const bell = await page.eval("location.hash");
+          if (bell !== "#/alerts") failures.push(`${role} #/me: the bell went to ${bell}, not their alerts`);
+          await page.eval('history.replaceState(null, "", "#/me"); dispatchEvent(new PopStateEvent("popstate"))');
+          await page.mainText();
+        }
         if (!problem && tab === "commerce") {
           const links = await page.eval(`Array.from(document.querySelectorAll('[aria-label="School store planning"] a'), a => [a.href, a.target, a.rel])`);
           const expected = ["https://www.tapstitch.com/custom-apparel", "https://www.printful.com/school-apparel", "https://printify.com/custom-products/", "https://www.gelato.com/custom-school-spirit-wear", "https://www.gooten.com/"];

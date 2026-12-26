@@ -254,7 +254,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         actions: [
           IconButton(
             tooltip: app.unread > 0 ? 'Alerts, ${app.unread} unread' : 'Alerts',
-            onPressed: tabs.any((t) => t.id == 'alerts') ? () => _go('alerts') : null,
+            // A role without an Alerts tab still gets notices (a counselor's crisis alert). A TV is a shared
+            // screen, and a live incident keeps the safety screen in front.
+            onPressed: tabs.any((t) => t.id == 'alerts')
+                ? () => _go('alerts')
+                : app.isTv || safetyLock
+                    ? null
+                    : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => Scaffold(appBar: AppBar(title: const Text('Alerts')), body: const AlertsScreen()))),
             icon: Badge(isLabelVisible: app.unread > 0, label: Text('${app.unread}'), child: const Icon(Icons.notifications_none)),
           ),
           // A view-only TV can show a live incident but can't start or lead one.
