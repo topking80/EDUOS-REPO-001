@@ -1,9 +1,13 @@
 import concurrent.futures
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
 import subprocess
+import stat
 import sys
 import tempfile
 import unittest
@@ -318,6 +322,59 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(before, (self.queue / "queue.json").read_bytes())
         (self.queue / ".queue-orphan").write_text("incomplete earlier process")
         self.assertEqual(list(self.ok("list")), ["SRV-06"])
+
+    def retry_after_directory_sync_failure(self, args):
+        # Use the real queue entry point and actual file replacement. Inject
+        # only directory fsync failure, which can occur after rename succeeds.
+        spec = importlib.util.spec_from_file_location("queue_under_test", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        original_sync = os.fsync
+
+        def invoke(fail_directory):
+            calls, out, err = [], io.StringIO(), io.StringIO()
+
+            def sync(fd):
+                directory = stat.S_ISDIR(os.fstat(fd).st_mode)
+                calls.append("directory" if directory else "file")
+                if directory and fail_directory:
+                    raise OSError("synthetic directory fsync failure")
+                return original_sync(fd)
+
+            with patch.object(sys, "argv", [str(SCRIPT), str(self.queue), *args]), \
+                    patch.object(module.os, "fsync", side_effect=sync), \
+                    redirect_stdout(out), redirect_stderr(err):
+                status = module.main()
+            return status, out.getvalue(), err.getvalue(), calls
+
+        status, out, err, calls = invoke(True)
+        self.assertEqual((status, out, calls), (1, "", ["file", "directory"]))
+        self.assertIn("synthetic directory fsync failure", err)
+        # The rename is visible, but the first operation was not acknowledged.
+        path = self.queue / "queue.json"
+        before = path.read_bytes()
+        status, out, err, calls = invoke(True)
+        self.assertEqual((status, out, calls), (1, "", ["directory"]))
+        self.assertIn("synthetic directory fsync failure", err)
+        self.assertEqual(path.read_bytes(), before)
+        status, out, err, calls = invoke(False)
+        self.assertEqual((status, calls), (0, ["directory"]), err)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(json.loads(out), json.loads(before))
+        return json.loads(before)["tasks"]
+
+    def test_enqueue_retry_requires_directory_sync_before_acknowledging(self):
+        tasks = self.retry_after_directory_sync_failure(
+            ("enqueue", "SRV-06", BASE, "offline/srv06"))
+        self.assertEqual(list(tasks), ["SRV-06"])
+        self.assertEqual(tasks["SRV-06"]["attempts"], [])
+
+    def test_record_retry_requires_directory_sync_before_acknowledging(self):
+        self.enqueue()
+        tasks = self.retry_after_directory_sync_failure(self.record(FIRST, "unit=pass"))
+        self.assertEqual(tasks["SRV-06"]["state"], "passed")
+        self.assertEqual(len(tasks["SRV-06"]["attempts"]), 1)
+        self.assertEqual(tasks["SRV-06"]["attempts"][0]["commit"], FIRST)
 
     def test_concurrent_enqueues_do_not_lose_work(self):
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
