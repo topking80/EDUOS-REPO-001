@@ -12107,7 +12107,7 @@ async function districtNationalChampionshipsCard() {
 // ATH-15: counts of athletic participation and competition for a school
 // year: totals only, never a named student. The server hides any participant
 // count under 10 (and the district total when a school's count is hidden).
-const PARTICIPATION_ROWS = [["participants", "Students on active rosters"], ["approvedTeamRegistrations", "Approved team registrations"], ["contestsScheduled", "Games scheduled"],
+const PARTICIPATION_ROWS = [["participants", "Students on today's rosters"], ["approvedTeamRegistrations", "Approved team registrations"], ["contestsScheduled", "Games scheduled"],
   ["contestsVerified", "Games with a verified score"], ["forfeits", "Forfeits"], ["contestsCancelled", "Games cancelled"], ["contestsWithApprovedOfficials", "Scheduled games with approved officials"],
   ["stateEntriesConfirmed", "State championship entries"], ["statePlacements", "State championship placings"], ["nationalEntriesConfirmed", "National championship entries"],
   ["nationalPlacements", "National championship placings"]];
@@ -12131,7 +12131,7 @@ function participationReportCard({ district = false } = {}) {
   };
   show();
   return h("section", { class: "card", "aria-label": "Athletic participation report" }, h(district ? "h2" : "h3", {}, "Athletic participation report"),
-    h("p", { class: "small muted" }, "How many students took part and how the season went, for a school year (July to June). Counts only, never names."),
+    h("p", { class: "small muted" }, "How the season went for a school year (July to June), and how many students are on those teams' rosters today. Counts only, never names."),
     h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); show(); } }, h("label", { for: "pr-year" }, "School year"), year,
       h("label", { for: "pr-sport" }, "Sport (exact team title, optional)"), sport, h("button", { class: "btn small", type: "submit" }, "Show")), box);
 }

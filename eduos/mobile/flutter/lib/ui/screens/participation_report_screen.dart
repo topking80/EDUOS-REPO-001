@@ -6,7 +6,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 
 const _rows = [
-  ('participants', 'Students on active rosters'),
+  ('participants', 'Students on today\'s rosters'),
   ('approvedTeamRegistrations', 'Approved team registrations'),
   ('contestsScheduled', 'Games scheduled'),
   ('contestsVerified', 'Games with a verified score'),
@@ -59,7 +59,7 @@ class _ParticipationReportEntryState extends State<ParticipationReportEntry> {
         builder: (context, snap) => snap.data != true
             ? const SizedBox.shrink()
             : SectionCard(title: 'Athletic participation', children: [
-                const Text('Counts for a school year: how many took part and how the season went.'),
+                const Text('How the season went for a school year, and how many students are on those teams\' rosters today.'),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () => ParticipationReportScreen.open(context),

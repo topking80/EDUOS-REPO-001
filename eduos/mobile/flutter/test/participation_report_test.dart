@@ -45,6 +45,19 @@ void main() {
     expect(find.text('District total'), findsOneWidget);
   });
 
+  testWidgets('a past year says its roster count is today\'s', (tester) async {
+    final fake = FakeServer(server(director: false), role: 'superintendent');
+    await launch(tester, fake);
+    await openScreen(tester);
+    final first = int.parse(schoolYearOf(DateTime.now()).substring(0, 4)), past = '${first - 1}-$first';
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(past).last);
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', path).last.url.queryParameters, {'schoolYear': past});
+    expect(find.text('Students on today\'s rosters'), findsWidgets);
+  });
+
   testWidgets('a teacher who is not the athletic director gets no way in', (tester) async {
     final fake = FakeServer(server(director: false), role: 'teacher');
     await launch(tester, fake);
