@@ -1390,6 +1390,14 @@ function startServer() {
         ? { data: { alerts: [], canSend: false, peerSchools: [{ id: "s2", name: "Oak" }], schoolMessages: [], fixedMessages: [{ code: "weather", title: "Severe weather" }] } }
         : { data: { notices: [{ id: "n1", createdAt: "2026-12-01T15:00:00Z", message: "Your school received an administrative notice." }], sent: [] } }));
     }
+    // OPS-11: one program's fee, or a failed read of it (state.feeCase).
+    const feeRead = state.feeCase && /^\/api\/programs\/pg1\/(fee|waivers)$/.exec(pathname)?.[1];
+    if (feeRead) {
+      const code = state.feeCase === `${feeRead} fails` ? 503 : state.feeCase === "unset" && feeRead === "fee" ? 404 : 200;
+      res.writeHead(code, { "content-type": "application/json" });
+      return res.end(JSON.stringify(code === 503 ? { error: "unavailable" } : code === 404 ? { error: "fee_not_set" } : feeRead === "fee" ? { data: { amountCents: 5000 } }
+        : { data: [{ studentId: "c1", name: "Alice A", waivedCents: 2000, owedCents: 3000 }, { studentId: "c9", name: "Not Mine", waivedCents: 100, owedCents: 4900 }] }));
+    }
     // APP-02: the family picker can still show a child whose per-view records no longer include them.
     if (state.childFilter && state.role === "parent" && req.method === "GET") {
       const f = state.childFilter, all = mockApi("parent", "/api/home").data.children;
@@ -7629,6 +7637,27 @@ test("SAFE-06: a failed read leaves the rest of Safety usable", { skip: !CHROME 
     assert.ok(text.includes("No emergency is active."), `${fail}: the rest of Safety is gone`);
     assert.ok(!text.includes("Send a notice to other schools"), `${fail}: offered a send with data missing`);
     assert.deepEqual(page.errors.filter(e => !/503/.test(String(e))), [], fail);
+  }
+});
+
+test("OPS-11: a family is told when the fee or a waiver couldn't be read", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "parent";
+  for (const [feeCase, shows, hides] of [
+    ["ok", ["Fee: $50.00", "Alice A: $20.00 waived, $30.00 to pay"], ["Not Mine", "Couldn't check"]],
+    ["waivers fails", ["Fee: $50.00", "amount to pay isn't confirmed"], ["to pay\n"]],
+    ["fee fails", ["Couldn't check the fee."], ["Fee: $"]],
+    ["unset", ["Homework club"], ["Fee: $", "Couldn't check"]],
+  ]) {
+    state.feeCase = feeCase;
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+    await page.mainText(); await new Promise(r => setTimeout(r, 800));
+    const text = await page.eval(`document.querySelector('section[aria-label="Before and after school"]').innerText + "\\n"`);
+    for (const s of shows) assert.ok(text.includes(s), `${feeCase}: missing ${s}: ${text}`);
+    for (const s of hides) assert.ok(!text.includes(s), `${feeCase}: shows ${s}: ${text}`);
   }
 });
 

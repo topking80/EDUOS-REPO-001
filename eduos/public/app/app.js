@@ -4284,6 +4284,7 @@ async function familyTripsCard() {
   // shortcut: one request per upcoming trip; add a family list route if schools run dozens at once.
   const asked = await Promise.all(trips.map(async t => actList((await safe(api.get(`/api/field-trips/${t.id}/permissions`), { data: [] }))?.data).map(p => [t, p])));
   const rows = asked.flat();
+  const fees = new Map(await Promise.all([...new Set(rows.map(([t]) => t.id))].map(async id => [id, await Promise.all([activityFee(id), activityWaivers(id)])])));
   return h("section", { class: "card", "aria-label": "Field trips" }, h("h3", {}, "Field trips"),
     rows.length ? h("ul", { class: "list" }, rows.map(([t, p]) => {
       const answer = (word, answered) => h("button", { class: `btn small${answered === "granted" ? " primary" : ""}`, type: "button",
@@ -4298,6 +4299,7 @@ async function familyTripsCard() {
         h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, `${t.title} · ${p.display_name}`), h("p", { class: "small muted" }, tripWhen(t))),
           chip(...(TRIP_ANSWER[p.status] || ["none", p.status]))),
         t.description ? h("p", {}, t.description) : null,
+        feeLines(...fees.get(t.id), [{ id: p.student_id }]),
         h("div", { class: "row wrap" }, p.status === "granted" ? null : answer("Give permission", "granted"), p.status === "declined" ? null : answer("Decline", "declined")));
     })) : empty("No field trip permissions to answer."));
 }
@@ -4359,6 +4361,7 @@ async function leadTripsCard() {
           h("button", { class: "btn small", type: "button", "aria-label": `Permissions: ${t.title}`, onclick: () => panel(t, box) }, "Permissions"),
           t.status !== "cancelled" && t.trip_date >= localDay() ? h("button", { class: "btn small", type: "button", "aria-label": `Buses: ${t.title}`, onclick: () => buses(t, box) }, "Buses") : null,
           state.me.schoolId ? volunteersButton(t, box) : null,
+          t.status === "cancelled" ? null : feeButton(t, box, async () => actList((await safe(api.get(`/api/field-trips/${t.id}/permissions`), { data: [] }))?.data).filter(p => ["asked", "granted"].includes(p.status)).map(p => ({ id: p.student_id, name: p.display_name }))),
           t.status === "approved" && t.trip_date === localDay() ? rollButton(t, box) : null,
           t.status === "cancelled" ? null : h("button", { class: "btn small", type: "button", "aria-label": `Cancel trip ${t.title}`, onclick: async () => {
             if (await ask({ title: "Cancel this trip?", text: "It can't be turned back on.", confirm: "Cancel trip", cancel: "Keep it", danger: true })) decide(t, "cancel");
@@ -4384,14 +4387,70 @@ const programFail = e => toast(PROGRAM_ERRORS[e?.body?.error] || "Couldn't save 
 const programSend = async (path, body, done) => { try { await api.post(path, body); toast(done); go("activities", { push: false }); } catch (e) { programFail(e); } };
 const programEnrollments = async p => actList((await safe(api.get(`/api/programs/${p.id}/enrollments`), { data: [] }))?.data);
 
+// OPS-11 fees and waivers for programs and trips (db/258). Records only: EduOS
+// collects no money here. The server decides who may set, waive and see.
+const WAIVER_REASONS = [["financial_need", "Financial need"], ["district_policy", "District policy"], ["other", "Other"]];
+const toCents = text => /^\d{1,4}(\.\d{1,2})?$/.test(text.trim()) ? Math.round(Number(text) * 100) : null;
+// {amountCents} when set, {} when the server says none is set, null when it couldn't be read.
+const activityFee = id => api.get(`/api/programs/${id}/fee`).then(r => r.data, e => e?.body?.error === "fee_not_set" ? {} : null);
+const activityWaivers = id => safe(api.get(`/api/programs/${id}/waivers`)).then(r => Array.isArray(r?.data) ? r.data : null);
+
+async function feePanel(activity, box, children) {
+  const [fee, waivers] = await Promise.all([activityFee(activity.id), activityWaivers(activity.id)]);
+  if (!fee || !waivers) return box.replaceChildren(h("p", { role: "alert" }, "Couldn't load the fee. Try again."));
+  const send = async (request, done) => {
+    try { await request(); toast(done); }
+    catch (e) { toast(e?.body?.error === "waiver_exists" ? "That child already has a waiver. End it first." : e?.body?.error === "waiver_refused" ? "The waiver can't be more than the fee, and the child needs a request or a place." : "Couldn't save that. Please try again."); }
+    await feePanel(activity, box, children);
+  };
+  const amount = h("input", { id: `fee-${activity.id}`, inputmode: "decimal", required: true, value: fee.amountCents == null ? "" : (fee.amountCents / 100).toFixed(2) });
+  const open = children.filter(k => !waivers.some(w => w.studentId === k.id));
+  const child = h("select", { id: `wk-${activity.id}` }, open.map(k => h("option", { value: k.id }, k.name)));
+  const waived = h("input", { id: `wa-${activity.id}`, inputmode: "decimal", required: true });
+  const reason = h("select", { id: `wr-${activity.id}` }, WAIVER_REASONS.map(([v, l]) => h("option", { value: v }, l)));
+  box.replaceChildren(...[
+    h("form", { class: "stack", "aria-label": `Fee for ${activity.title}`, onsubmit: e => {
+      e.preventDefault();
+      const cents = toCents(amount.value);
+      if (cents === null || cents > 500000) return toast("Enter an amount from 0 to 5000 dollars.");
+      send(() => api.put(`/api/programs/${activity.id}/fee`, { amountCents: cents }), "Fee saved.");
+    } }, h("label", { for: amount.id }, "Fee in dollars (0 means no fee)"), amount, h("button", { class: "btn small", type: "submit" }, "Save fee")),
+    h("p", { class: "small muted" }, "A record only. EduOS collects no money for this."),
+    waivers.length ? h("ul", { class: "list small", "aria-label": "Waivers" }, waivers.map(w => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, h("b", {}, w.name), ` · waived ${money(w.waivedCents)} · owes ${money(w.owedCents)} · ${WAIVER_REASONS.find(r => r[0] === w.reason)?.[1] || w.reason}`),
+      h("button", { class: "btn small", type: "button", "aria-label": `End waiver for ${w.name}`, onclick: async () => {
+        if (await ask({ title: `End ${w.name}'s waiver?`, text: "The full fee will show as owed.", confirm: "End waiver", cancel: "Keep it", danger: true }))
+          send(() => api.post(`/api/programs/waivers/${w.id}/end`, {}), "Waiver ended.");
+      } }, "End")))) : null,
+    fee.amountCents > 0 && open.length ? h("form", { class: "stack", "aria-label": `Waive the fee for ${activity.title}`, onsubmit: e => {
+      e.preventDefault();
+      const cents = toCents(waived.value);
+      if (!cents || cents > fee.amountCents) return toast(`Enter an amount up to ${money(fee.amountCents)}.`);
+      send(() => api.post(`/api/programs/${activity.id}/waivers`, { studentId: child.value, waivedCents: cents, reason: reason.value }), "Waiver saved.");
+    } }, h("label", { for: child.id }, "Waive for"), child, h("label", { for: waived.id }, "Amount to waive in dollars"), waived,
+      h("label", { for: reason.id }, "Reason"), reason, h("button", { class: "btn small", type: "submit" }, "Save waiver")) : null].filter(Boolean));
+}
+const feeButton = (activity, box, children) => h("button", { class: "btn small", type: "button", "aria-label": `Fee: ${activity.title}`, onclick: async () => feePanel(activity, box, await children()) }, "Fee");
+
+// A family sees the fee, and what their own child's waiver leaves to pay.
+function feeLines(fee, waivers, kids) {
+  if (!fee) return h("p", { class: "small", role: "alert" }, "Couldn't check the fee. Try again later.");
+  if (!fee.amountCents) return null;
+  return h("div", { class: "small" }, h("p", {}, `Fee: ${money(fee.amountCents)}`),
+    !waivers ? h("p", { role: "alert" }, "Couldn't check for a waiver, so the amount to pay isn't confirmed.") : null,
+    (waivers || []).filter(w => kids.some(k => k.id === w.studentId)).map(w => h("p", {}, `${w.name}: ${money(w.waivedCents)} waived, ${money(w.owedCents)} to pay`)));
+}
+
 async function familyProgramsCard() {
   const programs = actList((await safe(api.get("/api/programs"), { data: [] }))?.data).filter(p => p.status === "published");
   // shortcut: one request per program; add a family list route if schools run dozens.
   const all = await Promise.all(programs.map(programEnrollments));
+  const fees = await Promise.all(programs.map(p => Promise.all([activityFee(p.id), activityWaivers(p.id)])));
   return h("section", { class: "card", "aria-label": "Before and after school" }, h("h3", {}, "Before and after school"),
     programs.length ? h("ul", { class: "list" }, programs.map((p, i) => h("li", { class: "stack" },
       h("div", {}, h("b", {}, p.title), h("p", { class: "small muted" }, `${programWhen(p)} · ${Math.max(0, p.capacity - p.enrolled)} of ${p.capacity} places left`)),
       p.description ? h("p", {}, p.description) : null,
+      feeLines(...fees[i], state.family?.kids || []),
       (state.family?.kids || []).filter(k => !k.school_id || k.school_id === p.school_id).map(k => {
         const mine = all[i].filter(e => e.student_id === k.id);
         const current = mine.find(e => e.status === "active" || e.status === "requested");
@@ -4433,6 +4492,7 @@ async function leadProgramsCard() {
         h("div", {}, h("b", {}, p.title), h("p", { class: "small muted" }, `${programWhen(p)} · ${p.enrolled} of ${p.capacity} places taken`)),
         h("div", { class: "row wrap" }, h("button", { class: "btn small", type: "button", "aria-label": `Enrollments: ${p.title}`, onclick: () => panel(p, box) }, "Enrollments"),
           state.me.schoolId ? volunteersButton(p, box) : null,
+          feeButton(p, box, async () => (await programEnrollments(p)).filter(e => ["requested", "active"].includes(e.status)).map(e => ({ id: e.student_id, name: e.display_name }))),
           meetsToday(p) ? rollButton(p, box) : null),
         box);
     })) : empty("No programs yet."),
