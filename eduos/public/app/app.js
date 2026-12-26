@@ -4914,12 +4914,12 @@ function announceForm(scope) {
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault();
     try {
-      const r = await api.post("/api/comms/announcements", { scope, title: title.value, body: body.value, audience: scope === "class" ? ["parent", "pupil"] : ["teacher", "parent", "pupil", "driver"] });
+      const r = await api.post("/api/comms/announcements", { scope, title: title.value, body: body.value, audience: scope === "class" ? ["parent", "pupil"] : ["staff", "parent", "pupil"] });
       toast(`Posted to ${r.data.recipients} people`); go(state.tab, { push: false });
     } catch (err) { toast(err.status === 429 ? "Too many posts, try again shortly." : "Couldn't post. Check the title and message."); }
   } },
     h("label", { for: title.id }, "Title"), title, h("label", { for: body.id }, "Message"), body,
-    h("p", { class: "small muted" }, scope === "class" ? "Goes to your roster's families and students, in the app." : "Goes to teachers, families, students and bus drivers at your school, in the app."),
+    h("p", { class: "small muted" }, scope === "class" ? "Goes to your roster's families and students, in the app." : "Goes to all staff, families and students at your school, in the app."),
     h("button", { class: "btn primary", type: "submit" }, "Post"));
   return form;
 }
@@ -7736,7 +7736,11 @@ function onBoardList(r, stop, checkin) {
 }
 
 // ---------------- messages (families, teachers, leaders, drivers) ----------------
+// Who can hold a conversation (comms:message in src/policy.js). Other staff only read the school's announcements.
+const canMessage = () => ["parent", "teacher", "principal", "superintendent", "driver"].includes(state.me?.role);
+const announcementsSection = list => h("section", { class: "card", "aria-label": "Announcements" }, h("h2", {}, "Announcements"), announcementsCard(list));
 VIEWS.messages = async () => {
+  if (!canMessage()) return [announcementsSection((await api.get("/api/comms/announcements")).data)];
   const [threads, news] = await Promise.all([api.get("/api/comms/threads"), safe(api.get("/api/comms/announcements"))]);
   const view = state.msgView || "threads";
   return [seg([["threads", "Conversations"], ["news", "Announcements"]], view, v => { state.msgView = v; go("messages", { push: false }); }),
@@ -10634,6 +10638,9 @@ VIEWS.alerts = async () => {
       h("span", { "aria-hidden": "true" }, icon(i.kind === "transport" ? "bus" : i.kind === "christie" ? "spark" : i.kind === "announcement" ? "news" : i.kind === "safety" ? "shield" : i.kind === "pickup" ? "car" : "chat")),
       h("div", { class: "grow" }, h("h3", {}, i.title), i.body ? h("p", { class: "small" }, i.body) : null, h("p", { class: "small muted" }, ago(i.created_at))),
       i.read_at ? null : h("span", { class: "chip current" }, "New")))) : empty("No alerts."))];
+  // These two have no Messages tab, so the school's posts to staff are read here.
+  const news = ["sro", "coach"].includes(state.me.role) ? await safe(api.get("/api/comms/announcements")) : null;
+  if (news) out.push(announcementsSection(news.data));
   const open = (reports?.data || []).filter(r => r.status === "open");
   if (reports) out.push(h("section", { class: "card", "aria-label": "Moderation" }, h("h2", {}, "Reported messages"),
     open.length ? h("ul", { class: "list" }, open.map(r => h("li", {}, h("h3", {}, `${r.subject}`), h("p", { class: "small muted" }, `${r.author_name} · reported by ${r.reported_by_name}: ${r.reason}`), h("p", {}, r.body || "(hidden)"),

@@ -176,6 +176,8 @@ let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
 // APP-15: one finished shift, as src/substitute-coverage-routes.js answers it: { status, sent, refuse }.
 let app15 = null;
+// When set, the school has one unread post to staff; staffNews lists each request about announcements and conversations.
+let staffNews = null;
 let ops08 = false, ops08Sent = [], ops08Trail = [];
 // SAFE-06 / pick-up: when set, the district has one safety lead (Vera Vice) and three principals or vice principals who could be one
 // (Pat Principal listed twice, as one is at two schools; Owen Oak's membership has just ended, so naming him is refused), and Maple
@@ -1853,6 +1855,15 @@ function startServer() {
           const rider = pathname.endsWith("/riders"), refused = rider && trn06Check === "require";
           res.writeHead(refused ? 409 : req.method === "POST" ? 201 : 200, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "eligibility_required" } : { data: rider ? { id: "ra1", warning: "no_current_eligibility" } : { id: "x16" } })); });
+      }
+      if (staffNews && pathname.startsWith("/api/comms/")) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => {
+          staffNews.push(`${state.role} ${req.method} ${pathname}${raw && raw !== "{}" ? ` ${raw}` : ""}`);
+          res.writeHead(req.method === "POST" ? 201 : 200, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: req.method === "POST" ? { id: "an1", recipients: 41 } : pathname === "/api/comms/announcements" ? [{ id: "an1", scope: "school",
+            title: "Staff meeting", body: "Library, 3 PM.", author_name: "Pat Principal", class_teacher_name: null, created_at: new Date().toISOString(), read: false, read_count: null }] : [] }));
+        });
       }
       if (app15 && pathname.startsWith("/api/substitute-coverage/shifts")) {
         const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
@@ -7002,6 +7013,44 @@ test("OPS-16: operations counts open for school and district leaders only, as th
     assert.equal(await page.eval(`!!document.querySelector('[aria-label="Operations counts"]')`), false, role);
     assert.equal(await asked(page), false, role);
   }
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// A principal posts to all staff; a nurse reads it under Messages and a coach and a school officer under Alerts. Staff who
+// can't hold a conversation are offered none, and the app asks the server for none. Passes axe.
+test("a post to all staff is sent and read by staff without conversations", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); staffNews = null; });
+  const chrome = await startChrome(t), a11y = [];
+  staffNews = [];
+  let page;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async (role, tab) => {
+    state.role = role;
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText();
+  };
+  for (const [role, tab] of [["nurse", "messages"], ["coach", "alerts"], ["sro", "alerts"]]) {
+    await open(role, tab);
+    const card = `document.querySelector('main section[aria-label="Announcements"]')`;
+    assert.ok(await waitFor(`!!${card}?.innerText.includes("Library, 3 PM.")`), `${role}: can't read the post`);
+    assert.equal(await page.eval(`/New message|Conversations/.test(document.querySelector("main").innerText)`), false, `${role}: offered a conversation`);
+    await axeScan(page, `${role}: announcements`, a11y);
+    await page.eval(`[...${card}.querySelectorAll("button")].find(b => b.textContent === "Mark read").click()`);
+    assert.ok(await waitFor(`document.body.innerText.includes("Marked as read")`), `${role}: can't mark it read`);
+    assert.deepEqual(page.errors, [], role);
+  }
+  assert.deepEqual([...new Set(staffNews)], ["nurse", "coach", "sro"].flatMap(r => [`${r} GET /api/comms/announcements`, `${r} POST /api/comms/announcements/an1/read`]));
+
+  staffNews = [];
+  await open("principal", "overview");
+  const form = `[...document.querySelectorAll("main form")].find(f => f.innerText.includes("Goes to all staff, families and students at your school"))`;
+  assert.ok(await waitFor(`!!${form}`), "principal: the form doesn't say who gets it");
+  await page.eval(`(f => { f.querySelector("input").value = "Staff meeting"; f.querySelector("textarea").value = "Library, 3 PM."; f.requestSubmit(); })(${form})`);
+  assert.ok(await waitFor(`document.body.innerText.includes("Posted to 41 people")`), "principal: not posted");
+  assert.deepEqual(staffNews.filter(x => x.includes("POST")),
+    [`principal POST /api/comms/announcements ${JSON.stringify({ scope: "school", title: "Staff meeting", body: "Library, 3 PM.", audience: ["staff", "parent", "pupil"] })}`]);
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 

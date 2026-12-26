@@ -108,10 +108,12 @@ export const ROLE_PERMISSIONS = Object.freeze({
   // name/grade/number learner lookup come only from being named on the
   // school's dismissal crew by its principal (db/227), never from the role.
   sro: {
-    schools: ["read"], branding: ["read"], safety: ["read", "sro_update"]
+    schools: ["read"], branding: ["read"], safety: ["read", "sro_update"], comms: ["read"]
   },
   // 36.0.0: dedicated school librarian; library-only access.
-  librarian: { schools: ["read"], branding: ["read"], safety: ["read"], library: ["read", "circulate", "manage"] },
+  librarian: { schools: ["read"], branding: ["read"], comms: ["read"], safety: ["read"], library: ["read", "circulate", "manage"] },
+  // comms:read on the roles from sro to school_secretary is for the school's announcements to staff (db/406);
+  // only families, teachers, leaders and drivers can start or answer a conversation.
   // 36.4.0 specialized school operations roles.
   // The registry lists only what the routes actually let a role do (2026-11-16
   // audit). Vice principals had cases, pickup, safety:initiate and
@@ -124,20 +126,20 @@ export const ROLE_PERMISSIONS = Object.freeze({
   // authorityRole, db/121), except assigning roles. This entry is what the role
   // alone would allow, kept for reference and for sessions created before it.
   vice_principal: { schools:["read"], students:["read"], attendance:["read","create"], safety:["read","initiate","lead"], transport:["read"], branding:["read"] },
-  counselor: { schools:["read"], wellbeing:["queue"], safety:["read"] }, // 37.6.0: own school's check-ins and crisis alerts
-  nurse: { schools:["read"], safety:["read"], health_office:["read","create","update"] },
-  maintenance: { schools:["read"], safety:["read"], facilities:["read","create","update"] },
-  lunch_staff: { schools:["read"], safety:["read"], meal_service:["read","create","update"] },
+  counselor: { schools:["read"], comms:["read"], wellbeing:["queue"], safety:["read"] }, // 37.6.0: own school's check-ins and crisis alerts
+  nurse: { schools:["read"], comms:["read"], safety:["read"], health_office:["read","create","update"] },
+  maintenance: { schools:["read"], comms:["read"], safety:["read"], facilities:["read","create","update"] },
+  lunch_staff: { schools:["read"], comms:["read"], safety:["read"], meal_service:["read","create","update"] },
   // COACH-01: a coach profile at a school where the person coaches or advises
   // a team but doesn't teach. It reaches only the teams they're assigned to
   // (activity_staff, db/060 + db/105); it is created and disabled by those
   // assignments, never managed by hand.
   // SAFE-01: every adult at a school sees a live alert there and reports their
   // room (safety:read); starting and leading alerts stay with teachers and administrators.
-  coach: { schools:["read"], branding:["read"], safety:["read"] },
+  coach: { schools:["read"], comms:["read"], branding:["read"], safety:["read"] },
   // TC-13 (db/140): the school office. The role alone grants no finance access;
   // the superintendent designates a secretary as a donation finance reviewer.
-  school_secretary: { schools:["read"], branding:["read"], safety:["read"] },
+  school_secretary: { schools:["read"], comms:["read"], branding:["read"], safety:["read"] },
   // OPS-11 slice 5a (db/259): closed by default, like the chief of staff; nothing is opened until slice 5b.
   volunteer: {},
   // ATH-14 part C (db/340): an athletic trainer or medical examiner at one school.
