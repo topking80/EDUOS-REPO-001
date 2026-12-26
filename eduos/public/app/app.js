@@ -76,11 +76,19 @@ const api = {
     return json;
   },
   get(p) { return this.req("GET", p); },
-  post(p, b = {}) { return this.req("POST", p, b); },
-  put(p, b = {}) { return this.req("PUT", p, b); },
-  patch(p, b = {}) { return this.req("PATCH", p, b); },
-  del(p) { return this.req("DELETE", p); }
+  write(method, p, b) { return this.req(method, p, b).catch(e => { e.write = true; throw e; }); },
+  post(p, b = {}) { return this.write("POST", p, b); },
+  put(p, b = {}) { return this.write("PUT", p, b); },
+  patch(p, b = {}) { return this.write("PATCH", p, b); },
+  del(p) { return this.write("DELETE", p); }
 };
+// A change that failed and that no screen caught still tells the person. Reads and background polls stay quiet.
+function writeFailedText(e) {
+  if (!e?.write) return null;
+  if (!(e instanceof ApiError)) return "No connection. Check whether that was saved, then try again.";
+  return { 401: "You've been signed out. Sign in again, then repeat that.", 403: "You can't do that.", 404: "That has changed since this screen loaded. Reload to see it.",
+    409: "That has changed since this screen loaded. Reload to see it.", 429: "Too many tries. Wait a minute, then try again." }[e.status] || "That didn't work. Try again.";
+}
 const safe = async (p, fallback = null) => { try { return await p; } catch (e) { if (e.status === 401) throw e; return fallback; } };
 
 const $main = () => document.getElementById("main");
@@ -17714,6 +17722,7 @@ window.addEventListener("popstate", () => {
   if (t) go(t, { push: false });
 });
 window.addEventListener("pagehide", () => state.discardGuide?.());
+window.addEventListener("unhandledrejection", e => { const text = writeFailedText(e.reason); if (text) toast(text); });
 window.addEventListener("hashchange", () => {
   state.discardGuide?.();
   if (takeScanLink() && state.me) return go("scan", { push: false });

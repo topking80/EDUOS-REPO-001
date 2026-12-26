@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- On the web, 19 buttons said nothing when the server refused or the connection dropped, so a leader could believe a pick-up adult was approved or a release refused when it was not. Any change that fails now says so.
 - A family could read a bus's live position during a run. Families now get only the preset arrival notices; the driver, the school's leaders and the superintendent keep the position (TRN-GPS, migration 398).
 - Saving notification preferences and confirming a phone number failed on every request, and text messages could not be turned on. All three work.
 - Due-work notices for school operations could not be sent to anyone but the person sending them.
