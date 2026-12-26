@@ -2880,6 +2880,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const end = Date.now() + 8000; Date.now() < end && !text.includes("Outside learning sites"); await new Promise(r => setTimeout(r, 100))) text = await page.mainText();
       for (const w of ["Outside learning sites", "Fraction games", "IXL", "Waiting for a decision", "Reading practice", "never stores a password", "Suggest a site"])
         if (!text.includes(w)) failures.push(`outside learning sites: "${w}" is missing`);
+      if (await page.eval(`!!document.querySelector('button[aria-label="Withdraw Reading practice"]')`)) failures.push("outside learning sites: a principal can withdraw another person's suggestion");
       await axeScan(page, "outside learning sites", a11y);
       if (page.errors.length) failures.push(`outside learning sites: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }

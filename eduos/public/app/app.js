@@ -12728,13 +12728,14 @@ VIEWS.attendance = async () => {
       next = page.length ? more.data?.page?.nextOffset : null;
     } catch { incomplete = true; break; }
   }
-  const absent = exceptions.filter(e => e.status === "absent"), tardy = exceptions.filter(e => e.status === "tardy");
+  const absent = exceptions.filter(e => e.status === "absent"), tardy = exceptions.filter(e => e.status === "tardy"), excused = exceptions.filter(e => e.status === "excused");
   const row = (e) => h("li", { class: "row" }, h("span", { class: "grow" }, e.display_name), chip(e.status), e.family_acknowledged_at ? h("span", { class: "small muted" }, "Family acknowledged") : null);
   return [h("h2", {}, "Attendance today"),
-    h("div", { class: "stats" }, stat(counts.present || 0, "present"), stat(counts.absent || 0, "absent", true), stat(counts.tardy || 0, "tardy", true)),
+    h("div", { class: "stats" }, stat(counts.present || 0, "present"), stat(counts.absent || 0, "absent", true), stat(counts.tardy || 0, "tardy", true), stat(counts.excused || 0, "excused")),
     incomplete ? h("p", { class: "notice", role: "status" }, `Showing ${exceptions.length} of ${(counts.absent || 0) + (counts.tardy || 0) + (counts.excused || 0)} students who weren't present; the rest didn't load. Reload to try again.`) : null,
     h("section", { class: "card", "aria-label": "Absent today" }, h("h2", {}, "Absent"), absent.length ? h("ul", { class: "list" }, absent.map(row)) : empty("No absences marked today.")),
     h("section", { class: "card", "aria-label": "Tardy today" }, h("h2", {}, "Tardy"), tardy.length ? h("ul", { class: "list" }, tardy.map(row)) : empty("No tardies marked today.")),
+    excused.length ? h("section", { class: "card", "aria-label": "Excused today" }, h("h2", {}, "Excused"), h("ul", { class: "list" }, excused.map(row))) : null,
     h("p", { class: "notice" }, "Marks come from teachers' class registers. Follow-ups go in the Operations queue.")];
 };
 // Specialized school operations consoles (vice principal, counselor, nurse,
@@ -14536,9 +14537,9 @@ async function schoolSitesCard() {
     approved.length ? h("ul", { class: "list" }, approved.map(x => h("li", { class: "row wrap" }, line(x), open(x),
       leader ? h("button", { class: "link", type: "button", "aria-label": `Take off ${x.title}`, onclick: withdraw(x) }, "Take off") : null))) : h("p", { class: "muted" }, "No sites are approved yet."),
     waiting.length ? h("div", {}, h("h3", {}, leader ? "Waiting for a decision" : "Waiting for your principal"), h("ul", { class: "list" }, waiting.map(x => h("li", { class: "row wrap" }, line(x),
-      leader ? [h("button", { class: "btn small primary", type: "button", "aria-label": `Approve ${x.title}`, onclick: decide(x, "approved") }, "Approve"),
+      leader && !x.mine ? [h("button", { class: "btn small primary", type: "button", "aria-label": `Approve ${x.title}`, onclick: decide(x, "approved") }, "Approve"),
         h("button", { class: "btn small", type: "button", "aria-label": `Decline ${x.title}`, onclick: decide(x, "declined") }, "Decline")] : null,
-      !leader || canPropose ? h("button", { class: "link", type: "button", "aria-label": `Withdraw ${x.title}`, onclick: withdraw(x) }, "Withdraw") : null)))) : null,
+      x.mine ? h("button", { class: "link", type: "button", "aria-label": `Withdraw ${x.title}`, onclick: withdraw(x) }, "Withdraw") : null)))) : null,
     canPropose ? h("form", { class: "stack", onsubmit: e => { e.preventDefault();
         api.post("/api/school-sites", { title: f.title.value.trim(), url: f.url.value.trim(), provider: f.provider.value.trim() || undefined, notes: f.notes.value.trim() || undefined })
           .then(() => { toast(leader ? "Suggested. Another leader can approve it." : "Sent to your principal."); reload(); }).catch(err => fail(err, "Couldn't send it.")); } },
@@ -14548,14 +14549,14 @@ async function schoolSitesCard() {
 VIEWS.apps = async () => {
   const district = ["superintendent", "it_admin"].includes(state.me.role);
   const [catalog, requests, grades, launcher] = await Promise.all([
-    district ? safe(api.get("/api/apps?limit=100")) : null,
+    district ? safe(api.get("/api/apps?integrationType=lti13&registrationStatus=pending&limit=100")) : null,
     safe(api.get("/api/app-requests?status=pending")),
     state.me.role === "it_admin" ? null : safe(api.get("/api/lti/grade-approvals")),
     appsCard({ title: "Apps you can open", limit: 8 })]);
   const out = [h("h2", {}, "Apps")];
   // Decisions waiting for this person.
   const pendingLti = (Array.isArray(catalog?.data) ? catalog.data : []).filter(a => a.integrationType === "lti13" && a.registrationStatus === "pending");
-  const pendingReq = Array.isArray(requests?.data) ? requests.data : [];
+  const pendingReq = (Array.isArray(requests?.data) ? requests.data : []).filter(r => !r.mine); // your own request waits for the district, not for you
   out.push(h("section", { class: "card", "aria-label": "Waiting for you" }, h("h2", {}, "Waiting for you"),
     !pendingLti.length && !pendingReq.length ? empty("Nothing is waiting.") : null,
     pendingLti.length ? h("ul", { class: "list" }, pendingLti.map(a => h("li", { class: "row" },
@@ -15734,7 +15735,9 @@ async function sportsShareDialog(a, manages) {
     manages ? [
       ...SPORT_SERVICES.map(([sv, name]) => { const cur = links.find(l => l.service === sv);
         return h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault(); const url = e.target.elements[0].value.trim();
-          try { await api.put(`/api/activities/${a.id}/links/${sv}`, { url }); toast("Saved."); done(null); sportsShareDialog(a, manages); }
+          if (!url && !cur) return toast("Paste the team page's link first.");
+          if (!url && !(await ask({ title: `Take down the ${name} link?`, text: "Families and athletes stop seeing it.", confirm: "Take down", danger: true }))) return;
+          try { await (url ? api.put(`/api/activities/${a.id}/links/${sv}`, { url }) : api.post(`/api/activities/${a.id}/links/${sv}/remove`)); toast(url ? "Saved." : "Taken down."); done(null); sportsShareDialog(a, manages); }
           catch (err) { toast(err.body?.error === "link_must_be_on_that_service" ? `Use a link on ${name}'s site.` : "Couldn't save it."); } } },
           h("div", { class: "grow" }, h("label", { for: `sl-${sv}` }, `${name} team page`), h("input", { id: `sl-${sv}`, type: "url", maxlength: 500, value: cur?.url || "", placeholder: `https://www.${sv}.com/…` })),
           h("button", { class: "btn small", type: "submit", "aria-label": `Save ${name} link` }, "Save")); }),
@@ -15872,7 +15875,7 @@ VIEWS.rankings = async () => {
   const latest = d.years[0] || null;
   const canEnter = ["principal", "superintendent"].includes(state.me.role), supt = state.me.role === "superintendent";
   const card = (ind, def) => {
-    const cur = ind.byYear[0], prev = ind.byYear[1];
+    const [cur, prev] = ind.byYear.filter(Boolean); // a year this indicator has no figures for is null
     return h("section", { class: "card", "aria-label": ind.name },
       h("div", { class: "row wrap" }, h("h3", { class: "grow" }, ind.name), ind.weight != null ? chip("expected", `${ind.weight}% of the ranking`) : null),
       h("p", { class: "small muted" }, def.about),
@@ -16356,10 +16359,21 @@ async function studentSharingCard(studentId) {
 VIEWS.emergencyrecords = async () => {
   const cur = state.emergency;
   const records = cur ? (await safe(api.get(`/api/history/portfolio?studentId=${cur.studentId}`)))?.data : null;
+  // Newest 50 first; the rest load on request, so an older record is never silently missing.
+  let next = records?.nextCursor || null;
+  const item = i => h("li", {}, h("b", {}, i.title), h("p", { class: "small muted" }, `${fmtDay(i.occurredAt)}${i.authorName ? ` · ${i.authorName}` : ""}`), i.body ? h("p", { class: "small" }, i.body) : null);
+  const list = h("ul", { class: "list" }, (records?.items || []).map(item));
+  const more = h("button", { class: "btn", type: "button", hidden: !next, onclick: async () => {
+    more.disabled = true;
+    try {
+      const page = (await api.get(`/api/history/portfolio?studentId=${cur.studentId}&cursor=${encodeURIComponent(next)}`)).data;
+      list.append(...page.items.map(item)); next = page.nextCursor; more.hidden = !next;
+    } catch { toast("Couldn't load the older records. Try again."); } finally { more.disabled = false; }
+  } }, "Show older records");
   return [back("me", "Account"), h("h2", {}, "Emergency access to a student's records"),
     h("p", { class: "small muted" }, "For an emergency only: you see the student's official records (not family or private items) for up to four hours. Your reason is recorded, the student and family can see that you looked, and the superintendent reviews every use."),
     cur && records ? h("section", { class: "card", "aria-label": `${cur.student}'s official records` }, h("div", { class: "row wrap" }, h("h3", { class: "grow" }, cur.student), chip("expected", `Until ${timeText(cur.expiresAt)}`)),
-        records.items.length ? h("ul", { class: "list" }, records.items.map(i => h("li", {}, h("b", {}, i.title), h("p", { class: "small muted" }, `${fmtDay(i.occurredAt)}${i.authorName ? ` · ${i.authorName}` : ""}`), i.body ? h("p", { class: "small" }, i.body) : null))) : empty("No official records."),
+        records.items.length ? list : empty("No official records."), more,
         h("button", { class: "btn", type: "button", onclick: async () => { try { await api.post(`/api/emergency-access/${cur.id}/close`, {}); } catch {} state.emergency = null; go("emergencyrecords", { push: false }); } }, "Close access"))
       : h("form", { class: "card", onsubmit: async e => { e.preventDefault(); const f = e.target.elements;
           try { state.emergency = (await api.post("/api/history/emergency-access", { studentNumber: f[0].value.trim(), reason: f[1].value.trim() })).data; go("emergencyrecords", { push: false }); }
@@ -16727,7 +16741,8 @@ async function edisonCard() {
     t.briefEnabled ? h("button", { class: "btn", type: "button", onclick: async () => {
       out.replaceChildren(h("p", { class: "muted" }, "Writing…"));
       try { const r = (await api.post("/api/edison/brief", { days: 10 })).data;
-        let text = r.text; for (const m of r.schools) text = text.split(m.label).join(m.name);
+        const names = new Map(r.schools.map(m => [m.label, m.name]));
+        const text = r.text.replace(/School \d+/g, label => names.get(label) ?? label); // whole labels: "School 1" is also the start of "School 10"
         out.replaceChildren(h("div", { class: "lesson-text" }, text.split(/\n+/).map(p => h("p", {}, p)))); }
       catch { out.replaceChildren(empty("Edison couldn't write a brief right now.")); } } }, "Write a brief") : null, out);
 }
@@ -16833,7 +16848,8 @@ VIEWS.enroll = async () => {
       ["inquiry", "applied", "documents", "review"].includes(a.status) ? h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
         if (!file.files[0]) return toast("Choose a file.");
         try { await enrollUpload(a.id, kind.value, file.files[0]); toast("Uploaded"); go("enroll", { push: false }); }
-        catch (err) { toast({ file_too_large: "Files must be 2 MB or less.", unsupported_document_type: "Use a PDF, PNG or JPEG.",
+        catch (err) { toast({ document_too_large: "Files must be 2 MB or less.", pdf_png_or_jpeg_only: "Use a PDF, PNG or JPEG.",
+          documents_closed_for_this_application: "This application no longer takes documents. Ask the school if it still needs one.",
           file_failed_virus_scan: "That file failed the virus check and wasn't uploaded.", scanning_unavailable: "The virus check isn't available right now, so nothing was uploaded. Try again later.",
           scanning_not_configured: "Your district hasn't set up file checking, so documents can't be uploaded yet." }[err.body?.error] || "Couldn't upload."); } } },
         h("label", { for: kind.id }, "Add a document"), kind, file, h("button", { class: "btn", type: "submit" }, "Upload")) : null,
@@ -17132,8 +17148,9 @@ VIEWS.receipt = async () => {
 // Leaders: settings (superintendent), revenue, refunds, gate check-in, ticket types, marketplace.
 VIEWS.commerce = async () => {
   const supt = state.me.role === "superintendent";
-  const [st, rep, evs, seasons, mkt] = await Promise.all([api.get("/api/commerce/status"), safe(api.get("/api/commerce/report")), safe(api.get("/api/events"), { data: [] }),
-    safe(api.get("/api/stream-seasons"), { data: [] }), supt ? safe(api.get("/api/commerce/marketplace")) : null]);
+  const [st, rep, evs, seasons, mkt, evSchools] = await Promise.all([api.get("/api/commerce/status"), safe(api.get("/api/commerce/report")), safe(api.get("/api/events"), { data: [] }),
+    safe(api.get("/api/stream-seasons"), { data: [] }), supt ? safe(api.get("/api/commerce/marketplace")) : null,
+    state.me.schoolId ? null : safe(api.get("/api/schools"))]);
   const seasonList = seasons?.data || [];
   const s = st.data, set = s.settings, report = rep?.data, reload = () => go("commerce", { push: false });
   const upcoming = (evs?.data || []).filter(e => new Date(e.ends_at || e.starts_at) >= new Date());
@@ -17484,6 +17501,8 @@ VIEWS.commerce = async () => {
   const evKind = h("select", { id: "cm-ev-kind" },
     [["play", "Play"], ["concert", "Concert"], ["recital", "Recital"], ["assembly", "Assembly"], ["ceremony", "Ceremony"], ["club_showcase", "Club showcase"], ["sport", "Sport"], ["other", "Other"]]
       .map(([v, lbl]) => h("option", { value: v }, lbl))),
+    evSchool = state.me.schoolId ? null : h("select", { id: "cm-ev-school", required: true }, h("option", { value: "" }, "Choose a school"),
+      (evSchools?.data || []).filter(x => x.status !== "inactive").map(x => h("option", { value: x.id }, x.name))),
     evTitle = h("input", { id: "cm-ev-title", required: true, maxlength: 180, placeholder: "Spring Musical" }),
     evVenue = h("input", { id: "cm-ev-venue", maxlength: 300, placeholder: "Main Auditorium" }),
     evStart = h("input", { id: "cm-ev-start", type: "datetime-local", required: true }),
@@ -17491,10 +17510,10 @@ VIEWS.commerce = async () => {
   out.push(h("section", { class: "card", "aria-label": "Create live event" }, h("h2", {}, "Create live event"),
     h("form", { class: "stack", onsubmit: async e => {
       e.preventDefault();
-      try { await api.post("/api/events", { eventKind: evKind.value, title: evTitle.value, venue: evVenue.value,
+      try { await api.post("/api/events", { eventKind: evKind.value, title: evTitle.value, venue: evVenue.value, ...(evSchool ? { schoolId: evSchool.value } : {}),
         startsAt: new Date(evStart.value).toISOString(), endsAt: new Date(evEnd.value).toISOString(), publish: true });
         toast("Live event published"); reload(); } catch (err) { cmErr(err, "Couldn't create event."); }
-    } }, h("label", { for: "cm-ev-kind" }, "Event type"), evKind, h("label", { for: "cm-ev-title" }, "Title"), evTitle,
+    } }, evSchool ? [h("label", { for: "cm-ev-school" }, "School"), evSchool] : null, h("label", { for: "cm-ev-kind" }, "Event type"), evKind, h("label", { for: "cm-ev-title" }, "Title"), evTitle,
       h("label", { for: "cm-ev-venue" }, "Venue"), evVenue, h("label", { for: "cm-ev-start" }, "Starts"), evStart,
       h("label", { for: "cm-ev-end" }, "Ends"), evEnd,
       h("button", { class: "btn primary", type: "submit" }, "Publish event"))));

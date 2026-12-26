@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- Web app and full site, 13 more small faults from the December audit. Edison's brief names the right school in a district with ten or more. Emergency record access can open records older than the newest 50. A coach can take down a MaxPreps or Hudl link. A superintendent can publish a live event for a chosen school. Attendance today shows excused students. Enrollment uploads say what was wrong with a file. Rankings show the last figures entered. Every learning tool waiting for approval is listed. An expired access grant is no longer treated as current.
 - Web app, 15 small faults from the December audit. A real district alert asks first, naming the message and who gets it. Checklist, credential and substitute requests say why they were refused. Boarding a student asks for a run. Support plans can be Tier 1 to 3 with any focus area. The coverage pool has its own school choice. Repeat presses can't record a test gift twice. Coach panels no longer stack up. Buttons the server would refuse are no longer shown, and the staff handoff fields have labels.
 - A family could read a bus's live position during a run. Families now get only the preset arrival notices; the driver, the school's leaders and the superintendent keep the position (TRN-GPS, migration 398).
 - Saving notification preferences and confirming a phone number failed on every request, and text messages could not be turned on. All three work.

@@ -1,4 +1,4 @@
-// Audit 12 December 2026, low findings in the web app's first half (WEBA-3 to WEBA-38).
+// Audit 12 December 2026, low findings in the web app (WEBA-3 to WEBA-38, WEBB-7 to WEBB-33).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -64,4 +64,47 @@ test("forms offer only what the server takes from this person", () => {
   assert.match(app, /tier: Number\(planTier\.value\),\s+focusArea: planFocus\.value/);
   assert.match(app, /poolSchool\?\.value \? \{schoolIds:\[poolSchool\.value\]\}/);
   assert.match(app, /if \(!runSelect\.value \|\| !studentId\.value\) return toast\("Choose a run and a student\."\)/);
+});
+
+test("Edison's brief gives each school its own name in a district with ten or more", async () => {
+  const schools = Array.from({ length: 12 }, (_, i) => ({ label: `School ${i + 1}`, name: `Name${i + 1}!` }));
+  const ctx = vm.createContext({ h: (tag, a, ...kids) => { const el = h(tag, a, ...kids); el.replaceChildren = (...k) => { el.kids = k; }; return el; }, empty: String, kv: () => "",
+    safe: p => p, state: { me: { role: "superintendent" } },
+    api: { get: async () => ({ data: { k: 5, schools: [], briefEnabled: true } }), post: async () => ({ data: { schools, text: "School 1 rose. School 12 fell. School 99 is not ours." } }) } });
+  const card = await vm.runInContext(`${fn("async function edisonCard")}; edisonCard()`, ctx);
+  await press(card, "Write a brief");
+  const p = find(card, e => e.tag === "p" && /rose/.test(e.textContent));
+  assert.equal(p.textContent, "Name1! rose. Name12! fell. School 99 is not ours.");
+});
+
+test("emergency access can reach records older than the first page", () => {
+  const view = app.slice(app.indexOf("VIEWS.emergencyrecords"), app.indexOf("// ---- STATE-01"));
+  assert.match(view, /&cursor=\$\{encodeURIComponent\(next\)\}/);
+  assert.match(view, /list\.append\(\.\.\.page\.items\.map\(item\)\); next = page\.nextCursor/);
+});
+
+test("an indicator with no figures for the newest year shows its last ones", () => {
+  assert.match(app, /const \[cur, prev\] = ind\.byYear\.filter\(Boolean\)/);
+});
+
+test("lists and forms match what the server sends and takes", () => {
+  const enrollment = readFileSync(new URL("../src/enrollment-routes.js", import.meta.url), "utf8");
+  for (const code of ["document_too_large", "pdf_png_or_jpeg_only", "documents_closed_for_this_application"]) {
+    assert.ok(enrollment.includes(`"${code}"`), code); assert.ok(app.includes(`${code}: "`), `${code} has words`);
+  }
+  assert.ok(app.includes("/api/apps?integrationType=lti13&registrationStatus=pending"), "tools waiting for approval are asked for by status");
+  assert.match(app, /filter\(r => !r\.mine\)/);
+  assert.match(app, /x\.mine \? h\("button", \{ class: "link", type: "button", "aria-label": `Withdraw/);
+  assert.match(app, /links\/\$\{sv\}\/remove`/);
+  assert.match(app, /evSchool \? \{ schoolId: evSchool\.value \}/);
+  assert.match(app, /"aria-label": "Excused today"/);
+});
+
+test("the full site: an expired grant isn't current, and every button opens a tab that exists", () => {
+  const bridge = readFileSync(new URL("../public/api-bridge.js", import.meta.url), "utf8");
+  const src = bridge.slice(bridge.indexOf("function hasGrant"), bridge.indexOf("\n", bridge.indexOf("function hasGrant")));
+  const grant = until => vm.runInNewContext(`${src}; hasGrant("schools","update")`, { data: { accessRequests: [{ status: "approved", resource: "schools", action: "update", requested_expires_at: until }] } });
+  assert.equal(grant("2020-01-01T00:00:00Z"), false); assert.equal(grant("2999-01-01T00:00:00Z"), true);
+  assert.equal(bridge.includes('data-tab="transport"'), false);
+  assert.match(bridge, /<th>Family acknowledgment<\/th><th>Action<\/th>/);
 });
