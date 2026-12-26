@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
-import { spawnSync } from "node:child_process";
-import { SLOS, BURN_ALERTS, LATENCY_THRESHOLD_SECONDS, reportQuery, AVAILABILITY_EXCLUDED_ROUTES, LATENCY_EXCLUDED_ROUTES } from "../src/slo.js";
+import { spawn, spawnSync } from "node:child_process";
+import { SLOS, BURN_ALERTS, LATENCY_THRESHOLD_SECONDS, reportQuery, reportTrafficQuery, AVAILABILITY_EXCLUDED_ROUTES, LATENCY_EXCLUDED_ROUTES } from "../src/slo.js";
 import { buildReport, toMarkdown, parsePeriod } from "../src/slo-report.js";
 import { render } from "../scripts/generate-slo-rules.mjs";
 
@@ -79,4 +79,78 @@ test("the report reads each objective from Prometheus and flags misses and missi
   assert.match(md, /\*\*Missed\*\*/);
   assert.match(md, /No data" means/);
   assert.match(md, /not a contractual SLA/);
+});
+
+test("uptime report refuses incomplete scrape coverage instead of reporting a pass", async (t) => {
+  const period = parsePeriod(["--days", "1"], new Date("2026-12-25T00:00:00Z"));
+  const ratios = new Map(SLOS.map(s => [reportQuery(s.id, 1), s.id]));
+  const traffic = new Map(SLOS.map(s => [reportTrafficQuery(s.id, 1), s.id]));
+  let uptimeSamples = 60;
+  let noDataRatio = 0;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const query = url.searchParams.get("query");
+    const id = ratios.get(query) || traffic.get(query);
+    assert.ok(id, "existing aggregate query");
+    const value = ratios.has(query) ? (id === "uptime" ? noDataRatio : 0)
+      : (id === "uptime" ? uptimeSamples : 600);
+    return Response.json({ status: "success", data: { resultType: "vector",
+      result: [{ metric: {}, value: [0, String(value)] }] } });
+  });
+  for (const samples of [60, 1439, 0]) {
+    uptimeSamples = samples;
+    const report = await buildReport({ base: "http://prometheus.invalid", period });
+    const up = report.slos.find(r => r.id === "uptime");
+    assert.equal(up.events, samples);
+    assert.equal(up.met, null, "partial or missing uptime samples are not a pass");
+    assert.equal(up.measured, null);
+    assert.equal(up.budgetUsed, null);
+    assert.ok(!Object.hasOwn(up, "downMinutes"), "do not extrapolate a partial period");
+    assert.match(toMarkdown(report), /No data/);
+  }
+  // The source query uses a minute-resolution subquery. Full-period coverage
+  // may include the evaluation boundary sample.
+  for (const samples of [1440, 1441]) {
+    uptimeSamples = samples;
+    noDataRatio = 1 / 1440;
+    const report = await buildReport({ base: "http://prometheus.invalid", period });
+    const up = report.slos.find(r => r.id === "uptime");
+    assert.equal(up.met, true);
+    assert.equal(up.downMinutes, 1);
+    assert.ok(report.slos.filter(r => r.id !== "uptime").every(r => r.met === true));
+  }
+});
+
+test("CLI reports incomplete uptime as no data and exits 2", async t => {
+  const ratios = new Map(SLOS.map(s => [reportQuery(s.id, 1), s.id]));
+  const traffic = new Map(SLOS.map(s => [reportTrafficQuery(s.id, 1), s.id]));
+  const server = http.createServer((req, res) => {
+    const query = new URL(req.url, "http://fixture.invalid").searchParams.get("query");
+    const id = ratios.get(query) || traffic.get(query);
+    assert.ok(id);
+    const value = ratios.has(query) ? 0 : id === "uptime" ? 60 : 600;
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ status: "success", data: { resultType: "vector",
+      result: [{ metric: {}, value: [0, String(value)] }] } }));
+  }).listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+  });
+  const script = new URL("../src/slo-report.js", import.meta.url).pathname;
+  const child = spawn(process.execPath, [script, "--days", "1", "--json"], {
+    env: { PATH: process.env.PATH, PROMETHEUS_URL: `http://127.0.0.1:${server.address().port}` },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let stdout = "", stderr = "";
+  child.stdout.on("data", chunk => { stdout += chunk; });
+  child.stderr.on("data", chunk => { stderr += chunk; });
+  const code = await new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  });
+  assert.equal(code, 2, stderr);
+  const up = JSON.parse(stdout).slos.find(r => r.id === "uptime");
+  assert.equal(up.met, null);
+  assert.equal(up.events, 60);
 });
