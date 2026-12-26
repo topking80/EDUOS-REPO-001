@@ -162,6 +162,24 @@ describe("TRN-GPS bus location", { skip }, () => {
     assert.deepEqual([posted.status, posted.body.error], [409, "run_not_in_progress"]);
     const read = await driverApi2("GET", `/api/transport/runs/${oldId}/bus-location`); assert.equal(read.status, 200); assert.equal(read.body.data, null);
   });
+  it("stops taking positions 3 hours after the run started", async () => {
+    const path = `/api/transport/runs/${runId2}/bus-location`;
+    const before = (await admin.query("SELECT started_at FROM transport_runs WHERE id=$1", [runId2])).rows[0].started_at;
+    try {
+      await admin.query("UPDATE transport_runs SET started_at=now()-interval '2 hours 59 minutes' WHERE id=$1", [runId2]);
+      assert.equal((await driverApi2("POST", path, { lat: 1, lng: 1 })).status, 200, "still inside 3 hours");
+      await admin.query("UPDATE transport_runs SET started_at=now()-interval '3 hours 1 minute' WHERE id=$1", [runId2]);
+      const late = await driverApi2("POST", path, { lat: 1.001, lng: 1 });
+      assert.deepEqual([late.status, late.body.error], [409, "sharing_time_up"]);
+      const kept = (await admin.query("SELECT lat FROM transport_bus_positions WHERE run_id=$1", [runId2])).rows[0];
+      assert.equal(kept.lat, 1, "the refused position wasn't stored");
+      const presets = await driverApi2("PUT", `/api/transport/runs/${runId2}/arrival-alerts`, { minutes: [5] });
+      assert.equal(presets.status, 200, "the limit is on positions only, not on the run's presets");
+    } finally {
+      await admin.query("UPDATE transport_runs SET started_at=$2, arrival_alert_minutes='{}' WHERE id=$1", [runId2, before]);
+      await admin.query("DELETE FROM transport_bus_positions WHERE run_id=$1", [runId2]);
+    }
+  });
   it("restricts direct runtime-role reads and deletes, and clears the fix on completion", async () => {
     for (const [role, user, school, district] of [["parent", USERS.pa[0], ID.s1, ID.d1], ["parent", OTHER_PARENT, ID.s1, ID.d1], ["teacher", USERS.t1[0], ID.s1, ID.d1], ["pupil", USERS.pu[0], ID.s1, ID.d1], ["chief_of_staff", "a0000000-0000-4000-8000-000000000001", ID.s1, ID.d1], ["superintendent", USERS.supt2[0], ID.sd2, ID.d2]])
       assert.equal((await asRole(district, role, user, school, "SELECT run_id FROM transport_bus_positions WHERE run_id=$1", [runId])).length, 0, role);

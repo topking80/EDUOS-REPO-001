@@ -49,7 +49,8 @@ async function requireEligibleDriver(client, actor, schoolId, userId) {
 
 async function driversOpenRun(client, actor, runId) {
   const run = await one(client, `SELECT x.id,x.status,x.school_id,x.route_id,x.driver_user_id,r.driver_user_id AS route_driver,
-    r.status AS route_status,x.service_date=eduos_school_today(x.school_id) AS today,x.arrival_alert_minutes,r.bus_label
+    r.status AS route_status,x.service_date=eduos_school_today(x.school_id) AS today,x.arrival_alert_minutes,r.bus_label,
+    x.started_at <= now() - interval '3 hours' AS sharing_time_up
     FROM transport_runs x JOIN transport_routes r ON r.id=x.route_id WHERE x.id=$1`, [runId]);
   if (!run) throw new HttpError(404, "run_not_found");
   if (run.driver_user_id !== actor.userId || run.route_driver !== actor.userId || run.school_id !== actor.schoolId || run.route_status !== "active") throw new HttpError(403, "not_your_run");
@@ -173,6 +174,9 @@ export function registerTransportRoutes(app) {
     try {
       const result = await withTenantTransaction(req.actor, async client => {
         const run = await driversOpenRun(client, req.actor, req.params.runId);
+        // TRN-GPS (owner, 25 December 2026): a run takes positions for 3 hours from its start and no longer, so a run
+        // left open after the driver goes off duty stops collecting. The phone stops itself at 3 hours too.
+        if (run.sharing_time_up) throw new HttpError(409, "sharing_time_up");
         const saved = await one(client, `INSERT INTO transport_bus_positions
           (run_id,district_id,school_id,route_id,driver_user_id,lat,lng,accuracy_m,heading_deg,speed_mps)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)

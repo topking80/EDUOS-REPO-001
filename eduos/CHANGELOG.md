@@ -10,6 +10,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ### Fixed
 
 - The arrival alert job never told anyone: row-level security hid every handoff from it, and no deployment step started it. School leaders now get the alert when a learner's arrival waits 10 minutes for staff or 15 for the first attendance mark, once the new `arrival-alerts` job is scheduled (README, step 7).
+- A bus run left open after the driver went off duty kept taking the bus's position until the school day ended. The server now refuses positions 3 hours after the run started (`sharing_time_up`), and the driver's phone shows its finish-the-run message (TRN-GPS).
 - A family could read a bus's live position during a run. Families now get only the preset arrival notices; the driver, the school's leaders and the superintendent keep the position (TRN-GPS, migration 398).
 - Saving notification preferences and confirming a phone number failed on every request, and text messages could not be turned on. All three work.
 - Due-work notices for school operations could not be sent to anyone but the person sending them.
