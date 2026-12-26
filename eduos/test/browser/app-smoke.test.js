@@ -944,6 +944,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/volunteers/my-activities": return { data: [{ activityId: "pg1", title: "Homework club", kind: "program", meetsToday: true }] };
     case "/api/field-trips": return { data: [{ id: "t1", school_id: "s1", title: "Museum day", destination: "City Museum", trip_date: "2099-03-04", departs_at: "09:00", returns_at: "14:00", status: "approved", granted: 0, asked: 1, declined: 0 }] };
     case "/api/field-trips/t1/permissions": return { data: [{ id: "tp1", student_id: "c1", display_name: "Alice A", status: "asked" }] };
+    case "/api/field-trips/t1/buses": return { data: [{ route_id: "r1", name: "North", bus_label: "Bus 12", direction: "am", linked: true }, { route_id: "r2", name: "South", bus_label: "Bus 14", direction: "pm", linked: false }] };
     case "/api/activities": return { data: [{ id: "a1", school_id: "s1", schoolId: "s1", kind: "sport", title: "Falcons Soccer", description: "", grade_min: null, grade_max: null, meeting_details: "Mon/Wed 3:30", status: "published", member_count: 2, school_name: "Maple", ...(role === "pupil" ? { myStatus: "active" } : {}) }] };
     // Student app Phase D: a learner's own loans for the Today card.
     // APP-09 (1.2a, 1.2b): the desk's holds, overdue books and the notices sent.
@@ -2479,6 +2480,15 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push("principal #/activities: athletic director picker is missing");
         if (!problem && tab === "activities" && ["parent", "principal"].includes(role) && !(text.includes("City Museum") && text.includes("09:00 to 14:00") && (role !== "parent" || text.includes("Museum day · Alice A"))))
           failures.push(`${role} #/activities: the field trip is missing or misread`);
+        if (!problem && role === "principal" && tab === "activities") {
+          // TRN-GPS (db/405): the trip's Buses panel lists the school's routes with Add or Take off.
+          await page.eval(`document.querySelector('button[aria-label="Buses: Museum day"]').click()`);
+          let busText = "";
+          for (let i = 0; i < 50 && !busText.includes("Bus 14"); i++) { await new Promise(r => setTimeout(r, 100)); busText = await page.eval(`document.getElementById("main")?.innerText || ""`); }
+          const labels = await page.eval(`[...document.querySelectorAll('[aria-label="Buses for Museum day"] button')].map(b => b.getAttribute("aria-label"))`);
+          if (!busText.includes("On this trip") || labels.join("|") !== "Take off Bus 12 from Museum day|Add Bus 14 to Museum day")
+            failures.push("principal #/activities: the trip's Buses panel is missing or misread");
+        }
         if (!problem && tab === "activities" && ["parent", "principal"].includes(role) && !(text.includes("Homework club") && text.includes("Mon, Wed · 15:00 to 16:30") && (role !== "parent" || text.includes("Waiting for the school"))))
           failures.push(`${role} #/activities: the program is missing or misread`);
         if (!problem && role === "parent" && ["activities", "children"].includes(tab) && !text.includes("Alice A hasn't checked in at Homework club."))
