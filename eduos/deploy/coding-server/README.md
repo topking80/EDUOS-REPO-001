@@ -81,3 +81,13 @@ This exits nonzero on a queued, failed or incomplete task, mismatched commit, mi
 Each enqueue is idempotent by task/base/branch. Failed or incomplete attempts retain their evidence history; passing attempts cannot be overwritten. Concurrent writers serialize; updates use a temporary file, atomic replacement and fsync. Invalid or corrupt queue state fails closed. An interrupted write before replacement leaves the last committed queue readable.
 
 This implements only the local durable queue. Worker isolation, offline test execution, actual reboot/physical server validation, separate credential-bearing sync, divergence checks and independent review remain separate [Offline Edition](../../docs/SRV-02-OFFLINE-EDITION.md) gates.
+
+## Local review handoff (SRV-08)
+
+The reviewer can check these inputs against the local Git branch and the existing queue without modifying either. Obtain the approved task, full base SHA, branch, tested commit and complete applicable check list independently; do not simply copy them from an untrusted report. Use a trusted local worktree root and the original report:
+
+```sh
+python3 eduos/deploy/coding-server/offline-review-handoff.py /path/to/worktree "$HOME/eduos-offline-queue" SRV-06 "$BASE_SHA" offline/srv06 "$TESTED_SHA" --required-check unit --required-check browser --evidence /path/to/actual-test-report.txt
+```
+
+The command reuses the queue's evidence check, confirms the exact local branch ref points to the tested commit and the approved base is its ancestor. It refuses changed branch tips, unrelated history, mismatched identities, checks or report digests. The receipt contains only the matched task/commit/base/branch/checks/digest and `review: pending`; it does not print source or report contents. No remote access, push, PR creation or merge occurs. The result is a point-in-time local check, not proof of test authenticity, review approval, current remote main, a clean remote merge, or permission to synchronize. Recheck the exact commit and remote state independently before any authorized online handoff. The existing synthetic Git/queue test exercises the executable command with real local commits and both accepting and refusing cases.
