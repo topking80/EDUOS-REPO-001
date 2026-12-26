@@ -152,3 +152,49 @@ An optional, independently invoked commit-pair entry point (`tools/software-insp
 ## Completion evidence
 
 INF-18 is complete only when the required slices are merged, focused and CI tests pass, a maintainer can reproduce a feature trace from source references, output remains secret-safe and read-only, and the documented limitations are understood. A merged CLI or generated report alone is not completion.
+
+## ENG-06 bounded measurement — route registration index (25 December 2026)
+
+This is a developer-workstation performance experiment on a synthetic source tree, not a production request-latency or security measurement. No new analyzer, runtime path, dependency, authorization check, or inspection scope. The architecture analyzer previously scanned every route registration for each (route, source file) candidate to exclude a file that registers the same path. Index each route's registering-file set once, keeping insertion order and the same matching expressions. Duplicate methods and registrations in more than one file still exclude those files; actual caller/test findings remain inferred.
+
+- Baseline revision `83454bc2fbbbb233d1ada55423efabca6a0bd990`, architecture SHA-256 `9c6e8fb295bc85a4392a360543403bf3968021118258b63699572f85ca7fe2dd`.
+- Candidate code + tests revision `7f30f1ecfb307448d4cde362cf73a3d2a4461d21`, architecture SHA-256 `9a0d2fcd91efa411001153866e129739f652421a8f726c89ca03a035409d66d3`. This documentation-only commit did not change the measured code.
+- Local Node 24.24.0/Linux x64, AMD EPYC 9V74, 9 logical CPUs exposed. Nine alternating paired measurements after two warmups per variant; identical synthetic 736 files and 736 findings, deep equality across full results and every measured invocation verified SHA-256 `a006134284e43ea95d85db38ea5de3aa9da4b4b922b1bc4201a672d7cf009f2c`.
+- Baseline ms: 397.019, 843.504, 366.739, 349.432, 583.285, 398.626, 424.044, 807.695, 862.843. Candidate ms: 15.999, 25.591, 20.619, 17.788, 27.419, 15.243, 24.844, 17.373, 16.229.
+- Existing `scripts/score-performance-experiment.js`: 424.044 → 17.788 ms median (95.805% reduction); worst 862.843 → 27.419 ms; 9/9 pairs faster; **promising-for-review** only, manual review required. Full inspector unit suite 12/12 passed, including new shared-route fixture and existing source-read/secret-exclusion/no-network checks. No test weakened. No actual district hardware, live application performance, security certification or production deployment was tested.
+
+### Reproduce locally
+Copy the two versions of `tools/software-inspector/architecture.js` and the unchanged `sourcemap.js` to `baseline/` and `candidate/` inside an isolated scratch directory, and save the following exact benchmark as `benchmark.mjs`. Run `node benchmark.mjs`; no external access or student data. Create the existing scorer evidence object from the recorded hashes and arrays, using the actual compared full commit IDs and same scenario. Run `node eduos/scripts/score-performance-experiment.js <evidence.json>`. Fixture SHA-256 `da54c79ec40e03bf273d57e5191f8e83ff53caa927c71bff905cccd9bb6489b3`; harness SHA-256 `f9097fd94f748a4e65ac92f76814f33d98a172ae4e42aca605d3deed74532079`; environment SHA-256 `b93629dafe6eb6ca257545a07d2f65259342cc1449960cc0576782510b84b154`. Hardware and workload affect results; the synthetic result does not imply a 95.8% real-world speedup.
+
+```js
+import { architecture as baseline } from "./baseline/architecture.js";
+import { architecture as candidate } from "./candidate/architecture.js";
+import { performance } from "node:perf_hooks";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import os from "node:os";
+const sha=s=>createHash("sha256").update(s).digest("hex");
+const files=[], contents=new Map();
+const add=(path,text)=>{files.push({path,language:"javascript"});contents.set(path,Buffer.from(text));};
+for(let i=0;i<350;i++){
+  add(`src/route-${i}.js`,`app.get("/api/fixture-${i}/:id", requireSession, h);\n`);
+  add(`public/client-${i}.js`,`api("/api/fixture-${i}/1");\n`);
+  if(i%10===0) add(`test/route-${i}.test.js`,`get("/api/fixture-${i}/2");\n`);
+}
+add("src/another.js",'app.post("/api/fixture-0/:id", requireSession, requireCsrf, h);\n');
+const fixture=JSON.stringify([...contents].map(([p,b])=>[p,b.toString("utf8")]));
+const prev=baseline(files,contents), next=candidate(files,contents);
+assert.deepEqual(next,prev);
+const findingsSha256=sha(JSON.stringify(prev));
+for(let i=0;i<2;i++){baseline(files,contents);candidate(files,contents);}
+const baseTimes=[],newTimes=[];
+function measure(fn){const start=performance.now();const x=fn(files,contents);const elapsed=performance.now()-start;assert.equal(sha(JSON.stringify(x)),findingsSha256);return elapsed;}
+for(let i=0;i<9;i++){
+  if(i%2===0){baseTimes.push(measure(baseline));newTimes.push(measure(candidate));}
+  else {newTimes.push(measure(candidate));baseTimes.push(measure(baseline));}
+}
+const env={node:process.version,platform:process.platform,arch:process.arch,cpus:os.cpus()[0].model,cpuCount:os.cpus().length};
+const record={scenario:"synthetic-inspector-350-routes",benchmarkSha256:sha(readFileSync(new URL(import.meta.url))),fixtureSha256:sha(fixture),environmentSha256:sha(JSON.stringify(env)),environment:env,files:files.length,findings:prev.length,findingsSha256,baselineMilliseconds:baseTimes,candidateMilliseconds:newTimes};
+writeFileSync(new URL("measurements.json",import.meta.url),JSON.stringify(record,null,2)+"\n");console.log(JSON.stringify(record,null,2));
+```
