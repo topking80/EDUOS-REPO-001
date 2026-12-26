@@ -98,6 +98,14 @@ def read_queue(root):
     return data
 
 
+def sync_queue_directory(root):
+    fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def save_queue(root, data):
     validate(data)
     raw = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode()
@@ -110,11 +118,7 @@ def save_queue(root, data):
             stream.flush()
             os.fsync(stream.fileno())
             os.replace(tmp, root / "queue.json")
-            fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+            sync_queue_directory(root)
         finally:
             tmp.unlink(missing_ok=True)
 
@@ -238,6 +242,9 @@ def main():
             else:
                 if apply(args, data):
                     save_queue(root, data)
+                elif args.command in ("enqueue", "record"):
+                    # A previous rename may be visible despite a failed directory fsync.
+                    sync_queue_directory(root)
                 print(json.dumps(data, sort_keys=True))
     except (OSError, ValueError, TypeError, KeyError) as error:
         print(f"queue refused: {error}", file=sys.stderr)
