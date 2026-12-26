@@ -108,3 +108,24 @@ test("the full site: an expired grant isn't current, and every button opens a ta
   assert.equal(bridge.includes('data-tab="transport"'), false);
   assert.match(bridge, /<th>Family acknowledgment<\/th><th>Action<\/th>/);
 });
+
+test("a refused change shows plain words, never the server's code", () => {
+  assert.equal(app.includes("toast(error.message ||"), false);
+  assert.ok(app.includes('toast("Could not submit this item.")'));
+});
+
+test("a private-school class shows the picked day's own marks, and saves them for that day", () => {
+  const view = fn("async function renderPsClass");
+  assert.match(view, /shown = d; .*picks\[i\]\.value = marks\.find\(m => m\.id === l\.id\)\?\.status \|\| ""/);
+  assert.match(view, /attendance", \{ day: shown,/);
+});
+
+test("a slow answer for one school never fills another school's memberships", () => {
+  assert.match(fn("function associationMembershipsPanel"), /if \(box\.dataset\.school !== schoolId\) return;/);
+});
+
+test("an asset's location can be cleared, and a duty shows local times", () => {
+  assert.match(app, /label: "Location", value: asset\.location \|\| "", confirm: "Save", optional: true/);
+  assert.match(fn("function ask("), /if \(input && !optional && !input\.value\.trim\(\)\)/);
+  assert.match(app, /\$\{fmtTime\(shift\.starts_at\)\}–\$\{fmtTime\(shift\.ends_at\)\}/);
+});
