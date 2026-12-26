@@ -312,6 +312,22 @@ void main() {
     });
   }
 
+  testWidgets('row 11: the server 3-hour limit stops sharing with the finish-the-run message', (tester) async {
+    final fake = FakeServer();
+    final location = FakeLocation();
+    await openRunScreen(tester, fake, location);
+    fake.locationReply = http.Response(jsonEncode({'error': 'sharing_time_up'}), 409);
+    location.emit(fix(40.7128, -74.006));
+    await tester.pumpAndSettle();
+    expect(find.text(busLocationTimeUp), findsOneWidget);
+    expect(find.text(busLocationRefused), findsNothing);
+    expect(location.listening, isFalse);
+    expect(screenCalls.last, isFalse);
+    fake.locationReply = null;
+    await later(tester, location, 40.7200);
+    expect(fake.positions, hasLength(1), reason: 'only the refused one');
+  });
+
   testWidgets('row 6: a substitute run says sharing is off and never asks or posts', (tester) async {
     final fake = FakeServer(substitute: true);
     final location = FakeLocation();

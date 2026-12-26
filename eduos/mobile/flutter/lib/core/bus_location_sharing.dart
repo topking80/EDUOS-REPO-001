@@ -274,7 +274,11 @@ class BusLocationSharing extends ChangeNotifier with WidgetsBindingObserver {
       _set(BusShare.sharing, _sharingText());
     } on ApiException catch (e) {
       if (gen != _gen) return;
-      if (_refusals.contains(e.error) || const {401, 403, 404, 409}.contains(e.status)) {
+      if (e.error == 'sharing_time_up') {
+        // The server's 3-hour limit from the run's start (it also covers an app restarted mid-run).
+        _halt();
+        _set(BusShare.stopped, busLocationTimeUp);
+      } else if (_refusals.contains(e.error) || const {401, 403, 404, 409}.contains(e.status)) {
         _halt();
         _set(BusShare.stopped, busLocationRefused);
       } else if (e.isOffline || e.status >= 500) {

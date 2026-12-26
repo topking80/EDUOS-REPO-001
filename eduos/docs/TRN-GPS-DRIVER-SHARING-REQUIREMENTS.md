@@ -243,7 +243,8 @@ Every point below stays inside the `AGENTS.md` rule in section 2.
   the school day ends, with no time cap, so a driver who forgets "Finish run"
   and drives home with the run screen open would still be sending. The app's
   3-hour stop (question 5) is the guard in this PR; a server-side cap would be
-  a separate TRN-GPS change.
+  a separate TRN-GPS change. (Built after the owner's answer of 25 December 2026:
+  the server refuses positions 3 hours after the run's start, `sharing_time_up`.)
 - **No named-minor tracking.** No learner device is read. A guardian who could
   read the live bus position while their child is checked on board would in
   effect see the child's location, which is why question 1 proposes removing
@@ -365,7 +366,9 @@ Slice 2 (in review): the driver's phone shares as section 7 says, in `driver_rou
 (section 11 rows 1 to 11 and 13) and `test/trn-gps-foreground-only.test.js` (row 12).
 
 Step 3, typed stop locations (merged, #1015): a principal or the superintendent types a stop's latitude and longitude by hand, or clears both, in the web and Flutter stop editors through `PATCH /api/transport/routes/:routeId/stops/:stopId`; only the managers' route list returns the numbers, and the audit names the field, never the coordinates.
-Step 3, stop location reads (in review, migration 403): the runtime role can't select `transport_stops.lat`/`lng`, so no session reads them by direct SQL; managers get them from `eduos_transport_stop_locations`, `evaluateArrivalAlerts()` gets only distances from `eduos_transport_arrival_distances` for the assigned driver's open run, and the route history says a location was set, changed or cleared, never the numbers.
-Step 3, the preset picker (in review): on the driver's own open run, the phone and web Route screens offer 2, 5 and 10
+Step 3, stop location reads (merged, #1043, migration 403): the runtime role can't select `transport_stops.lat`/`lng`, so no session reads them by direct SQL; managers get them from `eduos_transport_stop_locations`, `evaluateArrivalAlerts()` gets only distances from `eduos_transport_arrival_distances` for the assigned driver's open run, and the route history says a location was set, changed or cleared, never the numbers.
+Step 3, the preset picker (merged, #1016): on the driver's own open run, the phone and web Route screens offer 2, 5 and 10
 minutes (up to three, saved with one button before driving) through `PUT .../arrival-alerts`, `GET /api/transport/today`
 returns `arrivalAlertMinutes` only when the run's and the route's driver are the caller, and substitute runs say notices are off.
+
+Server-side 3-hour limit (in review): `POST .../bus-location` answers 409 `sharing_time_up` once a run started more than 3 hours ago, whether or not the phone restarted; the phone shows "Sharing stopped after 3 hours. Tap Finish run when the run is over." Presets and check-ins are not affected.
