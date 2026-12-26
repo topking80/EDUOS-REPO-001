@@ -75,6 +75,8 @@ describe("SAFE-01b vice principals lead safety alerts against real PostgreSQL", 
         assert.equal(denied.body.error, "forbidden");
       }
     }
+    const log = ok(await as("p1")("GET", path + "/board")).events.filter(e => e.event === "responders").map(e => e.detail);
+    assert.deepEqual(log, ["School officer assigned", "Police on scene", ...Array(4).fill("School officer responding")], "the incident log reads as words, not stored JSON");
     assert.equal((await as("sr1")("POST", status, {
       status: "responding", officerName: "A".repeat(100), unit: "B".repeat(100), note: "C".repeat(300)
     })).status, 400, "never truncate a structured status event");
