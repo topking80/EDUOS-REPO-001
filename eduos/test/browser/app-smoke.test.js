@@ -1057,7 +1057,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/transfers": return { data: [] };
     case "/api/history-imports": return { data: [{ id: "hi1", status: "received", from: { district: "Lakeside Unified", school: "Elm School" }, student: { name: "Alice A" },
       localStudent: null, items: 3, receivedAt: now }] };
-    case "/api/history-imports/hi1": return { data: { id: "hi1", status: "received", from: { district: "Lakeside Unified", school: "Elm School", districtId: "x" }, addressedTo: "Maple District",
+    case "/api/history-imports/hi1": return { data: { id: "hi1", status: "received", olderSignature: true, from: { district: "Lakeside Unified", school: "Elm School", districtId: "x" }, addressedTo: "Maple District",
       basis: "enrollment_request", basisNote: "Request dated Nov 20", includesFamily: false, student: { name: "Alice A", number: "L-1", grade: "10" }, localStudent: null,
       fingerprint: "TEST-SENDER-FP", packagedAt: now, items: [{ pos: 1, title: "Report card", kind: "official_record", type: "event", body: "", occurredAt: now, decision: "pending" }], receivedBy: "Supt One", receivedAt: now, confirmedBy: null,
       candidates: [{ id: "c9", name: "Alice A", number: "S1-A", grade: "10", school: "Maple", sameName: true, sameNumber: false }], knownFingerprints: [],
@@ -1125,8 +1125,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "cp1", kind: "coaching_plan", title: "Tuesday practice", approval: null, rights: { type: "copyright" }, schoolKeepsCopy: false }], licenses: 1, excluded: [{ kind: "unit", title: "Class stories", reason: "may_mention_students" }] } };
     case "/api/portfolio/claims": return { data: role === "teacher" ? [] : [{ id: "cl1", owner: "Teacher S1", itemKind: "unit", itemId: "u1", title: "Fractions", claimType: "copyright", registration: "TX0009999999",
       evidenceUrl: "https://publicrecords.copyright.gov/x", statement: "Registered before joining.", status: "pending", createdAt: now }] };
-    case "/api/portfolio/packages": return { data: [{ id: "pk1", issuedAt: now, items: 2, district: "Hill County", sha256: "a".repeat(64), signed: true, withdrawn: false, fromHere: false },
-      { id: "pk2", issuedAt: now, items: 1, district: "Riverside", sha256: "b".repeat(64), signed: true, withdrawn: false, fromHere: true }] };
+    case "/api/portfolio/packages": return { data: [{ id: "pk1", issuedAt: now, items: 2, district: "Hill County", sha256: "a".repeat(64), signed: true, olderSignature: true, withdrawn: false, fromHere: false },
+      { id: "pk2", issuedAt: now, items: 1, district: "Riverside", sha256: "b".repeat(64), signed: true, olderSignature: false, withdrawn: false, fromHere: true }] };
     case "/api/portfolio/imports": return { data: [{ id: "im1", owner: "Teacher S1", ownerId: "u1", fromDistrict: "Hill County", signed: true, status: "pending", createdAt: now, licenses: [{ stateCode: "TX" }],
       items: [{ index: 0, kind: "unit", title: "Fractions", approval: { by: "Ms Lee", at: "2026-01-01", district: "Hill County" }, rights: null, decision: null }] }] };
     case "/api/portfolio/library": return { data: [{ id: "lb1", kind: "lesson", title: "Halves", body: {}, origin: "Hill County", priorApproval: { by: "Ms Lee" }, rights: null, approvedBy: "Supt One", approvedAt: now }] };
@@ -3002,6 +3002,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!(await waitFor(`(document.querySelector("main")?.textContent || "").includes("Left out until you edit them")`))) failures.push("teacher portfolio: excluded items");
       const t = await page.eval(`document.querySelector("main").textContent`);
       for (const w of ["School keeps a copy", "Your rights: school won't keep a copy", "Bring into this district", "Add my 1 license here", "Copy into a course"]) if (!t.includes(w)) failures.push(`teacher portfolio: ${w}`);
+      // SEC-09: only the package signed the old way says so.
+      const packages = await page.eval(`[...document.querySelectorAll('section[aria-label="Your packages"] li')].map(li => li.textContent.includes("signed with the older method")).join()`);
+      if (packages !== "true,false") failures.push(`teacher portfolio: older signature shown as ${packages}`);
       await axeScan(page, "teacher: my work", a11y);
       await page.eval(`document.querySelector('main button[aria-label="Claim rights: Fractions"]').click()`);
       if (!(await waitFor(`!!document.querySelector("dialog[open] #cr-s")`))) failures.push("teacher: no claim dialog");
@@ -5931,7 +5934,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(`document.querySelector('main button[aria-label="Open transfer: Alice A"]').click()`);
       if (!(await waitFor(`(document.querySelector("main")?.textContent || "").includes("1. Check who sent it")`))) failures.push("superintendent: no transfer check page");
       const ti = await page.eval(`document.querySelector("main").textContent`);
-      for (const w of ["Alice A: history from Lakeside Unified", "TEST-SENDER-FP", "Possible matches", "Choose the student", "Reject the whole file"]) if (!ti.includes(w)) failures.push(`incoming transfer: ${w}`);
+      for (const w of ["Alice A: history from Lakeside Unified", "TEST-SENDER-FP", "Possible matches", "Choose the student", "Reject the whole file", "signed with the older method", "stops accepting these files after December 31, 2027"]) if (!ti.includes(w)) failures.push(`incoming transfer: ${w}`);
       await axeScan(page, "superintendent: incoming history transfer", a11y);
       if (page.errors.length) failures.push(`incoming transfer: ${page.errors[0].split("\n")[0]}`);
       page.close();
@@ -6168,7 +6171,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       }
       await page.eval(`[...document.querySelectorAll("main button")].find(b => b.textContent.includes("Expiring")).click()`);
       const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
-      await waitFor(`[...document.querySelectorAll("main button[aria-pressed=true]")].some(b => b.textContent.includes("Expiring"))`);
+      if (!(await waitFor(`[...document.querySelectorAll("main button[aria-pressed=true]")].some(b => b.textContent.includes("Expiring"))`))) failures.push("superintendent #/licenses: Expiring isn't chosen when pressed");
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/states` });
       await page.mainText();
       await waitFor(`!!document.querySelector("main button.linkrow")`);

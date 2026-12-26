@@ -265,13 +265,13 @@ void main() {
     });
 
     testWidgets('a refused checkout says why and keeps the scans', (tester) async {
-      final fake = FakeServer(desk(checkout: (_) => http.Response('{"error":"library_circulation_denied"}', 403)), role: 'librarian');
+      final fake = FakeServer(desk(checkout: (_) => http.Response('{"error":"school_scope_denied"}', 403)), role: 'librarian');
       await launch(tester, fake);
       await tester.enterText(find.widgetWithText(TextField, 'Book barcode for checkout'), '3900002');
       await tester.enterText(find.widgetWithText(TextField, 'Borrower card or account ID'), 'aaaaaaaa-0000-4000-8000-000000000001');
       await tester.tap(find.text('Check out'));
       await tester.pumpAndSettle();
-      expect(find.text('library circulation denied'), findsOneWidget);
+      expect(find.text('school scope denied'), findsOneWidget);
       expect(field(tester, 'Book barcode for checkout'), '3900002');
       expect(fake.sent('POST', '/api/library/loans/checkout'), hasLength(1));
     });

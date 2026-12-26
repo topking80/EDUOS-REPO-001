@@ -282,6 +282,19 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     const cross = await as("p1")("POST", `/api/school-supplies/${s2id}/purchasing-link`,
       { purchaseRequestId: unapprovedPurchase.body.data.id });
     assert.ok([403,404].includes(cross.status), `cross-school request hidden (${cross.status})`);
+    // The superintendent sees both schools, so only the school comparison stops them.
+    const s2purchase = await as("supt1")("POST", "/api/purchasing/requests", {
+      schoolId: ID.s2, title: "School supplies: markers",
+      justification: "Cross-school link negative test.", amountCents: 12500,
+      currency: "USD", idempotencyKey: "ops08-manual-link-test-0003"
+    });
+    assert.equal(s2purchase.status, 201, JSON.stringify(s2purchase.body));
+    assert.equal((await step("p1", waiting, "decide", { decision: "approved" })).status, 200);
+    const mismatch = await as("supt1")("POST", `/api/school-supplies/${waiting}/purchasing-link`, { purchaseRequestId: s2purchase.body.data.id });
+    assert.deepEqual([mismatch.status, mismatch.body.error], [403, "purchasing_request_scope_mismatch"]);
+    await assert.rejects(() => asRole(SUPT,
+      "INSERT INTO school_supply_purchase_links(district_id,supply_request_id,purchase_request_id,linked_by) VALUES($1,$2,$3,$4)",
+      [ID.d1, waiting, s2purchase.body.data.id, USERS.supt1[0]]), code("23514"), "the database refuses it too");
   });
 
 });
