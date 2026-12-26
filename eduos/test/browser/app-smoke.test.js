@@ -103,6 +103,7 @@ const jsLiteral = v => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, c => UNSA
 const confirmJs = (label, text) => `(() => { const i = document.querySelector(${jsLiteral(`input[aria-label="${label}"]`)}); i.value = ${jsLiteral(text)}; i.form.querySelector("button[type=submit]").click(); })()`;
 
 async function axeScan(page, label, out) {
+  assert.ok(AXE_SOURCE || process.env.EDUOS_REQUIRE_AXE !== "1", "EDUOS_REQUIRE_AXE=1 but axe-core was not found (set EDUOS_AXE_PATH)");
   if (!AXE_SOURCE) return;
   if (!(await page.eval("Boolean(window.axe)"))) await page.send("Runtime.evaluate", { expression: AXE_SOURCE });
   const found = await page.eval(`window.axe.run(document, { runOnly: { type: "tag", values: ${JSON.stringify(AXE_TAGS)} }, resultTypes: ["violations"] })

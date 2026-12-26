@@ -8,12 +8,17 @@ test("district, school, role and owner checks are broad; anything naming a perso
     "(district_id = (NULLIF(current_setting('app.district_id'::text, true), ''::text))::uuid)",
     "(eduos_is_table_owner() OR (district_id = eduos_ctx_district()))",
     "((district_id = (NULLIF(current_setting('app.district_id'::text, true), ''::text))::uuid) AND ((school_id = (NULLIF(current_setting('app.school_id'::text, true), ''::text))::uuid) OR (current_setting('app.role'::text, true) = ANY (ARRAY['superintendent'::text, 'it_admin'::text]))))",
+    // A column that isn't a person's picks rows, not people: everyone in the district still reads every student's.
+    "((district_id = eduos_ctx_district()) AND (archived_at IS NULL))",
+    "((district_id = eduos_ctx_district()) AND (status = 'active'::text))",
     null,
   ]) assert.equal(isBroad(q), true, q);
   for (const q of [
     "(eduos_is_table_owner() OR eduos_can_see_submission(assignment_id, student_id))",
     "((district_id = eduos_ctx_district()) AND (guardian_user_id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid))",
     "(eduos_is_table_owner() OR eduos_can_see_learning(school_id, student_id))",
+    "((eduos_ctx_role() = 'parent'::text) AND (token_hash = NULLIF(current_setting('app.invitation_token_hash'::text, true), ''::text)))",
+    "(EXISTS ( SELECT 1 FROM course_seats s WHERE (s.id = seat_id)))",
   ]) assert.equal(isBroad(q), false, q);
 });
 

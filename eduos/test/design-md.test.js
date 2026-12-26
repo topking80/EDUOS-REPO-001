@@ -42,11 +42,12 @@ test("AGENTS.md sends UI changes to DESIGN.md", () => {
 
 test("the web app sets no text below the 11px floor that DESIGN.md states", () => {
   assert.match(design, /Text size floor: 11px/);
-  for (const f of ["../public/app/app.css", "../public/app/eduos-tokens.css"]) {
-    const sizes = [...read(f).matchAll(/font-size:\s*([0-9.]+)(px|rem)/g)].map(m => (m[2] === "rem" ? Number(m[1]) * 16 : Number(m[1])));
-    const small = sizes.filter(px => px < 11);
-    assert.deepEqual(small, [], `${f} has text below 11px`);
-  }
+  // The size in font-size or in the font shorthand (its first length), in the stylesheets and in app.js's inline styles.
+  // shortcut: em and % depend on the parent's size, so they aren't checked; the browser test would have to measure them.
+  const sizes = text => [...text.matchAll(/\bfont(?:-size)?:\s*[^;}"'`]*?(?<![\w.-])([0-9]*\.?[0-9]+)(px|rem)/g)].map(m => (m[2] === "rem" ? Number(m[1]) * 16 : Number(m[1])));
+  assert.deepEqual(sizes(".a{font-size:.6rem} .b{font: 600 10px/1 var(--font)} style: \"font-size:1.2rem\""), [9.6, 10, 19.2]);
+  for (const f of ["../public/app/app.css", "../public/app/eduos-tokens.css", "../public/app/app.js"])
+    assert.deepEqual(sizes(read(f)).filter(px => px < 11), [], `${f} has text below 11px`);
 });
 
 // `font: 600 1rem/1.2 inherit` is invalid CSS: the browser drops the whole line, and buttons and inputs fall back to its own small text.
