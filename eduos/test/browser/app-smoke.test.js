@@ -1383,6 +1383,14 @@ function startServer() {
         return json(200, { data: { ...body, selectedTheme: tt.policy.forced || tt.saved } });
       });
     }
+    // SAFE-06: one of the school-notice cards' two reads fails (state.noticeFail names it).
+    if (state.noticeFail && (pathname === "/api/school-safety-notices" || pathname === "/api/district-alerts")) {
+      const failed = pathname === state.noticeFail;
+      res.writeHead(failed ? 503 : 200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(failed ? { error: "unavailable" } : pathname === "/api/district-alerts"
+        ? { data: { alerts: [], canSend: false, peerSchools: [{ id: "s2", name: "Oak" }], schoolMessages: [], fixedMessages: [{ code: "weather", title: "Severe weather" }] } }
+        : { data: { notices: [{ id: "n1", createdAt: "2026-12-01T15:00:00Z", message: "Your school received an administrative notice." }], sent: [] } }));
+    }
     // APP-02: the family picker can still show a child whose per-view records no longer include them.
     if (state.childFilter && state.role === "parent" && req.method === "GET") {
       const f = state.childFilter, all = mockApi("parent", "/api/home").data.children;
@@ -7244,6 +7252,24 @@ test("SAFE-06 / pick-up: safety leads and today's releases open by role and send
   assert.deepEqual(asked("teacher"), [], "teacher: asked for the ledger");
   assert.equal(saf01Sent.length, 3, "writes");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+test("SAFE-06: a failed read leaves the rest of Safety usable", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "principal";
+  for (const [fail, shows] of [["/api/school-safety-notices", "Couldn't load the notices. Try again."], ["/api/district-alerts", "Your school received an administrative notice."]]) {
+    state.noticeFail = fail;
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+    await page.mainText(); await new Promise(r => setTimeout(r, 800));
+    const text = await page.eval(`document.querySelector("main").innerText`);
+    assert.ok(text.includes(shows), `${fail}: ${text.slice(0, 300)}`);
+    assert.ok(text.includes("No emergency is active."), `${fail}: the rest of Safety is gone`);
+    assert.ok(!text.includes("Send a notice to other schools"), `${fail}: offered a send with data missing`);
+    assert.deepEqual(page.errors.filter(e => !/503/.test(String(e))), [], fail);
+  }
 });
 
 // LIB-01: the library services with no screen until now. The principal reads the insights and suggestions, approves, declines
