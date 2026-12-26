@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- The alerts bell opened Account on the web, or was switched off on the phone, for everyone without an Alerts tab: teachers, students, counselors, librarians, facilities and meal staff, school secretaries, IT admins and volunteers. Their unread notices, a counselor's crisis alerts among them, could be counted but not read there. The bell now opens Alerts for every role; a TV still leaves it off for those roles.
 - A family could read a bus's live position during a run. Families now get only the preset arrival notices; the driver, the school's leaders and the superintendent keep the position (TRN-GPS, migration 398).
 - Saving notification preferences and confirming a phone number failed on every request, and text messages could not be turned on. All three work.
 - Due-work notices for school operations could not be sent to anyone but the person sending them.
