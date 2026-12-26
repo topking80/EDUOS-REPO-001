@@ -334,7 +334,7 @@ Do not confuse visual identity, a simulated routing event, a deterministic local
 
 | Agent PR order above | Status | PRs left |
 |---|---|---|
-| Step 1: inventory each existing agent | Not started | 1 ready |
+| Step 1: inventory each existing agent | [ENG-06 F source inventory](ENG-06-AGENT-INVENTORY.md): 16 roster identities, six staff use cases, existing tests and distinct planned lanes. Documentation only; independent review and post-merge CI required. No new authority or Verified claim. | 0 |
 | Steps 2 to 4: evaluation gate per agent, one read-only adapter, per-agent closeout | The gate (#869) and the closeout model (#872) are merged as offline tools | 3 gated |
 | Step 5: local runtime | Same work as P3 INF-07 above | 0 |
 
