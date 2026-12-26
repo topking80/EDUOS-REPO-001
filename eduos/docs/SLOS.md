@@ -120,6 +120,11 @@ evaluation-boundary sample). This checks returned sample coverage, not proof of
 individual raw scrapes or Prometheus lookback behavior. Partial query coverage cannot establish uptime;
 no measured uptime or downtime estimate is reported for that objective. Request
 SLIs still measure the observed request counters, not an independent coverage guarantee.
+Each aggregate must return one finite numeric sample, with a bad-event ratio
+between 0 and 1 and a nonnegative event count. Empty, invalid or ambiguous
+samples are not evidence of an objective being met. Missing or invalid counts
+are `null` in JSON, distinct from an observed zero; fractional request counts
+from Prometheus increase calculations remain valid.
 
 ## Limits
 
