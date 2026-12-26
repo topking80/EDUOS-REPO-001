@@ -7097,7 +7097,7 @@ test("OPS-10 meal accounts respect role boundaries and show signed activity", { 
         ["/api/meal-service/prices/s1", { service: "lunch", category: "reduced", priceCents: 150 }]]);
       const editor = [];
       await axeScan(page, "superintendent price editor", editor);
-      assert.deepEqual(editor, []);
+      assert.deepEqual([...editor], []);
     }
     assert.deepEqual(page.errors, []);
     page.close();
