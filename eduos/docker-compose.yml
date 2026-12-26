@@ -139,6 +139,26 @@ services:
         condition: service_healthy
     restart: "no"
 
+  # Arrival alerts (opt-in): `docker compose --profile ops run --rm arrival-alerts`,
+  # every five minutes from cron on school days. Tells school leaders when a learner's
+  # arrival is still waiting for staff or for the first attendance mark
+  # (ARRIVAL-ESCALATION-34.6.md). Nothing else starts it.
+  arrival-alerts:
+    build: { context: ., target: app }
+    image: eduos-app:local
+    profiles: ["ops"]
+    command: ["node", "src/arrival-escalation-dispatch.js"]
+    env_file: ${EDUOS_ENV_FILE:-.env}
+    environment:
+      DATABASE_URL: postgres://eduos_owner:${EDUOS_OWNER_PASSWORD:?set EDUOS_OWNER_PASSWORD}@db:5432/eduos
+      DATABASE_SSL_ALLOW_PRIVATE_NETWORK: "true"
+    networks:
+      - backend
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   # HTTP/2 edge (opt-in): `docker compose --profile edge up`.
   # Terminates TLS and speaks HTTP/2 + HTTP/3 to browsers, serves the static
   # assets directly, and proxies /api,/auth,/health to the Node app. Set

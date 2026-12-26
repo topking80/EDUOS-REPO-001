@@ -14,9 +14,9 @@ export function checkPrivateStaging(model) {
   }
   for (const [name, service] of Object.entries(s)) {
     if (!service || typeof service !== "object") { fail("Invalid service"); continue; }
-    const allowed = ["db", "migrate", "app", "edge", "retention", "notify", "webhooks"];
+    const allowed = ["db", "migrate", "app", "edge", "retention", "notify", "webhooks", "arrival-alerts"];
     if (!allowed.includes(name)) fail("Unexpected service");
-    if (["retention", "notify", "webhooks"].includes(name) &&
+    if (["retention", "notify", "webhooks", "arrival-alerts"].includes(name) &&
         (service.profiles?.length !== 1 || service.profiles[0] !== "ops")) fail("Operator jobs must be opt-in");
     if (service.network_mode || service.privileged || service.container_name) fail("Unsafe service isolation");
     if (name !== "edge" && (service.ports?.length || service.ports && !Array.isArray(service.ports))) fail("Non-edge published port");

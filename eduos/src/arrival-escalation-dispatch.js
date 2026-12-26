@@ -1,6 +1,6 @@
 // 34.6 scheduled arrival exception escalation.
 // Run with the migration-owner database URL on a 5-minute scheduler:
-//   node src/arrival-escalation-dispatch.js
+//   docker compose --profile ops run --rm arrival-alerts   (or node src/arrival-escalation-dispatch.js)
 // Notification adapters retain their existing off/log dry-run defaults.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +16,8 @@ export async function dispatchArrivalEscalations({db=pool,now=new Date(),log=()=
     const client=await db.connect();
     try{
       await client.query("BEGIN");
-      await client.query("SELECT set_config('app.district_id',$1,true)",[district.id]);
+      // The arrival tables force RLS on their owner too: without a leader's role this job reads no handoffs.
+      await client.query("SELECT set_config('app.district_id',$1,true),set_config('app.role','superintendent',true)",[district.id]);
       const rows=(await client.query(`SELECT h.id,h.school_id,h.student_id,h.status,h.initiated_at,s.display_name,
           EXISTS(SELECT 1 FROM attendance_events ae WHERE ae.district_id=h.district_id
             AND ae.student_id=h.student_id AND ae.event_date=eduos_school_today(h.school_id)) AS attendance_recorded,
@@ -35,8 +36,9 @@ export async function dispatchArrivalEscalations({db=pool,now=new Date(),log=()=
         const source=rows.find(r=>r.id===item.handoffId);
         if(!source) continue;
         const kind=item.kind, severity=item.severity;
-        const resolution=(await client.query(`SELECT assigned_to FROM arrival_exception_resolutions
+        const resolution=(await client.query(`SELECT assigned_to,status FROM arrival_exception_resolutions
           WHERE district_id=$1 AND handoff_id=$2 AND exception_kind=$3`,[district.id,source.id,kind])).rows[0];
+        if(resolution?.status==="resolved") continue;
         const recipientRows=(await client.query(`SELECT DISTINCT m.user_id
           FROM memberships m JOIN users u ON u.id=m.user_id AND u.status='active'
           WHERE m.district_id=$1 AND m.school_id=$2 AND m.role='principal' AND m.status='active'
