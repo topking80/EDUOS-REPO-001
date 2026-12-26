@@ -236,7 +236,7 @@ function renderTop() {
             `${b?.school?.name || b?.districtName || "EduOS"} · ${roleName()}`, h("span", { class: "caret", "aria-hidden": "true" }, " ▾"))
         : h("p", { class: "school" }, `${b?.school?.name || b?.districtName || "EduOS"} · ${roleName()}`),
       h("h1", {}, `Hi, ${first(me.displayName)}`)),
-    h("button", { class: "iconbtn", type: "button", "aria-label": state.unread ? `Alerts, ${state.unread} unread` : "Alerts", onclick: () => go(tabsFor().some(t => t[0] === "alerts") ? "alerts" : "me") },
+    h("button", { class: "iconbtn", type: "button", "aria-label": state.unread ? `Alerts, ${state.unread} unread` : "Alerts", onclick: () => go("alerts") },
       icon("bell"), state.unread ? h("span", { class: "dot", "aria-hidden": "true" }, String(Math.min(state.unread, 99))) : null),
     STAFF_ROLES.includes(me.role) ? h("button", { class: "iconbtn sos", type: "button", "aria-label": "Safety: start or view an emergency alert", onclick: () => go(liveIncidents().length ? "safety" : "sos") }, icon("shield")) : null,
     h("button", { class: "iconbtn", type: "button", "aria-label": "Account", onclick: () => go("me") }, icon("me")));
@@ -17705,7 +17705,7 @@ async function boot() {
     }
   }
   if (liveIncidents().length) return go("safety", { push: false }); // opening the app during an alert always shows it first
-  go(tabsFor().some(t => t[0] === want) || ["me", "more", "sos", "safety", "pickup", "drills", "plans", ...SUBVIEWS].includes(want) ? want : tabsFor()[0][0], { push: false });
+  go(tabsFor().some(t => t[0] === want) || ["me", "alerts", "more", "sos", "safety", "pickup", "drills", "plans", ...SUBVIEWS].includes(want) ? want : tabsFor()[0][0], { push: false });
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkSafety(); });
 window.addEventListener("popstate", () => {
