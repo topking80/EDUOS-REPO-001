@@ -10,6 +10,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 ### Added
 
 - UI-EDOS-THEMES-01: the superintendent and District IT get a District themes card on Account in the web app, to choose which built-in themes people in the district can pick (at least one) and an optional theme for everyone. It uses the existing `GET/PUT /api/district/theme-policy`; other roles never see it.
+- Staff access reviews on the phone (APP-14). From Staffing, a principal sees their school's staff with each account's standing in words (Good standing, Up for review, Suspended, Cancelled), sets Good standing or Up for review, and proposes a suspension or cancellation, which goes to the district to sign off. The superintendent and IT admin filter by school, open a review (start of term, mid-year or on request, for one school or all), set any standing, and confirm or decline principals' proposals. Before anything that stops a person signing in, the app names them and says what happens, and that a cancellation can't be undone. A vice principal and other roles don't see it, and none of these changes is saved for later when offline.
 - The Flutter apps draw the person's built-in theme (Gold, Classic, Midnight or Slate) and let them choose among those the district allows, on Account and on a pupil's Help tab. They now follow the school's appearance setting (dark by default, as on the web) instead of always being light (UI-EDOS-THEMES-01).
 
 ### Fixed
