@@ -1367,6 +1367,21 @@ function startServer() {
   const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://x");
+    // UI-EDOS-THEMES-01: the district's theme policy, refused for other roles the way the API refuses it.
+    const tt = state.themeTest;
+    if (tt && pathname === "/api/district/theme-policy") {
+      const json = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+      const district = ["superintendent", "it_admin"].includes(state.role);
+      if (req.method === "GET") { tt.policyReads.push(state.role); return district ? json(200, { data: tt.policy }) : json(403, { error: "district_administrator_required" }); }
+      let raw = ""; req.on("data", c => { raw += c; });
+      return req.on("end", () => {
+        const body = JSON.parse(raw || "{}");
+        tt.policyPuts.push({ role: state.role, body });
+        if (!district) return json(403, { error: "district_administrator_required" });
+        tt.policy = { allowed: body.allowed, forced: body.forced };
+        return json(200, { data: tt.policy });
+      });
+    }
     // SAFE-06: one of the school-notice cards' two reads fails (state.noticeFail names it).
     if (state.noticeFail && (pathname === "/api/school-safety-notices" || pathname === "/api/district-alerts")) {
       const failed = pathname === state.noticeFail;
@@ -8650,4 +8665,55 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
     page.close();
   }
   assert.deepEqual([...violations], []);
+});
+
+// UI-EDOS-THEMES-01: the superintendent and District IT set which built-in themes the district allows on Account;
+// no other role sees the card or asks for the policy.
+test("UI-EDOS-THEMES-01 district theme editor", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const NAMES = { gold: "EdOS Gold", classic: "EdOS Classic", midnight: "EdOS Midnight", slate: "EdOS Slate" };
+  const tt = state.themeTest = { policy: { allowed: ["gold", "classic", "midnight"], forced: null }, policyPuts: [], policyReads: [] };
+  const chrome = await startChrome(t);
+  const a11y = [];
+  const open = async (role, hash, ready) => {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` });
+    await page.mainText();
+    for (let i = 0; i < 100 && !(await page.eval(ready)); i++) await new Promise(r => setTimeout(r, 100));
+    assert.ok(await page.eval(ready), `${role} ${hash}: ${ready}`);
+    return page;
+  };
+  const until = async (page, js) => { for (let i = 0; i < 50 && !(await page.eval(js)); i++) await new Promise(r => setTimeout(r, 100)); return page.eval(js); };
+
+  let page = await open("superintendent", "me", '!!document.querySelector("#dtp-forced")');
+  assert.deepEqual(await page.eval('[...document.querySelectorAll("input[id^=dtp-allow-]")].map(i => [i.value, i.checked, i.labels[0].textContent.trim()])'),
+    Object.keys(NAMES).map(id => [id, id !== "slate", NAMES[id]]));
+  assert.equal(await page.eval('document.querySelector("#dtp-forced").value'), "");
+  assert.equal(await page.eval('document.querySelector("#dtp-forced option").textContent'), "None");
+  await axeScan(page, "superintendent: district themes", a11y);
+  // At least one theme must stay allowed, and the theme for everyone must be one of the allowed ones.
+  await page.eval('document.querySelectorAll("input[id^=dtp-allow-]").forEach(i => { i.checked = false; }); document.querySelector("#dtp-forced").form.requestSubmit()');
+  assert.ok(await until(page, '/at least one theme/.test(document.getElementById("toast").textContent)'), "needs one allowed theme");
+  await page.eval('document.querySelector("#dtp-allow-gold").checked = true; const s = document.querySelector("#dtp-forced"); s.value = "slate"; s.form.requestSubmit()');
+  assert.ok(await until(page, '/Allow the theme you chose for everyone/.test(document.getElementById("toast").textContent)'), "forced theme must be allowed");
+  assert.equal(tt.policyPuts.length, 0);
+  await page.eval(`(() => { document.querySelectorAll("input[id^=dtp-allow-]").forEach(i => { i.checked = true; }); const s = document.querySelector("#dtp-forced"); s.value = "slate"; s.form.requestSubmit(); })()`);
+  assert.ok(await until(page, '/People see the change/.test(document.getElementById("toast").textContent)'), "saved");
+  assert.deepEqual(tt.policyPuts, [{ role: "superintendent", body: { allowed: ["gold", "classic", "midnight", "slate"], forced: "slate" } }]);
+  assert.deepEqual(page.errors, []);
+  page.close();
+
+  // District IT sees the editor too; other roles never see it and never ask for the policy.
+  page = await open("it_admin", "me", '!!document.querySelector("#dtp-forced")');
+  page.close();
+  for (const role of ["principal", "teacher", "parent", "pupil"]) {
+    page = await open(role, "me", '/Account/.test(document.getElementById("main").innerText)');
+    assert.equal(await page.eval('!!document.querySelector("[aria-label=\'District themes\'], #dtp-forced")'), false, role);
+    assert.deepEqual(page.errors, [], role);
+    page.close();
+  }
+  assert.deepEqual([...new Set(tt.policyReads)].sort(), ["it_admin", "superintendent"]);
+  assert.deepEqual([...a11y], []);
 });
