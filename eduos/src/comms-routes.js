@@ -75,7 +75,7 @@ export function registerCommsRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false });
 
   // ---------------- announcements ----------------
-  app.get("/api/comms/announcements", requireSession, requirePermission("comms", "read"), async (req, res, next) => {
+  app.get("/api/comms/announcements", requireSession, requirePermission("comms", "announcements"), async (req, res, next) => {
     try {
       const data = await withTenantTransaction(req.actor, async client => {
         // RLS returns only what this role may see (school, audience, class).
@@ -127,7 +127,7 @@ export function registerCommsRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/comms/announcements/:id/read", requireSession, requireCsrf, requirePermission("comms", "read"), async (req, res, next) => {
+  app.post("/api/comms/announcements/:id/read", requireSession, requireCsrf, requirePermission("comms", "announcements"), async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
     try {
       const ok = await withTenantTransaction(req.actor, async client => {

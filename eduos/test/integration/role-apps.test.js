@@ -353,8 +353,7 @@ describe("EduOS 32.4.0 role apps against real PostgreSQL", { skip }, () => {
       assert.deepEqual([list.status, list.body.data.map(a => [a.title, a.body, a.read_count])], [200, [["Staff meeting", "Library, 3 PM.", null]]], role);
       assert.equal((await as(role)("POST", `/api/comms/announcements/${id}/read`)).status, 200, role);
       assert.equal((await as(role)("POST", "/api/comms/announcements", { scope: "school", title: "x", body: "y", audience: ["staff"] })).status, 403, role);
-      assert.equal((await as(role)("GET", "/api/comms/contacts")).status, 403, role);
-      assert.deepEqual((await as(role)("GET", "/api/comms/threads")).body.data, [], role);
+      for (const path of ["contacts", "threads"]) assert.equal((await as(role)("GET", `/api/comms/${path}`)).status, 403, `${role} ${path}`);
     }
     assert.equal((await as("t1")("POST", "/api/comms/announcements", { scope: "class", title: "x", body: "y", audience: ["staff"] })).status, 400, "a class post goes to families and students");
     assert.equal((await as("p1")("POST", `/api/comms/announcements/${id}/remove`, { reason: "Moved" })).status, 200);
