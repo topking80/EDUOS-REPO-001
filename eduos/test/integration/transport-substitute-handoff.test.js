@@ -59,7 +59,7 @@ describe("TRN-04 substitute driver handoff", { skip: !PG_URL }, () => {
       sessions[name] = await login(server.base, idp, name, { email_verified: true });
     sessions.driver = await login(server.base, idp, "trn04", { email: "trn04@test.invalid", email_verified: true });
     for (const name of ["Cover", "Other"]) {
-      const r = await api("p1")("POST", "/api/transport/routes", { name, driverUserId: USERS.t1[0], busLabel: "Bus 4", direction: "am", stops: [{ name: "Oak" }] });
+      const r = await api("p1")("POST", "/api/transport/routes", { name, driverUserId: USERS.t1[0], busLabel: "Bus 4", direction: "am", stops: [{ name: "Oak", lat: 40.5, lng: -74.5 }] });
       assert.equal(r.status, 201, JSON.stringify(r.body));
       route ??= r.body.data.id;
     }
@@ -158,7 +158,11 @@ describe("TRN-04 substitute driver handoff", { skip: !PG_URL }, () => {
     await admin.query("UPDATE substitute_pool_members SET clearance_verified=true WHERE user_id=$1", [driver]);
     assert.deepEqual(await sub("SELECT id FROM students"), []);
     assert.deepEqual(await sub("SELECT DISTINCT route_id FROM transport_stops"), [{ route_id: route }]);
+    // db/403: the substitute reads the stop but never its typed location, by SQL or the API.
+    await assert.rejects(sub("SELECT lat,lng FROM transport_stops"), e => e.code === "42501");
+    assert.deepEqual(await sub("SELECT * FROM eduos_transport_stop_locations($1::uuid[])", [[route]]), []);
     const routes = (await api("driver")("GET", "/api/transport/today")).body.data.routes;
+    assert.ok(!/"(lat|lng)"|40\.5|74\.5/.test(JSON.stringify(routes)), "no stop location in the substitute's route read");
     assert.deepEqual(routes.flatMap(r => r.stops.flatMap(s => s.riders.map(x => x.studentId))).sort(), [ID.alice, ID.bob].sort());
     const start = () => api("driver")("POST", "/api/transport/runs", { routeId: route });
     assert.equal((await start()).status, 409);
@@ -173,6 +177,7 @@ describe("TRN-04 substitute driver handoff", { skip: !PG_URL }, () => {
     assert.equal((await api("driver")("POST", path + "/bus-location", { lat: 1, lng: 2 })).status, 403);
     assert.equal((await api("driver")("PUT", path + "/arrival-alerts", { minutes: [5] })).status, 403);
     assert.deepEqual(await sub("SELECT * FROM eduos_transport_arrival_recipients($1,$2)", [started.body.data.id, stop]), []);
+    assert.deepEqual(await sub("SELECT * FROM eduos_transport_arrival_distances($1)", [started.body.data.id]), []);
     await assert.rejects(sub("UPDATE transport_runs SET arrival_alert_minutes='{5}'"), { code: "42501" });
     await assert.rejects(sub(`INSERT INTO transport_bus_positions(run_id,district_id,school_id,route_id,driver_user_id,lat,lng)
       VALUES($1,$2,$3,$4,$5,1,2)`, [started.body.data.id, ID.d1, ID.s1, route, driver]), { code: "42501" });

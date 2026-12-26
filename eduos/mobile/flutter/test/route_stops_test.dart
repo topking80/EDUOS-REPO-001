@@ -31,6 +31,7 @@ void main() {
               {'id': 's2', 'name': 'Oak Middle', 'status': 'active'},
             ]},
         'GET $base/rt1/history': (_) => {'data': [
+              {'id': 'c3', 'kind': 'stop_edited', 'stopId': 'sp1', 'changes': {'location': 'changed'}, 'changedAt': now, 'changedBy': 'Pat Principal'},
               {'id': 'c2', 'kind': 'stops_reordered', 'stopId': 'sp2', 'changes': {'position': {'from': 3, 'to': 2}}, 'changedAt': now, 'changedBy': 'Pat Principal'},
               {'id': 'c1', 'kind': 'route_edited', 'stopId': null, 'changes': {'name': {'from': 'Northside', 'to': 'North'}}, 'comment': 'Matches the new subdivision', 'changedAt': now, 'changedBy': 'Pat Principal'},
             ]},
@@ -139,6 +140,7 @@ void main() {
     await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Show history'));
     expect(find.text('Stop Elm Ave moved from position 3 to 2'), findsOneWidget);
     expect(find.text('Route renamed from Northside to North'), findsOneWidget);
+    expect(find.text('Stop Oak St location changed'), findsOneWidget); // a word, never the numbers (db/403)
     expect(find.textContaining('Comment: Matches the new subdivision'), findsOneWidget);
 
     await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Rename or change bus'));

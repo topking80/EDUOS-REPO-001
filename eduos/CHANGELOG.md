@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- A bus stop's typed latitude and longitude could be read by any session that reads the stop (a family, a learner, a teacher or a driver) by querying the database directly, though the API never returned them. The runtime role can no longer select those two columns; the stop editors read them through `eduos_transport_stop_locations` and arrival notices use distances from `eduos_transport_arrival_distances`, so the API's output is unchanged. Setting, changing or clearing a stop's location now adds a route History entry that says only "location set", "location changed" or "location cleared" (TRN-ETA, migration 403).
 - The arrival alert job never told anyone: row-level security hid every handoff from it, and no deployment step started it. School leaders now get the alert when a learner's arrival waits 10 minutes for staff or 15 for the first attendance mark, once the new `arrival-alerts` job is scheduled (README, step 7).
 - The alerts bell opened Account on the web, or was switched off on the phone, for everyone without an Alerts tab: teachers, students, counselors, librarians, facilities and meal staff, school secretaries, IT admins and volunteers. Their unread notices, a counselor's crisis alerts among them, could be counted but not read there. The bell now opens Alerts for every role; a TV still leaves it off for those roles.
 - The leaders' incident log shows a school officer's status and assignment in words on the web and the phone; it showed stored JSON.
