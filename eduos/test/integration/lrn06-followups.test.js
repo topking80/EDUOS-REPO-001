@@ -174,6 +174,23 @@ describe("LRN-06 follow-ups against real PostgreSQL", { skip }, () => {
     assert.notEqual(old.get(`${work2.id}:${ID.alice}`), base.get(work2.id));
   });
 
+  it("a learner's extra time applies to their own version of a timed quiz, and only to them", async () => {
+    ok(await as("t1")("PUT", `/api/learning/groups/${groupA.id}/members`, { studentIds: [ID.alice] })); // an earlier test moved her
+    const timed = ok(await as("t1")("POST", "/api/learning/assignments", { courseId: course.id, kind: "quiz", title: "Timed check", timeLimitMinutes: 20, items: [
+      { kind: "mc", prompt: "Base timed question", choices: ["yes", "no"], key: { index: 0 } }] }), 201);
+    ok(await as("t1")("POST", `/api/learning/assignments/${timed.id}/versions`, { groupId: groupA.id, items: [
+      { kind: "mc", prompt: "A-timed question", choices: ["yes", "no"], key: { index: 0 } }] }), 201);
+    ok(await as("t1")("PUT", `/api/learning/accommodations/${ID.alice}`, { extraTimePct: 50, readAloud: true }));
+    assert.equal(ok(await as("pu")("GET", `/api/learning/assignments/${timed.id}`)).effectiveMinutes, 30, "told before starting");
+    const { attempt } = ok(await as("pu")("POST", `/api/learning/quizzes/${timed.id}/attempts`), 201);
+    assert.deepEqual(attempt.items.map(i => i.prompt), ["A-timed question"], "her group's version");
+    assert.equal(attempt.extraTimePct, 50); assert.equal(attempt.readAloud, true);
+    const minutes = (await admin.query("SELECT extract(epoch FROM deadline_at-started_at)/60 AS m FROM quiz_attempts WHERE id=$1", [attempt.id])).rows[0].m;
+    assert.equal(Number(minutes), 30, "20 minutes and half as much again");
+    const plan = ok(await as("t1")("GET", `/api/learning/accommodations?courseId=${course.id}`));
+    assert.equal(plan.find(x => x.student_id === ID.bob).extra_time_pct, 0, "Bob's time is unchanged");
+  });
+
   it("on a course of 30 learners and 40 assignments the set-based query matches, and is timed", async t => {
     const big = ok(await as("t1")("POST", "/api/learning/courses", { title: "Big class", subject: "Math", gradeLevel: "3" }), 201);
     await admin.query("BEGIN");
