@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- UI-EDOS-THEMES-01: the superintendent and District IT get a District themes card on Account in the web app, to choose which built-in themes people in the district can pick (at least one) and an optional theme for everyone. It uses the existing `GET/PUT /api/district/theme-policy`; other roles never see it.
 - The Flutter apps draw the person's built-in theme (Gold, Classic, Midnight or Slate) and let them choose among those the district allows, on Account and on a pupil's Help tab. They now follow the school's appearance setting (dark by default, as on the web) instead of always being light (UI-EDOS-THEMES-01).
 
 ### Fixed

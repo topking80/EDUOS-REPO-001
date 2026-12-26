@@ -9510,6 +9510,39 @@ async function districtPlaceCard() {
     h("p", { class: clock.ok === false ? "notice" : "small muted", role: clock.ok === false ? "alert" : null }, clock.summary || "Not checked yet."),
     clock.checkedAt ? h("p", { class: "small muted" }, `Last checked ${new Date(clock.checkedAt).toLocaleString()}.`) : null);
 }
+// UI-EDOS-THEMES-01: which built-in themes people in the district may pick, and an optional theme for everyone.
+// Superintendent and IT administrator, the roles GET/PUT /api/district/theme-policy accept (isDistrictRole).
+async function districtThemePolicyCard() {
+  if (!["superintendent", "it_admin"].includes(state.me.role)) return null;
+  const r = (await safe(api.get("/api/district/theme-policy")))?.data;
+  const ids = Object.keys(THEME_NAMES);
+  if (!r || !Array.isArray(r.allowed)) return null;
+  const boxes = ids.map(id => h("input", { type: "checkbox", id: `dtp-allow-${id}`, value: id, checked: r.allowed.includes(id) }));
+  const forced = h("select", { id: "dtp-forced", "aria-describedby": "dtp-forced-hint" }, h("option", { value: "", selected: !r.forced }, "None"),
+    ids.map(id => h("option", { value: id, selected: id === r.forced }, THEME_NAMES[id])));
+  let saving = false;
+  return h("section", { class: "card", "aria-label": "District themes" }, h("h3", {}, "District themes"),
+    h("p", { class: "small muted" }, "Choose the themes people in the district can pick for themselves. High contrast, text size, spacing and reduced motion stay each person's own choice."),
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      if (saving) return;
+      const allowed = boxes.filter(b => b.checked).map(b => b.value);
+      if (!allowed.length) { toast("Allow at least one theme."); boxes[0].focus(); return; }
+      if (forced.value && !allowed.includes(forced.value)) { toast("Allow the theme you chose for everyone, or choose None."); forced.focus(); return; }
+      // A reply that lands after a profile switch belongs to the old profile: don't apply it over the new one.
+      const brand = state.brand, me = state.me;
+      saving = true;
+      try {
+        const out = (await api.put("/api/district/theme-policy", { allowed, forced: forced.value || null })).data;
+        if (state.brand !== brand || state.me !== me) return;
+        if (state.brand) { state.brand.themePolicy = out; applyBranding(state.brand); }
+        toast("Saved. People see the change the next time EduOS opens."); go("me", { push: false });
+      } catch (err) { if (state.brand === brand && state.me === me) toast(writeFailedText(err) || "Couldn't save the themes. Try again."); }
+      finally { saving = false; } } },
+      h("fieldset", {}, h("legend", {}, "Themes people can choose"), h("div", { class: "row wrap" }, boxes.map(b => h("label", { class: "inline", for: b.id }, b, ` ${THEME_NAMES[b.value]}`)))),
+      h("label", { for: forced.id }, "Theme for everyone"), forced,
+      h("p", { class: "small muted", id: "dtp-forced-hint" }, "Choose None to let people pick from the themes allowed above."),
+      h("button", { class: "btn primary", type: "submit" }, "Save themes")));
+}
 async function classShareSettingsCard() {
   if (state.me.role !== "superintendent") return null;
   const r = (await safe(api.get("/api/class-share/settings")))?.data;
@@ -15209,6 +15242,7 @@ VIEWS.me = async () => {
     themePicker(),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
     await districtPlaceCard(),
+    await districtThemePolicyCard(),
     await languageCard(),
     await notificationsCard(),
     await reminderSettingsCard(),
