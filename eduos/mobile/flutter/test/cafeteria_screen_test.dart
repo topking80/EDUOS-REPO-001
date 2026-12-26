@@ -94,6 +94,14 @@ void main() {
           };
       fake.routes['POST $path/deposits'] = (_) => empty;
       fake.routes['POST $path/corrections'] = (_) => empty;
+      fake.routes['GET $base/eligibility/u2'] = (_) => {
+            'data': {
+              'studentId': 'u2',
+              'category': 'reduced',
+              'recorded': true,
+              'startsOn': '2026-09-01'
+            }
+          };
       await launch(t, fake);
       final district = role == 'it_admin';
       if (role == 'parent') {
@@ -110,7 +118,7 @@ void main() {
         }
         await tap(t, 'School meal prices');
         expect(find.text(r'Lunch · paid · $3.25'), findsOneWidget);
-        await t.enterText(find.byType(TextField), 'Sam');
+        await t.enterText(find.byType(TextField).first, 'Sam');
         await tap(t, 'Find account');
         expect(
             fake
@@ -123,8 +131,19 @@ void main() {
       }
       expect(find.textContaining(r'Balance -$3.25'), findsOneWidget);
       expect(find.textContaining(r'Meal charge · -$3.25'), findsOneWidget);
-      expect(fake.requests.where((r) => r.url.path.contains('/eligibility')),
-          isEmpty);
+      // The meal category can reveal a family's income: only the district and the
+      // learner's principal ask for it, and only the district can change it.
+      final reader = district || role == 'principal';
+      expect(
+          fake.requests
+              .where((r) => r.url.path.contains('/eligibility'))
+              .map((r) => '${r.method} ${r.url.path}'),
+          reader ? ['GET $base/eligibility/u2'] : isEmpty);
+      expect(find.text('Meal category: Reduced · since 2026-09-01'),
+          reader ? findsOneWidget : findsNothing);
+      expect(
+          find.text('Save category'), district ? findsOneWidget : findsNothing);
+      expect(find.text('Save price'), findsNothing);
       expect(find.text('Entry type'), district ? findsOneWidget : findsNothing);
       if (!district && role != 'lunch_staff') {
         expect(find.text('Record deposit'), findsNothing);
@@ -448,5 +467,81 @@ void main() {
     expect(find.text(record), findsOneWidget);
     await tap(t, 'Void');
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'the district saves a meal category and a price whose answer is lost',
+      (t) async {
+    final fake = server('it_admin');
+    const path = '$base/accounts/u2';
+    var category = 'reduced';
+    var prices = [
+      {'service': 'lunch', 'category': 'paid', 'priceCents': 325}
+    ];
+    fake.routes['GET $base/account-learners'] = (_) => {
+          'data': [learner]
+        };
+    fake.routes['GET $path'] = (_) => {
+          'data': {'balanceCents': 0, 'entries': []}
+        };
+    fake.routes['GET $base/eligibility/u2'] = (_) => {
+          'data': {
+            'studentId': 'u2',
+            'category': category,
+            'recorded': true,
+            'startsOn': category == 'free' ? '2026-12-26' : '2026-09-01'
+          }
+        };
+    fake.routes['PUT $base/eligibility/u2'] = (r) {
+      category = (jsonDecode(r.body) as Map)['category'] as String;
+      return {
+        'data': {'category': category, 'changed': true}
+      };
+    };
+    fake.routes['GET $base/prices'] = (_) => {
+          'data': {'current': prices}
+        };
+    fake.routes['PUT $base/prices/s1'] = (r) {
+      // Saved, but the answer never arrives.
+      prices = [...prices, (jsonDecode(r.body) as Map).cast<String, Object>()];
+      throw http.ClientException('connection lost');
+    };
+    await launch(t, fake);
+    Future<void> press(String text) async {
+      await t.ensureVisible(find.text(text).last);
+      await t.pumpAndSettle();
+      await tap(t, text);
+    }
+
+    await openTab(t, 'Meal counts');
+    await press('Meal accounts');
+    await press('Choose a school');
+    await press('Maple');
+    await t.enterText(find.byType(TextField).first, 'Sam');
+    await press('Find account');
+    await press('Sam Lee · 123');
+    await press('Reduced');
+    await press('Free');
+    await press('Save category');
+    expect(jsonDecode(fake.sent('PUT', '$base/eligibility/u2').single.body),
+        {'category': 'free'});
+    expect(find.text('Meal category saved. It applies from today.'),
+        findsOneWidget);
+    expect(find.text('Meal category: Free · since 2026-12-26'), findsOneWidget);
+
+    await press('School meal prices');
+    expect(find.text(r'Free meals always cost $0.00.'), findsOneWidget);
+    await t.enterText(
+        find.widgetWithText(TextField, 'Price in dollars'), '1.50');
+    await press('Save price');
+    expect(jsonDecode(fake.sent('PUT', '$base/prices/s1').single.body),
+        {'service': 'lunch', 'category': 'reduced', 'priceCents': 150});
+    expect(
+        find.text(
+            'We couldn\'t confirm whether the price was saved. Check it before trying again.'),
+        findsOneWidget);
+    // The list is read again, so it shows the price the server kept.
+    expect(fake.sent('GET', '$base/prices'), hasLength(2));
+    expect(find.text(r'Lunch · reduced · $1.50'), findsOneWidget);
   });
 }
