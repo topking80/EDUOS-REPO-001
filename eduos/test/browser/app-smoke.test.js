@@ -182,7 +182,7 @@ let staffNews = null;
 let ops08 = false, ops08Sent = [], ops08Trail = [];
 // APP-14: when set, the access-review routes answer from arv14Staff (Maple's staff in each standing, one waiting proposal
 // at each school) and arv14Windows; arv14Conflict makes the next standing change answer 409 as if another leader got there first.
-let arv14 = false, arv14Sent = [], arv14Trail = [], arv14Conflict = false, arv14Staff = [], arv14Windows = [];
+let arv14 = false, arv14Sent = [], arv14Trail = [], arv14Conflict = false, arv14Lost = false, arv14Staff = [], arv14Windows = [];
 // SAFE-06 / pick-up: when set, the district has one safety lead (Vera Vice) and three principals or vice principals who could be one
 // (Pat Principal listed twice, as one is at two schools; Owen Oak's membership has just ended, so naming him is refused), and Maple
 // has today's pick-ups. saf01Sent lists every write, saf01Trail every leads or ledger request, as "role METHOD path?query".
@@ -1820,6 +1820,8 @@ function startServer() {
             const proposed = !district && ["red", "black"].includes(body.standing);
             if (proposed) Object.assign(p, { proposal_id: `p-${p.membership_id}`, proposed_standing: body.standing, proposed_by: "u1", proposed_at: new Date().toISOString() });
             else p.standing = body.standing;
+            // arv14Lost: the change is saved, then the gateway times out, so the browser never sees the answer.
+            if (arv14Lost) { arv14Lost = false; return reply(504, { error: "gateway_timeout" }); }
             return reply(201, { data: { id: "st1", membership_id: p.membership_id, standing: body.standing, state: proposed ? "proposed" : "in_effect" } });
           }
           const decide = pathname.match(/^\/api\/access-reviews\/standings\/([^/]+)\/decision$/);
@@ -7355,7 +7357,7 @@ test("OPS-08: supply requests open by role and send only what the API takes", { 
 // one click sends one write. A vice principal, a teacher, a nurse and a parent see no card and never call the routes. Passes axe.
 test("APP-14: staff access reviews open by role, ask before suspending or cancelling, and send only what the API takes", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
   const { server, state, port } = await startServer();
-  t.after(() => { server.closeAllConnections?.(); server.close(); arv14 = false; mockSchool = "s1"; });
+  t.after(() => { server.closeAllConnections?.(); server.close(); arv14 = false; arv14Lost = false; mockSchool = "s1"; });
   const chrome = await startChrome(t);
   const person = (membership_id, display_name, role, school_id, standing, extra = {}) => ({ membership_id, user_id: `u-${membership_id}`, display_name, role, school_id,
     membership_status: ["red", "black"].includes(standing) ? "disabled" : "active", standing, proposal_id: null, proposed_standing: null, proposed_by: null, proposed_at: null, ...extra });
@@ -7438,6 +7440,15 @@ test("APP-14: staff access reviews open by role, ask before suspending or cancel
   sent(2, { role: "principal", path: "/api/access-reviews/memberships/m1", standing: "green" }, "good standing, refused");
   assert.equal(await toastText(), "A change for this account is already waiting for the district.");
   assert.ok(arv14Trail.length > reads + 1, "principal: the list wasn't read again after a refusal");
+  // The change was saved but its answer was lost: the outcome is reported as unknown and the list shows the saved standing.
+  const readsBeforeLost = arv14Trail.length;
+  arv14Lost = true;
+  await choose("arv-s-m1", "green"); await submit("arv-s-m1");
+  assert.ok(await wrote(4));
+  await settle();
+  assert.match(await toastText(), /couldn't confirm whether that was saved/);
+  assert.ok(arv14Trail.length > readsBeforeLost + 1, "principal: the list wasn't read again after a lost answer");
+  assert.equal(await page.eval(`document.getElementById("arv-s-m1")?.closest("li")?.querySelector(".chip")?.textContent.trim()`), "Good standing", "principal: the saved standing shows");
   assert.deepEqual(page.errors, [], "principal");
 
   // The superintendent: the whole district, a school filter, review windows and sign-off.
@@ -7454,19 +7465,20 @@ test("APP-14: staff access reviews open by role, ask before suspending or cancel
   await has(["Owen Oak", "Dana Driver"], "superintendent, Oak only");
   await choose("arv-school", ""); assert.ok(await waitFor(`${card}.innerText.includes("Nina Nurse")`));
   await choose("arv-kind", "mid_year"); await choose("arv-scope", "s1"); await submit("arv-kind");
-  assert.ok(await wrote(4));
-  sent(3, { role: "superintendent", path: "/api/access-reviews/windows", kind: "mid_year", schoolId: "s1" }, "a review for one school");
-  // Maple has nobody left in good standing; Owen Oak is the one at Oak (Dana Driver's proposal keeps her out).
-  assert.equal(await toastText(), "Review opened. 0 accounts are now up for review.");
+  assert.ok(await wrote(5));
+  sent(4, { role: "superintendent", path: "/api/access-reviews/windows", kind: "mid_year", schoolId: "s1" }, "a review for one school");
+  // At Maple only Avery (m1, restored to good standing by the lost-answer step) is in good standing; Owen Oak is
+  // the one at Oak (Dana Driver's proposal keeps her out).
+  assert.equal(await toastText(), "Review opened. 1 account is now up for review.");
   await page.eval(`${card}.querySelector("details").open = true`);
   await choose("arv-kind", "requested"); await choose("arv-scope", ""); await submit("arv-kind");
-  assert.ok(await wrote(5));
-  sent(4, { role: "superintendent", path: "/api/access-reviews/windows", kind: "requested" }, "a review for the whole district, no school sent");
+  assert.ok(await wrote(6));
+  sent(5, { role: "superintendent", path: "/api/access-reviews/windows", kind: "requested" }, "a review for the whole district, no school sent");
   assert.equal(await toastText(), "Review opened. 1 account is now up for review.");
   await has(["On request · Whole district", "Mid-year · Maple"], "superintendent: recent reviews");
   await press("Decline Suspended for Lee Librarian");
-  assert.ok(await wrote(6));
-  sent(5, { role: "superintendent", path: "/api/access-reviews/standings/p5/decision", decision: "decline" }, "decline");
+  assert.ok(await wrote(7));
+  sent(6, { role: "superintendent", path: "/api/access-reviews/standings/p5/decision", decision: "decline" }, "decline");
   assert.equal(await toastText(), "Declined. The standing stays as it was.");
   await press("Confirm Cancelled for Dana Driver");
   assert.ok(await waitFor(`document.activeElement?.textContent === "Cancel account"`), "superintendent: confirming a cancellation didn't ask first");
@@ -7474,10 +7486,10 @@ test("APP-14: staff access reviews open by role, ask before suspending or cancel
   assert.ok(q2.startsWith("Cancel Dana Driver's account?") && q2.includes("A cancelled account can't be restored.") && !q2.includes("signs off first"), `superintendent: the confirmation says ${q2}`);
   await axeScan(page, "superintendent: cancel confirmation", a11y);
   await settle();
-  assert.equal(arv14Sent.length, 6, "superintendent: Confirm sent before the confirmation");
+  assert.equal(arv14Sent.length, 7, "superintendent: Confirm sent before the confirmation");
   await press("Cancel account");
-  assert.ok(await wrote(7));
-  sent(6, { role: "superintendent", path: "/api/access-reviews/standings/p7/decision", decision: "confirm" }, "confirm");
+  assert.ok(await wrote(8));
+  sent(7, { role: "superintendent", path: "/api/access-reviews/standings/p7/decision", decision: "confirm" }, "confirm");
   assert.equal(await toastText(), "Confirmed: Cancelled.");
   assert.deepEqual(await page.eval(`[...${card}.querySelectorAll('button[aria-label^="Confirm "]')].map(b => b.getAttribute("aria-label"))`), ["Confirm Cancelled for Nina Nurse"],
     "superintendent: decided proposals still wait, or the principal's proposal is missing");
@@ -7485,8 +7497,8 @@ test("APP-14: staff access reviews open by role, ask before suspending or cancel
   const q3 = await question();
   assert.ok(q3.startsWith("Suspend Owen Oak?") && q3.includes("until the district restores the account"), `superintendent: the confirmation says ${q3}`);
   await press("Suspend");
-  assert.ok(await wrote(8));
-  sent(7, { role: "superintendent", path: "/api/access-reviews/memberships/m6", standing: "red" }, "suspend directly");
+  assert.ok(await wrote(9));
+  sent(8, { role: "superintendent", path: "/api/access-reviews/memberships/m6", standing: "red" }, "suspend directly");
   assert.equal(await toastText(), "Saved: Suspended.");
   assert.deepEqual(page.errors, [], "superintendent");
 
@@ -7496,8 +7508,8 @@ test("APP-14: staff access reviews open by role, ask before suspending or cancel
   assert.equal(await page.eval(`!!document.querySelector("#arv-school, #arv-kind")`), true, "it_admin: no school filter or review window");
   await axeScan(page, "it_admin: staff access reviews", a11y);
   await choose("arv-s-m3", "green"); await submit("arv-s-m3");
-  assert.ok(await wrote(9));
-  sent(8, { role: "it_admin", path: "/api/access-reviews/memberships/m3", standing: "green" }, "restore good standing");
+  assert.ok(await wrote(10));
+  sent(9, { role: "it_admin", path: "/api/access-reviews/memberships/m3", standing: "green" }, "restore good standing");
   assert.deepEqual(page.errors, [], "it_admin");
 
   // Negative: a vice principal (acting as principal), a teacher, a nurse and a parent see no card and never call the routes.
@@ -7507,7 +7519,7 @@ test("APP-14: staff access reviews open by role, ask before suspending or cancel
     assert.deepEqual(arv14Trail.filter(x => x.startsWith(`${role} `)), [], `${role}: called the access-review routes`);
     assert.deepEqual(page.errors, [], role);
   }
-  assert.equal(arv14Sent.length, 9, "writes");
+  assert.equal(arv14Sent.length, 10, "writes");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
