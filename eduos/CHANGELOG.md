@@ -7,6 +7,10 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Added
+
+- The Flutter apps draw the person's built-in theme (Gold, Classic, Midnight or Slate) and let them choose among those the district allows, on Account and on a pupil's Help tab. They now follow the school's appearance setting (dark by default, as on the web) instead of always being light (UI-EDOS-THEMES-01).
+
 ### Fixed
 
 - School operations reminders (a task due within a day, overdue or escalated) never went out unless a leader's app asked for them, and no screen did. The API now sends them in the app every hour (`SCHOOL_OPS_REMINDER_INTERVAL_SECONDS`, 0 turns it off) to the assigned person, or to the school's principal and vice principal when nobody is assigned, once for each task and kind. The switches on the Account page now count: a reminder someone turned off was still sent to them. Work that came due more than a week ago is left out, so an upgrade doesn't send a school its backlog.

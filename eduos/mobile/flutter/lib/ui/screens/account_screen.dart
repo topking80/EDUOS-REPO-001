@@ -4,6 +4,7 @@ import '../../app/app_scope.dart';
 import '../../app/role_tabs.dart';
 import '../../core/models.dart';
 import '../profile_switcher.dart';
+import '../theme_picker.dart';
 import '../widgets.dart';
 import 'custody_scope_screen.dart';
 import 'device_approval_screen.dart';
@@ -117,6 +118,8 @@ class AccountScreen extends StatelessWidget {
                   onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SupportQueueScreen())),
                 ),
             ]),
+          // Pupils have the same card on their Help tab.
+          const ThemePickerCard(),
           SectionCard(title: 'State and territory artwork', children: [
             ListTile(
               contentPadding: EdgeInsets.zero,
