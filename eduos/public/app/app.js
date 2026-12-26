@@ -13654,6 +13654,48 @@ VIEWS.mealaccounts = async () => {
     h("option", { value: "" }, "Choose a school"),
     (await api.get("/api/schools")).data.map(s => h("option", { value: s.id }, s.name))) : null;
   const scope = () => school ? { schoolId: school.value } : {};
+  // A learner's meal category can reveal a family's income: the district and the learner's principal see it,
+  // on this one learner's panel only. No status line names it.
+  const categoryLabels = { free: "Free", reduced: "Reduced", paid: "Paid" };
+  // No answer, or a gateway's 5xx, can come after the server saved the change.
+  const unknown = e => !(e instanceof ApiError) || e.status >= 500;
+  async function saveFailed(e, what, reload) {
+    if (e.status === 401) throw e;
+    if (unknown(e) || e.status === 409) await reload().catch(() => {});
+    status.textContent = unknown(e) ? `We couldn't confirm whether the ${what} was saved. It now shows where it stands; check it before trying again.`
+      : e.status === 409 ? `Someone changed the ${what} at the same time. It now shows where it stands.`
+      : e.status === 400 ? "Check the details and try again." : `Could not save the ${what}. Try again.`;
+  }
+
+  async function showPrices() {
+    const { data } = await api.get(base + "/prices?" + new URLSearchParams(scope()));
+    prices.replaceChildren(h("h3", {}, "School meal prices"), ...data.current.map(p => h("p", {}, p.service + " · " + p.category + " · " + money(p.priceCents))));
+    if (district) prices.append(priceForm());
+    return data.current.length;
+  }
+  function priceForm() {
+    const service = h("select", {}, ["breakfast", "lunch", "snack", "supper"].map(v => h("option", { value: v }, v[0].toUpperCase() + v.slice(1))));
+    const category = h("select", {}, h("option", { value: "reduced" }, "Reduced"), h("option", { value: "paid" }, "Paid"));
+    const amount = h("input", { type: "number", step: "0.01", min: 0, max: 100, required: true });
+    service.value = "lunch";
+    return h("form", { class: "row wrap", "aria-label": "Set a meal price", onsubmit: e => {
+      e.preventDefault();
+      run(async () => {
+        const priceCents = Math.round(amount.valueAsNumber * 100);
+        if (!Number.isInteger(priceCents) || priceCents < 0 || priceCents > 10000) {
+          status.textContent = "Enter a price from 0 to 100 dollars.";
+          return;
+        }
+        let saved;
+        try { saved = await api.put(base + "/prices/" + encodeURIComponent(school.value), { service: service.value, category: category.value, priceCents }); }
+        catch (err) { return saveFailed(err, "price", showPrices); }
+        await showPrices();
+        status.textContent = saved.data.changed ? "Price saved. It applies from today." : "That price was already set.";
+      });
+    } }, h("p", { class: "muted" }, "Free meals always cost $0.00."),
+    h("label", {}, "Meal", service), h("label", {}, "Category", category), h("label", {}, "Price in dollars", amount),
+    h("button", { class: "btn", type: "submit" }, "Save price"));
+  }
 
   async function run(action) {
     if (card.inert) return;
@@ -13673,12 +13715,37 @@ VIEWS.mealaccounts = async () => {
   function choice(s) {
     const name = [s.displayName || s.display_name, s.localStudentNumber || s.school_name].filter(Boolean).join(" · ");
     const path = base + "/accounts/" + encodeURIComponent(s.id);
+    async function categoryPanel() {
+      const at = base + "/eligibility/" + encodeURIComponent(s.id), box = h("div", {});
+      async function show() {
+        const { data } = await api.get(at);
+        box.replaceChildren(h("p", {}, "Meal category: " + categoryLabels[data.category] +
+          (data.recorded ? " · since " + String(data.startsOn).slice(0, 10) : " · none recorded, so meals use the paid price")));
+        if (!district) return;
+        const pick = h("select", {}, Object.entries(categoryLabels).map(([value, label]) => h("option", { value }, label)));
+        pick.value = data.category;
+        box.append(h("form", { class: "row wrap", "aria-label": "Change the meal category", onsubmit: e => {
+          e.preventDefault();
+          run(async () => {
+            let saved;
+            try { saved = await api.put(at, { category: pick.value }); }
+            catch (err) { return saveFailed(err, "meal category", show); }
+            await show();
+            status.textContent = saved.data.changed ? "Meal category saved. It applies from today." : "No change: that category was already set.";
+          });
+        } }, h("label", {}, "Meal category", pick), h("button", { class: "btn", type: "submit" }, "Save category")));
+      }
+      try { await show(); }
+      catch (e) { if (e.status === 401) throw e; box.replaceChildren(h("p", {}, "Meal category unavailable. Select the learner again.")); }
+      return box;
+    }
     async function load() {
       account.replaceChildren();
       prices.replaceChildren();
       const { data } = await api.get(path);
       const kinds = { charge: "Meal charge", charge_void: "Meal void", deposit: "Deposit", correction: "Correction" };
       account.append(h("h3", { tabindex: -1 }, name + " · Balance " + money(data.balanceCents)));
+      if (district || role === "principal") account.append(await categoryPanel());
       if (district || role === "lunch_staff") account.append(entry(false));
       if (district) account.append(entry(true));
       account.append(h("h3", {}, "Account activity"), data.entries.length ? h("ul", { class: "list" },
@@ -13733,9 +13800,7 @@ VIEWS.mealaccounts = async () => {
       h("button", { class: "btn", onclick: () => {
         if (school && !school.reportValidity()) return;
         run(async () => {
-          const { data } = await api.get(base + "/prices?" + new URLSearchParams(scope()));
-          prices.replaceChildren(h("h3", {}, "School meal prices"), ...data.current.map(p => h("p", {}, p.service + " · " + p.category + " · " + money(p.priceCents))));
-          status.textContent = data.current.length ? "Current prices loaded." : "No prices set for this school.";
+          status.textContent = await showPrices() ? "Current prices loaded." : "No prices set for this school.";
         });
       } }, "School meal prices"));
   }
