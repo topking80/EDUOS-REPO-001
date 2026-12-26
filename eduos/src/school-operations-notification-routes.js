@@ -1,9 +1,11 @@
 // 36.7.0: in-app reminders for assigned school operations work. The API sends them on its own every
-// SCHOOL_OPS_REMINDER_INTERVAL_SECONDS (default 3600; 0 = off); a leader can also send them now (dispatch-due).
+// SCHOOL_OPS_REMINDER_INTERVAL_SECONDS (default 3600; 0 = off, and then no schedule opens work by itself either); a
+// leader can also send them now (dispatch-due).
 import crypto from "node:crypto";
 import { requireSession, requireCsrf } from "./auth.js";
 import { config } from "./config.js";
 import { pool, withTenantTransaction } from "./db.js";
+import { runDueSchedules } from "./school-operations-automation-routes.js";
 const LEADS=["principal","vice_principal","superintendent","it_admin"];
 const send=(res,next,e)=>{if(e.status)return res.status(e.status).json({error:e.code||"request_failed"});next(e)};
 // What this person chose. The row is readable only by its owner (db/030), so read it as them, then restore the caller:
@@ -63,7 +65,8 @@ export function startSchoolOperationsReminders(){
  const timer=setInterval(()=>{
   if(running)return;
   running=true;
-  runSchoolOperationsReminders().catch(e=>console.error("school operations reminders failed",{code:e.code})).finally(()=>{running=false;});
+  // Due schedules first, so the reminders in the same run can name the new work.
+  runDueSchedules().then(()=>runSchoolOperationsReminders()).catch(e=>console.error("school operations reminders failed",{code:e.code})).finally(()=>{running=false;});
  },config.schoolOpsReminderIntervalSeconds*1000);
  timer.unref?.();
  return timer;
