@@ -8509,7 +8509,7 @@ test("a principal assigns a school officer to a live alert and that officer answ
   await officer.page.eval(`[...${box}.querySelectorAll("button")].find(b => b.textContent === "Decline").click()`);
   await officer.until(`${box}.innerText.includes("You declined this assignment") && !${box}.querySelector("button")`);
   assert.deepEqual(state.assignSent[1], [`${path}-response`, { response: "declined" }]);
-  assert.deepEqual(a11y, []);
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
   for (const { page } of [lead, vice, officer]) assert.deepEqual(page.errors, []);
 });
 
