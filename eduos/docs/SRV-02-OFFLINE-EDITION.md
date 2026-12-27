@@ -45,6 +45,27 @@ This copies only the two package manifest files and the prepared npm content cac
 
 This is a cache-install rehearsal for the trusted registry-based lockfile, not an air-gap or authenticity proof. It needs a separately pinned, installed Node/npm binary, temporary disk space for a copy of the cache, and the intended network-disabled environment. npm can omit optional packages; native/lifecycle builds, platform-specific optional dependencies, the full EdOS lockfile cache and Node distribution provenance still need actual target acceptance. It does not collect packages or enable the offline installer.
 
+## Manual Node unit checks
+
+From the root of a clean, trusted checkout, use a disposable Linux environment with networking already disabled, Git, Python 3, Node 24.7 or later in the 24 series and the locked dependencies prepared. The [runner](../deploy/coding-server/offline-unit.py) neither installs dependencies nor isolates the host. Choose fresh output paths outside the checkout for each run.
+
+```sh
+python3 eduos/deploy/coding-server/offline-unit.py > ../unit.json 2> ../unit.tap
+```
+
+For a deadline, insert `--timeout-seconds N` before the redirections. Choose a positive whole number of seconds. Only the Node test phase is timed. Setup and checkout checks are outside the budget. There is no default deadline or approved Dell limit.
+
+Keep the JSON receipt and stderr log together. The receipt covers top-level `eduos/test/*.test.js` and records the commit, elapsed time and child exit when available. Read the outcome before recording evidence.
+
+- `pass` (0) means the unit tests passed.
+- `fail` (1) includes a deadline stopping the test process group. Check `timed_out` and retain any partial TAP.
+- `skip` (2) includes skipped or todo tests. Invalid arguments also exit 2 with usage text and no receipt.
+- `unavailable` (3) means a prerequisite or reliable evidence was missing.
+
+[Queue recording](../deploy/coding-server/README.md#offline-task-queue-srv-06) is separate and manual. Update older readers before using `unavailable`. Both skipped and unavailable checks keep an attempt incomplete unless a failure takes precedence. No receipt authorizes handoff, synchronization or merge.
+
+Hosted evidence at reconciliation: the [main unit log at a25321b](https://github.com/topking80/EDUOS-REPO-001/actions/runs/52021335515/job/160846171418) shows the durable queue test and three Node runner regressions passing. The [deadline merge’s main unit job at 3a8d5b6](https://github.com/topking80/EDUOS-REPO-001/actions/runs/52029153541/job/160871134997) was pending at this check. Hosted PR checks do not establish disconnected installation, full offline coverage or Dell performance.
+
 ## Acceptance
 
 1. Fresh BIOS and UEFI VM installation with WAN disconnected, including first boot.
