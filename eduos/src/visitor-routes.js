@@ -1,0 +1,122 @@
+// VISIT-01 slice 1 (db/415): the front-office visitor desk, district schools only.
+//
+//   GET  /api/visitors/me                   anyone: do I work the desk, and do I name who does?
+//   GET  /api/visitors                      desk: on site now, and who left today
+//   POST /api/visitors                      desk: sign a visitor in (refused in a lockdown or its drill)
+//   POST /api/visitors/:id/sign-out         desk
+//   GET  /api/visitors/hosts?q=             desk: staff at this school by name
+//   GET  /api/visitors/staff                principal / vice principal: who works the desk, who could
+//   POST /api/visitors/staff                principal / vice principal: { userId }
+//   POST /api/visitors/staff/:id/remove     principal / vice principal
+//
+// The database decides who works the desk (eduos_visitor_desk). Audit rows carry ids, never a visitor's name.
+import rateLimit from "express-rate-limit";
+import { requireSession, requireCsrf } from "./auth.js";
+import { withTenantTransaction } from "./db.js";
+import { enqueueNotifications, registerNotificationKind } from "./notify.js";
+import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
+
+registerNotificationKind("visitor");
+const TYPES = ["parent_guardian", "contractor", "volunteer", "guest_speaker", "delivery", "other"];
+const REASONS = ["meeting", "drop_off", "delivery", "repair", "volunteering", "classroom_visit", "event", "other"];
+const PLACES = ["front_office", "health_office", "counseling", "cafeteria", "library", "gym", "classroom", "facilities", "other"];
+const ID_TYPES = ["drivers_license", "state_id", "passport", "military_id", "work_id", "other", "none"];
+const VISIT_KEYS = ["requestId", "visitorName", "visitorType", "reason", "hostUserId", "destination", "idType"];
+
+const VISIT = `SELECT v.id, v.visitor_name, v.visitor_type, v.reason, v.destination, v.id_type, v.signed_in_at, v.signed_out_at,
+    h.display_name AS host_name, i.display_name AS in_by, o.display_name AS out_by, v.service_date < eduos_school_today(v.school_id) AS earlier_day
+  FROM school_visits v JOIN users i ON i.id = v.signed_in_by LEFT JOIN users h ON h.id = v.host_user_id LEFT JOIN users o ON o.id = v.signed_out_by
+  WHERE v.school_id = $1`;
+const visitRow = v => ({ id: v.id, visitorName: v.visitor_name, visitorType: v.visitor_type, reason: v.reason, destination: v.destination, hostName: v.host_name,
+  idType: v.id_type, signedInAt: v.signed_in_at, signedInBy: v.in_by, signedOutAt: v.signed_out_at, signedOutBy: v.out_by, earlierDay: v.earlier_day });
+
+const worksDesk = async (c, req) => Boolean(req.actor.schoolId) && (await one(c, "SELECT eduos_visitor_desk($1) AS ok", [req.actor.schoolId])).ok;
+const namesStaff = async (c, req) => Boolean(req.actor.schoolId) && (await one(c, "SELECT eduos_crew_manager($1) AS ok", [req.actor.schoolId])).ok;
+const suspended = async (c, req) => (await one(c, "SELECT eduos_visits_suspended($1) AS ok", [req.actor.schoolId])).ok;
+
+const wrap = (allowed, fn) => async (req, res, next) => {
+  try {
+    const { status = 200, data } = await withTenantTransaction(req.actor, async c => {
+      if (allowed && !(await allowed(c, req))) throw new HttpError(403, "forbidden");
+      return fn(c, req);
+    });
+    res.setHeader("Cache-Control", "no-store");
+    res.status(status).json({ data });
+  } catch (e) { sendError(res, next, e); }
+};
+
+export function registerVisitorRoutes(app) {
+  // After requireSession: the key is the account.
+  const limit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `visitors:${req.actor.userId}` });
+  const read = [requireSession, limit], write = [requireSession, limit, requireCsrf];
+
+  app.get("/api/visitors/me", ...read, wrap(null, async (c, req) => ({ data: { worksDesk: await worksDesk(c, req), namesStaff: await namesStaff(c, req) } })));
+
+  app.get("/api/visitors", ...read, wrap(worksDesk, async (c, req) => {
+    const all = (await rows(c, `${VISIT} AND (v.signed_out_at IS NULL OR v.service_date = eduos_school_today($1)) ORDER BY v.signed_in_at DESC, v.id LIMIT 1000`, [req.actor.schoolId])).map(visitRow);
+    return { data: { suspended: await suspended(c, req), onSite: all.filter(v => !v.signedOutAt), left: all.filter(v => v.signedOutAt) } };
+  }));
+
+  app.post("/api/visitors", ...write, wrap(worksDesk, async (c, req) => {
+    const a = req.actor, b = req.body || {}, host = b.hostUserId ?? null, place = b.destination ?? null;
+    if (Object.keys(b).some(k => !VISIT_KEYS.includes(k)) || !validId(b.requestId) || !cleanText(b.visitorName, 120, 2) || !TYPES.includes(b.visitorType) || !REASONS.includes(b.reason)
+        || !ID_TYPES.includes(b.idType) || (host !== null && !validId(host)) || (place !== null && !PLACES.includes(place)) || (host === null && place === null))
+      throw new HttpError(400, "invalid_visit");
+    if (await suspended(c, req)) throw new HttpError(409, "visits_suspended");
+    if (host && !(await one(c, "SELECT eduos_visitor_staff_member($1,$2,true) AS ok", [a.schoolId, host])).ok) throw new HttpError(409, "host_not_found");
+    const v = await one(c, `INSERT INTO school_visits(district_id,school_id,request_id,visitor_name,visitor_type,reason,host_user_id,destination,id_type,signed_in_by,service_date)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,eduos_school_today($2)) ON CONFLICT (school_id, request_id) DO NOTHING RETURNING id`,
+      [a.districtId, a.schoolId, b.requestId, b.visitorName.trim(), b.visitorType, b.reason, host, place, b.idType, a.userId]);
+    // The same request again (a double click) answers with the visit it already made.
+    if (!v) return { data: visitRow(await one(c, `${VISIT} AND v.request_id = $2`, [a.schoolId, b.requestId])) };
+    await audit(c, req, "sign_in", "school_visit", v.id, `type=${b.visitorType}`);
+    if (host) await enqueueNotifications(c, { districtId: a.districtId, schoolId: a.schoolId, recipients: [host], kind: "visitor", title: "Your visitor has arrived",
+      body: "Please meet them at the front office. Stay with them near students.", refType: "school_visit", refId: v.id });
+    return { status: 201, data: visitRow(await one(c, `${VISIT} AND v.id = $2`, [a.schoolId, v.id])) };
+  }));
+
+  app.post("/api/visitors/:id/sign-out", ...write, wrap(worksDesk, async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+    const done = await one(c, "UPDATE school_visits SET signed_out_by=$3 WHERE id=$1 AND school_id=$2 AND signed_out_at IS NULL RETURNING id", [req.params.id, req.actor.schoolId, req.actor.userId]);
+    const v = await one(c, `${VISIT} AND v.id = $2`, [req.actor.schoolId, req.params.id]);
+    if (!v) throw new HttpError(404, "visit_not_found");
+    if (!done) throw new HttpError(409, "already_signed_out");
+    await audit(c, req, "sign_out", "school_visit", v.id, null);
+    return { data: visitRow(v) };
+  }));
+
+  app.get("/api/visitors/hosts", ...read, wrap(worksDesk, async (c, req) => {
+    if (!cleanText(req.query.q, 100, 2)) throw new HttpError(400, "query_required");
+    return { data: (await rows(c, "SELECT * FROM eduos_visitor_hosts($1)", [req.query.q])).map(r => ({ userId: r.user_id, displayName: r.display_name })) };
+  }));
+
+  app.get("/api/visitors/staff", ...read, wrap(namesStaff, async (c, req) => {
+    const a = req.actor;
+    const staff = await rows(c, `SELECT v.id, v.user_id, u.display_name FROM school_visitor_staff v JOIN users u ON u.id = v.user_id
+        WHERE v.school_id = $1 AND v.removed_at IS NULL ORDER BY u.display_name, v.id`, [a.schoolId]);
+    const eligible = await rows(c, `SELECT DISTINCT u.id, u.display_name FROM memberships m JOIN users u ON u.id = m.user_id AND u.status = 'active'
+        WHERE m.district_id = $1 AND m.school_id = $2 AND m.status = 'active' AND m.role = ANY(eduos_visitor_staff_roles())
+          AND NOT EXISTS (SELECT 1 FROM school_visitor_staff v WHERE v.school_id = $2 AND v.user_id = u.id AND v.removed_at IS NULL)
+        ORDER BY u.display_name, u.id`, [a.districtId, a.schoolId]);
+    return { data: { staff: staff.map(r => ({ id: r.id, userId: r.user_id, displayName: r.display_name })), eligible: eligible.map(r => ({ userId: r.id, displayName: r.display_name })) } };
+  }));
+
+  app.post("/api/visitors/staff", ...write, wrap(namesStaff, async (c, req) => {
+    const a = req.actor, userId = req.body?.userId;
+    if (!validId(userId)) throw new HttpError(400, "invalid_user_id");
+    if (!(await one(c, "SELECT eduos_visitor_staff_member($1,$2,false) AS ok", [a.schoolId, userId])).ok) throw new HttpError(409, "not_eligible");
+    const v = await one(c, `INSERT INTO school_visitor_staff(district_id,school_id,user_id,named_by) VALUES ($1,$2,$3,$4)
+        ON CONFLICT (district_id, school_id, user_id) WHERE removed_at IS NULL DO NOTHING RETURNING id`, [a.districtId, a.schoolId, userId, a.userId]);
+    if (!v) throw new HttpError(409, "already_named");
+    await audit(c, req, "add", "school_visitor_staff", v.id, null);
+    return { status: 201, data: { id: v.id, userId } };
+  }));
+
+  app.post("/api/visitors/staff/:id/remove", ...write, wrap(namesStaff, async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+    const v = await one(c, "UPDATE school_visitor_staff SET removed_by=$3 WHERE id=$1 AND school_id=$2 AND removed_at IS NULL RETURNING id", [req.params.id, req.actor.schoolId, req.actor.userId]);
+    if (!v) throw new HttpError(404, "not_found");
+    await audit(c, req, "remove", "school_visitor_staff", v.id, null);
+    return { data: { id: v.id } };
+  }));
+}
