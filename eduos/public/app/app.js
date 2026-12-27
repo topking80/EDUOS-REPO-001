@@ -372,6 +372,36 @@ async function accessCard(path, remove) {
         h("span", {}, h("button", { class: "link", type: "button", "aria-label": `Remove ${x.adultName}'s access to ${x.learnerName}`, onclick: e => remove(x, e.target.parentNode, e.target) }, "Remove")))))]
       : h("p", { class: "muted" }, "Nobody has been given access to a learner yet."));
 }
+// The time zone picker. Unset stays on "Choose a time zone": never let the list's first entry or this device's zone stand in for a choice.
+function zoneSelect(id, current) {
+  const known = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
+  const zones = current && !known.includes(current) ? [current, ...known] : known;
+  return zones.length ? h("select", { id, required: true }, h("option", { value: "", selected: !current }, "Choose a time zone"), zones.map(z => h("option", { value: z, selected: z === current }, z.replace(/_/g, " "))))
+    : h("input", { id, type: "text", required: true, value: current });
+}
+// A family's or private school's own name and time zone (its owner or administrator only).
+function nameAndZoneCard({ title, name, timeZone, save }) {
+  const n = h("input", { id: "own-name", required: true, minlength: 2, maxlength: 120, value: name }), z = zoneSelect("own-zone", timeZone || "");
+  return h("section", { class: "card", "aria-label": title }, h("form", { class: "stack", onsubmit: e => { e.preventDefault(); save(n.value.trim(), z.value); } }, h("h3", {}, title),
+    h("label", { for: n.id }, "Name"), n, h("label", { for: z.id }, "Time zone"), z, h("button", { class: "btn", type: "submit" }, "Save")));
+}
+// Deletes one learner's records for good (db/203): the full name typed again, a reason, then a last question. `send` posts it.
+function deleteRecordsCard(learners, holder, send) {
+  if (!learners.length) return null;
+  const who = h("select", { id: "del-who", required: true }, h("option", { value: "" }, "Choose a learner"), learners.map(l => h("option", { value: l.id }, l.displayName)));
+  const name = h("input", { id: "del-name", required: true, maxlength: 120, autocomplete: "off" }), why = h("input", { id: "del-why", required: true, minlength: 10, maxlength: 1000 });
+  const problem = h("p", { class: "small", role: "alert" });
+  return h("section", { class: "card", "aria-label": "Delete a learner's records" }, h("h3", {}, "Delete a learner's records"),
+    h("p", { class: "small muted" }, `Deletes everything ${holder} keeps about the learner. It can't be undone, so export or transfer anything you need first.`),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault(); problem.textContent = "";
+      const l = learners.find(x => x.id === who.value), reason = why.value.trim();
+      if (!l || name.value.trim() !== l.displayName.trim()) { problem.textContent = "The name doesn't match. Type it exactly as it's shown in the list."; return name.focus(); }
+      if (reason.length < 10) { problem.textContent = "Give a reason of at least 10 characters."; return why.focus(); }
+      if (await ask({ title: `Delete all of ${l.displayName}'s records?`, text: "They're deleted for good. Nobody can bring them back.", confirm: "Delete for good", cancel: "Keep them", danger: true })) send(l, { confirmName: name.value.trim(), reason });
+    } }, h("label", { for: who.id }, "Learner"), who, h("label", { for: name.id }, "Type the learner's full name"), name,
+      h("label", { for: why.id }, "Reason (at least 10 characters, kept in the activity log)"), why, problem, h("button", { class: "btn danger", type: "submit" }, "Delete records")));
+}
 async function switchContextTo(c, message) {
   const r = await api.post("/api/session/context", { kind: c.kind, membershipId: c.membershipId });
   api.csrf = r.csrfToken; toast(message); state.tab = null; location.hash = ""; await boot();
@@ -791,6 +821,10 @@ async function renderHomeschool() {
     owner ? h("section", { class: "card", "aria-label": "Add a learner" }, h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
         try { await api.post("/api/homeschool/learners", { displayName: ln.name.value.trim(), gradeBand: ln.grade.value }); toast("Learner added."); reload(); } catch (err) { hsErr(err, "Couldn't add the learner."); } } },
       h("h3", {}, "Add a learner"), h("label", { for: "hs-l-name" }, "Name"), ln.name, h("label", { for: "hs-l-grade" }, "Grade"), ln.grade, h("button", { class: "btn", type: "submit" }, "Add learner"))) : null,
+    owner ? nameAndZoneCard({ title: "Family details", name: d.family.name, timeZone: d.family.timeZone, save: async (name, timeZone) => {
+      try { await api.patch("/api/homeschool/family", { name, timeZone }); toast("Saved."); reload(); } catch (err) { hsErr(err, "Couldn't save it. Check the name and time zone."); } } }) : null,
+    owner ? deleteRecordsCard((await safe(api.get("/api/homeschool/learners")))?.data || learners, "this family", async (l, body) => {
+      try { await api.post(`/api/homeschool/learners/${l.id}/records-delete`, body); toast(`${l.displayName}'s records are deleted.`); reload(); } catch (err) { hsErr(err, "Couldn't delete the records. Nothing was deleted."); } }) : null,
     await activityCard("/api/homeschool", state.me?.userId),
     h("p", { class: "small muted" }, "This family workspace is private to its members. Records you keep here are labeled as family records; EduOS doesn't certify them or file anything with any agency."));
 }
@@ -1319,6 +1353,10 @@ async function renderPrivateSchool() {
           document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(href), 10000); toast("Exported."); } catch (e) { psErr(e, "Couldn't export."); } } }, "Export the school's records"),
         sch.closureRequestedAt ? h("span", { class: "small muted" }, "Closure requested") : h("span", {}, h("button", { class: "btn small", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why close the school?",
           reason => post("/api/private-school/closure", { reason }, "Closure requested. The platform will confirm with you.")) }, "Ask to close the school")))) : null,
+    admin ? nameAndZoneCard({ title: "School name and time zone", name: sch.displayName, timeZone: sch.timeZone, save: async (displayName, timeZone) => {
+      try { await api.patch("/api/private-school/school", { displayName, timeZone }); toast("Saved."); reload(); } catch (err) { psErr(err, "Couldn't save it. Check the name and time zone."); } } }) : null,
+    ["school_admin", "registrar"].includes(r) ? deleteRecordsCard(learnerList, "this school", async (l, body) => {
+      try { await api.post(`/api/private-school/learners/${l.id}/records-delete`, body); toast(`${l.displayName}'s records are deleted.`); reload(); } catch (err) { psErr(err, "Couldn't delete the records. Nothing was deleted."); } }) : null,
     groups,
     activity,
     h("p", { class: "small muted" }, "This school's records are separate from any district's. EduOS doesn't accredit schools or file anything with any agency."));
@@ -5411,8 +5449,68 @@ VIEWS.roster = async () => {
         flagged ? chip("absent", "Needs you") : null));
     })) : empty("No learners on your roster."))];
 };
+// Christie practice skills: a teacher writes one, a school leader approves it. Christie practices only approved ones.
+const skillContent = k => h("details", {}, h("summary", {}, `Read it: ${k.items.length} ${k.items.length === 1 ? "problem" : "problems"}`),
+  h("p", {}, k.explanation), k.source ? h("p", { class: "small muted" }, `Source: ${k.source}`) : null,
+  h("ol", {}, k.items.map(i => h("li", {}, h("p", {}, h("b", {}, i.prompt), ` Answer: ${i.answer}`), h("ul", { class: "small" }, i.hints.map(x => h("li", {}, x)))))));
+const skillMeta = k => [k.subject, ELIG_GRADES.find(g => g[0] === k.grade_level)?.[1] || `Grade ${k.grade_level}`, k.code, k.school_id ? null : "whole district", k.created_by_name].filter(Boolean).join(" · ");
+const SKILL_ERRORS = { skill_code_taken: "Another skill already uses that code. Pick a different one.", invalid_skill: "Check every field. Each problem needs a question, an answer and 1 to 6 hints.", school_required: "Pick a school first." };
+function skillForm() {
+  const field = (id, label, tag, attrs) => { const input = h(tag, { id, ...attrs }); return [input, h("label", { for: id }, label)]; };
+  const [title, titleL] = field("cs-title", "What the learner practices", "input", { required: true, maxlength: 120 });
+  const [subject, subjectL] = field("cs-subject", "Subject", "input", { required: true, maxlength: 40 });
+  const grade = h("select", { id: "cs-grade" }, ELIG_GRADES.map(([v, t]) => h("option", { value: v }, t)));
+  const [code, codeL] = field("cs-code", "Short code, like G3.ADD (letters, numbers, dots and dashes)", "input", { required: true, maxlength: 40, pattern: "[A-Za-z0-9._\\-]+" });
+  const [order, orderL] = field("cs-order", "Place in the subject's path (1 comes first)", "input", { type: "number", required: true, min: 1, max: 1000, value: 1 });
+  const [explain, explainL] = field("cs-explain", "Explanation, in words a learner can follow", "textarea", { required: true, maxlength: 4000, rows: 4 });
+  const [source, sourceL] = field("cs-source", "Where it comes from (optional)", "input", { maxlength: 300 });
+  const list = h("div", { class: "stack" }), problems = [];
+  const number = () => problems.forEach((p, i) => { p.legend.textContent = `Problem ${i + 1}`; p.remove.setAttribute("aria-label", `Remove problem ${i + 1}`); p.remove.hidden = problems.length === 1; });
+  const add = focus => {
+    if (problems.length >= 50) return toast("A skill can have up to 50 problems.");
+    const key = Math.random().toString(36).slice(2, 8);
+    const [q, qL] = field(`cs-q-${key}`, "Question", "textarea", { required: true, maxlength: 500, rows: 2 }), [a, aL] = field(`cs-a-${key}`, "Answer (learners never see it)", "input", { required: true, maxlength: 120 });
+    const [hints, hintsL] = field(`cs-h-${key}`, "Hints, one on each line, the gentlest first (1 to 6)", "textarea", { required: true, rows: 3 });
+    const p = { q, a, hints, legend: h("legend", {}), remove: h("button", { class: "btn small", type: "button", onclick: () => { problems.splice(problems.indexOf(p), 1); p.node.remove(); number(); problems.at(-1).q.focus(); } }, "Remove") };
+    p.node = h("fieldset", { class: "stack" }, p.legend, qL, q, aL, a, hintsL, hints, p.remove);
+    problems.push(p); list.append(p.node); number(); if (focus) q.focus();
+  };
+  add(false);
+  return h("form", { class: "stack", "aria-label": "Write a practice skill", onsubmit: async e => {
+    e.preventDefault();
+    const items = problems.map(p => ({ prompt: p.q.value.trim(), answer: p.a.value.trim(), hints: p.hints.value.split("\n").map(x => x.trim()).filter(Boolean) }));
+    const bad = items.findIndex(i => i.hints.length < 1 || i.hints.length > 6 || i.hints.some(x => x.length > 500));
+    if (bad >= 0) { toast(`Problem ${bad + 1} needs 1 to 6 hints, each up to 500 characters.`); return problems[bad].hints.focus(); }
+    try {
+      await api.post("/api/christie/skills", { title: title.value.trim(), subject: subject.value.trim(), gradeLevel: grade.value, code: code.value.trim(), sequence: Number(order.value),
+        explanation: explain.value.trim(), source: source.value.trim() || null, items });
+      toast("Sent for approval. Learners see it once a school leader approves it."); go("copilot", { push: false });
+    } catch (err) { toast(SKILL_ERRORS[err.body?.error] || "Couldn't save it. Your words are still here, so try again."); }
+  } }, h("h3", {}, "Write a practice skill"), titleL, title, subjectL, subject, h("label", { for: grade.id }, "Grade"), grade, codeL, code, orderL, order, explainL, explain, sourceL, source, list,
+    h("div", { class: "row wrap" }, h("button", { class: "btn", type: "button", onclick: () => add(true) }, "Add a problem"), h("button", { class: "btn primary", type: "submit" }, "Send for approval")));
+}
+const teacherSkillsCard = skills => h("section", { class: "card stack", "aria-label": "Practice skills" }, h("h2", {}, "Practice skills"),
+  h("p", { class: "small muted" }, "What learners practice with Christie. A school leader approves each one first. To change one, ask them to put it away, then write it again."),
+  !skills ? h("p", { class: "notice" }, "Practice skills couldn't be loaded. Open Christie again to retry.")
+    : skills.length ? h("ul", { class: "list" }, skills.map(k => h("li", {}, h("div", { class: "row" }, h("h3", { class: "grow" }, k.title), chip(k.status === "approved" ? "present" : "expected", k.status === "approved" ? "Approved" : "Waiting for approval")),
+      h("p", { class: "small muted" }, skillMeta(k)), skillContent(k)))) : empty("No practice skills yet."),
+  skillForm());
+// School leaders: read a draft whole before approving it; put away a draft that needs changes or a skill learners shouldn't start any more.
+function leaderSkillsCard(skills) {
+  const mine = k => state.me.role === "superintendent" || k.school_id === state.me.schoolId;
+  const act = async (k, action, done) => { try { await api.post(`/api/christie/skills/${k.id}/${action}`); toast(done); } catch (e) { toast(e.status === 404 ? "Someone already changed this one." : "Couldn't save that. Try again."); } go("approvals", { push: false }); };
+  const item = k => h("li", {}, h("h3", {}, k.title), h("p", { class: "small muted" }, skillMeta(k)), skillContent(k), mine(k) ? h("div", { class: "btns" },
+    k.status === "draft" ? h("button", { class: "btn primary", type: "button", "aria-label": `Approve ${k.title}`, onclick: () => act(k, "approve", "Approved. Learners can practice it now.") }, "Approve") : null,
+    h("button", { class: "btn", type: "button", "aria-label": `Put away ${k.title}`, onclick: async () => {
+      if (await ask({ title: `Put away “${k.title}”?`, text: k.status === "draft" ? "It won't be used. The teacher can write it again." : "Learners can't start it any more. Practice they've already done stays on their record.", confirm: "Put away", cancel: "Keep it" })) act(k, "retire", "Put away");
+    } }, "Put away")) : null);
+  const drafts = (skills || []).filter(k => k.status === "draft"), approved = (skills || []).filter(k => k.status === "approved");
+  return h("section", { class: "card", "aria-label": "Practice skills for Christie" }, h("h2", {}, "Practice skills for Christie"), h("p", { class: "small muted" }, "Learners practice only what you approve. Read the problems, answers and hints first."),
+    !skills ? h("p", { class: "notice" }, "Practice skills couldn't be loaded. Open Approvals again to retry.") : drafts.length ? h("ul", { class: "list" }, drafts.map(item)) : empty("No practice skills waiting."),
+    approved.length ? h("details", {}, h("summary", {}, `Approved practice skills (${approved.length})`), h("ul", { class: "list" }, approved.map(item))) : null);
+}
 VIEWS.copilot = async () => {
-  const [c, review] = await Promise.all([api.get("/api/christie/copilot"), api.get("/api/christie/review")]);
+  const [c, review, skills] = await Promise.all([api.get("/api/christie/copilot"), api.get("/api/christie/review"), safe(api.get("/api/christie/skills"))]);
   const d = c.data;
   return [
     h("section", { class: "card hero", "aria-label": "Christie copilot" }, h("h2", {}, "Christie copilot"),
@@ -5423,7 +5521,8 @@ VIEWS.copilot = async () => {
       review.data.length ? h("ul", { class: "list" }, review.data.map(x => h("li", {}, h("div", { class: "row" },
         h("div", { class: "grow" }, h("h3", {}, `${x.student_name} · ${x.skill_title}`), h("p", { class: "small muted" }, `${x.solved} solved · ${x.hints} hints · ${ago(x.last_activity_at)}`)),
         x.needs_adult && !x.reviewed_at ? chip("absent", "Asked for an adult") : x.reviewed_at ? chip("present", "Reviewed") : null),
-        h("button", { class: "btn", type: "button", onclick: () => openSession(x.id) }, "Read conversation")))) : empty("No sessions yet."))
+        h("button", { class: "btn", type: "button", onclick: () => openSession(x.id) }, "Read conversation")))) : empty("No sessions yet.")),
+    teacherSkillsCard(skills?.data)
   ];
 };
 async function openSession(id) {
@@ -6277,7 +6376,7 @@ VIEWS.overview = async () => {
   const [home, bus, review, reports, news, approvals, ledger] = await Promise.all([api.get("/api/home"), safe(api.get("/api/transport/today")), safe(api.get("/api/christie/review")), safe(api.get("/api/comms/reports")), safe(api.get("/api/comms/announcements")),
     safe(api.get("/api/learning/approvals")), safe(api.get("/api/edal/verify"))]);
   const [node, hosted] = state.me.role === "principal" ? await Promise.all([safe(api.get("/api/node/status")).then(r => r?.data), safe(api.get("/api/node/hosting")).then(r => r?.data)]) : [null, null];
-  const pending = (approvals?.data?.lessons?.length || 0) + (approvals?.data?.sources?.length || 0);
+  const pending = (approvals?.data?.lessons?.length || 0) + (approvals?.data?.sources?.length || 0) + (approvals?.data?.skills?.length || 0);
   const d = home.data, role = state.me.role;
   const routes = bus?.data?.routes || [];
   const onBoard = routes.reduce((n, r) => n + (r.counts?.onBoard || 0), 0), riders = routes.reduce((n, r) => n + (r.counts?.riders || 0), 0);
@@ -6301,7 +6400,7 @@ VIEWS.overview = async () => {
       h("li", { class: "row" }, h("span", { class: "grow" }, "Reported messages to review"), chip(openReports ? "absent" : "present", String(openReports))),
       role === "principal" ? h("li", { class: "row" }, h("span", { class: "grow" }, "Pending guardian invitations"), chip(d.pending_invitations ? "expected" : "present", String(d.pending_invitations || 0))) : null)),
     hosted?.hosted ? null : h("section", { class: "card", "aria-label": "Learning" }, h("h2", {}, "Learning"), h("ul", { class: "list" },
-      h("li", { class: "row" }, h("span", { class: "grow" }, "Lessons and sources waiting for approval"), chip(pending ? "expected" : "present", String(pending))),
+      h("li", { class: "row" }, h("span", { class: "grow" }, "Lessons, sources and practice skills waiting for approval"), chip(pending ? "expected" : "present", String(pending))),
       ledger ? h("li", { class: "row" }, h("span", { class: "grow" }, `Records ledger: ${ledger.data.entries} records`), chip(ledger.data.ok ? "present" : "absent", ledger.data.ok ? "Verified" : "Problem")) : null),
       h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => go("approvals") }, icon("check"), "Approvals"),
         h("button", { class: "btn", type: "button", onclick: () => go("edal") }, icon("ledger"), "Records ledger"),
@@ -9982,13 +10081,8 @@ async function districtPlaceCard() {
   if (!["superintendent", "it_admin"].includes(state.me.role)) return null;
   const r = (await safe(api.get("/api/admin/district-place")))?.data;
   if (!r) return null;
-  // Unset stays on "Choose a time zone": never let the list's first entry or this device's zone stand in for a choice.
-  const known = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
-  const zones = r.timeZone && !known.includes(r.timeZone) ? [r.timeZone, ...known] : known;
-  const current = r.timeZone || "";
   const where = h("input", { id: "dp-loc", type: "text", required: true, maxlength: 160, value: r.location || "", placeholder: "City, region, country", autocomplete: "address-level2" });
-  const zone = zones.length ? h("select", { id: "dp-tz", required: true }, h("option", { value: "", selected: !current }, "Choose a time zone"), zones.map(z => h("option", { value: z, selected: z === current }, z.replace(/_/g, " "))))
-    : h("input", { id: "dp-tz", type: "text", required: true, value: current });
+  const zone = zoneSelect("dp-tz", r.timeZone || "");
   const follow = h("input", { type: "checkbox", class: "check", id: "dp-follow", checked: true });
   const clock = r.clock || {};
   return h("section", { class: "card", "aria-label": "District location and time zone" }, h("h3", {}, "District location and time zone"),
@@ -11050,7 +11144,7 @@ function issuedCredentialsCard(list) {
         c.revoked_at ? chip("absent", "Revoked") : h("button", { class: "btn small", type: "button", "aria-label": `Revoke ${c.title} for ${c.display_name}`, onclick: () => revoke(c) }, "Revoke")))) : empty("No credentials issued yet."));
 }
 VIEWS.approvals = async () => {
-  const [r, credentials] = await Promise.all([api.get("/api/learning/approvals").then(x => x.data), safe(api.get("/api/learning/credentials"))]);
+  const [r, credentials, skills] = await Promise.all([api.get("/api/learning/approvals").then(x => x.data), safe(api.get("/api/learning/credentials")), safe(api.get("/api/christie/skills"))]);
   return [back("overview", "School"), h("h2", {}, "Approvals"),
     h("section", { class: "card", "aria-label": "Lessons for Christie" }, h("h2", {}, "Lessons for Christie"), h("p", { class: "small muted" }, "Christie only uses a lesson's text for hints after you approve it."),
       r.lessons.length ? h("ul", { class: "list" }, r.lessons.map(l => h("li", {}, h("h3", {}, l.title), h("p", { class: "small muted" }, `${l.course} · ${l.teacher}`), h("p", { class: "small" }, l.objective),
@@ -11058,7 +11152,7 @@ VIEWS.approvals = async () => {
           h("button", { class: "btn primary", type: "button", "aria-label": `Approve ${l.title}`, onclick: async () => { await api.post(`/api/learning/lessons/${l.id}/approve`); toast("Approved"); go("approvals", { push: false }); } }, "Approve"))))) : empty("No lessons waiting.")),
     h("section", { class: "card", "aria-label": "Primary sources" }, h("h2", {}, "Primary sources"), h("p", { class: "small muted" }, "Only public-domain items from the Library of Congress or the National Archives can be added."),
       r.sources.length ? r.sources.map(s => [sourceCard(s), h("button", { class: "btn primary block", type: "button", onclick: async () => { await api.post(`/api/learning/sources/${s.id}/approve`); toast("Approved"); go("approvals", { push: false }); } }, `Approve “${s.title.slice(0, 40)}”`)]) : empty("No sources waiting.")),
-    issuedCredentialsCard(credentials?.data)];
+    leaderSkillsCard(skills?.data), issuedCredentialsCard(credentials?.data)];
 };
 
 VIEWS.edal = async () => {
@@ -15992,8 +16086,23 @@ function guidePanel(allowed) {
     openPreview();
   } }, accessibilityGuide.title);
   const preview = h("div", { class: "stack", hidden: true, tabindex: "-1", role: "group", "aria-label": "Preview steps" });
+  const { title, steps } = accessibilityGuide;
+  const index = [title, ...steps.map(step => step.text)].join(" ").toLowerCase();
+  const count = h("p", { class: "small", role: "status" }, "1 guide");
+  const result = h("div", {}, start,
+    h("p", { class: "small muted" }, `${steps.length} steps · Preview before starting`));
+  const search = h("input", { id: "guide-search", type: "search", maxlength: 80, autocomplete: "off",
+    placeholder: "Try text size or motion", oninput: () => {
+      if (!search.isConnected) return;
+      if (!allowed()) return state.discardGuide?.();
+      closePreview();
+      const words = search.value.trim().toLowerCase().split(/\s+/);
+      result.hidden = !words.every(word => index.includes(word));
+      count.textContent = result.hidden ? "No matching guides. Try another word or clear the search." : "1 guide";
+    } });
   const menu = h("div", { hidden: true }, display,
-    h("details", {}, h("summary", { class: "btn" }, "Show me how"), start), preview, settings);
+    h("details", {}, h("summary", { class: "btn" }, "Show me how"),
+      h("label", { for: "guide-search" }, "Search guides and steps"), search, count, result), preview, settings);
   const help = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => {
     menu.hidden = !menu.hidden;
     help.setAttribute("aria-expanded", String(!menu.hidden));

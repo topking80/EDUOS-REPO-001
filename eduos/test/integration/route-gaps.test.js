@@ -134,7 +134,7 @@ describe("routes that had no test", { skip }, () => {
     await refused(["t1", "pa", "pu"], "GET", "/api/learning/approvals");
     const r = await as("p1")("GET", "/api/learning/approvals");
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual(Object.keys(r.body.data ?? r.body).sort(), ["lessons", "sources"]);
+    assert.deepEqual(Object.keys(r.body.data ?? r.body).sort(), ["lessons", "skills", "sources"]);
   });
 
   it("club approvals list only a family's own child", async () => {

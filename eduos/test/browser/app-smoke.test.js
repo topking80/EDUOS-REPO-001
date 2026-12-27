@@ -760,6 +760,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       sessions: [{ id: "a1", day: "2026-11-25", minutes: 240, kind: "instruction", courseId: "c1", voided: false }] } };
     case "/api/homeschool/learners/l1/work": return { data: [{ id: "w1", courseId: "c1", title: "Unit 1 test", kind: "test", doneOn: "2026-11-24", score: 18, maxScore: 20, provenance: "parent_entered", voided: false }] };
     case "/api/homeschool/calendar": return { data: [{ id: "e1", learnerId: "l1", title: "Fractions", kind: "lesson", startsAt: now, endsAt: now, allDay: false, cancelled: false }] };
+    case "/api/homeschool/learners": return { data: [{ id: "l1", displayName: "Mia", gradeBand: "3", status: "active", authority: "full" }, { id: "l2", displayName: "Theo", gradeBand: "12", status: "archived", authority: "full" }] };
     case "/api/homeschool/members": return { data: { members: [{ id: "m1", role: "owner", name: "Smoke Test", you: true }, { id: "m2", role: "co_educator", name: "Tutor Tess", you: false }], invitations: [] } };
     case "/api/session/contexts": return { data: { current: role === "homeschool" ? { kind: "homeschool_family", membershipId: "m1" }
       : role === "private_school" && hsp10 ? { kind: "private_school", membershipId: HSP10[hsp10Who].id } : { kind: "district" },
@@ -1441,6 +1442,12 @@ function startServer() {
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
     }
+    // HSP-01 and HSP-03: a family's or school's own name, and deleting a learner's records (state.ownWrites: what was sent).
+    if (state.ownWrites && ["POST", "PATCH"].includes(req.method) && /^\/api\/(homeschool|private-school)\/(family|school|learners\/\w+\/records-delete)$/.test(pathname)) {
+      let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.ownWrites.push([req.method, pathname, JSON.parse(body)]);
+        res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: { deleted: true } })); });
+      return;
+    }
     // OPS-11: a changed program schedule (state.schedules: what was sent; state.scheduleRefusal: the error to answer with).
     if (state.schedules && req.method === "PATCH" && pathname === "/api/programs/pg1/schedule") {
       let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.schedules.push(JSON.parse(body));
@@ -1461,6 +1468,19 @@ function startServer() {
       if (req.method === "POST") { let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.revokes.push([pathname, JSON.parse(body)]);
         state.credentials.find(c => pathname.includes(`/${c.id}/`)).revoked_at = "2026-12-02T12:00:00Z"; reply({ revoked: true }); }); return; }
       return reply(pathname === "/api/learning/approvals" ? { sources: [], lessons: [] } : state.credentials);
+    }
+    // Christie practice skills (state.skills; state.skillWrites: what was sent).
+    if (state.skills && /^\/api\/christie\/skills/.test(pathname)) {
+      const reply = (code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+      if (req.method === "GET") return reply(200, { data: state.skills });
+      let body = ""; req.on("data", c => { body += c; }); req.on("end", () => {
+        state.skillWrites.push([pathname, JSON.parse(body || "{}")]);
+        const [, id, action] = /skills\/(\w+)\/(approve|retire)$/.exec(pathname) || [];
+        if (action === "approve") state.skills.find(k => k.id === id).status = "approved";
+        if (action === "retire") state.skills = state.skills.filter(k => k.id !== id);
+        reply(200, { data: {} });
+      });
+      return;
     }
     // Library loans and renewing one (state.renewals: the paths sent; state.renewRefusal: the error to answer with).
     if (state.renewals && /^\/api\/library\/(my-loans|loans)/.test(pathname)) {
@@ -2138,6 +2158,7 @@ function startServer() {
         });
       }
       if (staffPlan && /^\/api\/staff-(management|workspace)(\/|$)/.test(pathname)) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
         if (req.method === "POST") {
           let raw = "";
           req.on("data", d => { raw += d; });
@@ -8399,6 +8420,45 @@ test("a principal assigns a school officer to a live alert and that officer answ
   for (const { page } of [lead, vice, officer]) assert.deepEqual(page.errors, []);
 });
 
+test("HSP-01 and HSP-03: an owner and a school administrator change the name, and delete records only with the exact name, a reason and a last yes", { skip: !CHROME && !required && "Chrome not installed", timeout: 150000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  for (const [role, title, saved, id, learner, base] of [
+    ["homeschool", "Family details", ["PATCH", "/api/homeschool/family", { name: "Ortiz Home Academy", timeZone: "America/Chicago" }], "l2", "Theo", "homeschool"],
+    ["private_school", "School name and time zone", ["PATCH", "/api/private-school/school", { displayName: "Ortiz Home Academy", timeZone: "America/Chicago" }], "pl1", "Ava Lin", "private-school"]
+  ]) {
+    state.role = role; state.ownWrites = [];
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    const until = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); };
+    const writes = async n => { for (let i = 0; i < 100 && state.ownWrites.length < n; i++) await new Promise(r => setTimeout(r, 100)); assert.equal(state.ownWrites.length, n, role); };
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/` });
+    await until(`!!document.getElementById("del-who") && !!document.querySelector('section[aria-label="${title}"]')`);
+    const a11y = []; await axeScan(page, `${role}: name and records`, a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y));
+    await page.eval(`(() => { const n = document.getElementById("own-name"); n.value = "Ortiz Home Academy"; n.dataset.before = "1"; n.form.requestSubmit(); })()`);
+    await writes(1);
+    assert.deepEqual(state.ownWrites[0], saved, role);
+    // A wrong name, a short reason and Keep them send nothing.
+    const fill = async (name, why) => {
+      for (const [box, value] of [["del-who", id], ["del-name", name], ["del-why", why]]) await page.eval(`document.getElementById("${box}").value = ${JSON.stringify(value)}`);
+      await page.eval(`document.getElementById("del-who").form.requestSubmit()`);
+    };
+    await until(`document.getElementById("own-name")?.dataset.before === undefined && !!document.getElementById("del-who")`); // redrawn after saving
+    await fill("Someone Else", "Moved to a district school");
+    await until(`document.querySelector('section[aria-label="Delete a learner\\'s records"] [role="alert"]').textContent.includes("doesn't match")`);
+    for (const answer of ["Keep them", "Delete for good"]) {
+      await fill(learner, "Moved to a district school");
+      await until(`!!document.querySelector("dialog[open]")`);
+      assert.equal(state.ownWrites.length, 1, `${role}: sent before the last yes`);
+      await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "${answer}").click()`);
+      await until(`!document.querySelector("dialog[open]")`);
+    }
+    await writes(2);
+    assert.deepEqual(state.ownWrites[1], ["POST", `/api/${base}/learners/${id}/records-delete`, { confirmName: learner, reason: "Moved to a district school" }], role);
+    assert.deepEqual(page.errors, [], role);
+  }
+});
+
 test("a principal revokes an issued credential with a reason, and a short reason or Keep it sends nothing", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
   const { server, state, port } = await startServer();
   t.after(() => { server.closeAllConnections?.(); server.close(); });
@@ -8430,6 +8490,62 @@ test("a principal revokes an issued credential with a reason, and a short reason
   assert.deepEqual(state.revokes, [["/api/learning/credentials/cr1/revoke", { reason: "Issued to the wrong learner." }]]);
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   assert.deepEqual(page.errors, []);
+});
+
+test("Christie: a teacher writes a practice skill, and a principal reads, approves and puts away", { skip: !CHROME && !required && "Chrome not installed", timeout: 150000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const skill = (id, title, school_id = "s1") => ({ id, title, subject: "Math", grade_level: "3", code: `G3.${id}`, sequence: 1, explanation: "Adding puts groups together.", source: null, status: "draft", school_id,
+    created_by_name: "Teacher S1", items: [{ seq: 1, prompt: "2 + 2 = ?", answer: "4", hints: ["Count on from 2."] }] });
+  const open = async (role, hash) => {
+    state.role = role; state.skillWrites = [];
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` });
+    return [page, async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); }];
+  };
+  const scan = async (page, label) => { const a11y = []; await axeScan(page, label, a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y)); };
+
+  state.skills = [skill("k1", "Adding")];
+  let [page, until] = await open("teacher", "copilot");
+  await until(`!!document.getElementById("cs-title") && document.querySelector('section[aria-label="Practice skills"]').innerText.includes("Waiting for approval")`);
+  await page.eval(`(() => {
+    const set = (id, v) => { document.getElementById(id).value = v; };
+    set("cs-title", "Halves"); set("cs-subject", "Math"); set("cs-grade", "3"); set("cs-code", "G3.HALF"); set("cs-order", "2"); set("cs-explain", "A half is one of two equal parts.");
+    [...document.querySelectorAll('form[aria-label="Write a practice skill"] button')].find(b => b.textContent === "Add a problem").click();
+    document.querySelectorAll('form[aria-label="Write a practice skill"] fieldset').forEach((f, i) => { const [q, h] = f.querySelectorAll("textarea"); q.value = "Half of " + (4 + i * 2) + "?"; f.querySelector("input").value = String(2 + i); h.value = i ? " " : "Share 4 into two groups.\\n\\nCount one group."; });
+  })()`);
+  await scan(page, "teacher: practice skills");
+  const submit = `document.querySelector('form[aria-label="Write a practice skill"]').requestSubmit()`;
+  await page.eval(submit);
+  // The second problem's hint is only a space, so nothing is sent and the cursor goes there.
+  await until(`document.body.innerText.includes("Problem 2 needs 1 to 6 hints")`);
+  assert.deepEqual(state.skillWrites, []);
+  await page.eval(`document.activeElement.value = "Share 6 into two groups."`);
+  await page.eval(submit);
+  for (let i = 0; i < 80 && !state.skillWrites.length; i++) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(state.skillWrites, [["/api/christie/skills", { title: "Halves", subject: "Math", gradeLevel: "3", code: "G3.HALF", sequence: 2, explanation: "A half is one of two equal parts.", source: null,
+    items: [{ prompt: "Half of 4?", answer: "2", hints: ["Share 4 into two groups.", "Count one group."] }, { prompt: "Half of 6?", answer: "3", hints: ["Share 6 into two groups."] }] }]]);
+  assert.deepEqual(page.errors, [], "teacher");
+
+  state.skills = [skill("k1", "Adding"), skill("k2", "Taking away"), skill("k3", "District counting", null)];
+  state.credentials = []; // answers the rest of the Approvals page
+  [page, until] = await open("principal", "approvals");
+  const card = `document.querySelector('section[aria-label="Practice skills for Christie"]')`, press = label => page.eval(`document.querySelector('main button[aria-label="${label}"]').click()`);
+  await until(`${card}?.innerText.includes("Taking away")`);
+  assert.equal(await page.eval(`!!document.querySelector('main button[aria-label="Approve District counting"]')`), false, "a district skill isn't the principal's to approve");
+  await page.eval(`${card}.querySelector("details").open = true`);
+  assert.match(await page.eval(`${card}.innerText`), /Answer: 4[\s\S]*Count on from 2/, "the leader reads the answers and hints first");
+  await scan(page, "principal: practice skills");
+  await press("Approve Adding");
+  await until(`${card}?.innerText.includes("Approved practice skills (1)")`);
+  await press("Put away Taking away");
+  await until(`!!document.querySelector("dialog[open]")`);
+  assert.equal(state.skillWrites.length, 1, "asks before putting one away");
+  await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Put away").click()`);
+  await until(`!${card}?.innerText.includes("Taking away")`);
+  assert.deepEqual(state.skillWrites.map(w => w[0]), ["/api/christie/skills/k1/approve", "/api/christie/skills/k2/retire"]);
+  assert.deepEqual(page.errors, [], "principal");
 });
 
 test("library: a pupil and a librarian renew a loan that is on time, and a refusal says why", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
@@ -9483,6 +9599,19 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
     assert.equal(await page.eval("document.activeElement.textContent"), "Show me how");
     await enter();
     await tab();
+    assert.equal(await page.eval("document.activeElement.id"), "guide-search");
+    if (mode === "reduce") await page.send("Network.emulateNetworkConditions", {
+      offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0
+    });
+    await page.send("Input.insertText", { text: "unlisted" });
+    assert.match(await page.eval("helpPanel.innerText"), /No matching guides/);
+    assert.doesNotMatch(await page.eval("helpPanel.innerText"), /Find accessibility settings/);
+    await axeScan(page, mode + " empty guide search", violations);
+    await page.eval('document.activeElement.select()');
+    await page.send("Input.insertText", { text: "  MOTION   size " });
+    assert.match(await page.eval("helpPanel.innerText"), /1 guide/);
+    await axeScan(page, mode + " guide search", violations);
+    await tab();
     assert.equal(await page.eval("document.activeElement.textContent"), "Find accessibility settings");
     if (mode === "missing") await page.eval('helpPanel.querySelector("button").remove()');
     await enter();
@@ -9541,6 +9670,18 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
       assert.equal(await page.eval('!!document.querySelector(".guide-controls")'), false);
       await axeScan(page, "left Account", violations);
     }
+    assert.deepEqual(page.errors, []);
+    page.close();
+  }
+  for (const [role, version] of [["parent", 1], ["teacher", 2], ["teacher", null]]) {
+    state.role = role;
+    state.helpGuideVersion = version;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Network.setBypassServiceWorker", { bypass: true });
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/me` });
+    assert.match(await page.mainText(), /Account/);
+    assert.equal(await page.eval('document.querySelector("#guide-search") === null'), true);
     assert.deepEqual(page.errors, []);
     page.close();
   }
