@@ -47,6 +47,7 @@ import { registerCounselorInterventionsRoutes } from "./counselor-interventions-
 import { registerMealServiceRoutes } from "./meal-service-routes.js";
 import { registerReunificationHandoffRoutes } from "./reunification-handoff-routes.js";
 import { registerDismissalCrewRoutes } from "./dismissal-crew-routes.js";
+import { registerVisitorRoutes } from "./visitor-routes.js";
 import { registerChristieRoutes } from "./christie-routes.js";
 import { registerCommsRoutes } from "./comms-routes.js";
 import { registerTeacherNetworkRoutes } from "./teacher-network-routes.js";
@@ -2335,6 +2336,7 @@ registerCounselorInterventionsRoutes(app);
 registerMealServiceRoutes(app);
 registerReunificationHandoffRoutes(app);
 registerDismissalCrewRoutes(app);
+registerVisitorRoutes(app);
 registerChristieRoutes(app);
 registerCommsRoutes(app);
 registerTeacherNetworkRoutes(app);

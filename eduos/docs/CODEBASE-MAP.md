@@ -374,6 +374,9 @@ installs on a phone from `/app/`.
   district alert controls on Safety, for the superintendent only: it lists the leads and the district's principals and
   vice principals, names one (Name as lead) and removes one after a plain confirmation (`/api/district-alerts/leads`).
   On the phone, `mobile/flutter/lib/ui/screens/safety_leads_screen.dart` (from the Safety board).
+- **Visitor desk (VISIT-01):** `visitor-routes.js` and `415_visitor_desk.sql` sign visitors in and out at a school's front
+  office. `eduos_visitor_desk()` decides who works it: the principal, a vice principal and the staff they name.
+  `VIEWS.visitors` in `public/app/app.js` is the Visitors tab. Nothing checks a visitor's name against a list yet.
 - **Today's releases (pick-up accountability):** `pickupReleasesCard()` is the Today's releases view on Pick-up for the
   principal and a vice principal, who acts as the principal (their own school), and the superintendent (a school they
   pick, read on Show): the day's totals and events from `GET /api/pickup/accountability`. It names learners and adults,
