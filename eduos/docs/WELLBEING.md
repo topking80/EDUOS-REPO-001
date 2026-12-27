@@ -75,4 +75,7 @@ Closing a check-in completes it.
   replace adults who know the student. The list is deliberately broad.
 - In-app notifications reach counselors who have the app. Push delivery
   depends on the district's notification setup.
-- Flutter screens are not included and remain a follow-up.
+- The phone app has the learner's check-in (Help > Check in with a counselor)
+  and the counselor's alerts and check-ins (Counseling > Well-being, or a tap on
+  the notice). Neither is offered on a TV, and a check-in is never kept to send
+  later, so a learner always knows whether it reached the school.
