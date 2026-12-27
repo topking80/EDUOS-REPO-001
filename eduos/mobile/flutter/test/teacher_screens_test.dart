@@ -972,6 +972,68 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('APP-03 Courses opens a separate draft only after confirmation', (tester) async {
+      const id = 'ffffffff-0000-4000-8000-000000000096';
+      final fake = FakeServer({
+        'GET /api/learning/courses/$course': (_) => courseDetail(),
+        'GET /api/learning/lessons/$lessonId': (_) => lessonDetail(lessonId),
+        'POST /api/drafts': (_) => {'data': {'id': id, 'version': 1}},
+        'GET /api/drafts/$id': (_) => {'data': {
+          'id': id, 'kind': 'lesson', 'title': 'Fraction models', 'subject': 'Math', 'gradeLevel': '4', 'version': 1,
+          'body': {'title': 'Fraction models', 'objective': 'Compare parts', 'content': 'Draw equal parts.', 'standards': [], 'sources': []},
+          'editors': [{'user_id': 'u-t', 'name': 'Ms. Rivera', 'school': 'Maple Elementary'}], 'revisions': [],
+        }},
+      });
+      await launch(tester, fake);
+      await openTab(tester, 'Courses');
+      await tester.tap(find.text('Open course'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fraction models'));
+      await tester.pumpAndSettle();
+      final action = find.text('Co-write with colleagues');
+      await tester.ensureVisible(action);
+      expect(tester.getSize(find.ancestor(of: action, matching: find.bySubtype<OutlinedButton>())).height, greaterThanOrEqualTo(44));
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The course stays unchanged'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(fake.sent('POST', '/api/drafts'), isEmpty);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start draft'));
+      await tester.pumpAndSettle();
+      expect(body(fake.sent('POST', '/api/drafts').single), {'from': 'lesson', 'sourceId': lessonId});
+      expect(find.widgetWithText(TextFormField, 'Draw equal parts.'), findsOneWidget);
+      expect(find.text('Writing together: Ms. Rivera (Maple Elementary)'), findsOneWidget);
+      expect(fake.sent('POST', '/api/materials'), isEmpty);
+      expect(fake.sent('POST', '/api/drafts/$id/editors'), isEmpty);
+      expect(fake.sent('PATCH', '/api/learning/lessons/$lessonId'), isEmpty);
+    });
+
+    for (final offline in [false, true]) {
+      testWidgets('APP-03 failed lesson draft stays on the lesson (offline: $offline)', (tester) async {
+        final fake = FakeServer({
+          'GET /api/learning/lessons/$lessonId': (_) => lessonDetail(lessonId),
+          'POST /api/drafts': (_) {
+            if (offline) throw http.ClientException('offline');
+            return http.Response('{"error":"lesson_not_found"}', 404);
+          },
+        });
+        final app = await launch(tester, fake);
+        await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: LessonScreen(lessonId: lessonId))));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Co-write with colleagues'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Start draft'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(offline ? 'Check your co-written drafts' : 'This lesson is no longer available.'), findsOneWidget);
+        expect(find.text('Co-write with colleagues'), findsOneWidget);
+        expect(fake.sent('POST', '/api/drafts'), hasLength(1));
+        expect(fake.requests.where((r) => r.url.path.startsWith('/api/drafts/')), isEmpty);
+      });
+    }
+
     testWidgets('a share whose answer never arrives says it may have been saved', (tester) async {
       final fake = FakeServer({
         'GET /api/learning/lessons/$lessonId': (_) => lessonDetail(lessonId),
@@ -1001,6 +1063,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Draw equal parts.'), findsOneWidget);
       expect(find.text('Share with colleagues'), findsNothing);
+      expect(find.text('Co-write with colleagues'), findsNothing);
 
       final teacher = FakeServer({
         'GET /api/learning/courses/$course': (_) => courseDetail(canManage: false),
@@ -1011,9 +1074,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Unit 1: Fractions'), findsOneWidget);
       expect(find.text('Share with colleagues'), findsNothing);
+      expect(find.text('Co-write with colleagues'), findsNothing);
       await tester.tap(find.text('Fraction models'));
       await tester.pumpAndSettle();
       expect(find.text('Share with colleagues'), findsNothing);
+      expect(find.text('Co-write with colleagues'), findsNothing);
       expect([...pupil.requests, ...teacher.requests].where((r) => r.method != 'GET' && r.url.path.startsWith('/api/materials')), isEmpty);
     });
 

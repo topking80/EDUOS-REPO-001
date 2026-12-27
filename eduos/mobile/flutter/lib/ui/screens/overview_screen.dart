@@ -72,7 +72,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
       routes: objs(obj(r[1]?['data'])['routes']),
       flagged: objs(r[2]?['data']).where((x) => x['needs_adult'] == true && x['reviewed_at'] == null).length,
       openReports: objs(r[3]?['data']).where((x) => x['status'] == 'open').length,
-      pendingApprovals: objs(approvals['lessons']).length + objs(approvals['sources']).length,
+      pendingApprovals: objs(approvals['lessons']).length + objs(approvals['sources']).length + objs(approvals['skills']).length,
       announcements: objs(r[5]?['data']).map(Announcement.fromJson).toList(),
     );
   }
@@ -113,7 +113,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
             _CountRow('Christie chats where a learner asked for an adult', o.flagged),
             _CountRow('Reported messages to review', o.openReports),
             if (principal) _CountRow('Pending guardian invitations', integer(d['pending_invitations']), tone: ChipTone.waiting),
-            _CountRow('Lessons and sources waiting for approval', o.pendingApprovals, tone: ChipTone.waiting),
+            _CountRow('Lessons, sources and practice skills waiting for approval', o.pendingApprovals, tone: ChipTone.waiting),
             const SizedBox(height: 8),
             OutlinedButton.icon(icon: const Icon(Icons.open_in_new), label: const Text('Review approvals on the web'), onPressed: () => openWebApp(context, path: '/app/#/approvals')),
           ]),
