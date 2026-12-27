@@ -520,6 +520,59 @@ void main() {
         {'status': 'responding', 'officerName': 'Ofc. Diaz'});
   });
 
+  testWidgets('SRO: an assigned officer sees the assignment and acknowledges it', (tester) async {
+    final timeline = [
+      {'type': 'sro_assignment', 'sroUserId': 'o1', 'assignedBy': 'p1', 'note': 'North doors', 'at': now}
+    ];
+    final fake = FakeServer({
+      'GET /api/safety/incidents/$incident/sro-status': (_) => {'data': {'updates': []}},
+      'GET /api/safety/incidents/$incident/sro-assignment': (_) => {'data': {'officers': [], 'timeline': timeline}},
+      'POST /api/safety/incidents/$incident/sro-assignment-response': (_) {
+        timeline.add({'type': 'sro_assignment_response', 'sroUserId': 'o1', 'response': 'acknowledged', 'at': now});
+        return {'data': {'response': 'acknowledged'}};
+      },
+    }, role: 'sro', incidents: [
+      {'id': incident, 'status': 'active', 'kind': 'lockdown', 'isDrill': false, 'schoolName': 'Maple Elementary', 'startedAt': now, 'message': 'Lock doors.'}
+    ]);
+    await launch(tester, fake);
+    expect(find.textContaining('assigned to this alert: North doors'), findsOneWidget);
+    expect(find.text('Assign officer'), findsNothing, reason: 'only the principal assigns');
+    await tester.ensureVisible(find.text('Acknowledge'));
+    await tester.tap(find.text('Acknowledge'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('POST', '/api/safety/incidents/$incident/sro-assignment-response').single.body), {'response': 'acknowledged'});
+    expect(find.textContaining('You acknowledged this assignment'), findsOneWidget);
+    expect(find.text('Decline'), findsNothing);
+  });
+
+  for (final role in ['principal', 'vice_principal']) {
+    testWidgets('$role: sees who is assigned; only the principal assigns', (tester) async {
+      final fake = FakeServer({
+        'GET /api/safety/incidents/$incident/sro-assignment': (_) => {'data': {
+          'officers': [{'userId': 'o1', 'name': 'Officer Diaz'}, {'userId': 'o2', 'name': 'Officer Lee'}],
+          'timeline': [
+            {'type': 'sro_assignment', 'sroUserId': 'o2', 'note': null, 'at': now},
+            {'type': 'sro_assignment_response', 'sroUserId': 'o2', 'response': 'declined', 'at': now},
+          ]}},
+        'POST /api/safety/incidents/$incident/sro-assignment': (_) => {'data': {'status': 'assigned'}},
+      }, role: role, canLead: true, incidents: [
+        {'id': incident, 'status': 'active', 'kind': 'lockdown', 'isDrill': false, 'schoolName': 'Maple Elementary', 'startedAt': now, 'message': 'Lock doors.'}
+      ]);
+      await launch(tester, fake);
+      await tester.scrollUntilVisible(find.textContaining('Officer Lee · Declined'), 300, scrollable: find.byType(Scrollable).first);
+      if (role != 'principal') {
+        expect(find.text('Assign officer'), findsNothing);
+        return;
+      }
+      await tester.ensureVisible(find.text('Assign officer'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Note for the officer (optional, no student details)'), 'North doors');
+      await tester.tap(find.text('Assign officer'));
+      await tester.pumpAndSettle();
+      expect(jsonDecode(fake.sent('POST', '/api/safety/incidents/$incident/sro-assignment').single.body), {'sroUserId': 'o1', 'note': 'North doors'});
+    });
+  }
+
   testWidgets('superintendent: nodes overview and ending a failover', (tester) async {
     final fake = FakeServer({
       'GET /api/eden/tier': (_) => {'data': {'tier': 'district'}},

@@ -85,7 +85,7 @@ describe("SAFE-01b vice principals lead safety alerts against real PostgreSQL", 
     try {
       await officer.query("SELECT set_config('app.district_id',$1,false),set_config('app.school_id',$2,false),set_config('app.role','sro',false),set_config('app.user_id',$3,false)", [ID.d1, ID.s1, SRO]);
       const events = await officer.query("SELECT detail FROM safety_events WHERE incident_id=$1", [incident.id]);
-      assert.deepEqual(events.rows.map(e => JSON.parse(e.detail).type), Array(4).fill("sro_status"));
+      assert.deepEqual(events.rows.map(e => JSON.parse(e.detail).type), ["sro_assignment", ...Array(4).fill("sro_status")]);
       await assert.rejects(officer.query(`INSERT INTO safety_events(district_id,school_id,incident_id,event,actor_user_id,actor_role,detail)
         VALUES ($1,$2,$3,'responders',$4,'sro','{"type":"sro_assignment"}')`, [ID.d1, ID.s1, incident.id, SRO]), { code: "42501" });
     } finally { await officer.end(); }
@@ -93,6 +93,34 @@ describe("SAFE-01b vice principals lead safety alerts against real PostgreSQL", 
       assert.equal((await as(who)("GET", status)).status, code, who);
       assert.equal((await as(who)("POST", status, { status: "responding" })).status, code, who);
     }
+  });
+
+  it("the principal sees the school's officers and who was assigned; that officer sees it and answers", async () => {
+    const path = `/api/safety/incidents/${incident.id}/sro-assignment`;
+    const seen = ok(await as("p1")("GET", path));
+    assert.deepEqual(seen.officers, [{ userId: SRO, name: "Officer S1" }], "this school's officers only");
+    assert.equal(seen.timeline[0].sroUserId, SRO);
+    const mine = ok(await as("sr1")("GET", path));
+    assert.deepEqual(mine.officers, []);
+    assert.equal(mine.timeline.at(-1)?.type, "sro_assignment");
+    ok(await as("sr1")("POST", `${path}-response`, { response: "acknowledged" }), 201);
+    assert.equal(ok(await as("p1")("GET", path)).timeline.at(-1).response, "acknowledged");
+    assert.ok((await titles(SRO)).includes("You're assigned to the safety alert"));
+    assert.ok((await titles(USERS.p1[0])).includes("The school officer acknowledged the assignment"));
+    const forged = JSON.stringify({ type: "sro_assignment", sroUserId: SRO });
+    assert.equal((await as("vp1")("POST", `/api/safety/incidents/${incident.id}/events`, { event: "responders", detail: forged })).body.error, "invalid_event", "a typed note can't pass for an assignment");
+    const officer = new pg.Client(db.appUrl);
+    await officer.connect();
+    try {
+      await officer.query("SELECT set_config('app.district_id',$1,false),set_config('app.school_id',$2,false),set_config('app.role','sro',false),set_config('app.user_id',$3,false)", [ID.d1, ID.s1, SRO]);
+      const add = detail => officer.query(`INSERT INTO safety_events(district_id,school_id,incident_id,event,actor_user_id,actor_role,detail) VALUES ($1,$2,$3,'responders',$4,'sro',$5)`, [ID.d1, ID.s1, incident.id, SRO, JSON.stringify(detail)]);
+      await assert.rejects(add({ type: "sro_assignment", sroUserId: SRO }), { code: "42501" }, "an officer can't assign themself");
+      await assert.rejects(add({ type: "sro_assignment_response", sroUserId: USERS.p1[0], response: "declined" }), { code: "42501" }, "or answer for someone else");
+      assert.equal((await officer.query("SELECT 1 FROM safety_events WHERE incident_id=$1 AND detail='Police on scene'", [incident.id])).rowCount, 0, "free text stays closed");
+      await officer.query("SELECT set_config('app.user_id',$1,false)", ["a0000000-0000-4000-8000-0000000000fa"]);
+      assert.equal((await officer.query("SELECT 1 FROM safety_events WHERE detail LIKE '%sro_assignment%'")).rowCount, 0, "another officer's assignment stays closed");
+    } finally { await officer.end(); }
+    for (const [who, code] of [["p2", 404], ["sr2", 404], ["t1", 403], ["pa", 403]]) assert.equal((await as(who)("GET", path)).status, code, who);
   });
 
   it("reunification and the all clear; the vice principal works the pick-up desk as the principal", async () => {
