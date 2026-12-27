@@ -239,7 +239,7 @@ void main() {
           'unreadMessages': 3,
           'pendingHandoffsCount': 1,
           'recentHandoffs': [{'id': 'h1', 'domain': 'library', 'summary': 'Cart ready', 'next_action': 'Shelve returns', 'acknowledged_at': null}],
-          'staffAnnouncements': [{'id': 'sa1', 'title': 'Morning huddle', 'body': 'Library at 7:45'}],
+          'recentAnnouncements': [{'id': 'sa1', 'title': 'Morning huddle', 'body': 'Library at 7:45'}],
         },
         'alerts': {
           'unreadNotifications': 2,
@@ -296,7 +296,7 @@ void main() {
         'connections': {'unreadMessages': 0, 'pendingHandoffsCount': 1, 'recentHandoffs': [
           {'id': 'h1', 'from_user_id': 'u9', 'domain': 'library', 'summary': 'Cart ready', 'next_action': 'Shelve returns', 'acknowledged_at': null},
           {'id': 'h2', 'from_user_id': 'u-t', 'domain': 'general', 'summary': 'Room 12 projector out', 'next_action': null, 'acknowledged_at': null},
-        ], 'staffAnnouncements': []},
+        ], 'recentAnnouncements': []},
         'alerts': {'unreadNotifications': 1, 'notifications': [
           {'id': 'n1', 'kind': 'safety', 'title': 'Bus 12 delayed', 'body': 'Arriving at 8:10', 'read_at': null},
         ], 'safetyIncidents': [], 'urgentTasksCount': 0, 'pendingArrivalsCount': 1},

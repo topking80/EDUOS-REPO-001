@@ -121,10 +121,6 @@ export function registerTeacherDashboardRoutes(app) {
             FROM school_staff_handoffs
             WHERE district_id=$1 AND school_id=$2 AND (to_user_id IS NULL OR to_user_id=$3)
             ORDER BY created_at DESC LIMIT 30`, [a.districtId, a.schoolId, a.userId]);
-        const staffAnnouncements = await rows(client, `SELECT id,title,body,audience,created_at,expires_at
-            FROM school_staff_announcements
-            WHERE district_id=$1 AND school_id=$2 AND (expires_at IS NULL OR expires_at>now()) AND audience='all_staff'
-            ORDER BY created_at DESC LIMIT 5`, [a.districtId, a.schoolId]);
         const shifts = await rows(client, `SELECT id,shift_date::text AS shift_date,starts_at,ends_at,department,assignment,status
             FROM staff_shift_assignments
             WHERE district_id=$1 AND school_id=$2 AND staff_user_id=$3 AND shift_date>=$4::date AND shift_date<=$4::date + 7
@@ -393,7 +389,6 @@ export function registerTeacherDashboardRoutes(app) {
             unreadMessages: unreadMessagesRow.n,
             pendingHandoffsCount: unacknowledgedHandoffs.length,
             recentHandoffs: handoffs.slice(0, 5),
-            staffAnnouncements,
             recentAnnouncements
           },
           alerts: {

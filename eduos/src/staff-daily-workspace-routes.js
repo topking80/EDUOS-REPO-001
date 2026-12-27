@@ -17,8 +17,7 @@ export function registerStaffDailyWorkspaceRoutes(app){
    const tasks=await c.query(`SELECT id,school_id,domain,kind,status,priority,summary,due_at,assigned_to FROM school_service_work WHERE district_id=$1 AND ($2::uuid IS NULL OR school_id=$2) AND status IN ('open','in_progress') AND (assigned_to=$3 OR $4::boolean OR (assigned_to IS NULL AND eduos_service_work_team(domain)=$5)) ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,due_at NULLS LAST LIMIT 150`,[a.districtId,school,a.userId,LEADS.includes(a.role),a.role]);
    const checklists=await c.query(`SELECT c.id,c.title,c.domain,c.cadence,i.id AS item_id,i.label,i.position,r.completed_at,r.completed_by FROM school_staff_checklists c JOIN school_staff_checklist_items i ON i.checklist_id=c.id LEFT JOIN school_staff_checklist_runs r ON r.item_id=i.id AND r.run_date=eduos_school_today(c.school_id) WHERE c.district_id=$1 AND ($2::uuid IS NULL OR c.school_id=$2) AND c.active=true ORDER BY c.title,i.position`,[a.districtId,school]);
    const handoffs=await c.query(`SELECT id,domain,summary,next_action,from_user_id,to_user_id,acknowledged_at,created_at FROM school_staff_handoffs WHERE district_id=$1 AND ($2::uuid IS NULL OR school_id=$2) AND (to_user_id IS NULL OR to_user_id=$3 OR $4::boolean) ORDER BY created_at DESC LIMIT 30`,[a.districtId,school,a.userId,LEADS.includes(a.role)]);
-   const announcements=await c.query(`SELECT id,title,body,audience,created_at,expires_at FROM school_staff_announcements WHERE district_id=$1 AND ($2::uuid IS NULL OR school_id=$2) AND (expires_at IS NULL OR expires_at>now()) AND ($3::boolean OR audience='all_staff' OR $4::boolean) ORDER BY created_at DESC LIMIT 30`,[a.districtId,school,LEADS.includes(a.role),["maintenance","nurse","counselor","lunch_staff","librarian","driver"].includes(a.role)]);
-   return {tasks:tasks.rows,checklists:checklists.rows,handoffs:handoffs.rows,announcements:announcements.rows};
+   return {tasks:tasks.rows,checklists:checklists.rows,handoffs:handoffs.rows};
   });res.setHeader("Cache-Control","no-store");res.json({data});}catch(e){fail(res,next,e)}
  });
  app.post("/api/staff-workspace/checklists",requireSession,requireCsrf,async(req,res,next)=>{
@@ -47,9 +46,5 @@ export function registerStaffDailyWorkspaceRoutes(app){
   const a=req.actor;if(!STAFF.includes(a.role))return res.status(403).json({error:"handoff_access_denied"});
   try{const data=await withTenantTransaction(a,async c=>{const q=await c.query(`UPDATE school_staff_handoffs SET acknowledged_at=now() WHERE acknowledged_at IS NULL AND id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3) AND (to_user_id IS NULL OR to_user_id=$4) AND from_user_id<>$4 RETURNING id,acknowledged_at`,[req.params.id,a.districtId,scope(a),a.userId]);if(!q.rowCount)throw new HttpError(404,"handoff_not_found_or_not_assigned");return q.rows[0]});res.json({data})}catch(e){fail(res,next,e)}
  });
- app.post("/api/staff-workspace/announcements",requireSession,requireCsrf,async(req,res,next)=>{
-  const a=req.actor,b=req.body||{};if(!LEADS.includes(a.role)||!a.schoolId)return res.status(403).json({error:"announcement_publish_denied"});
-  const title=clean(b.title,180),body=clean(b.body,1200),audience=["all_staff","operations_staff"].includes(b.audience)?b.audience:"all_staff";if(!title||!body)return res.status(400).json({error:"title_and_body_required"});
-  try{const data=await withTenantTransaction(a,async c=>{const q=await c.query(`INSERT INTO school_staff_announcements(district_id,school_id,title,body,audience,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,title,body,audience,created_at,expires_at`,[a.districtId,a.schoolId,title,body,audience,a.userId,b.expiresAt||null]);await c.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id) VALUES($1,$2,$3,'publish','school_staff_announcement',$4,'success',$5,$6)`,[a.districtId,a.userId,a.role,q.rows[0].id,`audience=${audience}`,req.requestId]);return q.rows[0]});res.status(201).json({data})}catch(e){fail(res,next,e)}
- });
+
 }

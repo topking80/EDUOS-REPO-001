@@ -51,15 +51,17 @@ describe("routes that had no test", { skip }, () => {
     assert.deepEqual((await one("SELECT acknowledged_at AS at FROM school_staff_handoffs WHERE id=$1", [made.body.data.id])).at, first, "the first acknowledgement time stands");
   });
 
-  it("staff announcements: school leads publish to their own school; a bad expiry is 400", async () => {
-    const path = "/api/staff-workspace/announcements";
-    await refused(["t1", "pa", "supt1"], "POST", path, { title: "a", body: "b" });
-    assert.equal((await as("p1")("POST", path, { title: "a" })).status, 400);
-    assert.equal((await as("p1")("POST", path, { title: "a", body: "b", expiresAt: "next week" })).status, 400);
-    const r = await as("p1")("POST", path, { title: "Fire drill", body: "Friday", audience: "everyone" });
-    assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.equal(r.body.data.audience, "all_staff");
-    assert.equal((await one("SELECT school_id FROM school_staff_announcements WHERE id=$1", [r.body.data.id])).school_id, ID.s1);
+  it("the old staff notices are gone: no route, and the runtime role can't write to the table", async () => {
+    assert.equal((await as("p1")("POST", "/api/staff-workspace/announcements", { title: "a", body: "b" })).status, 404);
+    const workspace = await as("p1")("GET", "/api/staff-workspace");
+    assert.equal(workspace.status, 200);
+    assert.equal("announcements" in workspace.body.data, false);
+    const app = new pg.Client(db.appUrl); await app.connect();
+    try {
+      for (const sql of ["INSERT INTO school_staff_announcements(district_id) VALUES (NULL)", "UPDATE school_staff_announcements SET title='x'", "DELETE FROM school_staff_announcements"])
+        await assert.rejects(app.query(sql), { code: "42501" }, sql);
+    }
+    finally { await app.end(); }
   });
 
   it("an operation schedule is paused only by a lead of its own school", async () => {

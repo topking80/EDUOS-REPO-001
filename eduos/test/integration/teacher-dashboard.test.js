@@ -104,6 +104,14 @@ describe("teacher dashboard against real PostgreSQL", { skip }, () => {
     assert.deepEqual(d.alerts.weatherAdvisories, []);
   });
 
+  it("shows the school's announcements to staff, not one for families only", async () => {
+    for (const [title, audience] of [["Staff meeting", ["staff"]], ["Family night", ["parent"]]])
+      assert.equal((await as("p1")("POST", "/api/comms/announcements", { scope: "school", title, body: "Library, 3 PM.", audience })).status, 201, title);
+    const c = (await as("t1")("GET", "/api/teacher/dashboard")).body.data.connections;
+    assert.deepEqual(c.recentAnnouncements.map(x => x.title), ["Staff meeting"]);
+    assert.equal("staffAnnouncements" in c, false);
+  });
+
   it("shows active NWS advisories only after the school opts in to pass them on", async () => {
     const { Client } = await import("pg");
     const admin = new Client({ connectionString: db.adminUrl });

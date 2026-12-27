@@ -5048,7 +5048,7 @@ VIEWS.dashboard = async () => {
       (cn.recentHandoffs || []).length ? h("ul", { class: "list" }, cn.recentHandoffs.map(row => h("li", { class: "row wrap" },
         h("div", { class: "grow" }, h("h3", {}, row.summary), h("p", { class: "small muted" }, [row.domain?.replaceAll("_", " "), row.next_action].filter(Boolean).join(" · "))),
         row.acknowledged_at ? chip("present", "Acknowledged") : h("button", { class: "btn small", type: "button", onclick: () => act(`/api/staff-workspace/handoffs/${row.id}/acknowledge`, "Handoff acknowledged.", "Could not acknowledge the handoff.") }, "Acknowledge")))) : null,
-      (cn.staffAnnouncements || []).length ? h("ul", { class: "list" }, cn.staffAnnouncements.map(a => h("li", { class: "item" },
+      (cn.recentAnnouncements || []).length ? h("ul", { class: "list", "aria-label": "School announcements" }, cn.recentAnnouncements.map(a => h("li", { class: "item" },
         h("h3", {}, a.title), h("p", { class: "small muted" }, a.body)))) : null,
       h("div", { class: "btns" },
         h("button", { class: "btn", type: "button", onclick: () => go("messages") }, icon("chat"), "Messages"),

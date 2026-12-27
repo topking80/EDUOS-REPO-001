@@ -430,9 +430,12 @@ REVOKE DELETE, TRUNCATE ON school_ops_notification_ledger FROM eduos_app;
 
 -- 36.8.0 shared staff daily workspace; RLS scopes every record to district.
 GRANT SELECT, INSERT, UPDATE ON school_staff_checklists, school_staff_checklist_items, school_staff_checklist_runs,
-  school_staff_handoffs, school_staff_announcements TO eduos_app;
+  school_staff_handoffs TO eduos_app;
 REVOKE DELETE, TRUNCATE ON school_staff_checklists, school_staff_checklist_items, school_staff_checklist_runs,
-  school_staff_handoffs, school_staff_announcements FROM eduos_app;
+  school_staff_handoffs FROM eduos_app;
+-- The old staff notices (db/031) are read-only: announcements to staff are comms_announcements since db/406.
+-- shortcut: this API never reads them; SELECT stays so the previous API still loads after a rollback. Drop it in the next release.
+GRANT SELECT ON school_staff_announcements TO eduos_app;
 
 -- 36.9.0 district staff management.
 GRANT SELECT, INSERT, UPDATE ON staff_absence_requests, staff_shift_assignments, substitute_coverage_requests TO eduos_app;
