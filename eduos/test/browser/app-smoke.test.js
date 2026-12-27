@@ -2777,8 +2777,6 @@ test("private-school billing supports three-person verification before issue or 
     await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
     await wait(input);
-    // From the top, so the sticky header doesn't cover a field that axe measures.
-    await page.eval("window.scrollTo(0, 0)");
     await axeScan(page, `billing verification for ${row}`, a11y);
     if (forcedColors) {
       await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
@@ -2814,10 +2812,11 @@ test("private-school billing supports three-person verification before issue or 
   await page.eval(showUnpaid);
   await wait(`!!${unpaid}`);
   assert.match(await page.eval(`${unpaid}.closest("[role=status]").innerText`), /\$525\.00 unpaid on [^]* on 2 invoices\.[^]*Lin family[^]*\$125\.00[^]*\$400\.00/);
-  await page.eval("window.scrollTo(0, 0)");
   await axeScan(page, "private school: unpaid balances", a11y);
   await page.eval(`document.getElementById("pb-aging-day").value = "2026-01-31"; ${showUnpaid}`);
   await wait(`!${unpaid} && document.body.innerText.includes("Nothing was unpaid on")`);
+  // The new invoice's title wraps to its own line before it is too narrow to use.
+  assert.ok(await page.eval(`document.getElementById("pb-i-title").offsetWidth`) >= 100, "the invoice title field is squeezed");
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   assert.deepEqual(page.errors, []);
 });

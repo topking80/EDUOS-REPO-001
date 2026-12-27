@@ -1085,7 +1085,7 @@ async function psBilling(r, members, post) {
     h("h4", {}, "Invoices"), invoices.length ? h("ul", { class: "list" }, invoices.map(invoiceItem)) : h("p", { class: "muted" }, "No invoices yet."),
     accounts.length ? h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); post("/api/private-school/billing/invoices", { accountId: nf.account.value, title: nf.title.value.trim(), dueOn: nf.due.value || undefined,
         lines: [{ kind: "tuition", description: nf.title.value.trim(), amountCents: toCents(nf.amount.value) }] }, "Draft invoice added."); } },
-      h("div", {}, h("label", { for: "pb-i-acc" }, "Account"), nf.account), h("div", { class: "grow" }, h("label", { for: "pb-i-title" }, "Title"), nf.title),
+      h("div", {}, h("label", { for: "pb-i-acc" }, "Account"), nf.account), h("div", { class: "grow", style: "min-width:10em" }, h("label", { for: "pb-i-title" }, "Title"), nf.title),
       h("div", {}, h("label", { for: "pb-i-amt" }, "Tuition ($)"), nf.amount), h("div", {}, h("label", { for: "pb-i-due" }, "Due"), nf.due), h("button", { class: "btn", type: "submit" }, "Draft invoice")) : null,
     h("h4", {}, "Unpaid balances"), psUnpaidBalances(day),
     h("h4", {}, "Payment providers"), providers.length ? h("ul", { class: "list small" }, providers.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `${p.label} · ${p.provider} · ${p.status === "approved" ? (p.verified ? "verified" : "needs verification") : p.status}`),
