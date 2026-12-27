@@ -27,7 +27,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Artwork design references | `eduos/artwork/chatgpt-library/`, `eduos/artwork/batch-e/` | Existing source sheets and proposed editable artwork designs; [Batch E registry](../artwork/batch-e/ART-ROADMAP.md). Reference-only, not runtime screens. |
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
-| Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal and durable local task queue; made-up data only |
+| Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal, durable local task queue and local AI model (`offline-model.sh`, `edos-model.service`); made-up data only |
 | Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
 | Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; [operator guide](PRIVATE-STAGING.md) |
 | School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
@@ -625,6 +625,7 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/MASTER-ROADMAP-ACCEPTANCE.md` | Which roadmap rows passed their acceptance tests, in which run, and what each other built row still needs |
 | `eduos/docs/MASTER-ROADMAP-HISTORY.md` | Older dated snapshots, queues and slice logs from both files; not current |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
+| `eduos/docs/SRV-04-OFFLINE-AGENT-DESIGN.md` | Approved design for the coding server's local AI model (SRV-03) and offline worker (SRV-04) |
 | `eduos/docs/SRV-01-CODING-SERVER-DESIGN.md` | Approved design (with `SRV-01-BUILD-PLAN.md`) for the EdOS coding server installer |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
 | `skills/` | Fourteen optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification, animation production, animation verification |
