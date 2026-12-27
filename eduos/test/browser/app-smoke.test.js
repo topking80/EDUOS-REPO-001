@@ -1422,6 +1422,15 @@ function startServer() {
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
     }
+    // PHOTO-01: the photo rules, and a guardian's withdrawal (state.photo).
+    if (state.photo && /student-photos|profile-photo/.test(pathname)) {
+      const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
+      if (req.method === "PUT") { let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.photo.puts.push([pathname, JSON.parse(body)]); reply({}); }); return; }
+      if (pathname === "/api/student-photos/settings") return reply({ enabled: true, storageReady: true, canEdit: state.role === "superintendent" });
+      if (pathname === "/api/student-photos/restrictions") return reply({ places: ["roll", "run", "pickup", "capture"], restrictions: [{ schoolId: null, place: "run" }, { schoolId: "s1", place: "roll" }] });
+      if (pathname.endsWith("/withdrawal")) return reply({ withdrawn: state.photo.withdrawn });
+      return reply({ approved: { assetId: "ph1", alt: "Alice" }, canDecide: false });
+    }
     // APP-02: the family picker can still show a child whose per-view records no longer include them.
     if (state.childFilter && state.role === "parent" && req.method === "GET") {
       const f = state.childFilter, all = mockApi("parent", "/api/home").data.children;
@@ -7808,6 +7817,37 @@ test("HSP-03b: a school administrator sees their school groups and removes the s
   await press(); await new Promise(r => setTimeout(r, 500));
   assert.deepEqual(state.psGroups.removed, ["/api/private-school/operators/op1/schools/ps1"]);
   assert.deepEqual(page.errors, []);
+});
+
+test("PHOTO-01: a principal sets their school's photo rules, and can't lift the district's", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "principal";
+  state.photo = { puts: [], withdrawn: false };
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/history` });
+  await page.mainText(); await new Promise(r => setTimeout(r, 1200));
+  const boxes = await page.eval(`[...document.querySelectorAll('section[aria-label="Student photo rules"] input')].map(i => [i.id, i.checked, i.disabled])`);
+  assert.deepEqual(boxes, [["spr-roll", true, false], ["spr-run", true, true], ["spr-pickup", false, false], ["spr-capture", false, false]]);
+  await page.eval(`document.getElementById("spr-pickup").click()`); await new Promise(r => setTimeout(r, 500));
+  assert.deepEqual(state.photo.puts, [["/api/student-photos/restrictions", { place: "pickup", on: true }]]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("PHOTO-01: a guardian who withdrew a photo is told so and can show it again", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "parent";
+  state.photo = { puts: [], withdrawn: true };
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/children` });
+  assert.match(await page.mainText(), /./); await new Promise(r => setTimeout(r, 1200));
+  const press = await page.eval(`(() => { const b = [...document.querySelectorAll("button")].find(x => /photo to staff again/.test(x.textContent)); b?.click(); return Boolean(b); })()`);
+  assert.ok(press, "no restore button");
+  await new Promise(r => setTimeout(r, 500));
+  assert.equal(state.photo.puts[0]?.[1].withdrawn, false);
 });
 
 // LIB-01: the library services with no screen until now. The principal reads the insights and suggestions, approves, declines
