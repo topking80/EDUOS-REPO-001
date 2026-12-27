@@ -52,6 +52,46 @@ class _ClassroomPairDialogState extends State<_ClassroomPairDialog> {
       );
 }
 
+class _GroupDialog extends StatefulWidget {
+  const _GroupDialog();
+
+  @override
+  State<_GroupDialog> createState() => _GroupDialogState();
+}
+
+class _GroupDialogState extends State<_GroupDialog> {
+  final _name = TextEditingController(), _description = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Start a group'),
+        content: SizedBox(
+          width: 460,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: _name, maxLength: 160, decoration: const InputDecoration(labelText: 'Group name', hintText: 'e.g. Grade 4 math')),
+            TextField(controller: _description, maxLength: 300, decoration: const InputDecoration(labelText: 'Description (optional)', hintText: 'What the group is for')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final name = _name.text.trim();
+              if (name.isNotEmpty) Navigator.pop(context, (name: name, description: _description.text.trim()));
+            },
+            child: const Text('Start a group'),
+          ),
+        ],
+      );
+}
+
 class _ColleagueMessageDialog extends StatefulWidget {
   const _ColleagueMessageDialog({required this.name});
   final String name;
@@ -110,8 +150,10 @@ class _TeacherNetwork {
 
 /// Teacher's school-day connections: classrooms, arrival and dismissal,
 /// shared duty checklists, and the district educator network.
+/// [colleaguesOnly] is the principal's Colleagues tab (APP-04): the network alone.
 class TeacherConnectionsScreen extends StatefulWidget {
-  const TeacherConnectionsScreen({super.key});
+  const TeacherConnectionsScreen({super.key, this.colleaguesOnly = false});
+  final bool colleaguesOnly;
 
   @override
   State<TeacherConnectionsScreen> createState() => _TeacherConnectionsScreenState();
@@ -341,40 +383,82 @@ class _TeacherConnectionsScreenState extends State<TeacherConnectionsScreen> {
     }
   }
 
-  Future<void> _message(Json colleague) async {
+  /// A write whose answer never arrived (offline, timeout or a server error) may have been saved.
+  bool _unsure(ApiException e) => e.isOffline || e.status >= 500;
+
+  Future<void> _openThread(String id) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ThreadScreen(threadId: id)));
+    if (mounted) _refreshNetwork();
+  }
+
+  Future<void> _message(List<Json> colleagues) async {
     final message = await showDialog<Map<String, String>>(
       context: context,
-      builder: (_) => _ColleagueMessageDialog(name: str(colleague['name'])),
+      builder: (_) => _ColleagueMessageDialog(name: colleagues.map((c) => str(c['name'])).join(', ')),
     );
     if (message == null || !mounted) return;
     try {
       final result = await AppScope.read(context).api.post('/api/network/threads', {
         'subject': message['subject'],
         'body': message['body'],
-        'participantIds': [str(colleague['user_id'])],
+        'participantIds': [for (final c in colleagues) str(c['user_id'])],
       });
       if (!mounted) return;
       final id = str(obj(result.data)['id']);
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ThreadScreen(threadId: id)));
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.error == 'participant_not_in_network' ? 'That colleague is no longer in your educator network.' : 'Could not start the conversation.');
+      if (!mounted) return;
+      toast(context, _unsure(e) ? 'We couldn\'t confirm whether your message was sent. Check Messages before trying again.'
+          : e.error == 'participant_not_in_network' ? 'That colleague is no longer in your educator network.' : 'Could not start the conversation.');
+    }
+  }
+
+  Future<void> _messageSeveral(List<Json> colleagues) async {
+    final ids = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => ColleaguePicker(title: 'Message several colleagues', action: 'Next', colleagues: colleagues),
+    );
+    if (ids == null || ids.isEmpty || !mounted) return;
+    await _message(colleagues.where((c) => ids.contains(str(c['user_id']))).toList());
+  }
+
+  Future<void> _startGroup() async {
+    final group = await showDialog<({String name, String description})>(context: context, builder: (_) => const _GroupDialog());
+    if (group == null || !mounted) return;
+    try {
+      final r = await AppScope.read(context).api.post('/api/network/groups', {'name': group.name, 'description': group.description.isEmpty ? null : group.description});
+      if (!mounted) return;
+      toast(context, 'Group started.');
+      await _openThread(str(obj(r.data)['id']));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (_unsure(e)) {
+        toast(context, 'We couldn\'t confirm whether the group was started. Check the groups before trying again.');
+        _refreshNetwork();
+      } else {
+        toast(context, 'Couldn\'t start the group.');
+      }
     }
   }
 
   Future<void> _join(Json group) async {
     try {
-      await AppScope.read(context).api.post('/api/network/groups/${group['id']}/join', {});
+      await AppScope.read(context).api.post('/api/network/groups/${Uri.encodeComponent(str(group['id']))}/join', {});
       if (!mounted) return;
       toast(context, 'Joined ${str(group['name'])}.');
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ThreadScreen(threadId: str(group['id']))));
-      _refreshNetwork();
+      await _openThread(str(group['id']));
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.error == 'thread_locked' ? 'This group is currently locked.' : 'Could not join this group.');
+      if (!mounted) return;
+      toast(context, _unsure(e) ? 'We couldn\'t confirm whether you joined. Check the groups before trying again.'
+          : e.error == 'thread_locked' ? 'This group is currently locked.' : 'Could not join this group.');
+      if (_unsure(e)) _refreshNetwork();
     }
   }
 
   @override
-  Widget build(BuildContext context) => Column(children: [
+  Widget build(BuildContext context) => widget.colleaguesOnly
+      ? Loader<_TeacherNetwork>(key: _networkKey, load: _loadNetwork, builder: (context, network, reload) => _networkView(network))
+      : Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: SegmentedButton<int>(
@@ -599,8 +683,10 @@ class _TeacherConnectionsScreenState extends State<TeacherConnectionsScreen> {
             leading: const CircleAvatar(child: Icon(Icons.person_outline)),
             title: Text(str(c['name'])),
             subtitle: Text('${str(c['roles'])} · ${objs(c['schools']).map((s) => str(s['name'])).join(', ')}'),
-            trailing: IconButton(tooltip: 'Message colleague', onPressed: () => _message(c), icon: const Icon(Icons.chat_outlined)),
+            trailing: IconButton(tooltip: 'Message colleague', onPressed: () => _message([c]), icon: const Icon(Icons.chat_outlined)),
           ),
+        if (n.colleagues.isNotEmpty)
+          OutlinedButton.icon(onPressed: () => _messageSeveral(n.colleagues), icon: const Icon(Icons.groups_outlined), label: const Text('Message several colleagues')),
       ]),
       SectionCard(title: 'Professional learning and groups', children: [
         if (n.groups.isEmpty) const EmptyState('No discoverable educator groups yet.'),
@@ -609,8 +695,11 @@ class _TeacherConnectionsScreenState extends State<TeacherConnectionsScreen> {
             contentPadding: EdgeInsets.zero,
             title: Text(str(g['name'])),
             subtitle: Text('${str(g['description'])} · ${integer(g['members'])} members · ${str(g['started_at_school'])}'),
-            trailing: g['joined'] == true ? const StatusChip('present', text: 'Joined') : TextButton(onPressed: () => _join(g), child: const Text('Join')),
+            trailing: g['joined'] == true
+                ? TextButton(onPressed: () => _openThread(str(g['id'])), child: Text('Open', semanticsLabel: 'Open ${str(g['name'])}'))
+                : TextButton(onPressed: () => _join(g), child: Text('Join', semanticsLabel: 'Join ${str(g['name'])}')),
           ),
+        FilledButton.tonal(onPressed: _startGroup, child: const Text('Start a group')),
       ]),
     ]);
   }

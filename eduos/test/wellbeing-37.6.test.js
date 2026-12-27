@@ -23,6 +23,14 @@ test("the crisis response always shows the 988 Lifeline", () => {
   assert.equal(W.CRISIS_RESPONSE.tel, "tel:988");
   assert.ok(W.CRISIS_RESPONSE.lines.some(l => /988 Suicide & Crisis Lifeline/.test(l)));
 });
+test("a learner is told that someone at school knows only when someone was alerted", () => {
+  const told = alert => W.crisisResponse(alert).lines.filter(l => /has been told/.test(l));
+  assert.deepEqual([told(null), told({ counselors: 0, notified: 0 })], [[], []]);
+  assert.match(told({ counselors: 2, notified: 2 })[0], /^A counselor at your school/);
+  assert.match(told({ counselors: 0, notified: 1 })[0], /^An adult at your school/);
+  assert.ok(!W.CRISIS_RESPONSE.lines.some(l => /told/.test(l)), "the card shown before anything is sent makes no such claim");
+  for (const a of [null, { counselors: 1, notified: 1 }]) assert.match(W.crisisResponse(a).lines[0], /988 Suicide & Crisis Lifeline/);
+});
 test("check-in validation", () => {
   assert.deepEqual(W.validateCheckin({ mood: "low", needs: ["sleep", "sleep"], note: "  tired  " }), { mood: "low", needs: ["sleep"], note: "tired", wantsTalk: false });
   assert.equal(W.validateCheckin({ mood: "okay", needs: ["talk_to_someone"] }).wantsTalk, true);

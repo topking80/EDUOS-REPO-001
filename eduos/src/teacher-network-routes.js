@@ -53,9 +53,9 @@ async function notify(client, a, thread, recipients, title) {
 const ids = v => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every(validId) ? [...new Set(v)] : null;
 
 export function registerTeacherNetworkRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const read = [requireSession, requirePermission("comms", "read"), onlyNetwork];
-  const write = [limiter, requireSession, requireCsrf, requirePermission("comms", "message"), onlyMembers];
+  const write = [requireSession, limiter, requireCsrf, requirePermission("comms", "message"), onlyMembers];
 
   app.get("/api/network/colleagues", ...read, async (req, res, next) => {
     const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 80) : "";

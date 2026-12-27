@@ -1,0 +1,30 @@
+# SRV-03: the local AI model. Answers only on a socket file: it has no network, and nothing starts it at boot.
+[Unit]
+Description=EdOS local coding model
+
+[Service]
+User=edos-model
+RuntimeDirectory=edos-model
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=/opt/edos/model/llama-server --offline --host /run/edos-model/model.sock --model /opt/edos/model/model.gguf --ctx-size 8192 --parallel 1 --cache-ram 0 --jinja
+# "Started" means the model is loaded and answers.
+ExecStartPost=/usr/bin/curl -sf -o /dev/null --retry 900 --retry-delay 1 --retry-all-errors --unix-socket /run/edos-model/model.sock http://localhost/health
+TimeoutStartSec=15min
+# Tests matter more than the model when memory or the processor is short.
+MemoryMax=4G
+MemorySwapMax=0
+OOMScoreAdjust=500
+CPUWeight=50
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+SystemCallFilter=@system-service

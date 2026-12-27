@@ -19,6 +19,7 @@ import 'screens/courses_screen.dart';
 import 'screens/dismissal_crew_screen.dart';
 import 'screens/driver_route_screen.dart';
 import 'screens/reunification_screen.dart';
+import 'screens/rooms_devices_screen.dart';
 import 'screens/family_library_screen.dart';
 import 'screens/family_pickup_screen.dart';
 import 'screens/environment_screens.dart';
@@ -34,6 +35,7 @@ import 'screens/operations_screen.dart';
 import 'screens/overview_screen.dart';
 import 'screens/grants_screen.dart';
 import 'screens/payables_screen.dart';
+import 'screens/principal_apps_screen.dart';
 import 'screens/purchasing_screen.dart';
 import 'screens/safety_board.dart';
 import 'screens/school_budgets_screen.dart';
@@ -144,6 +146,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'news' when role == 'pupil' => const NewsScreen(),
       'activities' when role == 'pupil' => const ClubsSportsScreen(),
       'activities' when role == 'teacher' => const TeacherClubsSportsScreen(), // APP-03
+      'activities' when role == 'principal' => const TeacherClubsSportsScreen(), // APP-04: the same tab, with a school leader's parts
       'arrival' => const ArrivalScreen(),
       'pickup' when role == 'parent' => const FamilyPickupScreen(),
       'pickup' => const StaffPickupScreen(),
@@ -166,9 +169,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'library' => const LibraryDeskScreen(),
       'nodes' => const NodesScreen(),
       'apps' when role == 'it_admin' || role == 'superintendent' => const ItAppsScreen(),
+      'apps' when role == 'principal' => const PrincipalAppsScreen(), // APP-04; a vice principal too
       'devices' when role == 'it_admin' => const ClassroomDevicesScreen(),
+      'devices' when role == 'principal' || role == 'vice_principal' => const RoomsDevicesScreen(), // APP-04
       'integrations' when role == 'it_admin' || role == 'superintendent' => const DataLinksScreen(),
       'messages' => const MessagesScreen(),
+      'network' when role == 'principal' => const TeacherConnectionsScreen(colleaguesOnly: true), // APP-04
       'alerts' => const AlertsScreen(),
       'school-notices' => const SchoolNoticesScreen(),
       // Time Capsules and student history (TC-01..TC-11).

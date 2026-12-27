@@ -51,3 +51,21 @@ it("an inline rateLimit keyed on the signed-in account also runs after requireSe
   }
   assert.deepEqual(wrong, []);
 });
+
+// A school's devices usually share one address, so a limit per address lets one class use up the whole school's
+// messages, Christie turns or well-being check-ins.
+it("a limiter on a signed-in route counts the account, not the address", () => {
+  const wrong = [];
+  let checked = 0;
+  // A school node (src/eden) limits its own "sync now" for the whole node on purpose.
+  for (const f of walk("src").filter(x => !x.startsWith(path.join("src", "eden")))) {
+    const s = fs.readFileSync(f, "utf8");
+    for (const m of s.matchAll(/const (\w+)\s*=\s*rateLimit\(\{((?:[^{}]|\{[^{}]*\})*)\}\)/g)) {
+      const routes = s.split("\n").filter(l => new RegExp(`[\\[,(]\\s*${m[1]}\\s*[,\\]]`).test(l) && /requireSession/.test(l));
+      checked += routes.length;
+      if (!/keyGenerator/.test(m[2])) for (const l of routes) wrong.push(`${f}: ${l.trim().slice(0, 80)}`);
+    }
+  }
+  assert.ok(checked > 200, `checked ${checked} routes`);
+  assert.deepEqual(wrong, []);
+});

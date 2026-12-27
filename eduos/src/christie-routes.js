@@ -25,7 +25,7 @@ import { MESSAGES, MASTERED_AT, pick, isCorrect, classifyQuestion, itemScore, ne
 import { enqueueNotifications } from "./notify.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError, roleIn } from "./role-app-util.js";
 import { addEvidence } from "./learning-service.js";
-import { detectCrisis, CRISIS_RESPONSE } from "./wellbeing-model.js";
+import { detectCrisis, crisisResponse } from "./wellbeing-model.js";
 import { raiseCrisisAlert } from "./wellbeing-routes.js";
 
 const provider = () => createProvider(config);
@@ -91,7 +91,7 @@ async function sessionView(client, id, { forStaff = false } = {}) {
 }
 
 export function registerChristieRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.christieRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.christieRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
 
   // ---- learner: learning path (approved skills for the learner's grade) ----
   app.get("/api/christie/path", requireSession, requirePermission("christie", "tutor"), async (req, res, next) => {
@@ -129,7 +129,7 @@ export function registerChristieRoutes(app) {
   });
 
   // ---- learner: start (or resume) a session on an approved skill ----
-  app.post("/api/christie/sessions", limiter, requireSession, requireCsrf, requirePermission("christie", "tutor"), async (req, res, next) => {
+  app.post("/api/christie/sessions", requireSession, limiter, requireCsrf, requirePermission("christie", "tutor"), async (req, res, next) => {
     const { skillId } = req.body || {};
     if (!validId(skillId)) return res.status(400).json({ error: "invalid_skill_id" });
     try {
@@ -153,7 +153,7 @@ export function registerChristieRoutes(app) {
   });
 
   // ---- learner: one turn (attempt | question | skip) ----
-  app.post("/api/christie/sessions/:id/turns", limiter, requireSession, requireCsrf, requirePermission("christie", "tutor"), async (req, res, next) => {
+  app.post("/api/christie/sessions/:id/turns", requireSession, limiter, requireCsrf, requirePermission("christie", "tutor"), async (req, res, next) => {
     const { kind, text = "" } = req.body || {};
     if (!validId(req.params.id) || !["attempt", "question", "skip"].includes(kind) || (kind !== "skip" && !cleanText(text, 500)))
       return res.status(400).json({ error: "invalid_turn" });
@@ -189,9 +189,11 @@ export function registerChristieRoutes(app) {
         if (kind !== "skip" && detectCrisis(text).crisis) {
           await addTurn(client, session, { speaker: "student", kind: "question", body: text.trim(), itemId: item.item_id });
           out.intent = "crisis";
-          await say("redirect", [CRISIS_RESPONSE.title + ".", ...CRISIS_RESPONSE.lines].join(" "));
-          out.crisis = CRISIS_RESPONSE;
-          if (req.actor.role === "pupil") out.alerted = (await raiseCrisisAlert(client, req, session.student_id, "christie", null)).notified > 0;
+          // Alert first: the reply says someone was told only when someone was.
+          const alert = req.actor.role === "pupil" ? await raiseCrisisAlert(client, req, session.student_id, "christie", null) : null;
+          if (alert) out.alerted = alert.notified > 0;
+          out.crisis = crisisResponse(alert);
+          await say("redirect", [out.crisis.title + ".", ...out.crisis.lines].join(" "));
           if (!session.needs_adult) {
             await client.query(`UPDATE christie_sessions SET needs_adult=true,reviewed_at=NULL,reviewed_by=NULL WHERE id=$1`, [session.id]);
             await audit(client, req, "flag", "christie_session", session.id, "crisis_rule");

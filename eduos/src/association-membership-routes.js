@@ -70,7 +70,7 @@ const parseAction = field => req => {
 
 async function changeMembership(c, req, text, approve) {
   const actor = req.actor;
-  const m = await one(c, `SELECT status, requested_by, effective_to < current_date AS expired,
+  const m = await one(c, `SELECT status, requested_by, effective_to < eduos_school_today(school_id) AS expired,
       eduos_is_athletic_director(school_id) AS director
     FROM school_association_memberships WHERE id=$1`, [req.params.id]);
   if (!m) throw new HttpError(404, "membership_not_found");

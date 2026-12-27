@@ -109,11 +109,15 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true),
     RoleTab('library', 'Library', Icons.menu_book, native: true),
     RoleTab('pickup', 'Pick-up', Icons.directions_car, native: true),
+    RoleTab('apps', 'Apps', Icons.apps, native: true), // APP-04: first under More, so Pick-up stays in the bar
     RoleTab('transport', 'Transport', Icons.directions_bus, native: true),
+    RoleTab('activities', 'Clubs & Sports', Icons.emoji_events_outlined, native: true), // APP-04
     RoleTab('budgets', 'Budgets', Icons.balance_outlined, native: true),
     RoleTab('payables', 'Payables', Icons.receipt_long_outlined, native: true),
     RoleTab('grants', 'Grants', Icons.account_balance_outlined, native: true),
     RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true),
+    RoleTab('network', 'Colleagues', Icons.people_outline, native: true), // APP-04
+    RoleTab('devices', 'Rooms & devices', Icons.devices_outlined, native: true), // APP-04
     RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
     _schoolNotices,

@@ -107,7 +107,7 @@ async function findBook(c, id) {
 
 async function changeModification(c, req, reason, approve) {
   const actor = req.actor;
-  const m = await one(c, `SELECT m.*, b.status AS rulebook_status, b.effective_to < current_date AS expired,
+  const m = await one(c, `SELECT m.*, b.status AS rulebook_status, b.effective_to < eduos_district_today(b.district_id) AS expired,
     eduos_rulebook_director(b.id) AS director FROM athletic_rule_modifications m
     JOIN athletic_rulebooks b ON b.id=m.rulebook_id AND b.district_id=m.district_id WHERE m.id=$1`, [req.params.id]);
   if (!m) throw issue("rule_modification_not_found");
