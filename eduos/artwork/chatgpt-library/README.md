@@ -8,7 +8,7 @@ Images 02 and 30 share the Academics, Curriculum & Learning Management Library t
 
 Images 17, 19, and 28 have no banner title. Their names describe the picture.
 
-Sheets 45–53 add nine boards covering navigation, assessment, operations, desktop themes, and district leadership. Their matching packs under `icons/` contain reference cuts with native pixels and transparent square padding. The two icon indexes record each cut’s source sheet and crop box, and `icons/index-with-sections.csv` also records its section. The 96 icons in `icons/icon-status-library/` are listed only in that folder's own `index.csv`.
+Sheets 45–53 add nine boards covering navigation, assessment, operations, desktop themes, and district leadership. Their matching packs under `icons/` contain reference cuts with native pixels and transparent square padding. Two are smaller than their recorded crop box, so cutting them again from the index gives a different image: `parent-family-portal/family-field-trip-approval.png` and `student-lifecycle-academic-status/student-behavior-warning.png`. The two icon indexes record each cut’s source sheet and crop box, and `icons/index-with-sections.csv` also records its section. The 96 icons in `icons/icon-status-library/` are listed only in that folder's own `index.csv`.
 
 The packs numbered 02 to 11 in those indexes were cut from source sheets that are not in `sheets/`: the same numbers there belong to other pictures.
 

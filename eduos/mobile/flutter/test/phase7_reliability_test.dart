@@ -46,6 +46,7 @@ import 'package:eduos_mobile_branding/ui/screens/school_budgets_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/school_notices_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/staff_pickup_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/staffing_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/teacher_clubs_sports_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/teacher_screens.dart';
 import 'package:eduos_mobile_branding/ui/screens/teacher_connections_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/teacher_dashboard_screen.dart';
@@ -64,6 +65,7 @@ import 'operations_screens_test.dart' show FakeServer, launch, openTab, now;
 Type expectedScreen(String role, String tab) => switch (tab) {
       'volunteering' => VolunteeringScreen,
       'children' => ChildrenScreen,
+      'activities' when role == 'teacher' => TeacherClubsSportsScreen,
       'activities' => ClubsSportsScreen,
       'teams' => CoachTeamsScreen,
       'travel' when role == 'athletic_trainer' => TravelCardsScreen,
