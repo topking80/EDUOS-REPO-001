@@ -199,3 +199,24 @@ renderer must map these tokens to reviewed original artwork and enforce Rule
 00 independently; teacher, district, rights, privacy, accessibility, emergency
 preemption and MSW-51 public-playback gates remain separate and unchanged.
 No gameplay or public playback is enabled.
+
+### One Star Late (MSW-04)
+
+In this [editable fictional scene](../mascot-one-star-late.json), A is a curious
+mimic and B is a patient show-off. B can hold a wink and a paper star long
+enough for A to try the same pose empty-handed. After a shared pause, A tries
+again, this time before B can start. B drops the act in surprise and celebrates
+with confetti. Neither character needs a new prop, identity or action.
+
+```sh
+scene=eduos/scripts/mascot-one-star-late.json
+node eduos/scripts/verify-mascot-preview.js < "$scene"
+node eduos/scripts/mascot-review-notes.js < "$scene"
+node eduos/scripts/verify-mascot-preview.js --frame 4 < "$scene"
+```
+
+Compare A's brief imitation at beat 4 with the longer hold from 7 through 10.
+At 11, A has relaxed while B still has confetti. Both return to neutral at 6
+and 12. Use the text cues alone or request one static frame at a time, at
+your own pace. Beat numbers describe order, with no scheduled playback.
+The same Rule 00 and release gates apply.
