@@ -56,7 +56,9 @@ export function checkPrivateStaging(model) {
     OIDC_REDIRECT_URI: "https://localhost:8443/auth/callback", EDUOS_DEMO_MODE: "false",
     NOTIFY_EMAIL_ADAPTER: "off", NOTIFY_SMS_ADAPTER: "off", NOTIFY_PUSH_ADAPTER: "off",
     WEBHOOK_DISPATCH_INTERVAL_SECONDS: "0", COMMERCE_LIVE_PAYMENTS_ENABLED: "false",
-    COMMERCE_RECONCILE_INTERVAL_SECONDS: "0"
+    COMMERCE_RECONCILE_INTERVAL_SECONDS: "0",
+    SIS_SYNC_DISPATCH_ENABLED: "false", WEATHER_ALERTS_INTERVAL_SECONDS: "0",
+    AI_ALLOW_EXTERNAL_PROVIDER: "false", CHRISTIE_ALLOW_EXTERNAL_PROVIDER: "false"
   };
   for (const [key, value] of Object.entries(required)) {
     if (s.app?.environment?.[key] !== value) fail("Unsafe or missing staging setting: " + key);

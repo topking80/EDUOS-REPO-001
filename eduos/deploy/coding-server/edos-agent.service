@@ -1,0 +1,38 @@
+# SRV-04: the offline coding worker. Runs one job when offline-worker.py starts it; nothing starts it at boot.
+[Unit]
+Description=EdOS offline coding worker
+# Not Requires: stopping the model at the end would then cancel this service before it finishes.
+Wants=edos-model.service
+After=edos-model.service
+
+[Service]
+Type=oneshot
+User=edos-agent
+SupplementaryGroups=edos-model
+StateDirectory=edos-agent
+UMask=0022
+ExecStart=/usr/bin/python3 -I /opt/edos/agent/offline-worker.py work
+# However the job ends, give the model's memory back.
+ExecStopPost=+/usr/bin/systemctl --no-block stop edos-model.service
+TimeoutStartSec=4h
+MemoryMax=2G
+TasksMax=512
+# Model-written code runs here: no network, no home folders, no Docker, no privileges, no writing outside its own folder.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+InaccessiblePaths=-/run/docker.sock -/run/containerd
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
