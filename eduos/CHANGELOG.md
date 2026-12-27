@@ -18,6 +18,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- The athletic participation report (ATH-15) says its student count is from today's rosters, on the web and the phone. EduOS keeps no past rosters, so a past school year always showed today's number as if it were that year's. The number itself is unchanged.
 - Staff access reviews on the web: when a change's answer is lost (no answer, or a gateway error after the server may have saved it), the card now says it couldn't confirm the change and reloads the list, instead of saying the change didn't work.
 - A repeating school job (a filter change, a weekly inspection) opened its work order only when a leader pressed Create due work orders. The API now opens it by itself within the hour, on the same timer as the reminders (`SCHOOL_OPS_REMINDER_INTERVAL_SECONDS`, 0 turns both off). The first run after an upgrade opens one order for each active schedule that is already due, however many turns it missed; pause a schedule first to stop that. A monthly job set for the 29th to 31st no longer skips a short month.
 - The Master Control console asked for reasons, notes and public keys in browser pop-ups, which screen readers and phones handle badly and which a browser can silently switch off. It now asks beside the button, with a label, and Cancel puts the button back.
