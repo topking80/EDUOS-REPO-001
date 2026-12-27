@@ -20,7 +20,9 @@ class ApiException implements Exception {
   final String? error;
 
   /// The whole JSON error answer, for the few errors that carry more than a
-  /// code (TEACH-02's may_mention_students lists the matching words).
+  /// code (TEACH-02's may_mention_students lists the matching words, a
+  /// TEACH-03 edit_conflict carries the current draft). Left out of
+  /// [toString], so logs never hold what it says.
   final Map<String, Object?>? body;
 
   bool get isUnauthorized => status == 401;

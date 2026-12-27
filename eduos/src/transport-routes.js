@@ -389,7 +389,8 @@ export function registerTransportRoutes(app) {
         const scopeArg = a.role === "teacher" ? a.schoolId : (a.role === "pupil" ? ["pupil"] : ["parent", "guardian"]);
         const kids = await rows(client, `SELECT s.id,s.display_name,s.grade_level,ra.route_id,r.name AS route_name,r.bus_label,r.direction,
               st.id AS stop_id,st.name AS stop_name,to_char(st.scheduled_time,'HH24:MI') AS stop_time,
-              x.id AS run_id,x.status AS run_status
+              x.id AS run_id,x.status AS run_status,
+              CASE WHEN x.status='in_progress' THEN r.driver_user_id END AS driver_user_id
             FROM students s
             JOIN transport_rider_assignments ra ON ra.student_id=s.id AND ra.revoked_at IS NULL
             JOIN transport_routes r ON r.id=ra.route_id AND r.status='active'
@@ -410,7 +411,13 @@ export function registerTransportRoutes(app) {
             [activeRiders.map(k => k.run_id), activeRiders.map(k => k.id)]);
           for (const [key, events] of groupTransportEvents(eventRows)) eventsByRider.set(key, events);
         }
+        // PHOTO-01 slice 7b: the assigned driver's approved photo while the run is in progress, only where the database lets this reader see it (db/408).
+        const driverIds = [...new Set(kids.map(k => k.driver_user_id).filter(Boolean))];
+        const driverPhotos = new Map(driverIds.length ? (await rows(client, `SELECT user_id,asset_id,alt_text FROM eduos_user_photos_for($1::uuid[])`, [driverIds]))
+          .map(p => [p.user_id, { assetId: p.asset_id, alt: p.alt_text }]) : []);
         for (const k of kids) {
+          k.driverPhoto = driverPhotos.get(k.driver_user_id) ?? null;
+          delete k.driver_user_id;
           k.events = k.run_id ? (eventsByRider.get(`${k.run_id}:${k.id}`) || []) : [];
           k.status = k.events.length ? k.events[k.events.length - 1].event : (k.run_id ? "expected" : "not_started");
         }

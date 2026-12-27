@@ -72,7 +72,7 @@ async function notifyThread(client, a, thread, title) {
 }
 
 export function registerCommsRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
 
   // ---------------- announcements ----------------
   app.get("/api/comms/announcements", requireSession, requirePermission("comms", "announcements"), async (req, res, next) => {
@@ -94,7 +94,7 @@ export function registerCommsRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/comms/announcements", limiter, requireSession, requireCsrf, requirePermission("comms", "announce"), async (req, res, next) => {
+  app.post("/api/comms/announcements", requireSession, limiter, requireCsrf, requirePermission("comms", "announce"), async (req, res, next) => {
     const a = req.actor;
     const { scope, title, body, audience = ["teacher", "parent", "pupil"] } = req.body || {};
     if (!["school", "class"].includes(scope) || !cleanText(title, 120) || !cleanText(body, 4000) ||
@@ -182,7 +182,7 @@ export function registerCommsRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/comms/threads", limiter, requireSession, requireCsrf, requirePermission("comms", "message"), async (req, res, next) => {
+  app.post("/api/comms/threads", requireSession, limiter, requireCsrf, requirePermission("comms", "message"), async (req, res, next) => {
     const a = req.actor;
     const { kind, subject, studentId = null, participantIds, body } = req.body || {};
     if (!["family", "staff"].includes(kind) || !cleanText(subject, 160) || !cleanText(body, 4000) || !Array.isArray(participantIds) ||
@@ -247,7 +247,7 @@ export function registerCommsRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/comms/threads/:id/messages", limiter, requireSession, requireCsrf, requirePermission("comms", "message"), async (req, res, next) => {
+  app.post("/api/comms/threads/:id/messages", requireSession, limiter, requireCsrf, requirePermission("comms", "message"), async (req, res, next) => {
     const { body } = req.body || {};
     if (!validId(req.params.id) || !cleanText(body, 4000)) return res.status(400).json({ error: "invalid_message" });
     try {
@@ -268,7 +268,7 @@ export function registerCommsRoutes(app) {
   });
 
   // ---------------- moderation ----------------
-  app.post("/api/comms/messages/:id/report", limiter, requireSession, requireCsrf, requirePermission("comms", "message"), async (req, res, next) => {
+  app.post("/api/comms/messages/:id/report", requireSession, limiter, requireCsrf, requirePermission("comms", "message"), async (req, res, next) => {
     const { reason } = req.body || {};
     if (!validId(req.params.id) || !cleanText(reason, 500)) return res.status(400).json({ error: "reason_required" });
     try {

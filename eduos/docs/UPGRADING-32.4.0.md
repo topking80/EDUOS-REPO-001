@@ -28,8 +28,8 @@ Keep `Permissions-Policy: geolocation=()`.
 | `CHRISTIE_ALLOW_EXTERNAL_PROVIDER` | unset | must be `true` to use an external provider |
 | `CHRISTIE_PROVIDER_URL`, `CHRISTIE_PROVIDER_MODEL`, `CHRISTIE_PROVIDER_API_KEY` | empty | external provider settings |
 | `CHRISTIE_PROVIDER_TIMEOUT_MS` | `8000` | falls back to the local reply after this |
-| `CHRISTIE_RATE_LIMIT_PER_MIN` | `60` | per-client Christie writes |
-| `COMMS_RATE_LIMIT_PER_MIN` | `60` | per-client Comms writes |
+| `CHRISTIE_RATE_LIMIT_PER_MIN` | `60` | Christie writes, for each account |
+| `COMMS_RATE_LIMIT_PER_MIN` | `60` | Comms writes, for each account |
 | `TRANSPORT_CHECKIN_RATE_LIMIT_PER_MIN` | `300` | per-client check-ins |
 | `NOTIFY_EMAIL_ADAPTER` | `off` | `off`, `log` (dry run), or `smtp` (SMTP over implicit TLS, port 465). |
 | `NOTIFY_SMS_ADAPTER` | `off` | `off`, `log` (dry run), or `twilio` (verified SMS). |
