@@ -235,8 +235,10 @@ const DISMISSAL_CREW_ROLES = ["sro", "counselor", "school_secretary"];
 // db/415: staff a principal can name to the visitor desk. Named, they get the Visitors tab (a secretary always has it).
 const VISITOR_DESK_ROLES = ["teacher", "sro", "librarian", "counselor", "nurse", "maintenance", "lunch_staff", "coach", "driver"];
 async function loadVisitorDesk() {
-  const may = VISITOR_DESK_ROLES.includes(state.me?.role) ? (await safe(api.get("/api/visitors/me")))?.data : null;
-  state.visitorDesk = may?.worksDesk === true || may?.decides === true; // an officer or safety contact decides on a waiting visitor
+  const secretary = state.me?.role === "school_secretary";
+  const may = secretary || VISITOR_DESK_ROLES.includes(state.me?.role) ? (await safe(api.get("/api/visitors/me")))?.data : null;
+  state.visitorRoster = may?.readsRoster === true;
+  state.visitorDesk = !secretary && (may?.worksDesk === true || may?.decides === true); // an officer or safety contact decides on a waiting visitor
 }
 const onDismissalCrew = () => api.get("/api/dismissal-crew/me").then(r => r.data?.onCrew === true, () => false);
 
@@ -1532,7 +1534,8 @@ async function go(tab, { push = true } = {}) {
   const navSeq = state.navSeq;
   // SafetyOS: while an incident is live at my school, the app shows the
   // full-screen safety state. Staff can still open pick-up (reunification)
-  // and the start screen; everything else waits for the all-clear.
+  // and the start screen; everything else waits for the all-clear. The visitor desk
+  // still signs people out, and in when it isn't a lockdown.
   // Families may open pick-up only once reunification starts (to show a pass).
   // A named crew member may open pick-up once reunification starts, as a teacher's safety screen offers it.
   const live = liveIncidents();
@@ -1540,6 +1543,7 @@ async function go(tab, { push = true } = {}) {
   const open = STAFF_ROLES.includes(state.me?.role) ? ["safety", "pickup", "sos", "me"]
     : ["safety", "me", ...(state.me?.role === "parent" && reunify ? ["pickup"] : []),
       ...(tab === "pickup" && reunify && DISMISSAL_CREW_ROLES.includes(state.me?.role) && await onDismissalCrew() ? ["pickup"] : [])];
+  if (state.visitorDesk || ["principal", "school_secretary"].includes(state.me?.role)) open.push("visitors");
   if (state.navSeq !== navSeq || state.me !== profile) return;
   if (live.length && !open.includes(tab)) tab = "safety";
   document.body.classList.toggle("sos-mode", liveIncidents().length > 0);
@@ -8163,14 +8167,16 @@ function noEntryCard(list, send) {
       h("label", { for: "ne-name" }, "Person's full name"), name, h("label", { for: "ne-others" }, "Other names they use (optional)"), others, h("p", { class: "small muted", id: "ne-others-hint" }, "Up to five, separated by commas. Short names like Bob for Robert are already checked."),
       h("button", { class: "btn", type: "submit" }, "Add to the list")));
 }
-const VISITOR_DUTIES = { desk: "Works the desk", safety_contact: "Safety contact" };
+const VISITOR_DUTIES = { desk: "Works the desk", safety_contact: "Safety contact", roster: "Sees visitors in an emergency" };
 function visitorStaffCard(d, send) {
   const pick = h("select", { id: "vis-staff" }, d.eligible.map(x => h("option", { value: x.userId }, x.displayName)));
   const duty = h("select", { id: "vis-duty" }, Object.entries(VISITOR_DUTIES).map(([v, l]) => h("option", { value: v }, l)));
   return h("section", { class: "card stack", "aria-label": "Who works the desk" }, h("h2", {}, "Who works the desk"),
     h("p", { class: "small muted" }, "You and your vice principals can always use it. Add the staff who sign visitors in and out. A safety contact is warned about a possible match and can decide, as your school officer does."),
+    h("p", { class: "small muted" }, d.staff.some(x => x.duty === "roster") ? "In an emergency, only you, your vice principals and the people you added for that see who is on site. Add your school officer and desk staff too if they should."
+      : "In an emergency, your school officer and the desk staff see who is on site. Once you add someone for that, only you, your vice principals and the people you add do."),
     d.staff.length ? h("ul", { class: "list" }, d.staff.map(x => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, x.displayName), h("p", { class: "small muted" }, VISITOR_DUTIES[x.duty])), h("button", { class: "btn small danger", type: "button", "aria-label": `Take off ${x.displayName}: ${VISITOR_DUTIES[x.duty].toLowerCase()}`,
-      onclick: async () => { if (await ask({ title: `Take ${x.displayName} off the visitor desk?`, text: x.duty === "desk" ? "They lose the visitor list straight away." : "They stop being warned about possible matches.", confirm: "Take off", danger: true })) send(`/api/visitors/staff/${x.id}/remove`, {}, `${x.displayName} is taken off.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody else works the desk yet."),
+      onclick: async () => { if (await ask({ title: `Take ${x.displayName} off the visitor desk?`, text: { desk: "They lose the visitor list straight away.", safety_contact: "They stop being warned about possible matches.", roster: "They stop seeing who is on site in an emergency." }[x.duty], confirm: "Take off", danger: true })) send(`/api/visitors/staff/${x.id}/remove`, {}, `${x.displayName} is taken off.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody else works the desk yet."),
     d.eligible.length ? h("form", { class: "stack", onsubmit: e => { e.preventDefault(); send("/api/visitors/staff", { userId: pick.value, duty: duty.value }, `${pick.selectedOptions[0].textContent} is added.`, "Couldn't add them. Try again."); } },
       h("label", { for: "vis-staff" }, "Staff member"), pick, h("label", { for: "vis-duty" }, "What they do"), duty, h("button", { class: "btn", type: "submit" }, "Add")) : null);
 }
@@ -9002,9 +9008,37 @@ VIEWS.safety = async () => {
     // TRN-08: releases resume at reunification; the school's named crew helps at the pick-up line.
     if (i.status === "reunification" && DISMISSAL_CREW_ROLES.includes(role) && await onDismissalCrew())
       out.push(h("button", { class: "btn school block", type: "button", onclick: () => go("pickup") }, icon("car"), "Pick-up line: release to approved adults"));
+    if (["principal", "vice_principal", "superintendent"].includes(role) || state.visitorRoster) out.push(await visitorRosterCard(i));
   }
   return out;
 };
+// VISIT-01 slice 3: every visitor in the building, for the roster readers the principal chose. Marks work like roll call: the latest counts.
+const VISITOR_MARKS = { accounted: "Accounted for", not_found: "Not found", left_before: "Already left" };
+async function visitorRosterCard(i) {
+  const card = h("section", { class: "card stack", "aria-label": "Visitors on site" });
+  const draw = async () => {
+    const d = (await safe(api.get(`/api/safety/incidents/${i.id}/visitors`)))?.data;
+    if (!d) return card.replaceChildren(h("h2", {}, "Visitors"), h("p", { role: "alert" }, "The visitor list couldn't be loaded."), h("button", { class: "btn small", type: "button", onclick: draw }, "Try again"));
+    const mark = async (v, status, button) => {
+      button.disabled = true;
+      try { await api.post(`/api/safety/incidents/${i.id}/visitors/${v.id}/mark`, { status }); toast(`${v.visitorName}: ${VISITOR_MARKS[status].toLowerCase()}`); }
+      catch (e) { toast(e.body?.error === "incident_not_live" ? "The alert is over." : "Couldn't save that. Try again."); }
+      await draw();
+      [...card.querySelectorAll("button")].find(b => b.dataset.mark === `${v.id} ${status}`)?.focus();
+    };
+    const row = v => h("li", { class: "stack" }, h("b", {}, v.visitorName),
+      h("p", { class: "small muted" }, [VISITOR_TYPES[v.visitorType], v.hostName ? `to see ${v.hostName}` : null, v.destination ? VISIT_PLACES[v.destination] : null, `came ${v.earlierDay ? `${fmtDay(v.signedInAt)}, ` : ""}${fmtTime(v.signedInAt)}`].filter(Boolean).join(" · ")),
+      v.waiting ? h("p", { class: "small" }, "Waiting at the front office, not signed in.") : null,
+      v.signedOutAt ? h("p", { class: "small" }, `Signed out at ${fmtTime(v.signedOutAt)}`) : v.mark ? h("p", { class: "small" }, `${VISITOR_MARKS[v.mark]}, by ${v.markedBy} at ${fmtTime(v.markedAt)}`) : h("p", { class: "small" }, "Not marked yet"),
+      d.canMark && !v.signedOutAt ? h("div", { class: "btns", role: "group", "aria-label": `Mark ${v.visitorName}` }, Object.entries(VISITOR_MARKS).map(([k, l]) => h("button", { class: "btn small", type: "button", "data-mark": `${v.id} ${k}`, "aria-pressed": String(v.mark === k), onclick: e => mark(v, k, e.currentTarget) }, l))) : null);
+    card.replaceChildren(h("h2", {}, "Visitors"),
+      h("div", { class: "stats" }, stat(d.totals.unmarked, "not marked yet", true), stat(d.totals.notFound, "not found", true), stat(d.totals.accounted, "accounted for"), stat(d.totals.left, "left")),
+      d.visitors.length ? h("ul", { class: "list" }, d.visitors.map(row)) : empty("No visitors were signed in."),
+      tabsFor().some(t => t[0] === "visitors") ? h("button", { class: "btn", type: "button", onclick: () => go("visitors") }, "Open the visitor desk") : null);
+  };
+  await draw();
+  return card;
+}
 // Who is still with the school and who left with whom, for school leads once reunification starts
 // (GET /api/safety/incidents/:id/reunification-manifest). Releasing stays at the pick-up line.
 const REUNIFY_STATUS = { present: ["present", "Present"], extra: ["present", "In another room"], released: ["present", "Marked released in roll call"], injured: ["absent", "Injured"], missing: ["absent", "Reported missing"] };
