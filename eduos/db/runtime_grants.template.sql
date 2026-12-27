@@ -2288,3 +2288,9 @@ GRANT EXECUTE ON FUNCTION eduos_no_entry_keeper(uuid), eduos_visit_decider(uuid)
 -- 417 (VISIT-01 slice 3): a roster mark is only ever added; the roster and the latest marks are read through eduos_visitor_roster().
 GRANT INSERT ON school_visit_marks TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_visitor_roster_reader(uuid), eduos_visitor_roster_access(uuid), eduos_visitor_roster(uuid) TO eduos_app;
+
+-- 418 (VISIT-01 slice 4): the school's badge choice, and the warnings. The runtime role can't read school_visit_warnings:
+-- the deciders read theirs through eduos_visit_warnings(), and the server learns only whom to tell.
+GRANT SELECT, INSERT ON school_visitor_settings TO eduos_app;
+GRANT UPDATE (badge, set_by, set_at) ON school_visitor_settings TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_save_custody_visitor_desk(uuid, boolean), eduos_visit_warnings(), eduos_visit_warned(uuid) TO eduos_app;

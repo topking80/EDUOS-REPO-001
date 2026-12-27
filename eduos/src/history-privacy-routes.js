@@ -88,17 +88,17 @@ export function registerHistoryPrivacyRoutes(app) {
   // pick-up (always covered): the district's choice is the minimum, and a
   // school may extend it for itself.
   //   GET /api/custody-scope                         superintendent, principal / VP
-  //   PUT /api/custody-scope {level: "district"|"school", parentApp, safetyAlerts}
+  //   PUT /api/custody-scope {level: "district"|"school", parentApp, safetyAlerts, visitorDesk?}
   //       school level: true (also at this school) or null (follow the district)
   const SCOPE_ROLES = ["principal", "superintendent"];
   app.get("/api/custody-scope", requireSession, only(SCOPE_ROLES), run(async (c, req) => {
     const rowsAll = await rows(c, "SELECT * FROM eduos_custody_scope_settings()");
-    const view = r => r ? { parentApp: r.parent_app, safetyAlerts: r.safety_alerts, updatedAt: r.updated_at, updatedBy: r.updated_by_name } : null;
+    const view = r => r ? { parentApp: r.parent_app, safetyAlerts: r.safety_alerts, visitorDesk: r.level === "district" ? r.visitor_desk === true : r.visitor_desk, updatedAt: r.updated_at, updatedBy: r.updated_by_name } : null;
     const district = rowsAll.find(r => r.level === "district");
     const school = req.actor.schoolId ? rowsAll.find(r => r.level === "school" && r.school_id === req.actor.schoolId) : null;
     return { alwaysCovered: ["student_history", "time_capsules", "health_office", "pickup"],
-      district: view(district) || { parentApp: false, safetyAlerts: false, updatedAt: null, updatedBy: null },
-      school: req.actor.schoolId ? (view(school) || { parentApp: null, safetyAlerts: null, updatedAt: null, updatedBy: null }) : null,
+      district: view(district) || { parentApp: false, safetyAlerts: false, visitorDesk: false, updatedAt: null, updatedBy: null },
+      school: req.actor.schoolId ? (view(school) || { parentApp: null, safetyAlerts: null, visitorDesk: null, updatedAt: null, updatedBy: null }) : null,
       effective: req.actor.schoolId ? await covers(c, req.actor.schoolId) : null,
       ...(req.actor.role === "superintendent" ? { schoolOverrides: rowsAll.filter(r => r.level === "school").map(r => ({ schoolId: r.school_id, ...view(r) })) } : {}) };
   }));
@@ -109,12 +109,17 @@ export function registerHistoryPrivacyRoutes(app) {
     if (b.level === "district" && (typeof b.parentApp !== "boolean" || typeof b.safetyAlerts !== "boolean")) throw new HttpError(400, "district_choice_required");
     if (b.level === "school" && (!isBoolOrNull(b.parentApp ?? null) || !isBoolOrNull(b.safetyAlerts ?? null))) throw new HttpError(400, "invalid_school_choice");
     if (b.level === "school" && (b.parentApp === false || b.safetyAlerts === false)) throw new HttpError(400, "schools_can_only_add");
+    // Optional: an app that doesn't offer the visitor choice (db/418) leaves it as it is.
+    if (b.visitorDesk !== undefined && !(b.level === "district" ? typeof b.visitorDesk === "boolean" : b.visitorDesk === null || b.visitorDesk === true)) throw new HttpError(400, "invalid_visitor_choice");
     if (b.level === "district" && req.actor.role !== "superintendent") throw new HttpError(403, "superintendent_only");
     const school = b.level === "school" ? (req.actor.role === "superintendent" ? b.schoolId : req.actor.schoolId) : null;
     if (b.level === "school" && !validId(school)) throw new HttpError(400, "school_id_required");
-    try { await c.query("SELECT eduos_save_custody_scope($1,$2,$3)", [school, b.parentApp ?? null, b.safetyAlerts ?? null]); }
+    try {
+      await c.query("SELECT eduos_save_custody_scope($1,$2,$3)", [school, b.parentApp ?? null, b.safetyAlerts ?? null]);
+      if (b.visitorDesk !== undefined) await c.query("SELECT eduos_save_custody_visitor_desk($1,$2)", [school, b.visitorDesk]);
+    }
     catch (e) { if (e.code === "42501") throw new HttpError(403, e.message); if (e.code === "P0002") throw new HttpError(404, e.message); if (e.code === "P0001") throw new HttpError(400, e.message); throw e; }
-    await audit(c, req, "update", "custody_scope", school || req.actor.districtId, `level=${b.level};parent_app=${b.parentApp ?? "district"};safety_alerts=${b.safetyAlerts ?? "district"}`);
+    await audit(c, req, "update", "custody_scope", school || req.actor.districtId, `level=${b.level};parent_app=${b.parentApp ?? "district"};safety_alerts=${b.safetyAlerts ?? "district"}${b.visitorDesk === undefined ? "" : `;visitor_desk=${b.visitorDesk ?? "district"}`}`);
     return school ? { level: b.level, schoolId: school, effective: await covers(c, school) } : { level: b.level, parentApp: b.parentApp, safetyAlerts: b.safetyAlerts };
   }));
 

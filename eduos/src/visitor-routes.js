@@ -1,4 +1,4 @@
-// VISIT-01 slices 1 to 3 (db/415 to db/417): the front-office visitor desk, the no-entry list and the emergency roster,
+// VISIT-01 slices 1 to 4 (db/415 to db/418): the front-office visitor desk, the no-entry list, the emergency roster, badges and warnings,
 // district schools only.
 //
 //   GET  /api/visitors/me                   anyone: do I work the desk, name who does, keep the no-entry list, decide on a match?
@@ -11,6 +11,8 @@
 //   POST /api/visitors/staff/:id/remove     principal / vice principal
 //   GET  /api/visitors/checks               decider: possible matches waiting, and today's decisions
 //   POST /api/visitors/:id/decision         decider: { admit }
+//   GET  /api/visitors/warnings             decider: visits with an expired volunteer certification or a custody warning
+//   PUT  /api/visitors/settings             principal / vice principal: { badge }
 //   GET  /api/visitors/no-entry             keeper (principal, vice principal, school officer)
 //   POST /api/visitors/no-entry             keeper: { personName, otherNames? }
 //   POST /api/visitors/no-entry/:id/remove  keeper
@@ -31,16 +33,17 @@ const REASONS = ["meeting", "drop_off", "delivery", "repair", "volunteering", "c
 const PLACES = ["front_office", "health_office", "counseling", "cafeteria", "library", "gym", "classroom", "facilities", "other"];
 const ID_TYPES = ["drivers_license", "state_id", "passport", "military_id", "work_id", "other", "none"];
 const DUTIES = ["desk", "safety_contact", "roster"];
+const BADGES = ["none", "printed", "sticker"];
 const MARKS = ["accounted", "not_found", "left_before"];
 const VISIT_KEYS = ["requestId", "visitorName", "visitorType", "reason", "hostUserId", "destination", "idType"];
 
-const VISIT = `SELECT v.id, v.visitor_name, v.visitor_type, v.reason, v.destination, v.id_type, v.signed_in_at, v.signed_out_at, v.office_check, v.decided_at, d.display_name AS decided_by_name,
+const VISIT = `SELECT v.id, v.visitor_name, v.visitor_type, v.reason, v.destination, v.id_type, v.signed_in_at, v.signed_out_at, v.office_check, v.decided_at, v.badge_number, v.volunteer_check, d.display_name AS decided_by_name,
     h.display_name AS host_name, i.display_name AS in_by, o.display_name AS out_by, v.service_date < eduos_school_today(v.school_id) AS earlier_day
   FROM school_visits v JOIN users i ON i.id = v.signed_in_by LEFT JOIN users h ON h.id = v.host_user_id LEFT JOIN users o ON o.id = v.signed_out_by LEFT JOIN users d ON d.id = v.decided_by
   WHERE v.school_id = $1`;
 const visitRow = v => ({ id: v.id, visitorName: v.visitor_name, visitorType: v.visitor_type, reason: v.reason, destination: v.destination, hostName: v.host_name,
   idType: v.id_type, signedInAt: v.signed_in_at, signedInBy: v.in_by, signedOutAt: v.signed_out_at, signedOutBy: v.out_by, earlierDay: v.earlier_day,
-  officeCheck: v.office_check, decidedBy: v.decided_by_name, decidedAt: v.decided_at });
+  officeCheck: v.office_check, decidedBy: v.decided_by_name, decidedAt: v.decided_at, badgeNumber: v.badge_number, volunteerCheck: v.volunteer_check });
 
 const ask = fn => async (c, req) => Boolean(req.actor.schoolId) && (await one(c, `SELECT ${fn}($1) AS ok`, [req.actor.schoolId])).ok;
 const worksDesk = ask("eduos_visitor_desk"), namesStaff = ask("eduos_crew_manager"), keepsList = ask("eduos_no_entry_keeper"), decides = ask("eduos_visit_decider"),
@@ -81,7 +84,8 @@ export function registerVisitorRoutes(app) {
 
   app.get("/api/visitors", ...read, wrap(worksDesk, async (c, req) => {
     const all = (await rows(c, `${VISIT} AND (v.signed_out_at IS NULL OR v.service_date = eduos_school_today($1)) ORDER BY v.signed_in_at DESC, v.id LIMIT 1000`, [req.actor.schoolId])).map(visitRow);
-    return { data: { suspended: await suspended(c, req), onSite: all.filter(v => !v.signedOutAt && ["clear", "admitted"].includes(v.officeCheck)), left: all.filter(v => v.signedOutAt),
+    const badge = (await one(c, "SELECT badge FROM school_visitor_settings WHERE school_id=$1", [req.actor.schoolId]))?.badge ?? "none";
+    return { data: { suspended: await suspended(c, req), badge, onSite: all.filter(v => !v.signedOutAt && ["clear", "admitted"].includes(v.officeCheck)), left: all.filter(v => v.signedOutAt),
       waiting: all.filter(v => !v.signedOutAt && (v.officeCheck === "waiting" || (v.officeCheck === "refused" && !v.earlierDay))) } };
   }));
 
@@ -102,7 +106,15 @@ export function registerVisitorRoutes(app) {
       await audit(c, req, "name_check_match", "school_visit", v.id, null);
       await enqueueNotifications(c, { districtId: a.districtId, schoolId: a.schoolId, recipients: (await rows(c, "SELECT eduos_visit_deciders($1) AS id", [a.schoolId])).map(r => r.id), kind: "visitor",
         title: "A visitor is waiting for your decision", body: "Open Visitors in EduOS, or go to the front office.", refType: "school_visit", refId: v.id });
-    } else if (host) await tellHost(c, req, v.id, host);
+    } else {
+      if (host) await tellHost(c, req, v.id, host);
+      // A waiting visitor's deciders were just told; they see a warning beside the possible match.
+      const warn = (await rows(c, "SELECT eduos_visit_warned($1) AS id", [v.id])).map(r => r.id);
+      if (warn.length) {
+        await audit(c, req, "warn", "school_visit", v.id, null);
+        await enqueueNotifications(c, { districtId: a.districtId, schoolId: a.schoolId, recipients: warn, kind: "visitor", title: "Please check on a visitor", body: "Open Visitors in EduOS for details.", refType: "school_visit", refId: v.id });
+      }
+    }
     return { status: 201, data: visitRow(await one(c, `${VISIT} AND v.id = $2`, [a.schoolId, v.id])) };
   }));
 
@@ -133,6 +145,18 @@ export function registerVisitorRoutes(app) {
     await audit(c, req, admit ? "admit" : "refuse", "school_visit", v.id, null);
     if (admit && v.host_user_id) await tellHost(c, req, v.id, v.host_user_id);
     return { data: visitRow(await one(c, `${VISIT} AND v.id = $2`, [a.schoolId, v.id])) };
+  }));
+
+  app.get("/api/visitors/warnings", ...read, wrap(decides, async c => ({ data: (await rows(c, "SELECT * FROM eduos_visit_warnings()")).map(v => ({ id: v.id, visitorName: v.visitor_name, visitorType: v.visitor_type,
+    reason: v.reason, signedInAt: v.signed_in_at, signedOutAt: v.signed_out_at, warnings: v.kinds })) })));
+
+  app.put("/api/visitors/settings", ...write, wrap(namesStaff, async (c, req) => {
+    const a = req.actor, badge = req.body?.badge;
+    if (!BADGES.includes(badge)) throw new HttpError(400, "invalid_badge");
+    if (!(await c.query("UPDATE school_visitor_settings SET badge=$2, set_by=$3, set_at=now() WHERE school_id=$1", [a.schoolId, badge, a.userId])).rowCount)
+      await c.query("INSERT INTO school_visitor_settings(district_id,school_id,badge,set_by) VALUES ($1,$2,$3,$4)", [a.districtId, a.schoolId, badge, a.userId]);
+    await audit(c, req, "update", "school_visitor_settings", a.schoolId, `badge=${badge}`);
+    return { data: { badge } };
   }));
 
   app.get("/api/visitors/no-entry", ...read, wrap(keepsList, async (c, req) => ({ data: (await rows(c, `SELECT e.id, e.person_name, e.other_names, e.added_at, u.display_name FROM school_no_entry_list e JOIN users u ON u.id = e.added_by
