@@ -17577,7 +17577,8 @@ VIEWS.enrollboard = async () => {
 };
 // A family with no EduOS account yet: the office writes the inquiry down for them (docs/ENROLLMENT.md).
 async function inquiryForm(year) {
-  const schools = state.me.role === "superintendent" ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
+  const district = state.me.role === "superintendent", schools = district ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
+  if (district && !schools.length) return h("section", { class: "card", "aria-label": "Add an inquiry" }, h("h2", {}, "Add an inquiry"), h("p", { role: "alert" }, "Couldn't load the schools, so an inquiry can't be added now. Try again later."));
   const school = h("select", { id: "ei-s" }, schools.map(s => h("option", { value: s.id }, s.name)));
   const field = (id, label, props = {}) => { const el = h("input", { id, autocomplete: "off", ...props }); return [el, [h("label", { for: id }, label), el]]; };
   const [first, firstRow] = field("ei-f", "Child's first name", { required: true, maxlength: 80 }), [last, lastRow] = field("ei-l", "Child's last name", { required: true, maxlength: 80 });
@@ -17590,11 +17591,11 @@ async function inquiryForm(year) {
     h("p", { class: "small muted" }, "For a family that doesn't have an EduOS account yet."),
     h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
       try {
-        await api.post("/api/enrollment/inquiries", { ...(schools.length ? { schoolId: school.value } : {}), schoolYear: yr.value, gradeLevel: grade.value,
+        await api.post("/api/enrollment/inquiries", { ...(district ? { schoolId: school.value } : {}), schoolYear: yr.value, gradeLevel: grade.value,
           childFirstName: first.value, childLastName: last.value, guardianName: guardian.value, guardianEmail: email.value.trim() || null, guardianPhone: phone.value.trim() || null, note: note.value.trim() || null });
         state.enrollYear = yr.value; toast("Inquiry added"); go("enrollboard", { push: false });
       } catch (err) { toast({ invalid_email: "Check the email address.", invalid_phone: "Check the phone number.", invalid_school_year_or_grade: "Write the school year like 2027-28." }[err.body?.error] || "Couldn't add the inquiry."); } } },
-      firstRow, lastRow, guardianRow, emailRow, phoneRow, schools.length ? [h("label", { for: "ei-s" }, "School"), school] : null, yearRow,
+      firstRow, lastRow, guardianRow, emailRow, phoneRow, district ? [h("label", { for: "ei-s" }, "School"), school] : null, yearRow,
       h("label", { for: "ei-gr" }, "Grade"), grade, h("label", { for: "ei-n" }, "Note (optional)"), note, h("button", { class: "btn primary", type: "submit" }, "Add inquiry")));
 }
 VIEWS.enrollapp = async () => {

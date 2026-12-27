@@ -304,7 +304,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
     ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
   ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [];
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false;
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
@@ -1678,6 +1678,10 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { libraryNotices.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { queued: 2, notified: 5, channel: "in_app", noticeType: "overdue_digest" } })); });
+      }
+      if (inquirySchools && pathname === "/api/schools") {
+        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+        return res.end(JSON.stringify({ data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] }));
       }
       if (pathname === "/api/enrollment/inquiries" && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -6170,8 +6174,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       page.close();
 
       // The office writes down an inquiry for a family with no account (docs/ENROLLMENT.md); a superintendent picks the school.
+      state.role = "superintendent"; page = await Page.open(chrome.port);
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/enrollboard` });
+      if (!(await waitFor(`(document.querySelector("main")?.textContent || "").includes("Couldn't load the schools")`))) failures.push("superintendent: an inquiry form with no school to pick");
+      page.close();
       for (const role of ["principal", "superintendent"]) {
-        state.role = role; page = await Page.open(chrome.port); inquiriesSent = [];
+        state.role = role; page = await Page.open(chrome.port); inquiriesSent = []; inquirySchools = true;
         await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/enrollboard` });
         await page.mainText();
         if (!(await waitFor(`!!document.querySelector("#ei-f")`))) { failures.push(`${role}: no inquiry form`); page.close(); continue; }
@@ -6185,6 +6193,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (page.errors.length) failures.push(`${role} enrollment: ${page.errors[0].split("\n")[0]}`);
         page.close();
       }
+      inquirySchools = false;
 
       adultStudent = true; state.role = "pupil"; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/portfolio` });
