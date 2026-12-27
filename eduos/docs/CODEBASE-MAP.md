@@ -431,6 +431,11 @@ as the web app.
 - **Teacher co-written drafts (APP-03, TEACH-03):** `co_written_drafts_screen.dart`, from School day → Colleagues.
   Teachers start, edit, save (merged with colleagues' changes, or shown beside them on a clash), invite to, leave, copy
   and publish drafts through the existing `/api/drafts` routes. An error answer's JSON is on `ApiException.body`.
+- **Principal Rooms & devices (APP-04):** `rooms_devices_screen.dart`, the principal's and vice principal's tab. Asks
+  district IT for a classroom device and edits, places and retires it (`/api/devices`), keeps rooms (`/api/rooms`) and
+  their timetables (the vice principal reads only), ends pairings (`/api/pairings`) and sets shelter areas. A room's
+  roll reuses `MediaCenterScreen(roomId:)`. Approving devices and device keys are district IT's
+  (`it_admin_screens.dart`); door QR posters are made on the web. Never queued.
 - **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
   School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
   the web they're cards on Clubs & Sports and the superintendent's Data links.

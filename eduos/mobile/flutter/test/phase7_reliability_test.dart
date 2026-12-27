@@ -13,6 +13,7 @@ import 'package:eduos_mobile_branding/ui/screens/alerts_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/arrival_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/health_office_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/it_admin_screens.dart';
+import 'package:eduos_mobile_branding/ui/screens/rooms_devices_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_help_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_progress_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_schedule_screen.dart';
@@ -116,6 +117,7 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'nodes' => NodesScreen,
       'apps' when role == 'it_admin' || role == 'superintendent' => ItAppsScreen,
       'devices' when role == 'it_admin' => ClassroomDevicesScreen,
+      'devices' when role == 'principal' || role == 'vice_principal' => RoomsDevicesScreen, // APP-04
       'integrations' when role == 'it_admin' || role == 'superintendent' => DataLinksScreen,
       'messages' => MessagesScreen,
       'alerts' => AlertsScreen,
