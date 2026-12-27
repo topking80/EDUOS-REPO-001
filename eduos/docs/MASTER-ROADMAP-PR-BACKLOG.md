@@ -39,25 +39,24 @@ END {for(k in s){t+=s[k]; print s[k] "\t" k}; print t "\tTotal"}
 ' MASTER-ROADMAP-PR-BACKLOG.md COX-DIR-ROADMAP.md | sort -k2
 ```
 
-On 26 December 2026, at `194bcf908bda93a74487ad5eebff4542c4730747` (merge #1068), the unchanged command above counted the current two source documents:
+On 27 December 2026, at `1e9abbb3d` (merge #1138), the unchanged command above counted the two source documents:
 
 | Where it stands | Count |
 |---|---|
-| Ready to build | 38 |
+| Ready to build | 28 |
 | Source audit first | 19 |
 | Owner decision first | 62 |
 | Waiting for another row or a safety gate | 40 |
 | Ideas nobody has agreed to | 10 |
-| Marked open in this file (stale; see below) | 1 |
-| **This file** | **170** |
+| **This file** | **159** |
 | COX and DIR, planned ([their roadmap](COX-DIR-ROADMAP.md)) | 12 |
 | COX and DIR, needing the owner's approval | 22 |
 | Mascot Wars, one PR per planned row below | 69 |
-| **All** | **273** |
+| **All** | **262** |
 
-The previous dated snapshot was 258 on 25 December at `514cea54` with #1006 counted as merged (154 in this file, 12 COX/DIR planned, 22 COX/DIR needing approval, 70 Mascot Wars). The increase of 15 is a change in the recorded planning floor, not a regression or a measure of verified functionality: Batch I adds 17 remaining slices, and other backlog edits change the earlier counts.
+The previous snapshot was 273 on 26 December at `194bcf90` (merge #1068).
 
-**AUD-02 / J42 reconciliation:** GitHub showed no open PRs at the new baseline; all PRs #1007–#1068 in the closed-PR inventory were merged. The count of one `open` is a stale label in row 0.8 TRN-ETA: [#1016](https://github.com/topking80/EDUOS-REPO-001/pull/1016) was merged (commit `dc290fce`). Leave that substantive transport acceptance reconciliation to J44, which must also account for #1015 and #1043; do not treat the counted marker as a live PR or prematurely mark TRN-ETA Verified. The #1061–1067 merge baseline [main CI](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51948159640) passed 1,935 unit, 1,955 PostgreSQL integration and 740 Flutter tests, with zero failures, 26 unit and two Flutter skips and the conditional iOS job skipped. #1068 main [CI](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51953468595) was still running when counted.
+**AUD-02 reconciliation:** of GitHub PRs #991–#1144, every one through #1138 is merged into `main`; none was closed unmerged. Open at the time of counting: #1139 (MSW-18), #1140 (MSW-19), #1141 (MSW-20), #1142 (SAFE-06), #1143 (a server start-up fix with no roadmap ID) and #1144 (LIVE-01). Three rows still called merged work open or in review and are corrected above: TRN-GPS field-trip buses (#1084), the TRN-ETA driver picker (#1016) and the district theme editor (#1079). A merge is not the owner's review, device proof or a Verified status.
 
 These three audit rows also have new merged reports; leave the conservative count intact until independent review and the scope of each corrective slice are settled:
 
@@ -412,8 +411,8 @@ Owner requested adding all three candidates from the [GitHub Now reference](http
 | 0.4 | TRN-07 | Vehicle inspections against real PostgreSQL as the runtime role | — | `transport-vehicle-inspections.test.js` | Agent | Merged #420 | 0 |
 | 0.5 | TRN-02 | Driver schedules (which runs a driver covers on which days) | 0.1 | schedule integration test with conflicts and negatives | Agent | Merged #427 | 0 |
 | 0.6 | TRN-02 | Web and Flutter assignment screens | 0.1, 0.5 | browser smoke + `operations_screens_test.dart` | Agent (owner review) | Merged #581: route driver, weekly plans and coverage screens on the Transport tab (web) and Manage bus drivers (Flutter); no API, database or permission change | 0 |
-| 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | API merged (#357, `db/215`); the assigned driver's Flutter phone now sends only during its own open run; no family reads the position. [Requirements](TRN-GPS-DRIVER-SHARING-REQUIREMENTS.md) answered by the owner (#990). Merged: ending the family read of the position (#992). Slice 2 phone sharing merged (#1005, `driver_route_screen.dart`, `lib/core/bus_location_sharing.dart`). The iOS build setting that drops the location plugin's "Always" request merged (#1010); server-side 3-hour cap merged (#1045). Field trip exception (owner, 26 December, "Link the trip"): a lead puts buses on a trip and, on the approved trip's date, its run shares until 1 hour after the planned return (`db/405`, in review, held for the owner's TRN-GPS review). [Dated main acceptance](MASTER-ROADMAP-ACCEPTANCE.md#not-verified-and-why) records passing runtime-role, static and Flutter tests; real-device/store/operational and separate owner review gates remain. No remaining implementation PR counted for this slice | 0 |
-| 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control; #441 corrected an arrival exception note but did not deliver the screens | 0.7 | browser + Dart tests | Owner | API (#358, #441, #497) and the guardian on/off switch (#963, #965) merged. Families get only the notices, no map or position (owner, 24 December). Typed stop locations merged (#1015): a principal or the superintendent types a stop's latitude and longitude, or clears both, in the web and Flutter stop editors; only the managers' route list returns them. The driver's preset picker in review (Arrival notices on the driver's open run, phone and web, held for the owner's TRN-ETA review) | 1 open |
+| 0.7 | TRN-GPS | Driver-controlled active-run sharing in the Flutter driver app, under TRN-GOV | TRN-GOV | Dart test: shares only during the driver's in-progress run | Owner (separate review) | API merged (#357, `db/215`); the assigned driver's Flutter phone now sends only during its own open run; no family reads the position. [Requirements](TRN-GPS-DRIVER-SHARING-REQUIREMENTS.md) answered by the owner (#990). Merged: ending the family read of the position (#992). Slice 2 phone sharing merged (#1005, `driver_route_screen.dart`, `lib/core/bus_location_sharing.dart`). The iOS build setting that drops the location plugin's "Always" request merged (#1010); server-side 3-hour cap merged (#1045). Field trip exception (owner, 26 December, "Link the trip"): a lead puts buses on a trip and, on the approved trip's date, its run shares until 1 hour after the planned return (`db/405`, merged #1084; not yet proved on a device). [Dated main acceptance](MASTER-ROADMAP-ACCEPTANCE.md#not-verified-and-why) records passing runtime-role, static and Flutter tests; real-device/store/operational and separate owner review gates remain. No remaining implementation PR counted for this slice | 0 |
+| 0.8 | TRN-ETA | Guardian arrival-notice screens and preset control; #441 corrected an arrival exception note but did not deliver the screens | 0.7 | browser + Dart tests | Owner | API (#358, #441, #497) and the guardian on/off switch (#963, #965) merged. Families get only the notices, no map or position (owner, 24 December). Typed stop locations merged (#1015): a principal or the superintendent types a stop's latitude and longitude, or clears both, in the web and Flutter stop editors; only the managers' route list returns them. The driver's preset picker (arrival notices on the driver's open run, phone and web) merged #1016; only stop editors read stop coordinates (#1043). No real-device proof | 0 |
 | 0.9 | TRN-08 | Dismissal and transport crew screens (web, Flutter) | `db/227` | browser smoke + `dismissal_crew_screen_test.dart` | Agent (owner review) | Merged #582: principal names and removes crew members and the superintendent views a school's crew (Transport tab, web and Flutter); SROs, counselors and secretaries get a Dismissal tab. #583: once reunification starts, a named crew member opens the pick-up line from the Safety screen. #589: school secretaries get Staffing, Dismissal and Messages in Flutter; gift accounts stay on the web | 0 |
 
 ## Wave 1: complete the role applications
@@ -475,7 +474,7 @@ The rule is asymmetric: granting/approving a consent requires fresh verification
 | 2 | Governed preference API and persistence | **#551 merged** | — | 0 |
 | 3 | Database enforcement of district theme policy (`db/283`) | **#553 merged** | — | 0 |
 | 4 | District theme-policy editor API | **#554 merged** | — | 0 |
-| 5 | Web and Flutter picker/rendering | Web picker (#1077) and Flutter picker (#1082) built; the web District themes editor for the superintendent and IT (#1079, in review); device builds not checked | — | 1 open |
+| 5 | Web and Flutter picker/rendering | Web picker (#1077) and Flutter picker (#1082) built; the web District themes editor for the superintendent and IT merged (#1079); device builds not checked | — | 0 |
 
 ## Cross-cutting Help Desk: HD
 
