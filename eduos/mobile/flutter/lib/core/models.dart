@@ -196,11 +196,11 @@ class Rider {
 }
 
 class Loan {
-  const Loan({required this.title, this.studentName, this.dueAt, this.returnedAt, required this.overdue});
+  const Loan({this.id = '', required this.title, this.studentName, this.dueAt, this.returnedAt, required this.overdue});
   factory Loan.fromJson(Json j) => Loan(
-      title: str(j['title'], 'Untitled'), studentName: strOrNull(j['student_name']), dueAt: date(j['due_at']),
+      id: str(j['id']), title: str(j['title'], 'Untitled'), studentName: strOrNull(j['student_name']), dueAt: date(j['due_at']),
       returnedAt: date(j['returned_at']), overdue: boolean(j['overdue']));
-  final String title;
+  final String id, title;
   final String? studentName;
   final DateTime? dueAt, returnedAt;
   final bool overdue;
@@ -227,11 +227,13 @@ class PickupAdult {
 }
 
 class EarlyDismissal {
-  const EarlyDismissal({this.day, required this.time, required this.adultName, required this.reason, required this.status});
+  const EarlyDismissal({required this.id, this.day, required this.time, required this.adultName, required this.reason, required this.status});
   factory EarlyDismissal.fromJson(Json j) => EarlyDismissal(
-      day: date(j['dismissal_date']), time: str(j['time']), adultName: str(j['adult_name']), reason: str(j['reason']), status: str(j['status']));
+      id: str(j['id']), day: date(j['dismissal_date']), time: str(j['time']), adultName: str(j['adult_name']), reason: str(j['reason']), status: str(j['status']));
+  final String id;
   final DateTime? day;
   final String time, adultName, reason, status;
+  bool get canCancel => status == 'requested' || status == 'approved';
 }
 
 class PickupLog {
@@ -310,7 +312,7 @@ class Message {
 
 class ThreadDetail {
   const ThreadDetail({required this.id, required this.subject, required this.kind, this.studentName,
-      required this.participants, required this.messages, required this.status, this.lockReason});
+      required this.participants, required this.messages, required this.status, this.lockReason, this.discoverable = false, this.description});
   factory ThreadDetail.fromJson(Json j) => ThreadDetail(
         id: str(j['id']),
         subject: str(j['subject']),
@@ -320,9 +322,13 @@ class ThreadDetail {
         messages: objs(j['messages']).map(Message.fromJson).toList(),
         status: str(j['status']),
         lockReason: strOrNull(j['lock_reason']),
+        discoverable: j['discoverable'] == true,
+        description: strOrNull(j['description']),
       );
   final String id, subject, kind, status;
-  final String? studentName, lockReason;
+  final String? studentName, lockReason, description;
+  /// An open network group colleagues can find and join (TEACH-01).
+  final bool discoverable;
   final Map<String, String> participants;
   final List<Message> messages;
 }
@@ -867,7 +873,7 @@ class PrimarySource {
 class LessonDetail {
   const LessonDetail({required this.id, required this.course, required this.unit, required this.title, required this.objective,
       required this.content, required this.standards, required this.sources, required this.skills, required this.assignments, required this.mastery,
-      this.canManage = false});
+      this.canManage = false, this.status = 'draft', this.approved = false});
   factory LessonDetail.fromJson(Json j) => LessonDetail(
         id: str(j['id']),
         course: str(j['course']),
@@ -881,8 +887,14 @@ class LessonDetail {
         assignments: objs(j['assignments']).map(AssignmentRef.fromJson).toList(),
         mastery: {for (final e in obj(j['mastery']).entries) if (e.value is Map) e.key: (level: str(obj(e.value)['level']), mastery: (number(obj(e.value)['mastery']) ?? 0).round())},
         canManage: boolean(j['canManage']),
+        status: str(j['status'], 'draft'),
+        approved: boolean(j['approved']),
       );
   final String id, course, unit, title, objective, content;
+  /// 'draft' (learners can't see it) or 'published'.
+  final String status;
+  /// A school leader approved its text (needed before Christie uses it).
+  final bool approved;
   /// Staff who manage the course (they may share it with colleagues, TEACH-02).
   final bool canManage;
   final List<StandardProgress> standards;

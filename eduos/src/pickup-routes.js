@@ -196,9 +196,14 @@ export function registerPickupRoutes(app) {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
     try {
       const n = await withTenantTransaction(req.actor, async client => {
-        const r = await client.query(`UPDATE pickup_early_dismissals SET status='cancelled' WHERE id=$1 AND status IN ('requested','approved') RETURNING id`, [req.params.id]);
-        if (r.rowCount) await audit(client, req, "cancel", "pickup_early_dismissal", req.params.id);
-        return r.rowCount;
+        const r = await one(client, `UPDATE pickup_early_dismissals SET status='cancelled' WHERE id=$1 AND status IN ('requested','approved')
+            RETURNING school_id,dismissal_date::text AS date,to_char(dismissal_time,'HH24:MI') AS time`, [req.params.id]);
+        if (!r) return false;
+        await audit(client, req, "cancel", "pickup_early_dismissal", req.params.id);
+        // The office may already be getting the learner ready to leave.
+        await enqueueNotifications(client, { districtId: req.actor.districtId, schoolId: r.school_id, recipients: await leadsOf(client), kind: "pickup",
+          title: "Early dismissal cancelled", body: `${r.date} at ${r.time}. Review in Pick-up.`, refType: "pickup_early_dismissal", refId: req.params.id });
+        return true;
       });
       if (!n) return res.status(404).json({ error: "not_found" });
       res.json({ data: { status: "cancelled" } });

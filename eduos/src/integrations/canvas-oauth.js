@@ -14,8 +14,8 @@ import { checkUrl, request as outboundRequest, IntegrationError } from "./http.j
 const MANAGERS = new Set(["superintendent", "it_admin"]);
 const BASE = "/api/integrations/connectors";
 const STATE_TTL_SECONDS = 600;
-const oauthStartLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false });
-const oauthCallbackLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
+const oauthStartLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
+const oauthCallbackLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
 const COOKIE = { httpOnly: true, secure: config.secureCookies, sameSite: "lax", path: "/" };
 const hash = value => crypto.createHash("sha256").update(String(value)).digest("hex");
 const stateCookie = state => `eduos_canvas_state_${hash(state).slice(0, 24)}`;
@@ -172,7 +172,7 @@ export async function revokeCanvasToken(baseUrl, accessToken) {
 }
 
 export function registerCanvasOAuthRoutes(app) {
-  app.post(`${BASE}/:id/canvas/authorize`, oauthStartLimiter, requireSession, requireCsrf, async (req, res, next) => {
+  app.post(`${BASE}/:id/canvas/authorize`, requireSession, oauthStartLimiter, requireCsrf, async (req, res, next) => {
     if (!requireManager(req, res)) return;
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_connector_id" });
     try {
@@ -213,7 +213,7 @@ export function registerCanvasOAuthRoutes(app) {
   // Canvas returns the authorization response by top-level GET. The short-lived
   // HttpOnly SameSite=Lax cookie supplies the browser binding; the session and
   // database row bind the same attempt to one district, user and config version.
-  app.get("/api/integrations/canvas/callback", oauthCallbackLimiter, requireSession, async (req, res, next) => {
+  app.get("/api/integrations/canvas/callback", requireSession, oauthCallbackLimiter, async (req, res, next) => {
     const state = req.query?.state;
     if (typeof state !== "string" || state.length < 32 || state.length > 128)
       return res.status(400).type("text/plain").send("Invalid Canvas authorization response");
@@ -331,7 +331,7 @@ export function registerCanvasOAuthRoutes(app) {
     } catch(e){sendError(res,next,e);}
   });
 
-  app.post(`${BASE}/:id/canvas/refresh`, oauthStartLimiter, requireSession, requireCsrf, async (req,res,next) => {
+  app.post(`${BASE}/:id/canvas/refresh`, requireSession, oauthStartLimiter, requireCsrf, async (req,res,next) => {
     if (!requireManager(req,res)) return;
     if (!validId(req.params.id)) return res.status(400).json({error:"invalid_connector_id"});
     try {

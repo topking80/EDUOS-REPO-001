@@ -5,6 +5,7 @@ import { HttpError } from "./role-app-util.js";
 const STAFF=["superintendent","it_admin","principal","vice_principal","counselor","nurse","maintenance","lunch_staff","librarian","teacher","driver","school_secretary"];
 const LEADS=["superintendent","it_admin","principal","vice_principal"];
 const DOMAINS=["general","facilities","health_office","counseling","meal_service","library","transport"];
+const UUID=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const clean=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const fail=(res,next,e)=>{if(e instanceof HttpError)return res.status(e.status||400).json({error:e.code||"request_failed"});next(e)};
 const scope=(a)=>["superintendent","it_admin"].includes(a.role)?null:a.schoolId;
@@ -29,6 +30,11 @@ export function registerStaffDailyWorkspaceRoutes(app){
  app.post("/api/staff-workspace/checklists/:itemId/complete",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor;if(!STAFF.includes(a.role))return res.status(403).json({error:"workspace_access_denied"});
   try{const data=await withTenantTransaction(a,async c=>{const item=await c.query(`SELECT i.id,c.id AS checklist_id,c.school_id FROM school_staff_checklist_items i JOIN school_staff_checklists c ON c.id=i.checklist_id WHERE i.id=$1 AND c.district_id=$2 AND ($3::uuid IS NULL OR c.school_id=$3) AND c.active=true`,[req.params.itemId,a.districtId,scope(a)]);if(!item.rowCount)throw new HttpError(404,"checklist_item_not_found");const q=await c.query(`INSERT INTO school_staff_checklist_runs(district_id,school_id,checklist_id,item_id,completed_by,completed_at,run_date) VALUES($1,$2,$3,$4,$5,now(),eduos_school_today($2)) ON CONFLICT(item_id,run_date) DO UPDATE SET completed_by=EXCLUDED.completed_by,completed_at=now() RETURNING id,item_id,completed_by,completed_at`,[a.districtId,item.rows[0].school_id,item.rows[0].checklist_id,item.rows[0].id,a.userId]);await c.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id) VALUES($1,$2,$3,'complete','school_staff_checklist_item',$4,'success','daily checklist item completed',$5)`,[a.districtId,a.userId,a.role,item.rows[0].id,req.requestId]);return q.rows[0]});res.json({data})}catch(e){fail(res,next,e)}
+ });
+ app.post("/api/staff-workspace/checklists/:id/retire",requireSession,requireCsrf,async(req,res,next)=>{
+  const a=req.actor;if(!LEADS.includes(a.role))return res.status(403).json({error:"checklist_management_denied"});
+  if(!UUID.test(req.params.id))return res.status(404).json({error:"checklist_not_found"});
+  try{const data=await withTenantTransaction(a,async c=>{const q=await c.query(`UPDATE school_staff_checklists SET active=false WHERE id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3) AND active RETURNING id`,[req.params.id,a.districtId,scope(a)]);if(!q.rowCount)throw new HttpError(404,"checklist_not_found");await c.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,request_id) VALUES($1,$2,$3,'retire','school_staff_checklist',$4,'success',$5)`,[a.districtId,a.userId,a.role,q.rows[0].id,req.requestId]);return q.rows[0]});res.json({data})}catch(e){fail(res,next,e)}
  });
  app.post("/api/staff-workspace/handoffs",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor,b=req.body||{};if(!STAFF.includes(a.role)||!a.schoolId)return res.status(403).json({error:"handoff_access_denied"});

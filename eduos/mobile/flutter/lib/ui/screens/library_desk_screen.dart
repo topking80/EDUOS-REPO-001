@@ -6,6 +6,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'family_library_screen.dart' show RenewLoanButton;
 import 'library_management_screens.dart';
 import 'reading_log_card.dart';
 import 'school_supplies_screen.dart';
@@ -377,7 +378,12 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
               contentPadding: EdgeInsets.zero,
               title: Text(str(l['title']), style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text('${str(l['barcode'], str(l['isbn'], 'No barcode'))} · due ${fmtDay(date(l['due_at']))}'),
-              trailing: l['overdue'] == true ? const StatusChip('absent', text: 'Overdue') : const StatusChip('expected', text: 'Checked out'),
+              trailing: l['overdue'] == true
+                  ? const StatusChip('absent', text: 'Overdue')
+                  : Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                      const StatusChip('expected', text: 'Checked out'),
+                      if (circulate) RenewLoanButton(loanId: str(l['id']), title: str(l['title']), reload: reload),
+                    ]),
             ),
         ]),
         SectionCard(title: 'Holds', children: [

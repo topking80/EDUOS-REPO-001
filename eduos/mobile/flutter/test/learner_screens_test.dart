@@ -492,6 +492,35 @@ void main() {
     expect(fake.sent('GET', '/api/library/my-loans'), hasLength(2), reason: 'Home (Today at school) and My library');
   });
 
+  testWidgets('my library renews a loan that is on time, says why a refused one stays, and never offers an overdue one', (tester) async {
+    var refuse = true;
+    final soon = DateTime.now().add(const Duration(days: 5)).toIso8601String();
+    final fake = FakeServer({
+      'GET /api/library/my-loans': (_) => {'data': [
+        {'id': 'l1', 'title': 'Charlotte\'s Web', 'due_at': soon, 'overdue': false},
+        {'id': 'l2', 'title': 'Holes', 'due_at': '2026-01-05T12:00:00Z', 'overdue': true},
+        {'id': 'l3', 'title': 'Hatchet', 'due_at': soon, 'returned_at': '2026-01-05T12:00:00Z', 'overdue': false},
+      ]},
+      'POST /api/library/loans/l1/renew': (_) => refuse
+          ? http.Response('{"error":"item_has_waiting_reservation"}', 409, headers: {'content-type': 'application/json'})
+          : {'data': {'id': 'l1', 'due_at': '2030-03-04T12:00:00Z', 'renewal_count': 1}},
+    });
+    await launch(tester, fake);
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('My library'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.autorenew), findsOneWidget);
+    await tester.tap(find.byTooltip('Renew Charlotte\'s Web'));
+    await tester.pumpAndSettle();
+    expect(find.text('Someone is waiting for this book, so it can\'t be renewed.'), findsOneWidget);
+    refuse = false;
+    await tester.tap(find.byTooltip('Renew Charlotte\'s Web'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Renewed. Now due'), findsOneWidget);
+    expect(fake.sent('POST', '/api/library/loans/l1/renew'), hasLength(2));
+  });
+
   testWidgets('Class Share: join from Courses, accept a handout, open it only after its SHA-256 checks out', (tester) async {
     const cs = 'eeeeeeee-0000-4000-8000-0000000000c5';
     final notes = utf8.encode('Bring your library book on Friday.\n');

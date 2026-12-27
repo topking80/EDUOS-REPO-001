@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'co_teachers_screen.dart';
+import 'course_setup.dart';
 import 'courses_screen.dart';
 import 'curriculum_screen.dart';
 import 'learner_screens.dart';
@@ -30,7 +31,12 @@ class TeacherCoursesScreen extends StatelessWidget {
           if (teacher) OutlinedButton.icon(icon: const Icon(Icons.groups_outlined), label: const Text('My roster'), onPressed: () => _push(context, const RosterScreen())),
         ]),
         const SizedBox(height: 8),
-        if (courses.isEmpty) const EmptyState('No courses yet.'),
+        if (canSetUpCourses(context))
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(icon: const Icon(Icons.add), label: const Text('New course'), onPressed: () => newCourse(context, onChanged: reload)),
+          ),
+        if (courses.isEmpty) EmptyState(canSetUpCourses(context) ? 'No courses yet. Make your first one with New course.' : 'No courses yet.'),
         for (final c in courses)
           SectionCard(children: [
             Text(str(c['title']), style: Theme.of(context).textTheme.titleMedium),

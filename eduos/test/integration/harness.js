@@ -144,16 +144,20 @@ export async function freePort() {
 }
 
 export async function startServer(env, cwd = ROOT) {
-  const child = spawn(process.execPath, ["src/server.js"], { cwd, env: { ...env, PORT: String(await freePort()) } });
-  let out = "";
-  const port = await new Promise((resolve, reject) => {
-    const onData = d => { out += d; const m = /listening on (\d+)/.exec(out); if (m) resolve(Number(m[1])); };
-    child.stdout.on("data", onData); child.stderr.on("data", onData);
-    child.on("exit", code => reject(new Error(`server exited (${code}): ${out}`)));
-  });
+  let child, out, port;
+  // Another test file can take the free port before the server binds it: then try another.
+  for (let attempt = 1; !port; attempt++) {
+    child = spawn(process.execPath, ["src/server.js"], { cwd, env: { ...env, PORT: String(await freePort()) } });
+    out = "";
+    port = await new Promise((resolve, reject) => {
+      const onData = d => { out += d; const m = /listening on (\d+)/.exec(out); if (m) resolve(Number(m[1])); };
+      child.stdout.on("data", onData); child.stderr.on("data", onData);
+      child.on("close", code => out.includes("EADDRINUSE") && attempt < 3 ? resolve(0) : reject(new Error(`server exited (${code}): ${out}`)));
+    });
+  }
   const base = `http://127.0.0.1:${port}`;
   servers.push({ base, log: () => out });
-  return { base, child, log: () => out, stop: () => new Promise(r => { if (child.exitCode !== null || child.signalCode !== null) return r(); child.removeAllListeners("exit"); child.on("exit", r); child.kill(); }) };
+  return { base, child, log: () => out, stop: () => new Promise(r => { if (child.exitCode !== null || child.signalCode !== null) return r(); child.removeAllListeners("close"); child.on("exit", r); child.kill(); }) };
 }
 
 // express-rate-limit logs (rather than throws) when a limiter is misconfigured,
