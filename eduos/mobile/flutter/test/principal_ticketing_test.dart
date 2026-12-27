@@ -2,7 +2,6 @@
 // app's VIEWS.commerce offers a school leader, without any payment or refund.
 import 'dart:convert';
 
-import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/ui/screens/lead_ticketing_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
