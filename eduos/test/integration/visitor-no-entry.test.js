@@ -137,10 +137,10 @@ describe("VISIT-01 no-entry list", { skip: !PG_URL && "EDUOS_TEST_PG_URL not set
   });
 
   it("the principal names a safety contact, who decides but doesn't keep the list or work the desk", async () => {
-    assert.deepEqual(expect(await call("coun1", "GET", "/api/visitors/me"), 200), { worksDesk: false, namesStaff: false, keepsList: false, decides: false, readsRoster: false });
+    assert.deepEqual(expect(await call("coun1", "GET", "/api/visitors/me"), 200), { worksDesk: false, namesStaff: false, keepsList: false, decides: false, readsRoster: false, viewsIds: false });
     const named = expect(await call("p1", "POST", "/api/visitors/staff", { userId: CUSTOM.coun1[0], duty: "safety_contact" }), 201);
     expect(await call("p1", "POST", "/api/visitors/staff", { userId: CUSTOM.coun1[0], duty: "guard" }), 400);
-    assert.deepEqual(expect(await call("coun1", "GET", "/api/visitors/me"), 200), { worksDesk: false, namesStaff: false, keepsList: false, decides: true, readsRoster: false });
+    assert.deepEqual(expect(await call("coun1", "GET", "/api/visitors/me"), 200), { worksDesk: false, namesStaff: false, keepsList: false, decides: true, readsRoster: false, viewsIds: false });
     const v = await signIn("Robert Marchetti");
     assert.equal((await notices(v.id, CUSTOM.coun1[0])).length, 1);
     assert.ok((await checks("coun1")).some(x => x.id === v.id));
