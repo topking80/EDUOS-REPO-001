@@ -215,7 +215,14 @@ describe("EduOS 32.6.0 learning core and EDAL against real PostgreSQL", { skip }
     const cr = ok(await as("p1")("POST", "/api/learning/credentials", { studentId: ID.alice, kind: "standard_mastery", title: "Equivalent fractions", standardId: STD }), 201);
     assert.equal((await as("p1")("POST", "/api/learning/credentials", { studentId: ID.alice, kind: "standard_mastery", title: "x", standardId: STD2 })).status, 409, "not mastered");
     assert.equal((await as("p1")("POST", `/api/learning/credentials/${cr.id}/revoke`, { reason: "short" })).status, 400);
+    for (const who of ["t1", "pa", "pu"]) {
+      assert.equal((await as(who)("GET", "/api/learning/credentials")).status, 403, who);
+      assert.equal((await as(who)("POST", `/api/learning/credentials/${cr.id}/revoke`, { reason: "Issued to the wrong learner in error." })).status, 403, who);
+    }
+    assert.equal(ok(await as("p1")("GET", "/api/learning/credentials")).find(c => c.id === cr.id).revoked_at, null);
     ok(await as("p1")("POST", `/api/learning/credentials/${cr.id}/revoke`, { reason: "Issued to the wrong learner in error." }));
+    assert.ok(ok(await as("p1")("GET", "/api/learning/credentials")).find(c => c.id === cr.id).revoked_at, "the list shows it revoked");
+    assert.equal((await as("p1")("POST", `/api/learning/credentials/${cr.id}/revoke`, { reason: "Issued to the wrong learner in error." })).status, 404, "once");
     const prog = ok(await as("pu")("GET", "/api/learning/progress"));
     assert.equal(prog.finalGrades.length, 1); assert.equal(prog.finalGrades[0].letter, "B"); assert.equal(prog.corrections, 1);
   });
