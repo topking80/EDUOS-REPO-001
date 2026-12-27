@@ -8481,9 +8481,9 @@ VIEWS.messages = async () => {
   const [threads, news] = await Promise.all([api.get("/api/comms/threads"), safe(api.get("/api/comms/announcements"))]);
   const view = state.msgView || "threads";
   return [seg([["threads", "Conversations"], ["news", "Announcements"]], view, v => { state.msgView = v; go("messages", { push: false }); }),
-    view === "news" ? h("section", { class: "card" }, announcementsCard(news?.data)) : [
+    view === "news" ? h("section", { class: "card" }, h("h2", { class: "sr" }, "Announcements"), announcementsCard(news?.data)) : [
       h("button", { class: "btn primary block", type: "button", onclick: () => compose() }, icon("send"), "New message"),
-      h("section", { class: "card", "aria-label": "Conversations" }, threads.data.length ? h("ul", { class: "list" }, threads.data.map(t => h("li", {},
+      h("section", { class: "card", "aria-label": "Conversations" }, h("h2", { class: "sr" }, "Conversations"), threads.data.length ? h("ul", { class: "list" }, threads.data.map(t => h("li", {},
         h("a", { href: `#/thread/${t.id}`, class: "row", onclick: (e) => { e.preventDefault(); openThread(t.id); } },
           h("div", { class: "grow" }, h("h3", {}, t.subject), h("p", { class: "small muted" }, `${t.with_names || ""}${t.student_name ? ` · about ${first(t.student_name)}` : ""} · ${ago(t.last_message_at)}`),
             h("p", { class: "small" }, t.last_body || "(message hidden by a moderator)")),
