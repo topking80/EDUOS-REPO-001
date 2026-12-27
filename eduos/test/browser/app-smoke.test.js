@@ -753,6 +753,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       sessions: [{ id: "a1", day: "2026-11-25", minutes: 240, kind: "instruction", courseId: "c1", voided: false }] } };
     case "/api/homeschool/learners/l1/work": return { data: [{ id: "w1", courseId: "c1", title: "Unit 1 test", kind: "test", doneOn: "2026-11-24", score: 18, maxScore: 20, provenance: "parent_entered", voided: false }] };
     case "/api/homeschool/calendar": return { data: [{ id: "e1", learnerId: "l1", title: "Fractions", kind: "lesson", startsAt: now, endsAt: now, allDay: false, cancelled: false }] };
+    case "/api/homeschool/learners": return { data: [{ id: "l1", displayName: "Mia", gradeBand: "3", status: "active", authority: "full" }, { id: "l2", displayName: "Theo", gradeBand: "12", status: "archived", authority: "full" }] };
     case "/api/homeschool/members": return { data: { members: [{ id: "m1", role: "owner", name: "Smoke Test", you: true }, { id: "m2", role: "co_educator", name: "Tutor Tess", you: false }], invitations: [] } };
     case "/api/session/contexts": return { data: { current: role === "homeschool" ? { kind: "homeschool_family", membershipId: "m1" }
       : role === "private_school" && hsp10 ? { kind: "private_school", membershipId: HSP10[hsp10Who].id } : { kind: "district" },
@@ -1429,6 +1430,12 @@ function startServer() {
       if (pathname === "/api/private-school/operators") return reply([{ operator_id: "op1", role: "operator_owner", operator_name: "Northstar" }, { operator_id: "op2", role: "group_auditor", operator_name: "Audit Group" }]);
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
+    }
+    // HSP-01 and HSP-03: a family's or school's own name, and deleting a learner's records (state.ownWrites: what was sent).
+    if (state.ownWrites && ["POST", "PATCH"].includes(req.method) && /^\/api\/(homeschool|private-school)\/(family|school|learners\/\w+\/records-delete)$/.test(pathname)) {
+      let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.ownWrites.push([req.method, pathname, JSON.parse(body)]);
+        res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: { deleted: true } })); });
+      return;
     }
     // OPS-11: a changed program schedule (state.schedules: what was sent; state.scheduleRefusal: the error to answer with).
     if (state.schedules && req.method === "PATCH" && pathname === "/api/programs/pg1/schedule") {
@@ -8230,6 +8237,45 @@ test("PHOTO-01: a principal sets their school's photo rules, and can't lift the 
   await page.eval(`document.getElementById("spr-pickup").click()`); await new Promise(r => setTimeout(r, 500));
   assert.deepEqual(state.photo.puts, [["/api/student-photos/restrictions", { place: "pickup", on: true }]]);
   assert.deepEqual(page.errors, []);
+});
+
+test("HSP-01 and HSP-03: an owner and a school administrator change the name, and delete records only with the exact name, a reason and a last yes", { skip: !CHROME && !required && "Chrome not installed", timeout: 150000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  for (const [role, title, saved, id, learner, base] of [
+    ["homeschool", "Family details", ["PATCH", "/api/homeschool/family", { name: "Ortiz Home Academy", timeZone: "America/Chicago" }], "l2", "Theo", "homeschool"],
+    ["private_school", "School name and time zone", ["PATCH", "/api/private-school/school", { displayName: "Ortiz Home Academy", timeZone: "America/Chicago" }], "pl1", "Ava Lin", "private-school"]
+  ]) {
+    state.role = role; state.ownWrites = [];
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    const until = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); };
+    const writes = async n => { for (let i = 0; i < 100 && state.ownWrites.length < n; i++) await new Promise(r => setTimeout(r, 100)); assert.equal(state.ownWrites.length, n, role); };
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/` });
+    await until(`!!document.getElementById("del-who") && !!document.querySelector('section[aria-label="${title}"]')`);
+    const a11y = []; await axeScan(page, `${role}: name and records`, a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y));
+    await page.eval(`(() => { const n = document.getElementById("own-name"); n.value = "Ortiz Home Academy"; n.dataset.before = "1"; n.form.requestSubmit(); })()`);
+    await writes(1);
+    assert.deepEqual(state.ownWrites[0], saved, role);
+    // A wrong name, a short reason and Keep them send nothing.
+    const fill = async (name, why) => {
+      for (const [box, value] of [["del-who", id], ["del-name", name], ["del-why", why]]) await page.eval(`document.getElementById("${box}").value = ${JSON.stringify(value)}`);
+      await page.eval(`document.getElementById("del-who").form.requestSubmit()`);
+    };
+    await until(`document.getElementById("own-name")?.dataset.before === undefined && !!document.getElementById("del-who")`); // redrawn after saving
+    await fill("Someone Else", "Moved to a district school");
+    await until(`document.querySelector('section[aria-label="Delete a learner\\'s records"] [role="alert"]').textContent.includes("doesn't match")`);
+    for (const answer of ["Keep them", "Delete for good"]) {
+      await fill(learner, "Moved to a district school");
+      await until(`!!document.querySelector("dialog[open]")`);
+      assert.equal(state.ownWrites.length, 1, `${role}: sent before the last yes`);
+      await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "${answer}").click()`);
+      await until(`!document.querySelector("dialog[open]")`);
+    }
+    await writes(2);
+    assert.deepEqual(state.ownWrites[1], ["POST", `/api/${base}/learners/${id}/records-delete`, { confirmName: learner, reason: "Moved to a district school" }], role);
+    assert.deepEqual(page.errors, [], role);
+  }
 });
 
 test("a principal revokes an issued credential with a reason, and a short reason or Keep it sends nothing", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {

@@ -372,6 +372,36 @@ async function accessCard(path, remove) {
         h("span", {}, h("button", { class: "link", type: "button", "aria-label": `Remove ${x.adultName}'s access to ${x.learnerName}`, onclick: e => remove(x, e.target.parentNode, e.target) }, "Remove")))))]
       : h("p", { class: "muted" }, "Nobody has been given access to a learner yet."));
 }
+// The time zone picker. Unset stays on "Choose a time zone": never let the list's first entry or this device's zone stand in for a choice.
+function zoneSelect(id, current) {
+  const known = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
+  const zones = current && !known.includes(current) ? [current, ...known] : known;
+  return zones.length ? h("select", { id, required: true }, h("option", { value: "", selected: !current }, "Choose a time zone"), zones.map(z => h("option", { value: z, selected: z === current }, z.replace(/_/g, " "))))
+    : h("input", { id, type: "text", required: true, value: current });
+}
+// A family's or private school's own name and time zone (its owner or administrator only).
+function nameAndZoneCard({ title, name, timeZone, save }) {
+  const n = h("input", { id: "own-name", required: true, minlength: 2, maxlength: 120, value: name }), z = zoneSelect("own-zone", timeZone || "");
+  return h("section", { class: "card", "aria-label": title }, h("form", { class: "stack", onsubmit: e => { e.preventDefault(); save(n.value.trim(), z.value); } }, h("h3", {}, title),
+    h("label", { for: n.id }, "Name"), n, h("label", { for: z.id }, "Time zone"), z, h("button", { class: "btn", type: "submit" }, "Save")));
+}
+// Deletes one learner's records for good (db/203): the full name typed again, a reason, then a last question. `send` posts it.
+function deleteRecordsCard(learners, holder, send) {
+  if (!learners.length) return null;
+  const who = h("select", { id: "del-who", required: true }, h("option", { value: "" }, "Choose a learner"), learners.map(l => h("option", { value: l.id }, l.displayName)));
+  const name = h("input", { id: "del-name", required: true, maxlength: 120, autocomplete: "off" }), why = h("input", { id: "del-why", required: true, minlength: 10, maxlength: 1000 });
+  const problem = h("p", { class: "small", role: "alert" });
+  return h("section", { class: "card", "aria-label": "Delete a learner's records" }, h("h3", {}, "Delete a learner's records"),
+    h("p", { class: "small muted" }, `Deletes everything ${holder} keeps about the learner. It can't be undone, so export or transfer anything you need first.`),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault(); problem.textContent = "";
+      const l = learners.find(x => x.id === who.value), reason = why.value.trim();
+      if (!l || name.value.trim() !== l.displayName.trim()) { problem.textContent = "The name doesn't match. Type it exactly as it's shown in the list."; return name.focus(); }
+      if (reason.length < 10) { problem.textContent = "Give a reason of at least 10 characters."; return why.focus(); }
+      if (await ask({ title: `Delete all of ${l.displayName}'s records?`, text: "They're deleted for good. Nobody can bring them back.", confirm: "Delete for good", cancel: "Keep them", danger: true })) send(l, { confirmName: name.value.trim(), reason });
+    } }, h("label", { for: who.id }, "Learner"), who, h("label", { for: name.id }, "Type the learner's full name"), name,
+      h("label", { for: why.id }, "Reason (at least 10 characters, kept in the activity log)"), why, problem, h("button", { class: "btn danger", type: "submit" }, "Delete records")));
+}
 async function switchContextTo(c, message) {
   const r = await api.post("/api/session/context", { kind: c.kind, membershipId: c.membershipId });
   api.csrf = r.csrfToken; toast(message); state.tab = null; location.hash = ""; await boot();
@@ -791,6 +821,10 @@ async function renderHomeschool() {
     owner ? h("section", { class: "card", "aria-label": "Add a learner" }, h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
         try { await api.post("/api/homeschool/learners", { displayName: ln.name.value.trim(), gradeBand: ln.grade.value }); toast("Learner added."); reload(); } catch (err) { hsErr(err, "Couldn't add the learner."); } } },
       h("h3", {}, "Add a learner"), h("label", { for: "hs-l-name" }, "Name"), ln.name, h("label", { for: "hs-l-grade" }, "Grade"), ln.grade, h("button", { class: "btn", type: "submit" }, "Add learner"))) : null,
+    owner ? nameAndZoneCard({ title: "Family details", name: d.family.name, timeZone: d.family.timeZone, save: async (name, timeZone) => {
+      try { await api.patch("/api/homeschool/family", { name, timeZone }); toast("Saved."); reload(); } catch (err) { hsErr(err, "Couldn't save it. Check the name and time zone."); } } }) : null,
+    owner ? deleteRecordsCard((await safe(api.get("/api/homeschool/learners")))?.data || learners, "this family", async (l, body) => {
+      try { await api.post(`/api/homeschool/learners/${l.id}/records-delete`, body); toast(`${l.displayName}'s records are deleted.`); reload(); } catch (err) { hsErr(err, "Couldn't delete the records. Nothing was deleted."); } }) : null,
     await activityCard("/api/homeschool", state.me?.userId),
     h("p", { class: "small muted" }, "This family workspace is private to its members. Records you keep here are labeled as family records; EduOS doesn't certify them or file anything with any agency."));
 }
@@ -1319,6 +1353,10 @@ async function renderPrivateSchool() {
           document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(href), 10000); toast("Exported."); } catch (e) { psErr(e, "Couldn't export."); } } }, "Export the school's records"),
         sch.closureRequestedAt ? h("span", { class: "small muted" }, "Closure requested") : h("span", {}, h("button", { class: "btn small", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why close the school?",
           reason => post("/api/private-school/closure", { reason }, "Closure requested. The platform will confirm with you.")) }, "Ask to close the school")))) : null,
+    admin ? nameAndZoneCard({ title: "School name and time zone", name: sch.displayName, timeZone: sch.timeZone, save: async (displayName, timeZone) => {
+      try { await api.patch("/api/private-school/school", { displayName, timeZone }); toast("Saved."); reload(); } catch (err) { psErr(err, "Couldn't save it. Check the name and time zone."); } } }) : null,
+    ["school_admin", "registrar"].includes(r) ? deleteRecordsCard(learnerList, "this school", async (l, body) => {
+      try { await api.post(`/api/private-school/learners/${l.id}/records-delete`, body); toast(`${l.displayName}'s records are deleted.`); reload(); } catch (err) { psErr(err, "Couldn't delete the records. Nothing was deleted."); } }) : null,
     groups,
     activity,
     h("p", { class: "small muted" }, "This school's records are separate from any district's. EduOS doesn't accredit schools or file anything with any agency."));
@@ -9850,13 +9888,8 @@ async function districtPlaceCard() {
   if (!["superintendent", "it_admin"].includes(state.me.role)) return null;
   const r = (await safe(api.get("/api/admin/district-place")))?.data;
   if (!r) return null;
-  // Unset stays on "Choose a time zone": never let the list's first entry or this device's zone stand in for a choice.
-  const known = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
-  const zones = r.timeZone && !known.includes(r.timeZone) ? [r.timeZone, ...known] : known;
-  const current = r.timeZone || "";
   const where = h("input", { id: "dp-loc", type: "text", required: true, maxlength: 160, value: r.location || "", placeholder: "City, region, country", autocomplete: "address-level2" });
-  const zone = zones.length ? h("select", { id: "dp-tz", required: true }, h("option", { value: "", selected: !current }, "Choose a time zone"), zones.map(z => h("option", { value: z, selected: z === current }, z.replace(/_/g, " "))))
-    : h("input", { id: "dp-tz", type: "text", required: true, value: current });
+  const zone = zoneSelect("dp-tz", r.timeZone || "");
   const follow = h("input", { type: "checkbox", class: "check", id: "dp-follow", checked: true });
   const clock = r.clock || {};
   return h("section", { class: "card", "aria-label": "District location and time zone" }, h("h3", {}, "District location and time zone"),
