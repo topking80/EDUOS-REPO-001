@@ -177,6 +177,8 @@ let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
 // APP-15: one finished shift, as src/substitute-coverage-routes.js answers it: { status, sent, refuse }.
 let app15 = null;
+// When set, the district's officer rules as saved, and each save.
+let officerRules = null;
 // When set, the school has one shift and one daily checklist, and writes to either are listed.
 let staffPlan = null;
 // When set, the school has one unread post to staff; staffNews lists each request about announcements and conversations.
@@ -771,6 +773,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         weather: sosCaps ? [{ id: "w1", schoolId: "s1", school: "Maple", event: "Tornado Warning", level: "warning", hazard: "tornado", hazardLabel: "Tornado warning", suggestedKind: "shelter",
           headline: "Tornado Warning issued until 8:15PM", instruction: "TAKE COVER NOW!", expires: now, prompt: true }] : [] } };
     // SAFE-10: the drill schedule (one with a drill run to complete it, one overdue), counts and school plans.
+    case "/api/admin/sro-policy": return { data: { allowedSchoolIds: null, allSchoolsAllowed: true, requireSuperintendentApproval: false, updatedAt: null } };
     case "/api/safety/drills": return { data: [
       { id: "dr1", schoolId: "s1", kind: "lockdown", scheduledFor: "2099-01-15", status: "scheduled", incidentId: null, createdAt: "2026-01-01T00:00:00.000Z", endedAt: null },
       { id: "dr2", schoolId: "s1", kind: "hold", scheduledFor: "2026-01-02", status: "scheduled", incidentId: null, createdAt: "2026-01-01T00:00:00.000Z", endedAt: null },
@@ -797,6 +800,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/safety/incidents/inc1/rollcall": return { data: { incident: {}, learners: [{ studentId: "c9", name: "Alice A", grade: "3", status: null, note: null }], extras: [], submittedAt: null } };
     case "/api/safety/incidents/inc1/sro-status": return { data: { incident: {}, updates: [] } };
     case "/api/safety/incidents/inc1/sro-assignment": return { data: { incident: {}, officers: [], timeline: [] } };
+    case "/api/safety/incidents/inc1/reunification-manifest": return { data: { incident: {}, summary: { enrolled: 3, accountedFor: 2, missing: 1, injured: 0, awaitingRollcall: 1, released: 1, awaitingGuardianRelease: 2 },
+        learners: [{ studentId: "c1", name: "Alice A", grade: "3", rollcallStatus: "present", eligibleGuardians: 2, releasedAt: now, releasedTo: "Pat Parent" },
+          { studentId: "c2", name: "Ben A", grade: "7", rollcallStatus: "missing", eligibleGuardians: 0, releasedAt: null, releasedTo: null },
+          { studentId: "c3", name: "Cleo C", grade: "3", rollcallStatus: null, eligibleGuardians: 1, releasedAt: null, releasedTo: null }] } };
     case "/api/safety/incidents/inc1/board": return { data: { totals: { enrolled: 2, accounted: 1, present: 1, missing: 0, injured: 0, unaccounted: 1, extra: 0, released: 0 },
         missing: [], injured: [], teachers: [{ name: "Teacher S1", roster: 2, submittedAt: null }], unaccounted: [{ name: "Ben A", grade: "3" }], events: [] } };
     // TRN-09: counts only, and only for safety leads (the API refuses everyone else).
@@ -895,7 +902,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
           { id: "w2", title: "Reading log", kind: "work", category: "Classwork", points: 10, dueAt: now, status: "not_started", earned: null, feedback: null, missing: true, counted: false },
           { id: "q1", title: "Fractions quiz", kind: "quiz", category: "Quizzes", points: 5, dueAt: null, status: "needs_review", earned: null, feedback: null, missing: false, counted: false, attempts: 1, maxAttempts: 2, retakePolicy: "highest", canRetake: true }] }],
       finalGrades: [{ id: "f2", course_id: "k0", course: "Math 2", term: "Spring", course_status: "archived", percent: 88, letter: "B", posted_at: now, reason: "Late work policy applied after review.", supersedes: "f1", edal_entry_id: null, replaced_letter: "A", replaced_percent: 92 }],
-      records: { reading: [{ on: "2025-09-10", band: "At benchmark", score: "72.50", window: "fall", program: "Early reading", screener: "Synthetic screener", schoolYear: "2025-2026" }],
+      records: { reading: [{ on: "2025-09-10", band: "At benchmark", window: "fall", program: "Early reading", screener: "Synthetic screener", schoolYear: "2025-2026" }],
         careerPrograms: [{ title: "Welding", status: "active", cluster: "advanced_manufacturing", startedOn: "2025-09-01", coursesCompleted: 1 }], readiness: [{ on: "2025-10-02", label: "Attended a career fair" }],
         industryCredentials: [{ on: "2025-11-03", label: "CPR, First Aid and AED", expiresOn: "2027-11-03" }] },
       credentials: [], practice: [{ skillId: "sk1", title: "Skip counting", subject: "Math", estimate: 62, attempts: 4 }] } };
@@ -1694,6 +1701,11 @@ function startServer() {
           return reply(200, { data: { ...body.data, displayName: person, role: billing.role } });
         }
         if (pathname === `${prefix}/invoices` && req.method === "GET") return reply(200, { data: billing.invoices });
+        if (pathname === `${prefix}/receivables/aging`) {
+          const asOf = searchParams.get("asOf"), totals = { currentCents: 0, days31To60Cents: 12500, days61To90Cents: 0, over90Cents: 40000, totalCents: 52500, invoiceCount: 2 };
+          return reply(200, { data: asOf === "2026-01-31" ? { asOf, totals: {}, accounts: [], invoices: [], invoicesTruncated: false }
+            : { asOf, totals: { USD: totals }, accounts: [{ accountId: "pba1", accountName: "Lin family", totals: { USD: totals } }], invoices: [], invoicesTruncated: false } });
+        }
         if (pathname === `${prefix}/providers` && req.method === "GET") return reply(200, { data: billing.providers });
         if (pathname.startsWith(`${prefix}/`) && req.method === "POST") {
           let raw = "";
@@ -2178,7 +2190,15 @@ function startServer() {
             title: "Staff meeting", body: "Library, 3 PM.", author_name: "Pat Principal", class_teacher_name: null, created_at: new Date().toISOString(), read: false, read_count: null }] : [] }));
         });
       }
-      if (staffPlan && /^\/api\/staff-(management|workspace)(\/|$)/.test(pathname)) {
+      if (officerRules && ["/api/admin/sro-policy", "/api/schools"].includes(pathname)) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
+        if (req.method === "GET") return reply(200, { data: { allowedSchoolIds: officerRules.saved, allSchoolsAllowed: officerRules.saved === null, requireSuperintendentApproval: false, updatedAt: null } });
+        let raw = "";
+        req.on("data", d => { raw += d; });
+        return req.on("end", () => { officerRules.sent.push(JSON.parse(raw || "{}")); reply(200, { data: {} }); });
+      }
+      if (staffPlan && (pathname === "/api/schools" || /^\/api\/staff-(management|workspace)(\/|$)/.test(pathname))) {
         const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
         if (req.method === "POST") {
           let raw = "";
@@ -2191,6 +2211,7 @@ function startServer() {
             reply(200, { data: { id: "x1" } });
           });
         }
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
         const at = h => new Date(Date.now() + h * 3600000).toISOString();
         return reply(200, { data: pathname === "/api/staff-workspace"
           ? { tasks: [], handoffs: [], announcements: [], checklists: [
@@ -2817,6 +2838,18 @@ test("private-school billing supports three-person verification before issue or 
   for (const { path, body } of state.billing.writes.filter(w => w.path.endsWith("/verify"))) {
     assert.deepEqual(body, { reference: "DOC-321" }, path);
   }
+  await page.send("Emulation.setEmulatedMedia", { features: [] }); // axe can't judge contrast in forced colours
+  // Unpaid balances load only when asked for, and each family's invoices are split by age.
+  const unpaid = `document.querySelector('[aria-label="Unpaid balances by account"]')`, showUnpaid = `document.getElementById("pb-aging-day").form.requestSubmit()`;
+  assert.equal(await page.eval(`!!${unpaid}`), false, "unpaid balances were read before anyone asked");
+  await page.eval(showUnpaid);
+  await wait(`!!${unpaid}`);
+  assert.match(await page.eval(`${unpaid}.closest("[role=status]").innerText`), /\$525\.00 unpaid on [^]* on 2 invoices\.[^]*Lin family[^]*\$125\.00[^]*\$400\.00/);
+  await axeScan(page, "private school: unpaid balances", a11y);
+  await page.eval(`document.getElementById("pb-aging-day").value = "2026-01-31"; ${showUnpaid}`);
+  await wait(`!${unpaid} && document.body.innerText.includes("Nothing was unpaid on")`);
+  // The new invoice's title wraps to its own line before it is too narrow to use.
+  assert.ok(await page.eval(`document.getElementById("pb-i-title").offsetWidth`) >= 100, "the invoice title field is squeezed");
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   assert.deepEqual(page.errors, []);
 });
@@ -5544,8 +5577,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           }
           // FIN-05: a delivery is counted and recorded, more than is left sends nothing, and a mistake is taken back with a reason.
           const deliver = async n => {
-            await waitFor(`!document.querySelector("dialog[open]") && !!${payButton("Record a delivery of Tumbling mat")}`);
-            await page.eval(`${payButton("Record a delivery of Tumbling mat")}.click()`);
+            await waitFor(`!document.querySelector("dialog[open]") && !!${payButton("Record delivery: Tumbling mat")}`);
+            await page.eval(`${payButton("Record delivery: Tumbling mat")}.click()`);
             await waitFor(`!!document.querySelector("dialog[open] textarea")`);
             await page.eval(`(() => { document.querySelector("dialog[open] textarea").value = "${n}"; document.querySelector("dialog[open] button[type=submit]").click(); })()`);
           };
@@ -6241,7 +6274,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const page = await Page.open(chrome.port);
     const wants = ["My grades & progress", "How to read this", "Current grade:", "calculated from graded work", "Missing · not counted yet", "Teacher: Lovely poster.",
       "attempt 1 of 2 · your best attempt counts", "Corrected from A (92%)", "past course", "Practice estimates", "about 62%", "Not part of any grade",
-      "At benchmark: 72.5", "Early reading · Synthetic screener · Fall 2025-2026", "It isn't a grade.", "Advanced manufacturing · Active", "1 course completed", "Attended a career fair", "CPR, First Aid and AED"];
+      "At benchmark", "Early reading · Synthetic screener · Fall 2025-2026", "It isn't a grade.", "Advanced manufacturing · Active", "1 course completed", "Attended a career fair", "CPR, First Aid and AED"];
     try {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/progress` });
       let text = await page.mainText();
@@ -7762,6 +7795,72 @@ test("a post to all staff is sent and read by staff without conversations", { sk
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
+// The superintendent limits which schools can have a school resource officer and who adds one; a principal gets no such
+// card. Passes axe.
+test("the superintendent sets the school officer rules", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); officerRules = null; mockSchool = "s1"; });
+  const chrome = await startChrome(t), a11y = [];
+  officerRules = { saved: ["s2"], sent: [] };
+  let page;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async role => {
+    state.role = role;
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+    await page.mainText();
+  };
+  const card = `document.querySelector('main section[aria-label="School resource officers"]')`;
+  const save = async n => { await page.eval(`${card}.querySelector("form").requestSubmit()`); for (let i = 0; i < 50 && officerRules.sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); return officerRules.sent[n - 1]; };
+  mockSchool = null; await open("superintendent");
+  assert.ok(await waitFor(`!!${card}?.querySelector("form")`), "superintendent: no officer rules");
+  assert.deepEqual(await page.eval(`["sro-every","sro-s1","sro-s2","sro-approve"].map(id => document.getElementById(id).checked)`), [false, false, true, false]);
+  await axeScan(page, "superintendent: officer rules", a11y);
+  await page.eval(`["sro-s1","sro-s2","sro-approve"].forEach(id => document.getElementById(id).click())`);
+  assert.deepEqual(await save(1), { allowedSchoolIds: ["s1"], requireSuperintendentApproval: true });
+  assert.ok(await waitFor(`document.body.innerText.includes("Officer rules saved.")`), "superintendent: not told it was saved");
+  await page.eval(`document.getElementById("sro-every").click()`);
+  assert.equal(await page.eval(`document.getElementById("sro-s1").offsetParent === null`), true, "superintendent: schools still shown when every school is allowed");
+  assert.deepEqual(await save(2), { allowedSchoolIds: null, requireSuperintendentApproval: true });
+  assert.deepEqual(page.errors, []);
+  mockSchool = "s1"; await open("principal");
+  assert.ok(await waitFor(`document.querySelector("main").innerText.includes("No emergency is active.")`), "principal: Safety didn't open");
+  assert.equal(await page.eval(`!!${card}`), false, "principal: offered the officer rules");
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// During reunification a principal sees who is still with the school, who left with whom, and who has no linked guardian;
+// before it starts there is no list, and a school officer is never offered one. Passes axe.
+test("a principal sees the reunification list once reunification starts", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); liveLockdown = false; liveStatus = "active"; sosCaps = false; });
+  const chrome = await startChrome(t), a11y = [];
+  liveLockdown = true; sosCaps = true;
+  let page;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async (role, status, ready) => {
+    state.role = role; liveStatus = status;
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+    await page.mainText();
+    assert.ok(await waitFor(`!!document.querySelector('main section[aria-label="${ready}"]')`), `${role} ${status}: Safety didn't open`);
+  };
+  const card = `document.querySelector('main section[aria-label="Reunification list"]')`;
+  await open("principal", "active", "Accountability");
+  assert.equal(await page.eval(`!!${card}`), false, "a list before reunification starts");
+  await open("sro", "reunification", "SRO incident workspace");
+  assert.equal(await page.eval(`!!${card}`), false, "a school officer is offered student names");
+  await open("principal", "reunification", "Reunification list");
+  const text = await page.eval(`${card}.innerText`);
+  for (const w of ["Alice A · grade 3", "To Pat Parent", "Ben A · grade 7", "Reported missing", "No parent or guardian is linked in EduOS.", "Not reported yet"]) assert.ok(text.includes(w), `"${w}" is missing: ${text}`);
+  assert.ok(text.indexOf("Ben A") < text.indexOf("Alice A"), "students still at the school come first");
+  await axeScan(page, "principal: reunification list", a11y);
+  await page.eval(`(f => { f.value = "cleo"; f.dispatchEvent(new Event("input")); })(${card}.querySelector("input"))`);
+  assert.equal(await page.eval(`[...${card}.querySelectorAll("li strong")].map(x => x.textContent).join()`), "Cleo C · grade 3");
+  assert.deepEqual(page.errors, []);
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
 // Leaders schedule and cancel shifts and add or stop daily checklists on Staffing; a district leader names the school first and
 // is offered only its staff. Lunch staff tick a checklist item and get none of the leader's controls. Passes axe.
 test("leaders set up shifts and daily checklists, and staff complete them", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
@@ -7777,7 +7876,7 @@ test("leaders set up shifts and daily checklists, and staff complete them", { sk
     await page.mainText();
   };
   const form = `document.querySelector('main section[aria-label="Schedule a shift"] form')`, lists = `document.querySelector('main section[aria-label="Daily checklists"]')`;
-  const cancel = `document.querySelector('button[aria-label="Cancel Lee Lunch\\'s shift, Serving line"]')`;
+  const cancel = `document.querySelector('button[aria-label="Cancel shift for Lee Lunch: Serving line"]')`;
   const sent = async n => { for (let i = 0; i < 50 && staffPlan.sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); return staffPlan.sent[n - 1]; };
 
   await open("principal");
@@ -8439,7 +8538,7 @@ test("a principal assigns a school officer to a live alert and that officer answ
   await officer.page.eval(`[...${box}.querySelectorAll("button")].find(b => b.textContent === "Decline").click()`);
   await officer.until(`${box}.innerText.includes("You declined this assignment") && !${box}.querySelector("button")`);
   assert.deepEqual(state.assignSent[1], [`${path}-response`, { response: "declined" }]);
-  assert.deepEqual(a11y, []);
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
   for (const { page } of [lead, vice, officer]) assert.deepEqual(page.errors, []);
 });
 
@@ -8674,7 +8773,7 @@ test("PHOTO-01: an adult adds, confirms and withdraws their own photo on Account
     box.querySelector('input[maxlength="300"]').value = "Smiling, short grey hair"; })()`);
   await press(page, "Upload");
   assert.equal(await page.eval(`document.querySelector('${card} img').alt`), "Smiling, short grey hair", "the new photo waits for their own yes");
-  const a11y = []; await axeScan(page, "your profile photo", a11y); assert.deepEqual(a11y, []);
+  const a11y = []; await axeScan(page, "your profile photo", a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y));
   await press(page, "Use this photo");
   await press(page, "Withdraw my photo");
   await press(page, "Withdraw photo", "dialog");

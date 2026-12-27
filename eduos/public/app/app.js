@@ -1085,8 +1085,9 @@ async function psBilling(r, members, post) {
     h("h4", {}, "Invoices"), invoices.length ? h("ul", { class: "list" }, invoices.map(invoiceItem)) : h("p", { class: "muted" }, "No invoices yet."),
     accounts.length ? h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); post("/api/private-school/billing/invoices", { accountId: nf.account.value, title: nf.title.value.trim(), dueOn: nf.due.value || undefined,
         lines: [{ kind: "tuition", description: nf.title.value.trim(), amountCents: toCents(nf.amount.value) }] }, "Draft invoice added."); } },
-      h("div", {}, h("label", { for: "pb-i-acc" }, "Account"), nf.account), h("div", { class: "grow" }, h("label", { for: "pb-i-title" }, "Title"), nf.title),
+      h("div", {}, h("label", { for: "pb-i-acc" }, "Account"), nf.account), h("div", { class: "grow", style: "min-width:10em" }, h("label", { for: "pb-i-title" }, "Title"), nf.title),
       h("div", {}, h("label", { for: "pb-i-amt" }, "Tuition ($)"), nf.amount), h("div", {}, h("label", { for: "pb-i-due" }, "Due"), nf.due), h("button", { class: "btn", type: "submit" }, "Draft invoice")) : null,
+    h("h4", {}, "Unpaid balances"), psUnpaidBalances(day),
     h("h4", {}, "Payment providers"), providers.length ? h("ul", { class: "list small" }, providers.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `${p.label} · ${p.provider} · ${p.status === "approved" ? (p.verified ? "verified" : "needs verification") : p.status}`),
       p.status === "approved" && !p.verified ? verifyButton(`providers/${p.id}`) : null,
       admin && p.status === "proposed" ? h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/providers/${p.id}/approve`, {}, "Approved.") }, "Approve") : null,
@@ -1098,6 +1099,30 @@ async function psBilling(r, members, post) {
       admin && !x.signedOffBy ? h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/reconciliations/${x.id}/sign-off`, {}, "Signed off.") }, "Sign off") : null))) : h("p", { class: "muted" }, "No reconciliations yet."),
     h("button", { class: "btn small", type: "button", onclick: () => post("/api/private-school/billing/reconciliations", { from: `${day.slice(0, 8)}01`, to: day }, "Prepared. Someone else signs it off.") }, "Prepare this month so far"),
     h("p", { class: "small muted" }, "Aid, refunds, providers and reconciliations need a second person. EduOS keeps no card or bank details."));
+}
+// Unpaid invoices by age, for finance and school admins (GET .../billing/receivables/aging). Each read is
+// audited, so it loads when asked for.
+function psUnpaidBalances(day) {
+  const asOf = h("input", { id: "pb-aging-day", type: "date", required: true, value: day, max: day }), out = h("div", { class: "stack", role: "status" });
+  const draw = d => {
+    const t = d.totals.USD, share = x => h("tr", {}, h("th", { scope: "row" }, x.accountName), PAYABLES_BUCKETS.map(([k]) => h("td", {}, money(x.totals.USD[k]))), h("td", {}, money(x.totals.USD.totalCents)));
+    if (!t) return out.replaceChildren(empty(`Nothing was unpaid on ${fmtDay(d.asOf)}.`));
+    out.replaceChildren(h("p", {}, h("b", {}, money(t.totalCents)), ` unpaid on ${fmtDay(d.asOf)}, on ${t.invoiceCount} invoice${t.invoiceCount === 1 ? "" : "s"}.`),
+      h("div", { class: "tablewrap", role: "region", "aria-label": "Unpaid balances by account", tabindex: 0 },
+        h("table", {}, h("caption", { class: "sr" }, `Unpaid balances by account on ${fmtDay(d.asOf)}`),
+          h("thead", {}, h("tr", {}, ["Account", ...PAYABLES_BUCKETS.map(([, l]) => l), "Total"].map(x => h("th", { scope: "col" }, x)))),
+          h("tbody", {}, d.accounts.map(share)))),
+      h("p", { class: "small muted" }, "Days are counted from the due date, or from the day an invoice was issued if it has none."),
+      h("button", { class: "btn small", type: "button", onclick: async () => {
+        try { await downloadFile(`/api/private-school/billing/receivables/aging.csv?asOf=${encodeURIComponent(d.asOf)}`, `ar-aging-${d.asOf}.csv`); }
+        catch { toast("Couldn't download the file."); }
+      } }, "Download every unpaid invoice (CSV)"));
+  };
+  return h("div", { class: "stack" }, h("form", { class: "row wrap", onsubmit: async e => {
+    e.preventDefault();
+    try { draw((await api.get(`/api/private-school/billing/receivables/aging?asOf=${encodeURIComponent(asOf.value)}`)).data); }
+    catch (err) { psErr(err, "Couldn't load the unpaid balances. Try again."); }
+  } }, h("div", {}, h("label", { for: "pb-aging-day" }, "As of"), asOf), h("button", { class: "btn small", type: "submit" }, "Show unpaid balances")), out);
 }
 // ---- HSP-07 part 2: private school messages --------------------------------------
 Object.assign(PS_ERRORS, { not_an_allowed_contact: "You can only include this learner's guardians or the staff who work with them.", thread_closed: "That conversation is closed.",
@@ -2226,7 +2251,7 @@ VIEWS.staffing = async () => {
   });
   const shiftItems = d.shifts.map(x => h("li",{class:"item"},h("div",{class:"row"},h("strong",{class:"grow"},x.display_name||"Staff member"),chip(x.status)),
     h("p",{class:"small muted"},`${fmtDay(x.shift_date)} · ${fmtTime(x.starts_at)}–${fmtTime(x.ends_at)} · ${x.department.replaceAll("_"," ")}`),h("p",{},x.assignment),
-    staffLead() && ["scheduled","confirmed"].includes(x.status) ? h("button",{class:"btn danger small",type:"button","aria-label":`Cancel ${x.display_name||"staff member"}'s shift, ${x.assignment}`,onclick:()=>cancelShift(x.id)},"Cancel shift") : null));
+    staffLead() && ["scheduled","confirmed"].includes(x.status) ? h("button",{class:"btn danger small",type:"button","aria-label":`Cancel shift for ${x.display_name||"staff member"}: ${x.assignment}`,onclick:()=>cancelShift(x.id)},"Cancel shift") : null));
   return [
     h("section", { class:"card hero" }, h("p", {class:"small muted"}, "STAFF OPERATIONS"), h("h2", {}, "Staffing workspace"), h("p", {class:"muted"}, "Manage absence requests, substitute coverage and scheduled shifts.")),
     h("div", { class:"stats" }, stat(d.absences.length,"absence requests"), stat(pendingAbsences.length,"awaiting review",true), stat(d.coverage.length,"coverage requests"), stat(d.shifts.length,"upcoming shifts")),
@@ -7617,7 +7642,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
       h("ul", { class: "list" }, order.lineItems.map(l => {
         const got = byLine(l.position), left = l.quantity - got, key = cmKey();
         return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${l.description} · ${got} of ${l.quantity} received`),
-          left > 0 ? h("button", { class: "btn small", type: "button", "aria-label": `Record a delivery of ${l.description}`, onclick: async () => {
+          left > 0 ? h("button", { class: "btn small", type: "button", "aria-label": `Record delivery: ${l.description}`, onclick: async () => {
             const n = await ask({ title: `Record a delivery of ${l.description}`, text: `${left} still to come. Count what arrived before you record it.`, label: "How many arrived?", value: String(left), maxlength: 7, confirm: "Record delivery" });
             if (n === null) return;
             if (!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > left) return toast(`Enter a whole number from 1 to ${left}.`);
@@ -8729,6 +8754,30 @@ function districtAlertSendCard() {
 }
 // SAFE-06: the superintendent names principals and vice principals as district safety leads, who can then send and
 // clear district alerts (src/district-alert-routes.js). The server lists leads only to the superintendent, so only they get the card.
+// Which schools may have a school resource officer, and who may add one (GET and PUT /api/admin/sro-policy).
+async function officerPolicyCard() {
+  if (state.me.role !== "superintendent") return null;
+  const card = h("section", { class: "card", "aria-label": "School resource officers" }), title = h("h2", {}, "School resource officers");
+  const [p, list] = await Promise.all([safe(api.get("/api/admin/sro-policy")), safe(api.get("/api/schools"))]);
+  if (typeof p?.data?.allSchoolsAllowed !== "boolean" || !list?.data) { card.append(title, h("p", { role: "alert" }, "Couldn't load the officer rules. Try again later.")); return card; }
+  const allowed = p.data.allSchoolsAllowed ? null : p.data.allowedSchoolIds;
+  const check = (id, label, on) => { const box = h("input", { type: "checkbox", class: "check", id, checked: on }); return { box, node: h("label", { class: "check", for: id }, box, h("span", {}, label)) }; };
+  const every = check("sro-every", "Every school can have an officer", allowed === null);
+  const only = check("sro-approve", "Only I can add an officer's account", p.data.requireSuperintendentApproval);
+  const schools = list.data.filter(x => x.status !== "inactive").map(x => ({ id: x.id, ...check(`sro-${x.id}`, x.name, allowed === null || allowed.includes(x.id)) }));
+  const picks = h("fieldset", { class: "caps" }, h("legend", {}, "Schools that can have an officer"), schools.map(x => x.node));
+  const show = () => { picks.hidden = every.box.checked; };
+  every.box.addEventListener("change", show); show();
+  card.append(title, h("p", { class: "small muted" }, "This limits who can be given an officer's account and where. Officers who already have an account keep it."),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      try {
+        await api.put("/api/admin/sro-policy", { allowedSchoolIds: every.box.checked ? null : schools.filter(x => x.box.checked).map(x => x.id), requireSuperintendentApproval: only.box.checked });
+        toast("Officer rules saved.");
+      } catch { toast("Couldn't save the officer rules. Try again."); }
+    } }, h("fieldset", { class: "caps" }, h("legend", {}, "District rules"), every.node, only.node), picks, h("button", { class: "btn primary", type: "submit" }, "Save officer rules")));
+  return card;
+}
 async function safetyLeadsCard() {
   if (state.me.role !== "superintendent") return null;
   const card = h("section", { class: "card", "aria-label": "Safety leads" });
@@ -8812,7 +8861,7 @@ async function schoolNoticesCards() {
 
 VIEWS.safety = async () => {
   const list = liveIncidents();
-  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), await safetyLeadsCard(), await schoolNoticesCards(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
+  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), await safetyLeadsCard(), await officerPolicyCard(), await schoolNoticesCards(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
   const role = state.me.role, out = [];
   for (const i of list) {
     out.push(sosBanner(i));
@@ -8828,6 +8877,7 @@ VIEWS.safety = async () => {
       out.push(await rollCallCard(i));
       if (i.status === "reunification") out.push(h("button", { class: "btn school block", type: "button", onclick: () => go("pickup") }, icon("car"), "Pick-up line: release to approved adults"));
     } else if (role === "principal" || role === "vice_principal" || role === "superintendent") {
+      if (i.status === "reunification") out.push(await reunificationListCard(i));
       out.push(await roomBoardCard(i));
       out.push(await boardCards(i));
       out.push(await busRunsCard(i));
@@ -8848,6 +8898,38 @@ VIEWS.safety = async () => {
   }
   return out;
 };
+// Who is still with the school and who left with whom, for school leads once reunification starts
+// (GET /api/safety/incidents/:id/reunification-manifest). Releasing stays at the pick-up line.
+const REUNIFY_STATUS = { present: ["present", "Present"], extra: ["present", "In another room"], released: ["present", "Marked released in roll call"], injured: ["absent", "Injured"], missing: ["absent", "Reported missing"] };
+async function reunificationListCard(i) {
+  const card = h("section", { class: "card", "aria-label": "Reunification list" });
+  const find = h("input", { type: "search", id: `reunify-find-${i.id}`, maxlength: 100, autocomplete: "off" });
+  const body = h("div", { class: "stack" });
+  let d = null;
+  const draw = () => {
+    if (!d) return body.replaceChildren(empty("The reunification list couldn't be loaded. Try Refresh."));
+    const q = find.value.trim().toLowerCase(), hit = d.learners.filter(x => x.name.toLowerCase().includes(q));
+    const here = hit.filter(x => !x.releasedAt), gone = hit.filter(x => x.releasedAt);
+    const who = x => `${x.name}${x.grade ? ` · grade ${x.grade}` : ""}`;
+    body.replaceChildren(
+      h("div", { class: "stats" }, stat(d.summary.awaitingGuardianRelease, "still with the school", true), stat(d.summary.released, "released"),
+        stat(d.summary.missing, "missing", true), stat(d.summary.injured, "injured", true), stat(d.summary.awaitingRollcall, "not in a roll call yet", true)),
+      h("h3", {}, "Still with the school"),
+      here.length ? h("ul", { class: "list" }, here.map(x => h("li", { class: "row wrap" },
+        h("div", { class: "grow" }, h("strong", {}, who(x)), x.eligibleGuardians ? null : h("p", { class: "small" }, "No parent or guardian is linked in EduOS. Check the school's own records.")),
+        chip(...(REUNIFY_STATUS[x.rollcallStatus] || ["expected", "Not reported yet"]))))) : empty(q ? "No match." : "Every student has been released."),
+      h("h3", {}, "Released"),
+      gone.length ? h("ul", { class: "list" }, gone.map(x => h("li", { class: "row wrap" }, h("strong", { class: "grow" }, who(x)),
+        h("span", { class: "small muted" }, `${x.releasedTo ? `To ${x.releasedTo}` : "At the pick-up line"} · ${fmtTime(x.releasedAt)}`)))) : empty(q ? "No match." : "No one has been released yet."));
+  };
+  const load = async () => { d = (await safe(api.get(`/api/safety/incidents/${i.id}/reunification-manifest`)))?.data || null; draw(); };
+  find.addEventListener("input", draw);
+  card.append(h("div", { class: "row wrap" }, h("h2", { class: "grow" }, "Reunification list"), h("button", { class: "btn small", type: "button", onclick: load }, "Refresh")),
+    h("p", { class: "small muted" }, "From teachers' roll calls and releases at the pick-up line. Up to 1,000 students, by name."),
+    h("label", { for: find.id }, "Find a student"), find, body);
+  await load();
+  return card;
+}
 // TRN-09: riders accounted for on each bus run in progress, counts only, for safety leads
 // (GET /api/safety/incidents/:id/transport-accountability). No names, stops, times or location.
 async function busRunsCard(i) {
@@ -8894,7 +8976,7 @@ async function sroAssignmentPart(i) {
           h("button", { class: "btn", type: "button", onclick: () => send(`${path}-response`, { response: "declined" }, "Answer sent") }, "Decline")) : null,
       ] : [
         d.timeline.length ? h("ul", { class: "list" }, d.timeline.map(e => h("li", {}, [name(e), said(e), e.note, fmtTime(e.at)].filter(Boolean).join(" · ")))) : empty("No officer is assigned to this alert."),
-        role !== "principal" ? null : d.officers.length ? h("form", { class: "stack", onsubmit: e => {
+        role !== "principal" || isVP() ? null : d.officers.length ? h("form", { class: "stack", onsubmit: e => {
           e.preventDefault(); const f = e.currentTarget, note = f.elements.assignNote.value.trim();
           return send(path, { sroUserId: f.elements.officer.value, ...(note ? { note } : {}) }, "Officer assigned and told in EduOS");
         } },
@@ -10812,7 +10894,7 @@ function learnerRecordsCard(r) {
   const group = (title, note, list) => list?.length ? [h("h3", {}, title), note ? h("p", { class: "small muted" }, note) : null, h("ul", { class: "list" }, list)] : [];
   const item = (title, ...facts) => h("li", {}, h("b", {}, title), h("br"), h("span", { class: "small muted" }, facts.filter(Boolean).join(" · ")));
   const parts = !r ? [] : [
-    ...group("Reading screenings", "A screening is one short test on one day. It isn't a grade.", r.reading.map(x => item(`${x.band}: ${Number(x.score)}`, x.program, x.screener, `${RP_WINDOWS[x.window]} ${x.schoolYear}`, fullDay(x.on)))),
+    ...group("Reading screenings", "A screening is one short test on one day. It isn't a grade.", r.reading.map(x => item(x.band, x.program, x.screener, `${RP_WINDOWS[x.window]} ${x.schoolYear}`, fullDay(x.on)))),
     ...group("Career and technical programs", null, r.careerPrograms.map(x => item(x.title, CTE_CLUSTERS[x.cluster], CTE_PART_STATUS[x.status][1], `started ${fullDay(x.startedOn)}`,
       `${x.coursesCompleted} course${x.coursesCompleted === 1 ? "" : "s"} completed`))),
     ...group("College and career milestones", null, r.readiness.map(x => item(x.label, fullDay(x.on)))),

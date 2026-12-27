@@ -1,4 +1,4 @@
-// LRN-09 to LRN-12 (db/413): a learner and their guardians read the learner's own reading screenings, career
+// LRN-09 to LRN-12 (db/414): a learner and their guardians read the learner's own reading screenings, career
 // programs, readiness milestones and industry credentials on Grades. The tables stay closed to them.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -52,7 +52,7 @@ describe("LRN-09 to LRN-12 family reads against real PostgreSQL", { skip: !PG_UR
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
 
   const expected = {
-    reading: [{ on: "2025-09-10", band: "At benchmark", score: "72.5", window: "fall", program: "Early reading", screener: "Synthetic screener", schoolYear: "2025-2026" }],
+    reading: [{ on: "2025-09-10", band: "At benchmark", window: "fall", program: "Early reading", screener: "Synthetic screener", schoolYear: "2025-2026" }],
     careerPrograms: [{ title: "Welding", status: "withdrawn", cluster: "advanced_manufacturing", startedOn: "2025-09-01", coursesCompleted: 1 }],
     readiness: [{ on: "2025-10-02", code: "career_fair_attended", label: "Attended a career fair", schoolYear: "2025-2026" }],
     industryCredentials: [{ on: "2025-11-03", code: "cpr_first_aid_aed", label: "CPR, First Aid and AED", expiresOn: "2027-11-03", schoolYear: "2025-2026" }]

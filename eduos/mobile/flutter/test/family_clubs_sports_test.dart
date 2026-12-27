@@ -1,0 +1,102 @@
+import 'package:eduos_mobile_branding/app/app_scope.dart';
+import 'package:eduos_mobile_branding/ui/screens/family_clubs_sports_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+import 'app_test.dart' show FakeEduOs, signedInApp;
+import 'teacher_screens_test.dart' show FakeServer, launch, openTab;
+
+const club = {'schoolId': 's1', 'kind': 'club', 'title': 'Chess club', 'meetingDetails': 'Tuesday in room 4', 'status': 'published'};
+const event = {'school_id': 's1', 'title': 'Chess final', 'starts_at': '2099-09-01T15:00:00Z', 'venue': 'Hall', 'status': 'published'};
+
+void main() {
+  testWidgets('APP-02 More opens published school listings without writes or child lookups', (tester) async {
+    final fake = FakeEduOs();
+    fake.extra['GET /api/activities'] = {'data': [
+      club, {...club, 'schoolId': 's2', 'title': 'Other school'}, {...club, 'status': 'draft', 'title': 'Draft club'},
+    ]};
+    fake.extra['GET /api/events'] = {'data': [
+      event, {...event, 'school_id': 's2', 'title': 'Other game'}, {...event, 'status': 'draft', 'title': 'Draft game'},
+      {...event, 'starts_at': '2001-01-01T00:00:00Z', 'title': 'Past game'},
+    ]};
+    await signedInApp(tester, fake);
+    fake.requests.clear();
+    await openTab(tester, 'Clubs & Sports');
+    expect(find.text('Tuesday in room 4'), findsOneWidget);
+    expect(find.text('Other school'), findsNothing);
+    expect(find.text('Draft club'), findsNothing);
+    expect(tester.getSize(find.byType(ChoiceChip).last).height, greaterThanOrEqualTo(44));
+    await tester.tap(find.text('Upcoming events'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chess final'), findsOneWidget);
+    expect(find.text('Hall'), findsOneWidget);
+    for (final title in ['Other game', 'Draft game', 'Past game']) {
+      expect(find.text(title), findsNothing);
+    }
+    expect(fake.requests.where((r) => r.method != 'GET'), isEmpty);
+    expect(fake.requests.where((r) => ['/api/activities', '/api/events'].contains(r.url.path)).map((r) => r.url.path),
+        ['/api/activities', '/api/events']);
+    expect(fake.requests.where((r) => r.url.path.contains('/children') || r.url.path.contains('/students')), isEmpty);
+  });
+
+  testWidgets('APP-02 same-role profile change drops the first school and uses the new session', (tester) async {
+    final fake = FakeEduOs();
+    fake.extra['GET /api/memberships'] = {'data': [
+      {'id': 'm-parent', 'role': 'parent', 'district_id': 'd1', 'district_name': 'Lake District', 'school_id': 's1', 'school_name': 'Maple Elementary', 'current': true},
+      {'id': 'm-hill', 'role': 'parent', 'district_id': 'd2', 'district_name': 'Hill County', 'school_id': 's9', 'school_name': 'Hill Primary', 'current': false},
+    ]};
+    fake.extra['POST /api/session/membership'] = {'role': 'parent', 'districtId': 'd2', 'schoolId': 's9', 'csrfToken': 'csrf-1',
+        'sessionToken': 'tok-2', 'expiresAt': DateTime.now().add(const Duration(hours: 8)).toIso8601String()};
+    fake.extra['GET /api/me Bearer tok-2'] = {'userId': 'u-parent', 'displayName': 'Pat Parent', 'role': 'parent', 'districtId': 'd2', 'schoolId': 's9'};
+    fake.extra['GET /api/activities'] = {'data': [club]};
+    await signedInApp(tester, fake);
+    await openTab(tester, 'Clubs & Sports');
+    expect(find.text('Chess club'), findsOneWidget);
+    fake.extra['GET /api/activities'] = {'data': [club, {...club, 'schoolId': 's9', 'title': 'Hill choir'}]};
+    await tester.tap(find.byTooltip('Switch profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Family · Hill Primary · Hill County'));
+    await tester.pumpAndSettle();
+    if (find.byType(FamilyClubsSportsScreen).evaluate().isEmpty) await openTab(tester, 'Clubs & Sports');
+    expect(find.text('Chess club'), findsNothing);
+    expect(find.text('Hill choir'), findsOneWidget);
+    expect(fake.requests.lastWhere((r) => r.url.path == '/api/activities').headers['authorization'], 'Bearer tok-2');
+  });
+
+  testWidgets('APP-02 offline and server errors retry into empty and capped results', (tester) async {
+    var tries = 0;
+    final fake = FakeServer({
+      'GET /api/home': (_) => {'data': {'children': []}},
+      'GET /api/activities': (_) {
+        if (++tries == 1) throw http.ClientException('offline');
+        if (tries == 2) return http.Response('{}', 503);
+        return {'data': []};
+      },
+      // Keep 500 expired events below the background isolate threshold under fake time.
+      'GET /api/events': (_) => {'data': List.filled(500, {'school_id': 's1', 'status': 'published', 'starts_at': '2001-01-01T00:00:00Z'})},
+    }, role: 'parent');
+    await launch(tester, fake);
+    await openTab(tester, 'Clubs & Sports');
+    expect(find.textContaining('offline'), findsWidgets);
+    for (final message in ['Please try again.', 'No clubs or teams in these results.']) {
+      await tester.tap(find.descendant(of: find.byType(FamilyClubsSportsScreen), matching: find.text('Retry')));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsWidgets);
+    }
+    await tester.tap(find.text('Upcoming events'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('first 500'), findsOneWidget);
+    expect(find.text('No upcoming events in these results.'), findsOneWidget);
+  });
+
+  testWidgets('APP-02 direct mount under a non-family profile makes no listing requests', (tester) async {
+    final fake = FakeServer({});
+    final app = await launch(tester, fake);
+    fake.requests.clear();
+    await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: Scaffold(body: FamilyClubsSportsScreen()))));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(fake.requests.where((r) => ['/api/activities', '/api/events'].contains(r.url.path)), isEmpty);
+  });
+}

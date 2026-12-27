@@ -13,6 +13,7 @@ import 'championships_screen.dart';
 import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
 import 'cross_district_games_screen.dart';
+import 'district_followups_screen.dart';
 import 'messages_screen.dart';
 import 'officials_screen.dart';
 import 'operations_analytics_screen.dart';
@@ -108,6 +109,17 @@ class _OverviewScreenState extends State<OverviewScreen> {
                     Expanded(child: StatTile(integer(d['absences_7d']), 'absences (7 days)', warnWhenPositive: true)),
                   ]),
           ]),
+          if (canReadDistrictFollowups(app.me))
+            SectionCard(children: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+                icon: const Icon(Icons.checklist),
+                label: const Text('District follow-ups'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const DistrictFollowupsScreen(),
+                )),
+              ),
+            ]),
           const StaffRolls(),
           SectionCard(title: 'Needs attention', children: [
             _CountRow('Christie chats where a learner asked for an adult', o.flagged),

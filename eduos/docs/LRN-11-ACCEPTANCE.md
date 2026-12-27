@@ -71,8 +71,17 @@ student, list a milestone's records by school (superintendent) and school year,
 and void a record as a duplicate or an incorrect record; the Flutter
 `readiness_screen.dart` lists the catalog and a milestone's records with Void for
 the same roles. The screens show names, dates and school years only, with no
-scores, predictions or rankings. Family reads remain.
+scores, predictions or rankings.
+
+Slice 3 adds the family read: `GET /api/family/children/:studentId/readiness` (db/411,
+`eduos_readiness_family_records`). A parent or guardian linked to the student, and
+not custody-blocked where the school extends the restriction to the parent app,
+and only until the student holds their own rights (as for Student History),
+receives the live completions as `code`, `category`, `label`, `completed_on` and
+`school_year`, newest first. Voided records, the recorder and ids are never
+returned. Anyone else (another family, the learner, staff, another district) gets
+404. Family screens and the learner's own list are not part of this slice.
 
 ## Family reads
 
-A learner and their linked guardians read the learner's own completions on Grades, on the web and the phone, through `GET /api/learning/progress` (`records`) and `eduos_family_learning_records` (`db/413`, owner decision of 27 December 2026). Voided records and who recorded them are left out. A guardian's view ends when the learner holds their own rights, and where a custody restriction closes the parent app. The tables stay staff-only.
+A learner and their linked guardians read the learner's own completions on Grades, on the web and the phone, through `GET /api/learning/progress` (`records`) and `eduos_family_learning_records` (`db/414`, owner decision of 27 December 2026). Voided records and who recorded them are left out. A guardian's view ends when the learner holds their own rights, and where a custody restriction closes the parent app. The tables stay staff-only.
