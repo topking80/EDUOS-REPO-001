@@ -429,7 +429,9 @@ as the web app.
   `lead_clubs_sports.dart` for a school leader's own parts: every activity's slips, attendance and physicals, its
   coaches or advisors (`ActivityStaffScreen`, assigned by the principal only), the athletic directors
   (`AthleticDirectorsCard`) and certified volunteers (`VolunteersCard`), plus the existing trips, programs and
-  athletics entries. Ticketing & revenue, the MaxPreps and Hudl connectors and trip and program planning remain on the web.
+  athletics entries. `lead_ticketing_screen.dart` is its Ticketing & revenue: the district's paid-ticket settings, the
+  school's revenue and payments with each one's breakdown (`/api/commerce/report`), gate check-in and adding tickets or
+  stream passes. Refunds, livestreams, recordings, the MaxPreps and Hudl connectors and trip and program planning remain on the web.
 - **Course groups and versions (LRN-06 slice 3):** `course_groups_screen.dart`. On the course screen
   (`courses_screen.dart`), its managers get a Groups card: the course's teacher makes, renames and archives groups and
   ticks each learner (`GroupMembersScreen`); a principal reads them. On the assignment screen its managers get a
