@@ -345,6 +345,9 @@ async function dbCheck(s) {
   if (!/^\s*(select|with)\b/i.test(sql) || /;|--|\/\*/.test(sql)) {
     fail('db-check accepts one read-only SELECT statement only.');
   }
+  // This connects as the server's superuser, and READ ONLY doesn't stop a function that ends
+  // another session, reads a server file or opens a connection.
+  if (/\b(pg_|lo_|dblink|set_config)\w*"?\s*\(/i.test(sql)) fail('db-check does not run server functions (pg_*, lo_*, dblink*, set_config).');
   const client = pgClient(s.adminUrl);
   await client.connect();
   try {
