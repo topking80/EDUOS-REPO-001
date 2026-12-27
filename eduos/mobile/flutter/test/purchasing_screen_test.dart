@@ -209,6 +209,51 @@ void main() {
     expect(jsonDecode(sent.single.body), {'externalReference': 'CHQ-2041'});
   });
 
+  testWidgets('a delivery is recorded and a mistake is taken back with a reason', (tester) async {
+    tallView(tester);
+    final receipts = '$listPath/pr5/receipts';
+    final order = {'id': 'po5', 'orderNumber': 'PO-0000000005AB', 'requestId': 'pr5', 'currency': 'USD', 'totalCents': 50000, 'issuedBy': 'u9', 'issuedAt': '2026-12-18T16:30:00Z',
+      'lineItems': [{'position': 1, 'description': 'Tumbling mat', 'quantity': 4, 'unitPriceCents': 10000, 'lineTotalCents': 40000}]};
+    final fake = FakeServer({
+      ...routes(),
+      'GET $listPath/pr5/purchase-order': (_) => {'data': order},
+      'GET $listPath/pr5/invoices': (_) => {'data': {'currency': 'USD', 'totalCents': 50000, 'invoicedCents': 10000, 'remainingCents': 40000,
+            'invoices': [{...invoice(2, 'submitted', 'u9'), 'matchStatus': 'partly_received'}]}},
+      'GET $receipts': (_) => {'data': {'currency': 'USD', 'totalCents': 50000, 'receivedCents': 20000, 'receipts': [
+            {'id': 'gr1', 'position': 1, 'quantity': 3, 'recordedAt': '2026-12-19T16:30:00Z', 'reversalOf': null, 'reason': null},
+            {'id': 'gr2', 'position': 1, 'quantity': -1, 'recordedAt': '2026-12-19T17:30:00Z', 'reversalOf': 'gr1', 'reason': 'One was torn'},
+          ]}},
+      'POST $receipts': (_) => {'data': {'id': 'gr3'}},
+      'POST $receipts/gr1/reversal': (_) => {'data': {'id': 'gr4'}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Purchasing');
+    await tapText(tester, 'Gym mats');
+    expect(find.text('2 of 4 received'), findsOneWidget);
+    expect(find.text('Tumbling mat · 1 taken back: One was torn'), findsOneWidget);
+    expect(find.textContaining('only part of the goods received'), findsOneWidget);
+
+    Future<void> deliver(String n) async {
+      await tapText(tester, 'Record delivery');
+      await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), n);
+      await tester.tap(inDialog('Record delivery'));
+      await tester.pumpAndSettle();
+    }
+
+    await deliver('3');
+    expect(fake.sent('POST', receipts), isEmpty, reason: 'only 2 are still to come');
+    await deliver('2');
+    final body = jsonDecode(fake.sent('POST', receipts).single.body) as Map<String, dynamic>;
+    expect([body['position'], body['quantity'], (body['idempotencyKey'] as String).length], [1, 2, 32]);
+
+    await tapText(tester, 'Take back');
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), 'Counted twice');
+    await tester.tap(inDialog('Take back'));
+    await tester.pumpAndSettle();
+    final back = jsonDecode(fake.sent('POST', '$receipts/gr1/reversal').single.body) as Map<String, dynamic>;
+    expect([back['quantity'], back['reason']], [2, 'Counted twice'], reason: 'what is still standing of that delivery');
+  });
+
   testWidgets('a teacher gets no purchasing tab', (tester) async {
     final fake = FakeServer(routes(), role: 'teacher');
     await launch(tester, fake);
