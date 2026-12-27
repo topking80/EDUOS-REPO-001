@@ -13564,6 +13564,14 @@ const actionCard = k => h("li", { class: "stack" }, h("div", { class: "row wrap"
   h("p", {}, k.whatToDo), k.medicineLocation ? h("p", { class: "small" }, `Medicine: ${k.medicineLocation}`) : null, k.whoToCall ? h("p", { class: "small" }, `Call: ${k.whoToCall}`) : null);
 const actionCardsSection = (cards, title = "Health action cards") => cards.length ? h("section", { class: "card", "aria-label": title }, h("h2", {}, title),
   h("p", { class: "small muted" }, "What to do if something happens. The school nurse has the full plan."), h("ul", { class: "list" }, cards.map(actionCard))) : null;
+// Who read this learner's health records (db/192): the nurse and the school's principal or vice principal may see it.
+async function healthReadsCard(student) {
+  const reads = (await safe(api.get(`/api/health/students/${student.id}/reads`)))?.data;
+  return h("section", { class: "card", "aria-label": "Who read health records" }, h("h3", {}, `Who read ${student.name}'s health records`),
+    !reads ? h("p", { class: "small muted" }, "Couldn't load who read them.") : reads.length ? h("ul", { class: "list small" }, reads.slice(0, 40).map(x => h("li", {},
+      `${x.user} (${hoWords(x.role)}): ${hoWords(x.recordType.replace(/^rtp_/, "return_to_play_"))} · ${fmtDay(x.readAt)} ${fmtTime(x.readAt)}`))) : empty("Nobody has opened them yet."),
+    reads?.length > 40 ? h("p", { class: "small muted" }, "Showing the 40 most recent.") : null);
+}
 async function hoPlansPanel(x, slot) {
   const plans = (await api.get(`/api/health/students/${x.id}/care-plans`)).data;
   const editor = (pl = {}) => {
@@ -13637,6 +13645,7 @@ async function healthVisitsSection() {
     const r = (await safe(api.get(`/api/health/students?q=${encodeURIComponent(q.value)}`)))?.data || [];
     found.replaceChildren(...(r.length ? r.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `${x.name} · grade ${x.grade ?? "?"} · ${x.studentNumber}`),
       h("button", { class: "btn small", type: "button", onclick: () => hoPlansPanel(x, plansSlot) }, `Care plans for ${x.name}`),
+      h("button", { class: "btn small", type: "button", onclick: async () => { plansSlot.replaceChildren(await healthReadsCard(x)); } }, `Who read ${x.name}'s records`),
       x.openVisitId ? chip("expected", "In the health office") : h("button", { class: "btn small primary", type: "button", onclick: async () => {
         try { await api.post("/api/health/visits", { studentId: x.id, reasonCategory: reason.value }); toast(`${x.name} checked in.`); refresh(); }
         catch (err) { toast({ already_in_the_health_office: "Already checked in.", retention_not_set: "Retention isn't set yet." }[err.body?.error] || "Couldn't check in."); } } }, `Check in ${x.name}`)))
@@ -16935,7 +16944,8 @@ VIEWS.historyprivacy = async () => {
       d.grants.length ? h("p", { class: "small" }, `Shared: ${d.grants.filter(g => !g.revoked).map(g => `${g.grantee} (${g.classifications.map(c => CLASS_TEXT[c]).join(", ")})`).join("; ") || "nothing now"}`) : null),
     d.emergency.length ? h("section", { class: "card", "aria-label": "Emergency access" }, h("h3", {}, "Emergency access"),
       h("ul", { class: "list small" }, d.emergency.map(a => h("li", {}, `${a.person} (${a.role}) · ${new Date(a.openedAt).toLocaleString()} · ${a.reason}${a.reviewed ? " · reviewed" : " · not reviewed yet"}`)))) : null,
-    await transferCard(d.student), await districtXferCard(d.student), await legalHoldCard(d.student), accessLogCard(log)];
+    await transferCard(d.student), await districtXferCard(d.student), await legalHoldCard(d.student), accessLogCard(log),
+    state.me.role === "principal" ? await healthReadsCard(d.student) : null];
 };
 // ---- TC-08: preservation (capacity, integrity, legal holds) ----------------
 const fmtBytes = n => n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
