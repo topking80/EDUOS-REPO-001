@@ -7,6 +7,7 @@ import '../../core/auth_service.dart' show SignInException;
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'program_fees.dart';
 import 'activity_ops_screens.dart' show SportsClearanceCard;
 
 /// Parent App phase 7: forms and permissions, one place for everything a family
@@ -44,8 +45,8 @@ class FamilyFormsScreen extends StatelessWidget {
       load: () async => Future.wait([
         data('/api/my/permission-slips'),
         if (parent) ...[
-          _trips(data),
-          _programs(data),
+          _trips(data, app.api),
+          _programs(data, app.api),
           data('/api/my/club-approvals'),
           data('/api/family/sports-sharing'),
           data('/api/family/association-consents'),
@@ -189,23 +190,26 @@ class _SlipState extends State<_Slip> {
 typedef _Data = Future<Object?> Function(String path);
 
 /// OPS-11: one row per upcoming approved trip and child, with the child's answer.
-Future<List<Json>> _trips(_Data data) async {
+Future<List<Json>> _trips(_Data data, ApiClient api) async {
   final today = DateTime.now().toIso8601String().substring(0, 10);
   final trips = objs(await data('/api/field-trips')).where((t) => str(t['status']) == 'approved' && str(t['trip_date']).compareTo(today) >= 0);
   // shortcut: one request per trip; add a family list route if schools run dozens.
-  final rows = await Future.wait(trips.map((t) async =>
-      [for (final p in objs(await data('/api/field-trips/${Uri.encodeComponent(str(t['id']))}/permissions'))) <String, Object?>{'trip': t, 'permission': p}]));
+  final rows = await Future.wait(trips.map((t) async {
+    final fee = await activityFee(api, str(t['id']));
+    return [for (final p in objs(await data('/api/field-trips/${Uri.encodeComponent(str(t['id']))}/permissions'))) <String, Object?>{'trip': t, 'permission': p, 'fee': fee}];
+  }));
   return [for (final r in rows) ...r];
 }
 
 /// OPS-11: the published programs at the children's schools, with each family's requests.
-Future<List<Json>> _programs(_Data data) async {
+Future<List<Json>> _programs(_Data data, ApiClient api) async {
   final programs = objs(await data('/api/programs')).where((p) => str(p['status']) == 'published').toList();
   if (programs.isEmpty) return const [];
   final home = await data('/api/home');
   final kids = objs(home is Map ? obj(home)['children'] : null);
   return Future.wait(programs.map((p) async => <String, Object?>{
         'program': p,
+        'fee': await activityFee(api, str(p['id'])),
         'kids': [for (final k in kids) if (k['school_id'] == null || k['school_id'] == p['school_id']) k],
         'enrollments': objs(await data('/api/programs/${Uri.encodeComponent(str(p['id']))}/enrollments')),
       }));
@@ -228,6 +232,7 @@ class _Trip extends StatelessWidget {
     return SectionCard(title: 'Field trip: ${str(t['title'])}', children: [
       Text('${str(p['display_name'])} · ${str(t['destination'])} · ${fmtDay(date(t['trip_date']))}, ${str(t['departs_at'])} to ${str(t['returns_at'])}'),
       if (str(t['description']).isNotEmpty) Text(str(t['description'])),
+      FeeLines(trip['fee'] as ({Json? fee, List<Json>? waivers}), childIds: {str(p['student_id'])}),
       const SizedBox(height: 8),
       Align(alignment: Alignment.centerLeft, child: StatusChip(tone, text: label)),
       const SizedBox(height: 8),
@@ -289,6 +294,7 @@ class _Programs extends StatelessWidget {
         Text(
             '${[for (final d in (obj(row['program'])['days'] as List? ?? const [])) _dayNames[d] ?? str(d)].join(', ')} · ${str(obj(row['program'])['starts_at'])} to ${str(obj(row['program'])['ends_at'])}',
             style: Theme.of(context).textTheme.bodySmall),
+        FeeLines(row['fee'] as ({Json? fee, List<Json>? waivers}), childIds: {for (final k in objs(row['kids'])) str(k['id'])}),
         for (final kid in objs(row['kids'])) child(obj(row['program']), kid, objs(row['enrollments'])),
       ],
     ]);
