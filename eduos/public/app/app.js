@@ -5329,8 +5329,68 @@ VIEWS.roster = async () => {
         flagged ? chip("absent", "Needs you") : null));
     })) : empty("No learners on your roster."))];
 };
+// Christie practice skills: a teacher writes one, a school leader approves it. Christie practices only approved ones.
+const skillContent = k => h("details", {}, h("summary", {}, `Read it: ${k.items.length} ${k.items.length === 1 ? "problem" : "problems"}`),
+  h("p", {}, k.explanation), k.source ? h("p", { class: "small muted" }, `Source: ${k.source}`) : null,
+  h("ol", {}, k.items.map(i => h("li", {}, h("p", {}, h("b", {}, i.prompt), ` Answer: ${i.answer}`), h("ul", { class: "small" }, i.hints.map(x => h("li", {}, x)))))));
+const skillMeta = k => [k.subject, ELIG_GRADES.find(g => g[0] === k.grade_level)?.[1] || `Grade ${k.grade_level}`, k.code, k.school_id ? null : "whole district", k.created_by_name].filter(Boolean).join(" · ");
+const SKILL_ERRORS = { skill_code_taken: "Another skill already uses that code. Pick a different one.", invalid_skill: "Check every field. Each problem needs a question, an answer and 1 to 6 hints.", school_required: "Pick a school first." };
+function skillForm() {
+  const field = (id, label, tag, attrs) => { const input = h(tag, { id, ...attrs }); return [input, h("label", { for: id }, label)]; };
+  const [title, titleL] = field("cs-title", "What the learner practices", "input", { required: true, maxlength: 120 });
+  const [subject, subjectL] = field("cs-subject", "Subject", "input", { required: true, maxlength: 40 });
+  const grade = h("select", { id: "cs-grade" }, ELIG_GRADES.map(([v, t]) => h("option", { value: v }, t)));
+  const [code, codeL] = field("cs-code", "Short code, like G3.ADD (letters, numbers, dots and dashes)", "input", { required: true, maxlength: 40, pattern: "[A-Za-z0-9._\\-]+" });
+  const [order, orderL] = field("cs-order", "Place in the subject's path (1 comes first)", "input", { type: "number", required: true, min: 1, max: 1000, value: 1 });
+  const [explain, explainL] = field("cs-explain", "Explanation, in words a learner can follow", "textarea", { required: true, maxlength: 4000, rows: 4 });
+  const [source, sourceL] = field("cs-source", "Where it comes from (optional)", "input", { maxlength: 300 });
+  const list = h("div", { class: "stack" }), problems = [];
+  const number = () => problems.forEach((p, i) => { p.legend.textContent = `Problem ${i + 1}`; p.remove.setAttribute("aria-label", `Remove problem ${i + 1}`); p.remove.hidden = problems.length === 1; });
+  const add = focus => {
+    if (problems.length >= 50) return toast("A skill can have up to 50 problems.");
+    const key = Math.random().toString(36).slice(2, 8);
+    const [q, qL] = field(`cs-q-${key}`, "Question", "textarea", { required: true, maxlength: 500, rows: 2 }), [a, aL] = field(`cs-a-${key}`, "Answer (learners never see it)", "input", { required: true, maxlength: 120 });
+    const [hints, hintsL] = field(`cs-h-${key}`, "Hints, one on each line, the gentlest first (1 to 6)", "textarea", { required: true, rows: 3 });
+    const p = { q, a, hints, legend: h("legend", {}), remove: h("button", { class: "btn small", type: "button", onclick: () => { problems.splice(problems.indexOf(p), 1); p.node.remove(); number(); problems.at(-1).q.focus(); } }, "Remove") };
+    p.node = h("fieldset", { class: "stack" }, p.legend, qL, q, aL, a, hintsL, hints, p.remove);
+    problems.push(p); list.append(p.node); number(); if (focus) q.focus();
+  };
+  add(false);
+  return h("form", { class: "stack", "aria-label": "Write a practice skill", onsubmit: async e => {
+    e.preventDefault();
+    const items = problems.map(p => ({ prompt: p.q.value.trim(), answer: p.a.value.trim(), hints: p.hints.value.split("\n").map(x => x.trim()).filter(Boolean) }));
+    const bad = items.findIndex(i => i.hints.length < 1 || i.hints.length > 6 || i.hints.some(x => x.length > 500));
+    if (bad >= 0) { toast(`Problem ${bad + 1} needs 1 to 6 hints, each up to 500 characters.`); return problems[bad].hints.focus(); }
+    try {
+      await api.post("/api/christie/skills", { title: title.value.trim(), subject: subject.value.trim(), gradeLevel: grade.value, code: code.value.trim(), sequence: Number(order.value),
+        explanation: explain.value.trim(), source: source.value.trim() || null, items });
+      toast("Sent for approval. Learners see it once a school leader approves it."); go("copilot", { push: false });
+    } catch (err) { toast(SKILL_ERRORS[err.body?.error] || "Couldn't save it. Your words are still here, so try again."); }
+  } }, h("h3", {}, "Write a practice skill"), titleL, title, subjectL, subject, h("label", { for: grade.id }, "Grade"), grade, codeL, code, orderL, order, explainL, explain, sourceL, source, list,
+    h("div", { class: "row wrap" }, h("button", { class: "btn", type: "button", onclick: () => add(true) }, "Add a problem"), h("button", { class: "btn primary", type: "submit" }, "Send for approval")));
+}
+const teacherSkillsCard = skills => h("section", { class: "card stack", "aria-label": "Practice skills" }, h("h2", {}, "Practice skills"),
+  h("p", { class: "small muted" }, "What learners practice with Christie. A school leader approves each one first. To change one, ask them to put it away, then write it again."),
+  !skills ? h("p", { class: "notice" }, "Practice skills couldn't be loaded. Open Christie again to retry.")
+    : skills.length ? h("ul", { class: "list" }, skills.map(k => h("li", {}, h("div", { class: "row" }, h("h3", { class: "grow" }, k.title), chip(k.status === "approved" ? "present" : "expected", k.status === "approved" ? "Approved" : "Waiting for approval")),
+      h("p", { class: "small muted" }, skillMeta(k)), skillContent(k)))) : empty("No practice skills yet."),
+  skillForm());
+// School leaders: read a draft whole before approving it; put away a draft that needs changes or a skill learners shouldn't start any more.
+function leaderSkillsCard(skills) {
+  const mine = k => state.me.role === "superintendent" || k.school_id === state.me.schoolId;
+  const act = async (k, action, done) => { try { await api.post(`/api/christie/skills/${k.id}/${action}`); toast(done); } catch (e) { toast(e.status === 404 ? "Someone already changed this one." : "Couldn't save that. Try again."); } go("approvals", { push: false }); };
+  const item = k => h("li", {}, h("h3", {}, k.title), h("p", { class: "small muted" }, skillMeta(k)), skillContent(k), mine(k) ? h("div", { class: "btns" },
+    k.status === "draft" ? h("button", { class: "btn primary", type: "button", "aria-label": `Approve ${k.title}`, onclick: () => act(k, "approve", "Approved. Learners can practice it now.") }, "Approve") : null,
+    h("button", { class: "btn", type: "button", "aria-label": `Put away ${k.title}`, onclick: async () => {
+      if (await ask({ title: `Put away “${k.title}”?`, text: k.status === "draft" ? "It won't be used. The teacher can write it again." : "Learners can't start it any more. Practice they've already done stays on their record.", confirm: "Put away", cancel: "Keep it" })) act(k, "retire", "Put away");
+    } }, "Put away")) : null);
+  const drafts = (skills || []).filter(k => k.status === "draft"), approved = (skills || []).filter(k => k.status === "approved");
+  return h("section", { class: "card", "aria-label": "Practice skills for Christie" }, h("h2", {}, "Practice skills for Christie"), h("p", { class: "small muted" }, "Learners practice only what you approve. Read the problems, answers and hints first."),
+    !skills ? h("p", { class: "notice" }, "Practice skills couldn't be loaded. Open Approvals again to retry.") : drafts.length ? h("ul", { class: "list" }, drafts.map(item)) : empty("No practice skills waiting."),
+    approved.length ? h("details", {}, h("summary", {}, `Approved practice skills (${approved.length})`), h("ul", { class: "list" }, approved.map(item))) : null);
+}
 VIEWS.copilot = async () => {
-  const [c, review] = await Promise.all([api.get("/api/christie/copilot"), api.get("/api/christie/review")]);
+  const [c, review, skills] = await Promise.all([api.get("/api/christie/copilot"), api.get("/api/christie/review"), safe(api.get("/api/christie/skills"))]);
   const d = c.data;
   return [
     h("section", { class: "card hero", "aria-label": "Christie copilot" }, h("h2", {}, "Christie copilot"),
@@ -5341,7 +5401,8 @@ VIEWS.copilot = async () => {
       review.data.length ? h("ul", { class: "list" }, review.data.map(x => h("li", {}, h("div", { class: "row" },
         h("div", { class: "grow" }, h("h3", {}, `${x.student_name} · ${x.skill_title}`), h("p", { class: "small muted" }, `${x.solved} solved · ${x.hints} hints · ${ago(x.last_activity_at)}`)),
         x.needs_adult && !x.reviewed_at ? chip("absent", "Asked for an adult") : x.reviewed_at ? chip("present", "Reviewed") : null),
-        h("button", { class: "btn", type: "button", onclick: () => openSession(x.id) }, "Read conversation")))) : empty("No sessions yet."))
+        h("button", { class: "btn", type: "button", onclick: () => openSession(x.id) }, "Read conversation")))) : empty("No sessions yet.")),
+    teacherSkillsCard(skills?.data)
   ];
 };
 async function openSession(id) {
@@ -6193,7 +6254,7 @@ VIEWS.overview = async () => {
   const [home, bus, review, reports, news, approvals, ledger] = await Promise.all([api.get("/api/home"), safe(api.get("/api/transport/today")), safe(api.get("/api/christie/review")), safe(api.get("/api/comms/reports")), safe(api.get("/api/comms/announcements")),
     safe(api.get("/api/learning/approvals")), safe(api.get("/api/edal/verify"))]);
   const [node, hosted] = state.me.role === "principal" ? await Promise.all([safe(api.get("/api/node/status")).then(r => r?.data), safe(api.get("/api/node/hosting")).then(r => r?.data)]) : [null, null];
-  const pending = (approvals?.data?.lessons?.length || 0) + (approvals?.data?.sources?.length || 0);
+  const pending = (approvals?.data?.lessons?.length || 0) + (approvals?.data?.sources?.length || 0) + (approvals?.data?.skills?.length || 0);
   const d = home.data, role = state.me.role;
   const routes = bus?.data?.routes || [];
   const onBoard = routes.reduce((n, r) => n + (r.counts?.onBoard || 0), 0), riders = routes.reduce((n, r) => n + (r.counts?.riders || 0), 0);
@@ -6217,7 +6278,7 @@ VIEWS.overview = async () => {
       h("li", { class: "row" }, h("span", { class: "grow" }, "Reported messages to review"), chip(openReports ? "absent" : "present", String(openReports))),
       role === "principal" ? h("li", { class: "row" }, h("span", { class: "grow" }, "Pending guardian invitations"), chip(d.pending_invitations ? "expected" : "present", String(d.pending_invitations || 0))) : null)),
     hosted?.hosted ? null : h("section", { class: "card", "aria-label": "Learning" }, h("h2", {}, "Learning"), h("ul", { class: "list" },
-      h("li", { class: "row" }, h("span", { class: "grow" }, "Lessons and sources waiting for approval"), chip(pending ? "expected" : "present", String(pending))),
+      h("li", { class: "row" }, h("span", { class: "grow" }, "Lessons, sources and practice skills waiting for approval"), chip(pending ? "expected" : "present", String(pending))),
       ledger ? h("li", { class: "row" }, h("span", { class: "grow" }, `Records ledger: ${ledger.data.entries} records`), chip(ledger.data.ok ? "present" : "absent", ledger.data.ok ? "Verified" : "Problem")) : null),
       h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => go("approvals") }, icon("check"), "Approvals"),
         h("button", { class: "btn", type: "button", onclick: () => go("edal") }, icon("ledger"), "Records ledger"),
@@ -10700,7 +10761,7 @@ function issuedCredentialsCard(list) {
         c.revoked_at ? chip("absent", "Revoked") : h("button", { class: "btn small", type: "button", "aria-label": `Revoke ${c.title} for ${c.display_name}`, onclick: () => revoke(c) }, "Revoke")))) : empty("No credentials issued yet."));
 }
 VIEWS.approvals = async () => {
-  const [r, credentials] = await Promise.all([api.get("/api/learning/approvals").then(x => x.data), safe(api.get("/api/learning/credentials"))]);
+  const [r, credentials, skills] = await Promise.all([api.get("/api/learning/approvals").then(x => x.data), safe(api.get("/api/learning/credentials")), safe(api.get("/api/christie/skills"))]);
   return [back("overview", "School"), h("h2", {}, "Approvals"),
     h("section", { class: "card", "aria-label": "Lessons for Christie" }, h("h2", {}, "Lessons for Christie"), h("p", { class: "small muted" }, "Christie only uses a lesson's text for hints after you approve it."),
       r.lessons.length ? h("ul", { class: "list" }, r.lessons.map(l => h("li", {}, h("h3", {}, l.title), h("p", { class: "small muted" }, `${l.course} · ${l.teacher}`), h("p", { class: "small" }, l.objective),
@@ -10708,7 +10769,7 @@ VIEWS.approvals = async () => {
           h("button", { class: "btn primary", type: "button", "aria-label": `Approve ${l.title}`, onclick: async () => { await api.post(`/api/learning/lessons/${l.id}/approve`); toast("Approved"); go("approvals", { push: false }); } }, "Approve"))))) : empty("No lessons waiting.")),
     h("section", { class: "card", "aria-label": "Primary sources" }, h("h2", {}, "Primary sources"), h("p", { class: "small muted" }, "Only public-domain items from the Library of Congress or the National Archives can be added."),
       r.sources.length ? r.sources.map(s => [sourceCard(s), h("button", { class: "btn primary block", type: "button", onclick: async () => { await api.post(`/api/learning/sources/${s.id}/approve`); toast("Approved"); go("approvals", { push: false }); } }, `Approve “${s.title.slice(0, 40)}”`)]) : empty("No sources waiting.")),
-    issuedCredentialsCard(credentials?.data)];
+    leaderSkillsCard(skills?.data), issuedCredentialsCard(credentials?.data)];
 };
 
 VIEWS.edal = async () => {

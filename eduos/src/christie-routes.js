@@ -408,4 +408,19 @@ export function registerChristieRoutes(app) {
       res.json({ data: { approved: true } });
     } catch (e) { sendError(res, next, e); }
   });
+
+  // Puts a draft or an approved skill away: learners can't start it, practice already done keeps its record, and its code is free again.
+  app.post("/api/christie/skills/:id/retire", requireSession, requireCsrf, requirePermission("christie", "approve"), async (req, res, next) => {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_skill_id" });
+    try {
+      const n = await withTenantTransaction(req.actor, async client => {
+        const r = await client.query(`UPDATE christie_skills SET status='retired' WHERE id=$1 AND status<>'retired' AND ($2='superintendent' OR school_id=$3)`,
+          [req.params.id, req.actor.role, req.actor.schoolId]);
+        if (r.rowCount) await audit(client, req, "retire", "christie_skill", req.params.id);
+        return r.rowCount;
+      });
+      if (!n) return res.status(404).json({ error: "skill_not_found" });
+      res.json({ data: { retired: true } });
+    } catch (e) { sendError(res, next, e); }
+  });
 }
