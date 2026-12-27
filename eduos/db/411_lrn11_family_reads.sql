@@ -17,3 +17,5 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
      AND NOT eduos_student_holds_rights(p_student)
    ORDER BY r.completed_on DESC, r.id
 $$;
+
+REVOKE ALL ON FUNCTION eduos_readiness_family_records(uuid) FROM PUBLIC;
