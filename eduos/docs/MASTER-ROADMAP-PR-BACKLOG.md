@@ -39,7 +39,7 @@ END {for(k in s){t+=s[k]; print s[k] "\t" k}; print t "\tTotal"}
 ' MASTER-ROADMAP-PR-BACKLOG.md COX-DIR-ROADMAP.md | sort -k2
 ```
 
-On 27 December 2026, at `1e9abbb3d` (merge #1138), the unchanged command above counted the two source documents:
+On 27 December 2026, at `159743ba` (merge #1143), the unchanged command above counted the two source documents:
 
 | Where it stands | Count |
 |---|---|
@@ -56,7 +56,7 @@ On 27 December 2026, at `1e9abbb3d` (merge #1138), the unchanged command above c
 
 The previous snapshot was 273 on 26 December at `194bcf90` (merge #1068).
 
-**AUD-02 reconciliation:** of GitHub PRs #991–#1144, every one through #1138 is merged into `main`; none was closed unmerged. Open at the time of counting: #1139 (MSW-18), #1140 (MSW-19), #1141 (MSW-20), #1142 (SAFE-06), #1143 (a server start-up fix with no roadmap ID) and #1144 (LIVE-01). Three rows still called merged work open or in review and are corrected above: TRN-GPS field-trip buses (#1084), the TRN-ETA driver picker (#1016) and the district theme editor (#1079). A merge is not the owner's review, device proof or a Verified status.
+**AUD-02 reconciliation:** of GitHub PRs #991–#1147, none was closed unmerged. Open at the time of counting: #1139 (MSW-18), #1140 (MSW-19), #1141 (MSW-20), #1144 (LIVE-01), #1145 (APP-04), #1146 (per-account rate limits) and #1147 (SRV-03); the rest are merged into `main`. Three rows still called merged work open or in review and are corrected above: TRN-GPS field-trip buses (#1084), the TRN-ETA driver picker (#1016) and the district theme editor (#1079). A merge is not the owner's review, device proof or a Verified status.
 
 These three audit rows also have new merged reports; leave the conservative count intact until independent review and the scope of each corrective slice are settled:
 
