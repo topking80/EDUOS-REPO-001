@@ -84,3 +84,54 @@ test("MSW-01 CLI accepts only bounded local stdin; refuses overrides without pub
     assert.equal(readFileSync(marker, "utf8"), "synthetic");
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
+
+test("MSW-01 CLI emits one static frame with independent actor recovery", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "mascot-frame-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("../scripts/verify-mascot-preview.js", import.meta.url));
+  const run = (beat, input = sample, ...args) => spawnSync(process.execPath, [script, "--frame", beat, ...args],
+    { cwd, input, encoding: "utf8", timeout: 5000 });
+  const frame = (beat, input) => {
+    const result = run(beat, input);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    assert.match(result.stdout, /^<svg .*role="img".*aria-labelledby="title desc"/);
+    assert.equal(result.stdout.match(/<svg/g).length, 1);
+    assert.doesNotMatch(result.stdout.replace("http://www.w3.org/2000/svg", ""),
+      /script|href|https?:|url\(|<image|<animate|<set\b|foreignObject|\son\w+=/i);
+    return result.stdout;
+  };
+  assert.match(frame("2"), /A: Comic surprise.*B: Silly pose with paper star/);
+  const recovered = frame("3");
+  assert.match(recovered, /A: Neutral.*B: Silly pose with paper star/);
+  assert.match(recovered, /rotate\(-16\)/);
+  assert.match(recovered, /Safety unverified · Publication not authorized/);
+  assert.equal(frame("3"), recovered);
+  assert.match(frame("5"), /A: Confetti burst.*B: Neutral/);
+  const end = frame("6");
+  assert.match(end, /A: Neutral.*B: Neutral/);
+  assert.doesNotMatch(end, /rotate\(-16\)|paper star|Confetti burst/);
+  const reversed = fixture();
+  reversed.beats[1].prop = "none";
+  [reversed.beats[2], reversed.beats[3]] = [reversed.beats[3], reversed.beats[2]];
+  assert.match(frame("3", JSON.stringify(reversed)), /A: Comic surprise.*B: Neutral/);
+  assert.deepEqual(readdirSync(cwd), []);
+});
+
+test("MSW-01 frame refuses invalid selection or unsafe later beats before any output", () => {
+  const script = fileURLToPath(new URL("../scripts/verify-mascot-preview.js", import.meta.url));
+  const rejectFrame = (args, input = sample) => {
+    const r = spawnSync(process.execPath, [script, "--frame", ...args], { input, encoding: "utf8", timeout: 5000 });
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, "");
+    assert.equal(r.stderr, "Mascot preview refused: invalid Rule 00 fictional fixture\n");
+  };
+  for (const args of [[], ["0"], ["-1"], ["01"], ["1.5"], ["7"], ["1", "--override"]]) rejectFrame(args);
+  for (const input of ["{", Buffer.from([255]), " ".repeat(8193) + sample,
+    JSON.stringify({ ...fixture(), beats: fixture().beats.slice(0, -1) })]) rejectFrame(["1"], input);
+  for (const extra of [{ effect: "injury" }, { override: true }, { schoolId: "private" }, { media: "remote" }]) {
+    const scene = fixture();
+    Object.assign(scene.beats.at(-1), extra);
+    rejectFrame(["1"], JSON.stringify(scene));
+  }
+});
