@@ -7940,7 +7940,10 @@ test("HSP-01 and HSP-03: an owner and a school administrator change the name, an
     await writes(1);
     assert.deepEqual(state.ownWrites[0], saved, role);
     // A wrong name, a short reason and Keep them send nothing.
-    const fill = (name, why) => page.eval(`(() => { document.getElementById("del-who").value = "${id}"; document.getElementById("del-name").value = ${JSON.stringify(name)}; document.getElementById("del-why").value = ${JSON.stringify(why)}; document.getElementById("del-who").form.requestSubmit(); })()`);
+    const fill = async (name, why) => {
+      for (const [box, value] of [["del-who", id], ["del-name", name], ["del-why", why]]) await page.eval(`document.getElementById("${box}").value = ${JSON.stringify(value)}`);
+      await page.eval(`document.getElementById("del-who").form.requestSubmit()`);
+    };
     await until(`document.getElementById("own-name")?.dataset.before === undefined && !!document.getElementById("del-who")`); // redrawn after saving
     await fill("Someone Else", "Moved to a district school");
     await until(`document.querySelector('section[aria-label="Delete a learner\\'s records"] [role="alert"]').textContent.includes("doesn't match")`);
