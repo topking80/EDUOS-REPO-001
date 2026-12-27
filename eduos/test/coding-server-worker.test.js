@@ -116,7 +116,8 @@ test("a unit test the change didn't break doesn't sink the job, and is never rec
   t.after(() => fs.rmSync(path.dirname(marker), { recursive: true, force: true }));
   const f = await setup(t, [GOOD], { files: {
     "eduos/test/broken.test.js": 'import test from "node:test"; test("always fails", () => { throw new Error("x"); });',
-    "eduos/test/unsteady.test.js": `import test from "node:test"; import fs from "node:fs"; test("fails once", () => { if (!fs.existsSync(${JSON.stringify(marker)})) { fs.writeFileSync(${JSON.stringify(marker)}, ""); throw new Error("x"); } });` } });
+    "eduos/test/marker.txt": marker,
+    "eduos/test/unsteady.test.js": 'import test from "node:test"; import fs from "node:fs"; test("fails once", () => { const seen = fs.readFileSync("test/marker.txt", "utf8"); if (!fs.existsSync(seen)) { fs.writeFileSync(seen, ""); throw new Error("x"); } });' } });
   const { code, receipt, err } = await f.run();
   assert.equal(code, 0, err + JSON.stringify(receipt));
   assert.equal(receipt.tries, 1);
