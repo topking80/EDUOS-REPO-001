@@ -22,6 +22,23 @@ const _assetStatuses = <String, String>{
 };
 const _assetManagers = {'principal', 'vice_principal', 'maintenance'};
 
+class _AssetPage {
+  _AssetPage(Json response)
+      : assets = objs(response['data']), next = response['nextOffset'] as int?,
+        legacy = !response.containsKey('nextOffset') {
+    if (response['data'] is! List) throw const FormatException('Missing equipment');
+  }
+  final List<Json> assets;
+  final bool legacy;
+  int? next;
+  bool loading = false;
+  bool failed = false;
+}
+
+String _pagePath(int offset) => Uri(path: '/api/facilities/assets', queryParameters: {
+  'limit': '50', if (offset > 0) 'offset': '$offset',
+}).toString();
+
 /// OPS-06 asset register. The API/database own school scope and immutable
 /// retirement; the client never offers deletion or edits a retired asset.
 class SchoolAssetsScreen extends StatefulWidget {
@@ -194,26 +211,63 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final manager = _canManage;
+    final me = app.me;
+    if (me == null || !me.inDistrict || !(manager || const {'it_admin', 'superintendent'}.contains(me.role))) {
+      return const Scaffold(body: Center(child: Text('Equipment unavailable for this profile.')));
+    }
+    final api = app.api;
     return Scaffold(
       appBar: AppBar(title: const Text('Equipment and assets')),
-      body: Loader<List<Json>>(
-        key: _key,
-        load: () async => objs((await app.api.get('/api/facilities/assets'))['data']),
-        builder: (context, assets, _) => ListView(
+      body: Loader<_AssetPage>(
+        key: ValueKey((_key, me.userId, me.districtId, me.schoolId, me.role, app.currentContextMembershipId)),
+        load: () async => _AssetPage(await api.get(_pagePath(0))),
+        builder: (context, page, _) {
+          final assets = page.assets;
+          Future<void> more() async {
+            final offset = page.next;
+            if (offset == null || page.loading || app.me != me) return;
+            setState(() => page.loading = true);
+            try {
+              final result = _AssetPage(await api.get(_pagePath(offset)));
+              if (!mounted || app.me != me) return;
+              if (result.legacy || result.next != null && result.next != offset + 50) {
+                throw const FormatException('Invalid continuation');
+              }
+              setState(() {
+                assets.addAll(result.assets);
+                page.next = result.next;
+                page.failed = false;
+              });
+            } on Object {
+              if (mounted && app.me == me) setState(() => page.failed = true);
+            } finally {
+              if (mounted) setState(() => page.loading = false);
+            }
+          }
+          return ListView(
           padding: const EdgeInsets.all(16),
           children: [
             SectionCard(children: [
-              Text('School asset register', style: Theme.of(context).textTheme.titleLarge),
+              Text('Equipment loaded', style: Theme.of(context).textTheme.titleLarge),
               Text(manager
                   ? 'Register and maintain school equipment. Tags are unique within this school. Retired assets stay in the history.'
                   : 'View the equipment register for your school. Contact maintenance or the principal to request a correction.'),
               const SizedBox(height: 8),
               Row(children: [
-                Expanded(child: StatTile(assets.length, 'assets')),
+                Expanded(child: StatTile(assets.length, 'loaded')),
                 Expanded(child: StatTile(assets.where((a) => a['status'] == 'in_repair').length, 'in repair', warnWhenPositive: true)),
                 Expanded(child: StatTile(assets.where((a) => a['status'] == 'retired').length, 'retired')),
               ]),
             ]),
+            Semantics(liveRegion: true, child: Text(page.loading ? 'Loading more equipment…'
+                : page.failed ? 'Could not load the next page.'
+                : '${assets.length} loaded${page.legacy ? ' · List may be incomplete' : page.next != null ? ' · More available' : ''}')),
+            if (page.next != null)
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: page.loading ? null : more,
+                child: Text(page.failed ? 'Retry loading equipment' : 'Load more equipment'),
+              ),
             if (manager)
               SectionCard(title: 'Add an asset', children: [
                 TextField(controller: _tag, maxLength: 40, decoration: const InputDecoration(labelText: 'Asset tag')),
@@ -269,7 +323,8 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
             ]),
             const Notice('Classroom devices managed by EduOS remain in the device registry, not this general equipment register.'),
           ],
-        ),
+        );
+        },
       ),
     );
   }
