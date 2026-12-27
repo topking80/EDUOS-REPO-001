@@ -2140,7 +2140,7 @@ function startServer() {
             title: "Staff meeting", body: "Library, 3 PM.", author_name: "Pat Principal", class_teacher_name: null, created_at: new Date().toISOString(), read: false, read_count: null }] : [] }));
         });
       }
-      if (staffPlan && /^\/api\/staff-(management|workspace)(\/|$)/.test(pathname)) {
+      if (staffPlan && (pathname === "/api/schools" || /^\/api\/staff-(management|workspace)(\/|$)/.test(pathname))) {
         const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
         if (req.method === "POST") {
           let raw = "";
@@ -2153,6 +2153,7 @@ function startServer() {
             reply(200, { data: { id: "x1" } });
           });
         }
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
         const at = h => new Date(Date.now() + h * 3600000).toISOString();
         return reply(200, { data: pathname === "/api/staff-workspace"
           ? { tasks: [], handoffs: [], announcements: [], checklists: [
