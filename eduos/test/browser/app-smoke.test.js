@@ -2014,8 +2014,9 @@ function startServer() {
             title: "Staff meeting", body: "Library, 3 PM.", author_name: "Pat Principal", class_teacher_name: null, created_at: new Date().toISOString(), read: false, read_count: null }] : [] }));
         });
       }
-      if (officerRules && pathname === "/api/admin/sro-policy") {
+      if (officerRules && ["/api/admin/sro-policy", "/api/schools"].includes(pathname)) {
         const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
         if (req.method === "GET") return reply(200, { data: { allowedSchoolIds: officerRules.saved, allSchoolsAllowed: officerRules.saved === null, requireSuperintendentApproval: false, updatedAt: null } });
         let raw = "";
         req.on("data", d => { raw += d; });
