@@ -56,7 +56,7 @@ work as one pull request per row, with dependencies and acceptance tests.
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
 | AUD-06 | Security and RLS audit | **Verified**, with findings | `test/integration/rls-coverage.test.js`, catalog check below | Every district-data table has ENABLE + FORCE RLS or a reviewed, documented exception |
 | AUD-07 | CI alignment | **Verified**, with findings | `.github/workflows/*.yml` | Unit, integration, browser/axe, Flutter, Roku and CodeQL run on every PR to `main` |
-| AUD-08 | Release alignment | **Partial** (checked 27 December 2026) | At `f0b88fa1` (#1188) the package and lockfile, `eduos/README.md`, `RELEASE-NOTES-37.7.4.md`, the app title and service-worker cache, and Flutter (`37.7.4+370704`; iOS and Android take it from `pubspec.yaml`) all name **37.7.4**, and `UPGRADING-37.7.4.md` lists all 402 migrations (`product-consistency.test.js` and `release-upgrade-guide.test.js` pass). The Roku channel (`clients/roku/src/manifest` and `package.json`) names **37.8.0** and no test checks it (finding 19; the owner chooses the number) | One version across package, README, release notes and app builds |
+| AUD-08 | Release alignment | **Verified** (27 December 2026) | At `f0b88fa1` (#1188) the package and lockfile, `eduos/README.md`, `RELEASE-NOTES-37.7.4.md`, the app title and service-worker cache, and Flutter (`37.7.4+370704`; iOS and Android take it from `pubspec.yaml`) all name **37.7.4**, and `UPGRADING-37.7.4.md` lists all 402 migrations (`product-consistency.test.js` and `release-upgrade-guide.test.js` pass). The Roku channel (`clients/roku/src/manifest`, `package.json` and lockfile) named 37.8.0; it now names 37.7.4 and `release-upgrade-guide.test.js` checks it (finding 19, the owner's choice) | One version across package, README, release notes and app builds |
 
 Exit gate: no unresolved critical security findings, broken migrations, or unverified production blockers.
 
@@ -161,7 +161,7 @@ grants applied) followed by catalog queries as the runtime role; the rest are fr
     "Released on main (pending production rollout)."
 17. Resolved in #338: Flutter `eduos/mobile/flutter/pubspec.yaml` is **37.7.4+370704**.
 18. Resolved: `eduos/CHANGELOG.md` was added in #386 and records merged-but-unreleased changes under Unreleased. `eduos/docs/UPGRADING-37.7.4.md` now lists 220 numbered migration files through `228_meal_service_records.sql` (6 December refresh), including 226–228.
-19. **Open:** the Roku channel is versioned 37.8.0 and everything else 37.7.4. No release test reads the Roku files.
+19. Resolved: the Roku channel was versioned 37.8.0 and everything else 37.7.4. It is 37.7.4, and `test/release-upgrade-guide.test.js` reads the Roku files.
 
 ### Prioritized next repair PRs
 
