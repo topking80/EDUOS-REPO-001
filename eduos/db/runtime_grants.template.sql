@@ -2262,3 +2262,7 @@ REVOKE ALL ON FUNCTION eduos_transport_work_order_guard() FROM eduos_app;
 
 -- 404 (SAFE-06): a school's own uncleared notices (the function checks the sender).
 GRANT EXECUTE ON FUNCTION eduos_school_notices_sent() TO eduos_app;
+
+-- 413 (LRN-09 to LRN-12): a learner and their linked guardians read the learner's own records. The function
+-- checks the reader; the tables stay staff-only.
+GRANT EXECUTE ON FUNCTION eduos_family_learning_records(uuid) TO eduos_app;

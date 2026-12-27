@@ -4,7 +4,7 @@ import { requireCsrf, requireSession } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, HttpError, keysOnly, one, rows, sendError, validId } from "./role-app-util.js";
 
-const credentialsByCode = {
+export const credentialsByCode = {
   osha_10_general_industry: { category: "safety", label: "OSHA 10-Hour General Industry" },
   osha_10_construction: { category: "safety", label: "OSHA 10-Hour Construction" },
   cpr_first_aid_aed: { category: "safety", label: "CPR, First Aid and AED" },

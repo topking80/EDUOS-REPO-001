@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'operations_screens_test.dart' show FakeServer, Handler, server;
 
-Map<String, Object?> progressFor(String course, String letter, {String? feedback}) => {'data': {
+Map<String, Object?> progressFor(String course, String letter, {String? feedback, Map<String, Object?>? records}) => {'data': {
       'learner': {'id': 'x', 'name': 'x'},
       'courses': [{'id': 'c-$course', 'title': course, 'teacher': 'Ms. Rivera', 'term': 'Fall', 'grade': {'percent': 91.5, 'letter': letter},
         'counts': {'graded': 1, 'waiting': 1, 'missing': 1}, 'mastery': {'mastered': 2, 'total': 5},
@@ -21,7 +21,7 @@ Map<String, Object?> progressFor(String course, String letter, {String? feedback
           {'id': 'w3', 'title': 'Worksheet', 'kind': 'assignment', 'points': 5, 'status': 'not_started', 'missing': true, 'counted': false},
           {'id': 'w4', 'title': 'Quiz 1', 'kind': 'quiz', 'points': 10, 'status': 'graded', 'earned': 9, 'counted': true, 'attempts': 1, 'maxAttempts': 2, 'retakePolicy': 'highest'},
         ]}],
-      'finalGrades': [], 'practice': [],
+      'finalGrades': [], 'practice': [], 'records': records,
     }};
 
 Map<String, Object?> weekFor(String course) => {'data': {
@@ -41,7 +41,12 @@ Future<FakeServer> pumpFamily(WidgetTester tester, List<Map<String, Object?>> ki
   final fake = FakeServer({
     'GET /api/learning/progress': (r) => switch (r.url.queryParameters['studentId']) {
           null => {'data': {'children': kids}},
-          'k1' => progressFor('Biology', 'A-', feedback: 'Strong thesis.'),
+          'k1' => progressFor('Biology', 'A-', feedback: 'Strong thesis.', records: {
+              'reading': [{'on': '2025-09-10', 'band': 'At benchmark', 'score': '72.5', 'window': 'fall', 'program': 'Early reading', 'screener': 'Synthetic screener', 'schoolYear': '2025-2026'}],
+              'careerPrograms': [{'title': 'Welding', 'status': 'active', 'cluster': 'advanced_manufacturing', 'startedOn': '2025-09-01', 'coursesCompleted': 1}],
+              'readiness': [],
+              'industryCredentials': [{'on': '2025-11-03', 'label': 'CPR, First Aid and AED', 'expiresOn': '2027-11-03', 'schoolYear': '2025-2026'}],
+            }),
           'k2' => progressFor('Reading', 'B+'),
           _ => null,
         },
@@ -82,6 +87,11 @@ void main() {
     expect(find.text('Biology'), findsOneWidget);
     expect(find.text('Current grade: A- · 91.5%'), findsOneWidget);
     expect(find.text('Teacher: Strong thesis.'), findsOneWidget);
+    expect(find.text('At benchmark: 72.5'), findsOneWidget);
+    expect(find.text('Early reading · Synthetic screener · Fall 2025-2026 · 10 Sep 2025'), findsOneWidget);
+    expect(find.text('Advanced manufacturing · Active · started 1 Sep 2025 · 1 course completed'), findsOneWidget);
+    expect(find.text('earned 3 Nov 2025 · expires 3 Nov 2027'), findsOneWidget);
+    expect(find.text('College and career milestones'), findsNothing, reason: 'a kind with no records has no heading');
     expect(find.text('Waiting for the teacher'), findsOneWidget);
     expect(find.text('Missing · not counted yet'), findsOneWidget);
     expect(find.text('Quiz · attempt 1 of 2 · the best attempt counts'), findsOneWidget);
@@ -99,6 +109,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Reading'), findsOneWidget);
     expect(find.text('Biology'), findsNothing, reason: 'one child\'s grades never show under another');
+    expect(find.text('Reading, career and credential records'), findsNothing, reason: 'nor do their records, and a child with none has no card');
     expect(find.textContaining('Only Ben, their family'), findsOneWidget);
     expect(askedFor(fake), [null, 'k1', 'k2']);
   });

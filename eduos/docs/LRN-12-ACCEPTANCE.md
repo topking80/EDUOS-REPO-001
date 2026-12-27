@@ -86,3 +86,7 @@ school year and void one with a reason code. The phone screen, from the Staffing
 tab, lists the catalog and a credential's records for the same roles and voids
 one. Both name a student and show only the record's dates, school year,
 verification and void reason.
+
+## Family reads
+
+A learner and their linked guardians read the learner's own attainments on Grades, on the web and the phone, through `GET /api/learning/progress` (`records`) and `eduos_family_learning_records` (`db/413`, owner decision of 27 December 2026). Voided attainments, the verification method and who recorded them are left out. A guardian's view ends when the learner holds their own rights, and where a custody restriction closes the parent app. The tables stay staff-only.

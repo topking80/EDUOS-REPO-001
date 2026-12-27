@@ -4,7 +4,7 @@ import { requireCsrf, requireSession } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, HttpError, keysOnly, one, rows, sendError, validId } from "./role-app-util.js";
 
-const milestonesByCode = {
+export const milestonesByCode = {
   graduation_plan_meeting: { category: "academic", label: "Completed a graduation plan meeting" },
   dual_enrollment_course_completed: { category: "academic", label: "Completed a dual enrollment course" },
   advanced_course_completed: { category: "academic", label: "Completed an AP, IB or other advanced course" },

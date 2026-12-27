@@ -11,7 +11,7 @@ const _roles = {'superintendent', 'principal', 'counselor'};
 const _status = {'draft': ('expected', 'Draft'), 'published': ('present', 'Published'), 'retired': ('absent', 'Retired')};
 const _partStatus = {'active': ('present', 'Active'), 'completed': ('expected', 'Completed'), 'withdrawn': ('absent', 'Withdrawn')};
 const _courseRoles = {'introductory': 'Introductory', 'concentrator': 'Concentrator', 'capstone': 'Capstone'};
-const _clusters = {
+const cteClusters = {
   'advanced_manufacturing': 'Advanced manufacturing', 'agriculture': 'Agriculture', 'arts_entertainment_design': 'Arts, entertainment and design',
   'construction': 'Construction', 'digital_technology': 'Digital technology', 'education': 'Education', 'energy_natural_resources': 'Energy and natural resources',
   'financial_services': 'Financial services', 'healthcare_human_services': 'Healthcare and human services', 'hospitality_events_tourism': 'Hospitality, events and tourism',
@@ -70,7 +70,7 @@ class CteProgramsScreen extends StatelessWidget {
             final (chip, chipText) = _status[str(p['status'])] ?? ('expected', str(p['status']));
             return SectionCard(children: [
               Text(str(p['title']), style: Theme.of(context).textTheme.titleMedium),
-              Text([_clusters[str(p['career_cluster'])] ?? str(p['career_cluster']), if (str(p['cip_code']).isNotEmpty) 'CIP ${str(p['cip_code'])}'].join(' · ')),
+              Text([cteClusters[str(p['career_cluster'])] ?? str(p['career_cluster']), if (str(p['cip_code']).isNotEmpty) 'CIP ${str(p['cip_code'])}'].join(' · ')),
               Row(children: [
                 StatusChip(chip, text: chipText),
                 const Spacer(),

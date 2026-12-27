@@ -72,3 +72,7 @@ and void a record as a duplicate or an incorrect record; the Flutter
 `readiness_screen.dart` lists the catalog and a milestone's records with Void for
 the same roles. The screens show names, dates and school years only, with no
 scores, predictions or rankings. Family reads remain.
+
+## Family reads
+
+A learner and their linked guardians read the learner's own completions on Grades, on the web and the phone, through `GET /api/learning/progress` (`records`) and `eduos_family_learning_records` (`db/413`, owner decision of 27 December 2026). Voided records and who recorded them are left out. A guardian's view ends when the learner holds their own rights, and where a custody restriction closes the parent app. The tables stay staff-only.
