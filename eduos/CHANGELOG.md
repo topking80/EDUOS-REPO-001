@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- The enrollment page can add an inquiry for a family with no EduOS account, as docs/ENROLLMENT.md describes. Until now only the API could. An application also shows the guardian's email and phone when the school has them, so the office can call back.
 - Who read a student's health records, and when: the principal and vice principal see it on Records & privacy (web), and the nurse in the Health Office (web) and on the care plans page (phone). The read log has been kept since db/192, but no screen showed it.
 - School leaders and the superintendent can see who is linked to a child as a parent or guardian, end that person's access with a reason, and restore it (web, Student history, Records & privacy). The API has done this since db/182, but no screen offered it. Ending access also cancels that guardian's pick-up passes for the child.
 - District meal screens on the web (OPS-10). Under Meal service › Meal accounts, the superintendent and District IT can set a school's reduced and paid price for each meal (free stays $0.00), and change a learner's meal category on that learner's account panel. The learner's principal sees the category there but can't change it; lunch staff and families never see it, and no status line names it. If a save's answer is lost, the screen says it couldn't confirm the change and reads the prices or category again.
