@@ -220,3 +220,24 @@ At 11, A has relaxed while B still has confetti. Both return to neutral at 6
 and 12. Use the text cues alone or request one static frame at a time, at
 your own pace. Beat numbers describe order, with no scheduled playback.
 The same Rule 00 and release gates apply.
+
+## MSW-07 · A star for a wink
+
+Teacher review draft for Pre-K and kindergarten, about five minutes. Open
+[A star for a wink](mascot-star.svg) offline or print in grayscale, portrait,
+fit to page on Letter or A4. Offer chunky crayons. Explore how a dot and a
+curve can suggest an expression.
+
+1. **Look.** “Our smiling square holds up a big paper star. One eye is
+   round and the other makes a little rainbow. Can you find the wink?”
+2. **Make.** “What would a wink look like inside the star?” Try a dot and
+   a curved line on scrap paper. Let children choose their own marks. They
+   can point, describe a choice for an adult to draw, or just listen.
+3. **Rest.** “The star comes down. Both eyes open. Our square rests with
+   arms down. Both friends are relaxed again.”
+
+Keep the picture still. No reading, movement, names, scoring or collection
+required. The editable line drawing interprets fictional B at beat 3 of
+[the preview scene](../mascot-preview-fixture.json). The spoken ending
+follows beat 4, when B recovers and A remains neutral. This standalone
+activity awaits teacher, independent and rights review before distribution.
