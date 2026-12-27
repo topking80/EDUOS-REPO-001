@@ -2027,7 +2027,7 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_rosters FROM 
 GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athletic_roster_deliver(uuid,jsonb,text),
   eduos_athletic_roster_withdraw_all() TO eduos_app;
 
--- ATH-14 part B slice 2 (db/415): the host's verified score, read by the visiting district's own leaders;
+-- ATH-14 part B slice 2 (db/418): the host's verified score, read by the visiting district's own leaders;
 -- only eduos_athletic_score_deliver writes it. The retention function runs as the owner from src/retention.js.
 GRANT SELECT ON athletic_cross_district_scores TO eduos_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_scores FROM eduos_app;
@@ -2276,3 +2276,22 @@ GRANT EXECUTE ON FUNCTION eduos_school_notices_sent() TO eduos_app;
 -- 414 (LRN-09 to LRN-12): a learner and their linked guardians read the learner's own records. The function
 -- checks the reader; the tables stay staff-only.
 GRANT EXECUTE ON FUNCTION eduos_family_learning_records(uuid) TO eduos_app;
+
+-- 415 (VISIT-01 slice 1): the visitor desk. The policies and guard triggers decide who; a visit is only ever
+-- signed out, never edited or deleted, and a named person is only ever taken off.
+GRANT SELECT, INSERT ON school_visitor_staff, school_visits TO eduos_app;
+GRANT UPDATE (removed_by) ON school_visitor_staff TO eduos_app;
+GRANT UPDATE (signed_out_by) ON school_visits TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_visitor_staff_roles(), eduos_visitor_desk(uuid), eduos_visitor_staff_member(uuid, uuid, boolean),
+  eduos_visitor_hosts(text), eduos_visits_suspended(uuid) TO eduos_app;
+
+-- 416 (VISIT-01 slice 2): the no-entry list and the office's decision. The name check runs in a trigger as the owner,
+-- so the runtime role gets neither the matching functions nor school_visit_matches: it reads a match through eduos_visit_matches().
+GRANT SELECT, INSERT ON school_no_entry_list TO eduos_app;
+GRANT UPDATE (removed_by) ON school_no_entry_list TO eduos_app;
+GRANT UPDATE (office_check, decided_by) ON school_visits TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_no_entry_keeper(uuid), eduos_visit_decider(uuid), eduos_visit_deciders(uuid), eduos_visit_matches(uuid), eduos_name_words(text) TO eduos_app;
+
+-- 417 (VISIT-01 slice 3): a roster mark is only ever added; the roster and the latest marks are read through eduos_visitor_roster().
+GRANT INSERT ON school_visit_marks TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_visitor_roster_reader(uuid), eduos_visitor_roster_access(uuid), eduos_visitor_roster(uuid) TO eduos_app;
