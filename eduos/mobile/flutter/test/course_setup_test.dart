@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/app/app_scope.dart';
+import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/ui/screens/courses_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -293,8 +294,95 @@ void main() {
     expect(fake.sent('GET', '/api/learning/sources').length, greaterThanOrEqualTo(2)); // read again
   });
 
-  testWidgets('a learner, a family and a teacher who doesn\'t manage the course get no setup and send nothing', (tester) async {
-    for (final (role, manage) in [('pupil', false), ('parent', false), ('teacher', false)]) {
+  test('a principal (and so a vice principal) has a Courses tab after Apps; a learner\'s and a family\'s tabs are unchanged', () {
+    final ids = [for (final t in tabsFor('principal')) t.id];
+    expect(tabsFor('principal').where((t) => t.id == 'courses' && t.native), hasLength(1));
+    expect(ids.indexOf('courses'), ids.indexOf('apps') + 1);
+    expect(tabsFor('vice_principal').any((t) => t.id == 'courses'), isTrue);
+    expect(tabsFor('parent').any((t) => t.id == 'courses'), isFalse);
+  });
+
+  testWidgets('a principal makes a course from Courses, then adds learners found in the school\'s student directory', (tester) async {
+    final fake = FakeServer({
+      'GET /api/learning/courses': (_) => {'data': {'courses': [
+        {'id': course, 'title': 'Grade 4 Math', 'term': 'Fall', 'students': 1, 'lessons': 1, 'teacher_name': 'Ms. Rivera', 'to_review': 0, 'to_grade': 0},
+      ]}},
+      'POST /api/learning/courses': (_) => {'data': {'id': course, 'title': 'Grade 4 Math'}},
+      'GET /api/learning/courses/$course': (_) => courseDetail(),
+      'GET /api/learning/sources': (_) => sources(),
+      'GET /api/students': (r) => {'data': [
+        if (r.url.queryParameters['q'] == null) {'id': ada, 'display_name': 'Ada Lovelace', 'grade_level': '4'}, // already in the course
+        {'id': ben, 'display_name': 'Ben Ortiz', 'grade_level': '4'},
+        if (r.url.queryParameters['q'] == null) {'id': cleo, 'display_name': 'Cleo Park', 'grade_level': '5'},
+      ], 'page': {'nextOffset': r.url.queryParameters['q'] == null ? 50 : null}},
+      'POST /api/learning/courses/$course/enrollments': (_) => {'data': {'enrolled': 1}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Courses');
+    expect(find.textContaining('Ms. Rivera'), findsOneWidget); // a leader sees each course's teacher
+    expect(find.text('My roster'), findsNothing); // a teacher's own roster
+    await tester.tap(find.text('New course'));
+    await tester.pumpAndSettle();
+    await type(tester, 'Course title', 'Grade 4 Math');
+    await type(tester, 'Subject', 'Math');
+    await type(tester, 'Grade', '4');
+    await tester.tap(find.text('Make course'));
+    await tester.pumpAndSettle();
+    expect(body(fake.sent('POST', '/api/learning/courses').single), {'title': 'Grade 4 Math', 'subject': 'Math', 'gradeLevel': '4', 'term': 'Year'});
+    expect(find.text('Set up this course'), findsOneWidget);
+    expect(find.text('Write a lesson'), findsOneWidget);
+    expect(find.text('Add a primary source'), findsOneWidget);
+
+    await tapText(tester, 'Add learners');
+    expect(find.text('Learners at your school who aren\'t in this course yet.'), findsOneWidget);
+    expect(fake.sent('GET', '/api/students').single.url.queryParameters, {'limit': '50'});
+    expect(find.text('Ada Lovelace'), findsNothing);
+    expect(find.text('Showing the first 50. Search by name or student number to find others.'), findsOneWidget);
+    await tester.tap(find.text('Cleo Park'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Find a learner by name or student number'), ' Ben ');
+    await tester.tap(find.text('Find'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/students').last.url.queryParameters, {'limit': '50', 'q': 'Ben'});
+    expect(find.text('Cleo Park'), findsNothing);
+    expect(find.text('Choose learners to add'), findsOneWidget); // a choice the search hid isn't kept
+    await tester.tap(find.text('Ben Ortiz'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add 1 learner'));
+    await tester.pumpAndSettle();
+    expect(body(fake.sent('POST', '/api/learning/courses/$course/enrollments').single), {'studentIds': [ben]});
+    expect(find.text('Added 1 learner.'), findsOneWidget); // no names in the toast
+    expect(fake.sent('GET', '/api/rosters'), isEmpty); // a principal has no roster of their own
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a vice principal sets up a course and edits its lessons; another school\'s refusal says who may change it', (tester) async {
+    final fake = FakeServer({
+      'GET /api/learning/courses/$course': (_) => courseDetail(),
+      'GET /api/learning/lessons/$lessonId': (_) => lessonDetail(),
+      'GET /api/learning/sources': (_) => {'data': []},
+      'POST /api/learning/courses/$course/units': (_) => http.Response('{"error":"not_your_course"}', 403),
+    }, role: 'vice_principal');
+    await open(tester, fake, const CourseScreen(courseId: course, title: 'Grade 4 Math'));
+    expect(find.text('Set up this course'), findsOneWidget);
+    await tapText(tester, 'Add a unit');
+    await type(tester, 'Unit title', 'Decimals');
+    await tapText(tester, 'Add unit');
+    expect(find.text('Only the course\'s teacher or a school leader can change it.'), findsOneWidget);
+    await tester.tap(find.byType(CloseButton)); // the form stays open on a refusal
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fraction models'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit lesson'), findsOneWidget);
+    expect(find.text('Show to learners'), findsOneWidget);
+  });
+
+  testWidgets('a learner, a family, a superintendent and staff who don\'t manage the course get no setup and send nothing', (tester) async {
+    // A learner and a family never get setup, even if an answer said they manage the course; nor does a
+    // superintendent (the web's course setup is for teachers and principals). A principal or a teacher
+    // gets it only for a course the server says they manage.
+    for (final (role, manage) in [('pupil', false), ('parent', false), ('pupil', true), ('parent', true), ('superintendent', true),
+        ('teacher', false), ('principal', false), ('vice_principal', false)]) {
       final fake = FakeServer({
         'GET /api/learning/courses/$course': (_) => courseDetail(canManage: manage),
         'GET /api/learning/lessons/$lessonId': (_) => lessonDetail(canManage: manage, status: 'published'),
@@ -303,7 +391,7 @@ void main() {
       await open(tester, fake, const CourseScreen(courseId: course, title: 'Grade 4 Math'));
       expect(find.text('Unit 1: Fractions'), findsOneWidget, reason: role);
       for (final t in ['Set up this course', 'Add learners', 'Add a unit', 'Write a lesson', 'Primary sources', 'Add a primary source']) {
-        expect(find.text(t), findsNothing, reason: '$role: $t');
+        expect(find.text(t), findsNothing, reason: '$role/$manage: $t');
       }
       await tester.tap(find.text('Fraction models'));
       await tester.pumpAndSettle();
@@ -311,6 +399,7 @@ void main() {
       expect(find.text('Edit lesson'), findsNothing, reason: role);
       expect(find.text('Hide from learners'), findsNothing, reason: role);
       expect(fake.sent('GET', '/api/rosters'), isEmpty);
+      expect(fake.sent('GET', '/api/students'), isEmpty);
       expect(fake.sent('GET', '/api/learning/sources'), isEmpty);
       expect(learningWrites(fake), isEmpty, reason: role);
     }
