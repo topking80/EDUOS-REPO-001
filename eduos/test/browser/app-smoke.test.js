@@ -1450,6 +1450,19 @@ function startServer() {
         state.credentials.find(c => pathname.includes(`/${c.id}/`)).revoked_at = "2026-12-02T12:00:00Z"; reply({ revoked: true }); }); return; }
       return reply(pathname === "/api/learning/approvals" ? { sources: [], lessons: [] } : state.credentials);
     }
+    // Christie practice skills (state.skills; state.skillWrites: what was sent).
+    if (state.skills && /^\/api\/christie\/skills/.test(pathname)) {
+      const reply = (code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+      if (req.method === "GET") return reply(200, { data: state.skills });
+      let body = ""; req.on("data", c => { body += c; }); req.on("end", () => {
+        state.skillWrites.push([pathname, JSON.parse(body || "{}")]);
+        const [, id, action] = /skills\/(\w+)\/(approve|retire)$/.exec(pathname) || [];
+        if (action === "approve") state.skills.find(k => k.id === id).status = "approved";
+        if (action === "retire") state.skills = state.skills.filter(k => k.id !== id);
+        reply(200, { data: {} });
+      });
+      return;
+    }
     // Library loans and renewing one (state.renewals: the paths sent; state.renewRefusal: the error to answer with).
     if (state.renewals && /^\/api\/library\/(my-loans|loans)/.test(pathname)) {
       const reply = (code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
@@ -8309,6 +8322,62 @@ test("a principal revokes an issued credential with a reason, and a short reason
   assert.deepEqual(state.revokes, [["/api/learning/credentials/cr1/revoke", { reason: "Issued to the wrong learner." }]]);
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   assert.deepEqual(page.errors, []);
+});
+
+test("Christie: a teacher writes a practice skill, and a principal reads, approves and puts away", { skip: !CHROME && !required && "Chrome not installed", timeout: 150000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const skill = (id, title, school_id = "s1") => ({ id, title, subject: "Math", grade_level: "3", code: `G3.${id}`, sequence: 1, explanation: "Adding puts groups together.", source: null, status: "draft", school_id,
+    created_by_name: "Teacher S1", items: [{ seq: 1, prompt: "2 + 2 = ?", answer: "4", hints: ["Count on from 2."] }] });
+  const open = async (role, hash) => {
+    state.role = role; state.skillWrites = [];
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` });
+    return [page, async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); }];
+  };
+  const scan = async (page, label) => { const a11y = []; await axeScan(page, label, a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y)); };
+
+  state.skills = [skill("k1", "Adding")];
+  let [page, until] = await open("teacher", "copilot");
+  await until(`!!document.getElementById("cs-title") && document.querySelector('section[aria-label="Practice skills"]').innerText.includes("Waiting for approval")`);
+  await page.eval(`(() => {
+    const set = (id, v) => { document.getElementById(id).value = v; };
+    set("cs-title", "Halves"); set("cs-subject", "Math"); set("cs-grade", "3"); set("cs-code", "G3.HALF"); set("cs-order", "2"); set("cs-explain", "A half is one of two equal parts.");
+    [...document.querySelectorAll('form[aria-label="Write a practice skill"] button')].find(b => b.textContent === "Add a problem").click();
+    document.querySelectorAll('form[aria-label="Write a practice skill"] fieldset').forEach((f, i) => { const [q, h] = f.querySelectorAll("textarea"); q.value = "Half of " + (4 + i * 2) + "?"; f.querySelector("input").value = String(2 + i); h.value = i ? " " : "Share 4 into two groups.\\n\\nCount one group."; });
+  })()`);
+  await scan(page, "teacher: practice skills");
+  const submit = `document.querySelector('form[aria-label="Write a practice skill"]').requestSubmit()`;
+  await page.eval(submit);
+  // The second problem's hint is only a space, so nothing is sent and the cursor goes there.
+  await until(`document.body.innerText.includes("Problem 2 needs 1 to 6 hints")`);
+  assert.deepEqual(state.skillWrites, []);
+  await page.eval(`document.activeElement.value = "Share 6 into two groups."`);
+  await page.eval(submit);
+  for (let i = 0; i < 80 && !state.skillWrites.length; i++) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(state.skillWrites, [["/api/christie/skills", { title: "Halves", subject: "Math", gradeLevel: "3", code: "G3.HALF", sequence: 2, explanation: "A half is one of two equal parts.", source: null,
+    items: [{ prompt: "Half of 4?", answer: "2", hints: ["Share 4 into two groups.", "Count one group."] }, { prompt: "Half of 6?", answer: "3", hints: ["Share 6 into two groups."] }] }]]);
+  assert.deepEqual(page.errors, [], "teacher");
+
+  state.skills = [skill("k1", "Adding"), skill("k2", "Taking away"), skill("k3", "District counting", null)];
+  state.credentials = []; // answers the rest of the Approvals page
+  [page, until] = await open("principal", "approvals");
+  const card = `document.querySelector('section[aria-label="Practice skills for Christie"]')`, press = label => page.eval(`document.querySelector('main button[aria-label="${label}"]').click()`);
+  await until(`${card}?.innerText.includes("Taking away")`);
+  assert.equal(await page.eval(`!!document.querySelector('main button[aria-label="Approve District counting"]')`), false, "a district skill isn't the principal's to approve");
+  await page.eval(`${card}.querySelector("details").open = true`);
+  assert.match(await page.eval(`${card}.innerText`), /Answer: 4[\s\S]*Count on from 2/, "the leader reads the answers and hints first");
+  await scan(page, "principal: practice skills");
+  await press("Approve Adding");
+  await until(`${card}?.innerText.includes("Approved practice skills (1)")`);
+  await press("Put away Taking away");
+  await until(`!!document.querySelector("dialog[open]")`);
+  assert.equal(state.skillWrites.length, 1, "asks before putting one away");
+  await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Put away").click()`);
+  await until(`!${card}?.innerText.includes("Taking away")`);
+  assert.deepEqual(state.skillWrites.map(w => w[0]), ["/api/christie/skills/k1/approve", "/api/christie/skills/k2/retire"]);
+  assert.deepEqual(page.errors, [], "principal");
 });
 
 test("library: a pupil and a librarian renew a loan that is on time, and a refusal says why", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {

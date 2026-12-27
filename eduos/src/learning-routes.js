@@ -715,7 +715,9 @@ export function registerLearningRoutes(app) {
   app.get("/api/learning/approvals", ...read, roleIn(...LEADS), wrap(async client => ({
     sources: (await rows(client, `SELECT * FROM primary_sources WHERE status='draft' ORDER BY curated_at`)).map(sourceView),
     lessons: await rows(client, `SELECT l.id,l.title,l.objective,c.title AS course,u.display_name AS teacher FROM lessons l JOIN courses c ON c.id=l.course_id JOIN users u ON u.id=c.teacher_user_id
-        WHERE l.approved_at IS NULL AND eduos_is_school_lead(c.school_id) ORDER BY l.created_at`)
+        WHERE l.approved_at IS NULL AND eduos_is_school_lead(c.school_id) ORDER BY l.created_at`),
+    // Christie practice skills this leader can approve; GET /api/christie/skills has their content.
+    skills: await rows(client, `SELECT id,title FROM christie_skills WHERE status='draft' AND (eduos_is_school_lead(school_id) OR (school_id IS NULL AND eduos_ctx_role()='superintendent')) ORDER BY created_at`)
   })));
 
   // ---------- learner / family: grades and progress ----------
