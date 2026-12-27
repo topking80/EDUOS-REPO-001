@@ -11,7 +11,8 @@ import { PG_URL, ID, USERS, baseEnv, run, createDatabase, seed, startIdp, startS
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 // Dates are far from today so a run near midnight UTC can't flip them.
-const ahead = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+// Days from today at the seeded schools (their default time zone), not from the UTC day.
+const ahead = n => new Date(Date.now() + n * 86400000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 
 describe("OPS-11 field trips and parent permission", { skip, concurrency: false }, () => {
   let db, idp, server, admin, appDb, sessions = {};

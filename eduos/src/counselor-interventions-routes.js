@@ -141,7 +141,7 @@ const pointResult = ({ note, recorded_at, ...point }) => ({
 
 async function progressPlan(client, id) {
   const plan = await one(client, `
-    SELECT id, district_id, school_id, student_id, status, start_date::text, current_date::text AS today
+    SELECT id, district_id, school_id, student_id, status, start_date::text, eduos_school_today(school_id)::text AS today
     FROM student_support_plans
     WHERE id = $1 AND eduos_intervention_progress_access(school_id, lead_user_id, team_id)
   `, [id]);

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/ui/screens/school_notices_screen.dart';
 import 'package:flutter/material.dart';
@@ -67,6 +69,118 @@ void main() {
             .where((r) => r.url.path == _path)
             .every((r) => r.method == 'GET'),
         isTrue);
+  });
+
+  testWidgets('the superintendent posts, cancels and sets who gets notices',
+      (tester) async {
+    final posted = <Map<String, Object?>>[
+      {
+        'id': 'n1',
+        'kind': 'in_service',
+        'startDate': '2027-03-05',
+        'endDate': '2027-03-05',
+        'schoolIds': ['s2'],
+        'cancelled': false
+      }
+    ];
+    final fake = FakeServer({
+      'GET $_path': (_) => {
+            'data': {'notices': posted}
+          },
+      'GET /api/district-alerts': (_) => {
+            'data': {
+              'alerts': [],
+              'canSend': true,
+              'schools': [
+                {'id': 's1', 'name': 'Maple'},
+                {'id': 's2', 'name': 'Oak'}
+              ]
+            }
+          },
+      'GET /api/district-calendar-notice-settings': (_) => {
+            'data': {
+              'settings': [
+                {
+                  'kind': 'snow_day',
+                  'groups': ['families', 'students', 'staff']
+                },
+                {
+                  'kind': 'in_service',
+                  'groups': ['staff']
+                }
+              ]
+            }
+          },
+      'POST $_path': (_) => {
+            'data': {'id': 'n2'}
+          },
+      'POST $_path/n1/cancel': (_) {
+        posted.clear();
+        return {
+          'data': {'id': 'n1', 'cancelled': true}
+        };
+      },
+      'PUT /api/district-calendar-notice-settings': (_) => {'data': {}},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openTab(tester, 'School notices');
+    expect(find.text('Oak'), findsOneWidget);
+
+    await tester.tap(find.text('Pick the first day'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Post notice'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text(
+            'This goes to families, students, staff at every school in the district now.'),
+        findsOneWidget);
+    await tester.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('Post notice')));
+    await tester.pumpAndSettle();
+    final today = DateTime.now().toIso8601String().split('T').first;
+    expect(jsonDecode(fake.sent('POST', _path).single.body), {
+      'kind': 'snow_day',
+      'startDate': today,
+      'endDate': today,
+      'schoolIds': null
+    });
+
+    await tester.tap(find.bySemanticsLabel(RegExp('^Cancel notice: Teacher')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel the notice'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '$_path/n1/cancel'), hasLength(1));
+    expect(find.text('Nothing posted for the coming year.'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Families, Teacher in-service day'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save for teacher in-service days'));
+    await tester.pumpAndSettle();
+    expect(
+        jsonDecode(fake
+            .sent('PUT', '/api/district-calendar-notice-settings')
+            .single
+            .body),
+        {
+          'kind': 'in_service',
+          'groups': ['staff', 'families']
+        });
+  });
+
+  testWidgets('a principal who is not a safety lead gets no posting card',
+      (tester) async {
+    final fake = FakeServer({
+      'GET /api/district-alerts': (_) => {
+            'data': {'alerts': [], 'canSend': false}
+          },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'School notices');
+    expect(find.text('Post a notice'), findsNothing);
+    expect(
+        fake.sent('GET', '/api/district-calendar-notice-settings'), isEmpty);
   });
 
   testWidgets('failure and a truly empty calendar are distinct',

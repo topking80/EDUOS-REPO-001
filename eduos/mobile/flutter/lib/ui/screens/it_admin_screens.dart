@@ -144,11 +144,19 @@ class _ItAppsScreenState extends State<ItAppsScreen> with _ItWrites<ItAppsScreen
       );
 }
 
-const _deviceKind = {'display': 'Display', 'student_device': 'Student devices', 'equipment': 'Room equipment', 'kiosk': 'Check-in kiosk'};
-const _capText = {
+/// Device words, shared with the school leaders' Rooms & devices tab (rooms_devices_screen.dart).
+const deviceKindText = {'display': 'Display', 'student_device': 'Student devices', 'equipment': 'Room equipment', 'kiosk': 'Check-in kiosk'};
+const deviceCapText = {
   'checkin': 'Check students in with their ID card', 'show': 'Show a teacher\'s screen', 'blank': 'Blank the screen', 'input': 'Switch input',
   'volume': 'Volume', 'power': 'Power on/off', 'lights': 'Lights', 'lock': 'Lock', 'unlock': 'Unlock',
   'open_link': 'Open a link for the class', 'focus': 'Focus mode (one app or site)',
+};
+/// What each kind of device can be told to do: the fixed lists in src/device-registry.js.
+const deviceKindCaps = {
+  'display': ['show', 'blank', 'input', 'volume', 'power'],
+  'student_device': ['lock', 'unlock', 'open_link', 'focus'],
+  'equipment': ['power', 'volume', 'input', 'lights'],
+  'kiosk': ['checkin'],
 };
 const _deviceStatus = {
   'pending': ('expected', 'Waiting for district IT'),
@@ -179,7 +187,7 @@ class _ClassroomDevicesScreenState extends State<ClassroomDevicesScreen> with _I
   }
 
   Widget _device(Json d) {
-    final caps = [for (final c in (d['capabilities'] is List ? d['capabilities'] as List : const [])) _capText[c] ?? str(c)];
+    final caps = [for (final c in (d['capabilities'] is List ? d['capabilities'] as List : const [])) deviceCapText[c] ?? str(c)];
     final s = _deviceStatus[d['status']];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ListTile(
@@ -187,7 +195,7 @@ class _ClassroomDevicesScreenState extends State<ClassroomDevicesScreen> with _I
         isThreeLine: true,
         title: Text(str(d['name']), style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text([
-          [_deviceKind[d['kind']] ?? str(d['kind']), str(d['school']), if (d['room'] != null) 'in ${d['room']}'].where((x) => x.isNotEmpty).join(' · '),
+          [deviceKindText[d['kind']] ?? str(d['kind']), str(d['school']), if (d['room'] != null) 'in ${d['room']}'].where((x) => x.isNotEmpty).join(' · '),
           if (caps.isNotEmpty) 'Can: ${caps.join(', ')}',
           if (d['note'] != null) 'District IT: ${d['note']}',
         ].join('\n')),

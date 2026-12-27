@@ -18,7 +18,7 @@ const entryOut = e => ({ id: e.id, year: e.data_year, indicator: e.indicator, va
 const ENTRY_SELECT = `SELECT e.*,u.display_name AS enterer,v.display_name AS verifier FROM school_ranking_entries e JOIN users u ON u.id=e.entered_by LEFT JOIN users v ON v.id=e.verified_by`;
 
 export function registerRankingRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const only = roles => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
   const run = (fn, ok = 200) => async (req, res, next) => {
     try { const out = await withTenantTransaction(req.actor, c => fn(c, req)); res.setHeader("Cache-Control", "no-store"); res.status(ok).json({ data: out }); }
@@ -57,7 +57,7 @@ export function registerRankingRoutes(app) {
         byYear: years.map(y => current.find(e => e.indicator === key && e.year === y) || null) })) };
   }));
 
-  app.put("/api/rankings/schools/:id/:year/:indicator", limiter, requireSession, requireCsrf, only(["principal", "superintendent"]), run(async (c, req) => {
+  app.put("/api/rankings/schools/:id/:year/:indicator", requireSession, limiter, requireCsrf, only(["principal", "superintendent"]), run(async (c, req) => {
     const { id, year, indicator } = req.params, b = req.body || {};
     if (!validId(id) || !validYear(year) || !KINDS[indicator]) throw new HttpError(400, "invalid_entry");
     const vals = cleanValues(indicator, b.values);
@@ -73,7 +73,7 @@ export function registerRankingRoutes(app) {
     return entryOut(await one(c, `${ENTRY_SELECT} WHERE e.id=$1`, [e.id]));
   }));
 
-  app.post("/api/rankings/entries/:id/verify", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.post("/api/rankings/entries/:id/verify", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const e = await one(c, `SELECT id,entered_by FROM school_ranking_entries WHERE id=$1 AND superseded_at IS NULL AND verified_at IS NULL`, [req.params.id]);
     if (!e) throw new HttpError(404, "entry_not_found");
