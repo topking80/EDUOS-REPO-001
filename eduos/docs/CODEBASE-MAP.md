@@ -417,6 +417,10 @@ as the web app.
 - **Teacher shared materials (APP-03):** `shared_materials_screen.dart`, from School day → Colleagues.
   Teachers browse, search and preview district-shared lessons and units through the existing read-only
   `/api/materials` endpoints; sharing, copying and withdrawal remain on the web.
+- **Teacher Clubs & Sports (APP-03):** `teacher_clubs_sports_screen.dart`, the teacher's Clubs & Sports tab. The
+  school's clubs and teams and upcoming events; for a team the teacher coaches (`/api/sports/my-roles`), eligibility,
+  permission slips (send and close), event attendance, physicals and the MaxPreps and Hudl page links. Roster and
+  schedule files, and Ticketing & revenue, remain on the web.
 - **Course groups and versions (LRN-06 slice 3):** `course_groups_screen.dart`. On the course screen
   (`courses_screen.dart`), its managers get a Groups card: the course's teacher makes, renames and archives groups and
   ticks each learner (`GroupMembersScreen`); a principal reads them. On the assignment screen its managers get a
