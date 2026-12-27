@@ -62,7 +62,7 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
     return Future.wait(objs((await api.get(_base))['data']).map(withSchools));
   }
 
-  Future<void> _write(Future<Object?> Function() call, String done, String failure) async {
+  Future<void> _write(Future<void> Function() call, String done, String failure) async {
     if (_busy) return;
     setState(() => _busy = true);
     var message = done;
