@@ -1029,6 +1029,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/students/c9/history-privacy": return { data: { student: { id: "c9", name: "Alice A" }, guardians: [{ id: "u1", name: "Parent A", restricted: false }, { id: "u2", name: "Parent Two", restricted: true }],
       restrictions: [{ id: "r1", person: "Parent Two", kind: "court_order", basis: "Order 2026-114", documentRef: null, setBy: "Principal S1", setAt: now, endsOn: null, liftedAt: null }],
       transition: null, grants: [], emergency: [{ id: "e1", person: "Counselor S1", role: "counselor", reason: "Student in crisis; safety plan needed", openedAt: now, expiresAt: now, closed: true, reviewed: false }] } };
+    case "/api/health/students/c9/reads": return { data: [{ user: "Nurse One", role: "nurse", recordType: "care_plans", rows: 1, readAt: now }] };
     case "/api/students/c9/guardians": return { data: [{ userId: "u1", name: "Parent A", relationship: "parent", status: linksEnded.length ? "disabled" : "active",
       disabledAt: linksEnded.length ? now : null, disabledReason: linksEnded[0]?.reason || null }] };
     case "/api/students/c9/history-transfers": return { data: { signingReady: true, keyFingerprint: "TEST-FP", transfers: [
@@ -6146,7 +6147,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.eval(`document.querySelector('main button[aria-label="Privacy: Alice A"]').click()`);
       if (!(await waitFor(`(document.querySelector("main")?.textContent || "").includes("Alice A: records & privacy")`))) failures.push("principal: no privacy page");
       const t = await page.eval(`document.querySelector("main").textContent`);
-      for (const w of ["Restricted", "Order 2026-114", "Who looked", "Teacher S1 (teacher)", "Transfer to another district", "Download transfer file", "TEST-FP"]) if (!t.includes(w)) failures.push(`privacy page: ${w}`);
+      for (const w of ["Restricted", "Order 2026-114", "Who looked", "Teacher S1 (teacher)", "Transfer to another district", "Download transfer file", "TEST-FP", "Who read Alice A's health records", "Nurse One (Nurse): Care plans"]) if (!t.includes(w)) failures.push(`privacy page: ${w}`);
       for (const w of ["Legal hold", "Case 26-CV-0142", "nothing can be deleted"]) if (!t.includes(w)) failures.push(`privacy page (TC-08): ${w}`);
       await axeScan(page, "principal: records & privacy", a11y);
       // db/182: the principal ends a guardian's app access, with a reason.

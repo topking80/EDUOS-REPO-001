@@ -417,7 +417,7 @@ as the web app.
 - **Teacher shared materials (APP-03):** `shared_materials_screen.dart`, from School day → Colleagues.
   Teachers browse, search and preview district-shared lessons and units, copy one into a course, and stop
   sharing their own, through the existing `/api/materials` endpoints. Sharing a lesson or unit starts from the
-  phone's Courses screens (`shareMaterial()`, with the student-name check); co-writing remains on the web.
+  phone's Courses screens (`shareMaterial()`, with the student-name check); "Co-write from" a lesson or shared material remains on the web.
 - **Teacher Clubs & Sports (APP-03):** `teacher_clubs_sports_screen.dart`, the teacher's Clubs & Sports tab. The
   school's clubs and teams and upcoming events; for a team the teacher coaches (`/api/sports/my-roles`), eligibility,
   permission slips (send and close), event attendance, physicals and the MaxPreps and Hudl page links. Roster and
@@ -428,6 +428,9 @@ as the web app.
   Versions card to make, change and delete a group's instructions and due date (`VersionFormScreen`). A version's own
   quiz questions and new assignments are made on the web. Learner and family screens read no group or version; never
   queued.
+- **Teacher co-written drafts (APP-03, TEACH-03):** `co_written_drafts_screen.dart`, from School day → Colleagues.
+  Teachers start, edit, save (merged with colleagues' changes, or shown beside them on a clash), invite to, leave, copy
+  and publish drafts through the existing `/api/drafts` routes. An error answer's JSON is on `ApiException.body`.
 - **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
   School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
   the web they're cards on Clubs & Sports and the superintendent's Data links.

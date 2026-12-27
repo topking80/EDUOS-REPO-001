@@ -592,6 +592,7 @@ void main() {
         return {'data': plans.last};
       },
       'POST /api/health/care-plans/cp1/status': (r) { plans.last['status'] = 'active'; return {'data': {'id': 'cp1', 'status': 'active'}}; },
+      'GET /api/health/students/s-a/reads': (_) => {'data': [{'user': 'Teacher One', 'role': 'teacher', 'recordType': 'card_list', 'rows': 1, 'readAt': '2026-12-01T15:00:00Z'}]},
     }, role: 'nurse');
     await launch(tester, fake);
     await tester.enterText(find.widgetWithText(TextField, 'Name or student number'), 'Ali');
@@ -615,6 +616,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.sent('POST', '/api/health/care-plans/cp1/status').single.body), {'status': 'active'});
     expect(find.text('Waiting for the family'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Who read these records'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('Who read these records'));
+    await tester.pumpAndSettle();
+    expect(find.text('Teacher One (Teacher)'), findsOneWidget);
+    expect(find.textContaining('Card list'), findsOneWidget);
   });
 
   // TRN-02 (0.6): driver assignment and weekly plans. The API's own tests
