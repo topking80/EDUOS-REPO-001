@@ -7432,7 +7432,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
       h("ul", { class: "list" }, order.lineItems.map(l => {
         const got = byLine(l.position), left = l.quantity - got, key = cmKey();
         return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${l.description} · ${got} of ${l.quantity} received`),
-          left > 0 ? h("button", { class: "btn small", type: "button", "aria-label": `Record a delivery of ${l.description}`, onclick: async () => {
+          left > 0 ? h("button", { class: "btn small", type: "button", "aria-label": `Record delivery: ${l.description}`, onclick: async () => {
             const n = await ask({ title: `Record a delivery of ${l.description}`, text: `${left} still to come. Count what arrived before you record it.`, label: "How many arrived?", value: String(left), maxlength: 7, confirm: "Record delivery" });
             if (n === null) return;
             if (!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > left) return toast(`Enter a whole number from 1 to ${left}.`);

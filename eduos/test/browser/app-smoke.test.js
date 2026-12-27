@@ -5202,8 +5202,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           }
           // FIN-05: a delivery is counted and recorded, more than is left sends nothing, and a mistake is taken back with a reason.
           const deliver = async n => {
-            await waitFor(`!document.querySelector("dialog[open]") && !!${payButton("Record a delivery of Tumbling mat")}`);
-            await page.eval(`${payButton("Record a delivery of Tumbling mat")}.click()`);
+            await waitFor(`!document.querySelector("dialog[open]") && !!${payButton("Record delivery: Tumbling mat")}`);
+            await page.eval(`${payButton("Record delivery: Tumbling mat")}.click()`);
             await waitFor(`!!document.querySelector("dialog[open] textarea")`);
             await page.eval(`(() => { document.querySelector("dialog[open] textarea").value = "${n}"; document.querySelector("dialog[open] button[type=submit]").click(); })()`);
           };

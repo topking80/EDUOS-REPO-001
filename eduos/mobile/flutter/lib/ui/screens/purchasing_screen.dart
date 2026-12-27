@@ -570,7 +570,7 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
                   if (n == null || n < 1 || n > left) return toast(context, 'Enter a whole number from 1 to $left.');
                   await send('', {'position': l['position'], 'quantity': n, 'idempotencyKey': _deliveryKey}, 'Delivery recorded.');
                 },
-                child: Text('Record delivery', semanticsLabel: 'Record a delivery of $what'),
+                child: Text('Record delivery', semanticsLabel: 'Record delivery: $what'),
               ),
       );
     }
