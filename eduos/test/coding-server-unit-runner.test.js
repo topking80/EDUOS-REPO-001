@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,8 +22,8 @@ function fixture(t) {
     git("-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture");
     return git("rev-parse", "HEAD");
   };
-  const check = (status, outcome, env = process.env) => {
-    const result = spawnSync(python, [runner], { cwd, env, encoding: "utf8", timeout: 20000 });
+  const check = (status, outcome, env = process.env, ...args) => {
+    const result = spawnSync(python, [runner, ...args], { cwd, env, encoding: "utf8", timeout: 20000 });
     assert.equal(result.status, status, result.error?.message || result.stderr);
     assert.ok(result.stdout, result.stderr);
     const report = JSON.parse(result.stdout);
@@ -67,6 +67,7 @@ test("SRV-05: missing tests, dependencies and checkout changes cannot pass", t =
   write("package.json", '{"type":"module","dependencies":{"missing-srv05-fixture":"1.0.0"}}');
   commit();
   assert.equal(check(3, "unavailable").exit_code, null);
+  assert.equal(check(3, "unavailable", process.env, "--timeout-seconds", "10").exit_code, null);
   write("package.json", '{"type":"module"}');
   write("test/a.test.js", 'import { writeFileSync } from "node:fs"; writeFileSync("changed", "fixture");');
   commit();
@@ -83,4 +84,48 @@ test("SRV-05: missing Node is unavailable before test execution", t => {
   const result = check(3, "unavailable", { PATH: bin });
   assert.match(result.reason, /node/);
   assert.equal(result.exit_code, null);
+});
+
+test("SRV-05: a deadline stops the Node test group and preserves the timeout receipt", async t => {
+  const { cwd, write, commit, check } = fixture(t);
+  const outside = mkdtempSync(join(tmpdir(), "srv05-pids-"));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  const pids = join(outside, "pids");
+  write("test/blocked.test.js", `
+    import { spawn } from "node:child_process";
+    import { writeFileSync } from "node:fs";
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"]);
+    writeFileSync(${JSON.stringify(pids)}, JSON.stringify([process.ppid, process.pid, child.pid]));
+    await new Promise(resolve => child.once("exit", resolve));
+  `);
+  const head = commit();
+  const report = check(1, "fail", process.env, "--timeout-seconds", "2");
+  assert.equal(report.commit, head);
+  assert.equal(report.timed_out, true);
+  assert.equal(report.timeout_seconds, 2);
+  assert.ok(report.elapsed_ms >= 2000 && report.elapsed_ms < 15000);
+  assert.ok(report.exit_code < 0);
+  for (const pid of JSON.parse(readFileSync(pids, "utf8"))) {
+    const alive = () => {
+      try { process.kill(pid, 0); return true; }
+      catch (err) { if (err.code === "ESRCH") return false; throw err; }
+    };
+    for (let i = 0; i < 50 && alive(); i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(alive(), false, `test process ${pid} remains`);
+  }
+  write("test/blocked.test.js", 'import test from "node:test"; test("ready", () => {});');
+  commit();
+  const retry = check(0, "pass", process.env, "--timeout-seconds", "10");
+  assert.equal(retry.timed_out, false);
+  assert.equal(retry.counts.pass, 1);
+});
+
+test("SRV-05: only positive whole seconds are accepted", t => {
+  const { cwd } = fixture(t);
+  for (const value of ["0", "-1", "1.5", "NaN", "2147483648"]) {
+    const result = spawnSync(python, [runner, "--timeout-seconds", value], { cwd, encoding: "utf8" });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /--timeout-seconds/);
+    assert.equal(result.stdout, "");
+  }
 });
