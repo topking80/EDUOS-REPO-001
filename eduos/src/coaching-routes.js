@@ -40,9 +40,9 @@ function parsePlan(b, { partial = false } = {}) {
 }
 
 export function registerCoachingRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const read = [requireSession, only];
-  const write = [limiter, requireSession, requireCsrf, only];
+  const write = [requireSession, limiter, requireCsrf, only];
   const run = (fn, ok = 200) => async (req, res, next) => {
     try { const out = await withTenantTransaction(req.actor, c => fn(c, req)); if (out?.status) return res.status(out.status).json(out.body); res.setHeader("Cache-Control", "no-store"); res.status(ok).json({ data: out }); }
     catch (e) { sendError(res, next, e); }

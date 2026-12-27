@@ -67,7 +67,7 @@ Closing a check-in completes it.
 
 ## Settings
 
-- `WELLBEING_RATE_LIMIT_PER_MIN` (default 20) for learner check-ins.
+- `WELLBEING_RATE_LIMIT_PER_MIN` (default 20) for learner check-ins, for each account.
 
 ## Limits, stated plainly
 

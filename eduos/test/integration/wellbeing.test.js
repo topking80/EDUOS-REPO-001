@@ -177,4 +177,12 @@ describe("37.6.0 well-being check-ins and crisis hook against real PostgreSQL", 
     for (const t of ["wellbeing_checkins", "wellbeing_alerts", "wellbeing_consents"])
       assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${t} WHERE student_id=$1`, [ID.alice])).rows[0].n, 0, t);
   });
+
+  it("one account's limit, or people who never signed in, can't use up the school's check-ins", async () => {
+    const path = "/api/wellbeing/checkins", codes = [];
+    for (let i = 0; i < 21; i++) assert.equal((await fetch(`${server.base}${path}`, { method: "POST" })).status, 401);
+    for (let i = 0; i < 21; i++) codes.push((await as("t1")("POST", path, { mood: "low" })).status);
+    assert.deepEqual([codes[19], codes[20]], [403, 429], "the limit still holds for one account");
+    assert.notEqual((await as("pu")("POST", path, { mood: "okay" })).status, 429, "a learner at the same address still gets through");
+  });
 });
