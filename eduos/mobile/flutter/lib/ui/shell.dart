@@ -144,6 +144,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'news' when role == 'pupil' => const NewsScreen(),
       'activities' when role == 'pupil' => const ClubsSportsScreen(),
       'activities' when role == 'teacher' => const TeacherClubsSportsScreen(), // APP-03
+      'activities' when role == 'principal' => const TeacherClubsSportsScreen(), // APP-04: the same tab, with a school leader's parts
       'arrival' => const ArrivalScreen(),
       'pickup' when role == 'parent' => const FamilyPickupScreen(),
       'pickup' => const StaffPickupScreen(),
