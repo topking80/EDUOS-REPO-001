@@ -5361,6 +5361,7 @@ async function familyContributionsCard(k) {
   const body = h("textarea", { maxlength: 12000, rows: 3, placeholder: "Share a memory or milestone (optional)" });
   const localDateTime = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const occurredAt = h("input", { type: "datetime-local", required: true, value: localDateTime() });
+  const policy = (await safe(api.get("/api/history/media-policy")))?.data;
   const refresh = async () => {
     const result = await safe(api.get(`/api/family/children/${k.id}/history-contributions`), { data: null });
     if (!result?.data) {
@@ -5373,8 +5374,9 @@ async function familyContributionsCard(k) {
       item.body ? h("p", {}, item.body) : null,
       h("p", { class: "small muted" }, `Memory date: ${fmtDay(item.occurred_at)} · Submitted ${fmtTime(item.created_at)}`),
       item.review_note ? h("p", { class: "small muted" }, `School note: ${item.review_note}`) : null,
-      photoStrip(item.photos),
+      photoStrip(item.photos), documentLinks(item.documents),
       item.status === "submitted" ? photoAdder(item.id, `/api/family/children/${k.id}/history-contributions/${item.id}/photos`, refresh) : null,
+      item.status === "submitted" && policy?.documentsEnabled && policy.documentStorageReady ? documentAdder(item.id, `/api/family/children/${k.id}/history-contributions/${item.id}/documents`, refresh) : null,
       item.status === "submitted" ? h("button", { class: "btn danger small", type: "button", onclick: async () => {
         if (!await ask({ title: "Withdraw this family memory?", text: "This removes the pending submission from the school review queue.", confirm: "Withdraw", danger: true })) return;
         try {
@@ -5568,7 +5570,7 @@ VIEWS.portfolio = async () => {
   const card = item => h("li", { class: "card" },
     h("div", { class: "row" }, h("strong", { class: "grow" }, item.title), h("span", { class: "chip" }, PORTFOLIO_TYPE[item.entryType] || item.entryType)),
     h("p", { class: "small muted" }, `${fmtDay(item.occurredAt)} · ${PORTFOLIO_KIND[item.kind] || item.kind}${item.authorName ? ` · ${item.authorName}` : ""}${item.transferredFrom ? ` · from ${item.transferredFrom}` : ""}`),
-    item.body ? h("p", {}, item.body) : null, photoStrip(item.photos));
+    item.body ? h("p", {}, item.body) : null, photoStrip(item.photos), documentLinks(item.documents));
   const add = items => {
     for (const item of items) {
       let ul = sections.get(item.schoolYear);
@@ -6036,7 +6038,7 @@ VIEWS.history = async () => {
       h("div", { class: "row" }, h("strong", {}, item.title), chip("submitted")),
       h("p", { class: "small muted" }, `${item.student_name} · from ${item.guardian_name} · ${fmtDay(item.occurred_at)} · submitted ${fmtTime(item.created_at)}`),
       item.body ? h("p", {}, item.body) : h("p", { class: "small muted" }, "No additional memory text."),
-      photoStrip(item.photos),
+      photoStrip(item.photos), documentLinks(item.documents),
       h("label", {}, h("span", {}, "Review note (optional)"), note),
       h("div", { class: "btns" },
         h("button", { class: "btn primary", type: "button", onclick: () => decide("approve") }, "Approve"),
@@ -16581,6 +16583,37 @@ function photoStrip(photos) {
     h("img", { src: `/api/history/photos/${p.id}`, alt: p.alt, loading: "lazy", decoding: "async", width: p.width || undefined, height: p.height || undefined, style: "max-width:100%;height:auto;border-radius:8px" }),
     p.caption ? h("figcaption", { class: "small muted" }, p.caption) : null)));
 }
+// TC-02: a family memory's plain-text documents. Always a download, never shown in the page.
+function documentLinks(documents) {
+  if (!documents?.length) return null;
+  return h("ul", { class: "list small", "aria-label": "Documents" }, documents.map(d => h("li", {}, h("a", { href: d.href, onclick: async e => { e.preventDefault();
+    try { await downloadFile(d.href, d.fileName); } catch { toast("Couldn't download the document."); } } }, `Download ${d.fileName}`))));
+}
+function documentAdder(contributionId, path, after) {
+  const file = h("input", { id: `doc-${contributionId}`, type: "file", accept: ".txt,text/plain" });
+  return h("details", { class: "card" }, h("summary", {}, "Add a document"),
+    h("p", { class: "small muted" }, "Plain text (.txt) only. EduOS checks it for malware before the school can open it. Don't include other students."),
+    h("label", { for: file.id }, "Document"), file,
+    h("button", { class: "btn small", type: "button", onclick: async e => {
+      const f = file.files?.[0];
+      if (!f) return toast("Choose a document.");
+      e.target.disabled = true;
+      try {
+        if (!api.csrf) api.csrf = (await api.get("/api/csrf")).csrfToken;
+        const r = await fetch(`${path}?name=${encodeURIComponent(f.name)}`, { method: "POST", credentials: "same-origin", body: f,
+          headers: { "content-type": "text/plain; charset=utf-8", "x-csrf-token": api.csrf, "idempotency-key": crypto.randomUUID().replace(/-/g, "") } });
+        if (!r.ok) {
+          const why = { invalid_document_name: "Use a .txt file whose name has only letters, numbers, spaces, dots and dashes.", unsupported_document_type: "Use a plain text (.txt) file up to 5 MB.",
+            invalid_utf8_text: "That file isn't plain text EduOS can read. Save it as UTF-8 text.", unsupported_text_control: "That file has hidden characters EduOS doesn't accept.",
+            document_too_large: "That document is too large.", too_many_documents: "This memory has as many documents as it can.", student_storage_full: "This student's history is full.",
+            documents_not_enabled: "Documents aren't turned on for this district.", contribution_not_editable: "The school has already reviewed this memory.",
+            document_failed_security_scan: "This file didn't pass the security check.", security_scan_unavailable: "The security check isn't available right now. Try again later." };
+          return toast(why[(await r.json().catch(() => ({}))).error] || "Couldn't add the document.");
+        }
+        toast("Document added."); await after();
+      } catch { toast("Couldn't add the document."); } finally { e.target.disabled = false; }
+    } }, "Upload document"));
+}
 const PHOTO_WHY = { no_pending_photo: "There is no photo waiting.", not_allowed: "You can't decide this photo." };
 // PHOTO-01: a guardian with custody rights approves or rejects the photo the school added.
 async function studentPhotoApprovalCard(k) {
@@ -16641,18 +16674,29 @@ async function mediaPolicyCard() {
   const d = (await safe(api.get("/api/history/media-policy")))?.data;
   if (!d?.canEdit) return null;
   const mb = v => Math.round(v / 1048576);
+  const docs = h("input", { id: "dp-on", type: "checkbox", checked: d.documentsEnabled, disabled: !d.documentStorageReady || undefined });
+  const docSize = h("input", { id: "dp-size", type: "number", min: 1, max: 5, value: Math.max(1, mb(d.maxDocumentBytes)), style: "width:6em" });
+  const docPer = h("input", { id: "dp-per", type: "number", min: 1, max: 10, value: d.maxDocumentsPerContribution, style: "width:6em" });
+  const documentCard = h("section", { class: "card", "aria-label": "Documents in family memories" }, h("h3", {}, "Documents in family memories"),
+    h("p", { class: "small muted" }, d.documentStorageReady ? "Families can add plain text (.txt) files to a memory they send. The school reviews them with it."
+      : "District IT needs to connect private storage and the ClamAV malware scanner before documents can be turned on."),
+    h("label", { class: "check" }, docs, " Allow documents on family memories"),
+    h("div", { class: "row wrap" }, h("div", {}, h("label", { for: "dp-size" }, "Largest document (MB)"), docSize), h("div", {}, h("label", { for: "dp-per" }, "Documents per memory"), docPer)),
+    h("button", { class: "btn small", type: "button", onclick: async () => {
+      try { await api.put("/api/history/document-policy", { documentsEnabled: docs.checked, maxDocumentBytes: Number(docSize.value) * 1048576, maxDocumentsPerContribution: Number(docPer.value) }); toast("Saved."); }
+      catch { toast("Couldn't save it. Check the numbers."); } } }, "Save document settings"));
   const on = h("input", { id: "mp-on", type: "checkbox", checked: d.imagesEnabled, disabled: !d.storageReady || undefined });
   const size = h("input", { id: "mp-size", type: "number", min: 1, max: 20, value: mb(d.maxImageBytes), style: "width:6em" });
   const per = h("input", { id: "mp-per", type: "number", min: 1, max: 20, value: d.maxPerEntry, style: "width:6em" });
   const total = h("input", { id: "mp-total", type: "number", min: 1, max: 5120, value: mb(d.maxBytesPerStudent), style: "width:7em" });
-  return h("section", { class: "card", "aria-label": "Photos in student history" }, h("h3", {}, "Photos in student history"),
+  return [h("section", { class: "card", "aria-label": "Photos in student history" }, h("h3", {}, "Photos in student history"),
     !d.storageReady ? h("p", { class: "small muted" }, "District IT needs to connect private photo storage (S3-compatible) and the ClamAV malware scanner before photos can be turned on.") : null,
     h("label", { class: "check" }, on, " Allow photos on history items"),
     h("div", { class: "row wrap" }, h("div", {}, h("label", { for: "mp-size" }, "Largest photo (MB)"), size), h("div", {}, h("label", { for: "mp-per" }, "Photos per item"), per),
       h("div", {}, h("label", { for: "mp-total" }, "Per student in total (MB)"), total)),
     h("button", { class: "btn small", type: "button", onclick: async () => {
       try { await api.put("/api/history/media-policy", { imagesEnabled: on.checked, maxImageBytes: Number(size.value) * 1048576, maxPerEntry: Number(per.value), maxBytesPerStudent: Number(total.value) * 1048576 }); toast("Saved."); }
-      catch { toast("Couldn't save it. Check the numbers."); } } }, "Save"));
+      catch { toast("Couldn't save it. Check the numbers."); } } }, "Save")), documentCard];
 }
 // ---- TC-05: download a copy of a student's history -------------------------
 function historyDownloadCard(studentId, role) {
