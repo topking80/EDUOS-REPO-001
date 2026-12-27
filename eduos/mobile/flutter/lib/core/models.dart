@@ -867,7 +867,7 @@ class PrimarySource {
 class LessonDetail {
   const LessonDetail({required this.id, required this.course, required this.unit, required this.title, required this.objective,
       required this.content, required this.standards, required this.sources, required this.skills, required this.assignments, required this.mastery,
-      this.canManage = false});
+      this.canManage = false, this.status = 'draft', this.approved = false});
   factory LessonDetail.fromJson(Json j) => LessonDetail(
         id: str(j['id']),
         course: str(j['course']),
@@ -881,8 +881,14 @@ class LessonDetail {
         assignments: objs(j['assignments']).map(AssignmentRef.fromJson).toList(),
         mastery: {for (final e in obj(j['mastery']).entries) if (e.value is Map) e.key: (level: str(obj(e.value)['level']), mastery: (number(obj(e.value)['mastery']) ?? 0).round())},
         canManage: boolean(j['canManage']),
+        status: str(j['status'], 'draft'),
+        approved: boolean(j['approved']),
       );
   final String id, course, unit, title, objective, content;
+  /// 'draft' (learners can't see it) or 'published'.
+  final String status;
+  /// A school leader approved its text (needed before Christie uses it).
+  final bool approved;
   /// Staff who manage the course (they may share it with colleagues, TEACH-02).
   final bool canManage;
   final List<StandardProgress> standards;

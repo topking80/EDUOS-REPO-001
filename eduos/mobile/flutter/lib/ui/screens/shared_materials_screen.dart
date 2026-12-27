@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'co_written_drafts_screen.dart';
 import 'coach_plans_screen.dart';
+import 'course_setup.dart';
 import 'courses_screen.dart';
 
 typedef _Viewer = ({String userId, String districtId, String? schoolId});
@@ -231,7 +232,7 @@ class _SharedMaterialsScreenState extends State<_SharedMaterialsScreen> {
       return;
     }
     if (!mounted) return;
-    if (courses.isEmpty) return toast(context, 'Make a course first, then copy into it.');
+    if (courses.isEmpty) return offerNewCourse(context, 'copy into it');
     final target = await showDialog<_CopyTarget>(context: context, builder: (_) => _CopyDialog(material: m, courses: courses));
     if (target == null || !mounted) return;
     try {
