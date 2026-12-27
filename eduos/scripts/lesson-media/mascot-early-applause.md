@@ -53,7 +53,21 @@ node eduos/scripts/verify-mascot-preview.js < "$scene"
 ```
 
 Open the local SVG as a still. Change both 4s for another drawing (1–6).
-The CLI selects a beat, not an exposure frame. Edit the counts on paper
-or in a copy of this sheet. The scene stores pose changes only. Structural
-validation grants no media clearance or publication rights. Teacher,
-independent and rights review remain open. No playback or public display.
+The scene stores pose changes only. For manual exposure review (MSW-17),
+pass a one-based frame and one positive hold per drawing, in order. Each
+hold is 1–999 frames. Compare frame 13 in the two cuts, one still at a time.
+
+```sh
+scene=eduos/scripts/mascot-early-applause.json
+node eduos/scripts/verify-mascot-preview.js --scrub 13 6,16,6,6,6,8 < "$scene"
+node eduos/scripts/verify-mascot-preview.js --scrub 13 6,6,6,6,16,8 < "$scene"
+```
+
+Long wait shows both at rest. Late reaction shows B raising the star.
+Seek backward or restart at frame 1 by changing the frame number. Frame 48
+ends both cuts at rest. Frame 49 is refused. Each request emits the same
+static SVG as the corresponding `--frame` beat. Keep the counts with your
+notes because the SVG identifies the scene and beat only. No playback,
+clock or saved position is involved. Structural validation grants no media
+clearance or publication rights. Teacher, independent and rights review
+remain open. No public display.
