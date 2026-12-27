@@ -177,6 +177,8 @@ let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
 // APP-15: one finished shift, as src/substitute-coverage-routes.js answers it: { status, sent, refuse }.
 let app15 = null;
+// When set, the district's officer rules as saved, and each save.
+let officerRules = null;
 // When set, the school has one shift and one daily checklist, and writes to either are listed.
 let staffPlan = null;
 // When set, the school has one unread post to staff; staffNews lists each request about announcements and conversations.
@@ -766,6 +768,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         weather: sosCaps ? [{ id: "w1", schoolId: "s1", school: "Maple", event: "Tornado Warning", level: "warning", hazard: "tornado", hazardLabel: "Tornado warning", suggestedKind: "shelter",
           headline: "Tornado Warning issued until 8:15PM", instruction: "TAKE COVER NOW!", expires: now, prompt: true }] : [] } };
     // SAFE-10: the drill schedule (one with a drill run to complete it, one overdue), counts and school plans.
+    case "/api/admin/sro-policy": return { data: { allowedSchoolIds: null, allSchoolsAllowed: true, requireSuperintendentApproval: false, updatedAt: null } };
     case "/api/safety/drills": return { data: [
       { id: "dr1", schoolId: "s1", kind: "lockdown", scheduledFor: "2099-01-15", status: "scheduled", incidentId: null, createdAt: "2026-01-01T00:00:00.000Z", endedAt: null },
       { id: "dr2", schoolId: "s1", kind: "hold", scheduledFor: "2026-01-02", status: "scheduled", incidentId: null, createdAt: "2026-01-01T00:00:00.000Z", endedAt: null },
@@ -2143,6 +2146,14 @@ function startServer() {
           res.end(JSON.stringify({ data: req.method === "POST" ? { id: "an1", recipients: 41 } : pathname === "/api/comms/announcements" ? [{ id: "an1", scope: "school",
             title: "Staff meeting", body: "Library, 3 PM.", author_name: "Pat Principal", class_teacher_name: null, created_at: new Date().toISOString(), read: false, read_count: null }] : [] }));
         });
+      }
+      if (officerRules && ["/api/admin/sro-policy", "/api/schools"].includes(pathname)) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
+        if (req.method === "GET") return reply(200, { data: { allowedSchoolIds: officerRules.saved, allSchoolsAllowed: officerRules.saved === null, requireSuperintendentApproval: false, updatedAt: null } });
+        let raw = "";
+        req.on("data", d => { raw += d; });
+        return req.on("end", () => { officerRules.sent.push(JSON.parse(raw || "{}")); reply(200, { data: {} }); });
       }
       if (staffPlan && (pathname === "/api/schools" || /^\/api\/staff-(management|workspace)(\/|$)/.test(pathname))) {
         const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
@@ -7697,6 +7708,40 @@ test("a post to all staff is sent and read by staff without conversations", { sk
   assert.ok(await waitFor(`document.body.innerText.includes("Posted to 41 people")`), "principal: not posted");
   assert.deepEqual(staffNews.filter(x => x.includes("POST")),
     [`principal POST /api/comms/announcements ${JSON.stringify({ scope: "school", title: "Staff meeting", body: "Library, 3 PM.", audience: ["staff", "parent", "pupil"] })}`]);
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// The superintendent limits which schools can have a school resource officer and who adds one; a principal gets no such
+// card. Passes axe.
+test("the superintendent sets the school officer rules", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); officerRules = null; mockSchool = "s1"; });
+  const chrome = await startChrome(t), a11y = [];
+  officerRules = { saved: ["s2"], sent: [] };
+  let page;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async role => {
+    state.role = role;
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+    await page.mainText();
+  };
+  const card = `document.querySelector('main section[aria-label="School resource officers"]')`;
+  const save = async n => { await page.eval(`${card}.querySelector("form").requestSubmit()`); for (let i = 0; i < 50 && officerRules.sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); return officerRules.sent[n - 1]; };
+  mockSchool = null; await open("superintendent");
+  assert.ok(await waitFor(`!!${card}?.querySelector("form")`), "superintendent: no officer rules");
+  assert.deepEqual(await page.eval(`["sro-every","sro-s1","sro-s2","sro-approve"].map(id => document.getElementById(id).checked)`), [false, false, true, false]);
+  await axeScan(page, "superintendent: officer rules", a11y);
+  await page.eval(`["sro-s1","sro-s2","sro-approve"].forEach(id => document.getElementById(id).click())`);
+  assert.deepEqual(await save(1), { allowedSchoolIds: ["s1"], requireSuperintendentApproval: true });
+  assert.ok(await waitFor(`document.body.innerText.includes("Officer rules saved.")`), "superintendent: not told it was saved");
+  await page.eval(`document.getElementById("sro-every").click()`);
+  assert.equal(await page.eval(`document.getElementById("sro-s1").offsetParent === null`), true, "superintendent: schools still shown when every school is allowed");
+  assert.deepEqual(await save(2), { allowedSchoolIds: null, requireSuperintendentApproval: true });
+  assert.deepEqual(page.errors, []);
+  mockSchool = "s1"; await open("principal");
+  assert.ok(await waitFor(`document.querySelector("main").innerText.includes("No emergency is active.")`), "principal: Safety didn't open");
+  assert.equal(await page.eval(`!!${card}`), false, "principal: offered the officer rules");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 

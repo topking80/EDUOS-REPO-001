@@ -8695,6 +8695,30 @@ function districtAlertSendCard() {
 }
 // SAFE-06: the superintendent names principals and vice principals as district safety leads, who can then send and
 // clear district alerts (src/district-alert-routes.js). The server lists leads only to the superintendent, so only they get the card.
+// Which schools may have a school resource officer, and who may add one (GET and PUT /api/admin/sro-policy).
+async function officerPolicyCard() {
+  if (state.me.role !== "superintendent") return null;
+  const card = h("section", { class: "card", "aria-label": "School resource officers" }), title = h("h2", {}, "School resource officers");
+  const [p, list] = await Promise.all([safe(api.get("/api/admin/sro-policy")), safe(api.get("/api/schools"))]);
+  if (typeof p?.data?.allSchoolsAllowed !== "boolean" || !list?.data) { card.append(title, h("p", { role: "alert" }, "Couldn't load the officer rules. Try again later.")); return card; }
+  const allowed = p.data.allSchoolsAllowed ? null : p.data.allowedSchoolIds;
+  const check = (id, label, on) => { const box = h("input", { type: "checkbox", class: "check", id, checked: on }); return { box, node: h("label", { class: "check", for: id }, box, h("span", {}, label)) }; };
+  const every = check("sro-every", "Every school can have an officer", allowed === null);
+  const only = check("sro-approve", "Only I can add an officer's account", p.data.requireSuperintendentApproval);
+  const schools = list.data.filter(x => x.status !== "inactive").map(x => ({ id: x.id, ...check(`sro-${x.id}`, x.name, allowed === null || allowed.includes(x.id)) }));
+  const picks = h("fieldset", { class: "caps" }, h("legend", {}, "Schools that can have an officer"), schools.map(x => x.node));
+  const show = () => { picks.hidden = every.box.checked; };
+  every.box.addEventListener("change", show); show();
+  card.append(title, h("p", { class: "small muted" }, "This limits who can be given an officer's account and where. Officers who already have an account keep it."),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      try {
+        await api.put("/api/admin/sro-policy", { allowedSchoolIds: every.box.checked ? null : schools.filter(x => x.box.checked).map(x => x.id), requireSuperintendentApproval: only.box.checked });
+        toast("Officer rules saved.");
+      } catch { toast("Couldn't save the officer rules. Try again."); }
+    } }, h("fieldset", { class: "caps" }, h("legend", {}, "District rules"), every.node, only.node), picks, h("button", { class: "btn primary", type: "submit" }, "Save officer rules")));
+  return card;
+}
 async function safetyLeadsCard() {
   if (state.me.role !== "superintendent") return null;
   const card = h("section", { class: "card", "aria-label": "Safety leads" });
@@ -8778,7 +8802,7 @@ async function schoolNoticesCards() {
 
 VIEWS.safety = async () => {
   const list = liveIncidents();
-  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), await safetyLeadsCard(), await schoolNoticesCards(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
+  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), await safetyLeadsCard(), await officerPolicyCard(), await schoolNoticesCards(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
   const role = state.me.role, out = [];
   for (const i of list) {
     out.push(sosBanner(i));
