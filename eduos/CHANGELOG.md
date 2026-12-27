@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- Automatic roster imports can be set up on the web (SIS-02). Under Data links, a district lead picks how often a data link imports, another lead approves it, and either can pause or resume one link or pause them all. The scheduler and its API were already there, but no screen reached them, so every import had to be pressed by hand.
 - Family memories can carry plain-text documents on the web (TC-02). The superintendent turns them on under Student history, a parent adds a .txt file to a memory they sent, and the school sees it before it approves. After approval it can be downloaded from the student's history. The API and its malware check have been there since TC-02, but no screen used them, so a reviewer couldn't see that a memory had a document.
 - Snow days and teacher in-service days (SAFE-06) can be posted and cancelled from School notices, on the web and the phone, by the superintendent and the safety leads they named. The superintendent also chooses who gets each kind: families, students or staff. The API has done this since `db/296`, but no screen could.
 - The enrollment page can add an inquiry for a family with no EduOS account, as docs/ENROLLMENT.md describes. Until now only the API could. An application also shows the guardian's email and phone when the school has them, so the office can call back.
