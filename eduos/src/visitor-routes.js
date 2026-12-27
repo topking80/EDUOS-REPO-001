@@ -1,4 +1,5 @@
-// VISIT-01 slices 1 and 2 (db/415, db/416): the front-office visitor desk and the no-entry list, district schools only.
+// VISIT-01 slices 1 to 3 (db/415 to db/417): the front-office visitor desk, the no-entry list and the emergency roster,
+// district schools only.
 //
 //   GET  /api/visitors/me                   anyone: do I work the desk, name who does, keep the no-entry list, decide on a match?
 //   GET  /api/visitors                      desk: on site now, and who left today
@@ -6,13 +7,15 @@
 //   POST /api/visitors/:id/sign-out         desk
 //   GET  /api/visitors/hosts?q=             desk: staff at this school by name
 //   GET  /api/visitors/staff                principal / vice principal: who works the desk, who could
-//   POST /api/visitors/staff                principal / vice principal: { userId, duty? } (the desk, or the safety contact)
+//   POST /api/visitors/staff                principal / vice principal: { userId, duty? } (the desk, the safety contact or the emergency roster)
 //   POST /api/visitors/staff/:id/remove     principal / vice principal
 //   GET  /api/visitors/checks               decider: possible matches waiting, and today's decisions
 //   POST /api/visitors/:id/decision         decider: { admit }
 //   GET  /api/visitors/no-entry             keeper (principal, vice principal, school officer)
 //   POST /api/visitors/no-entry             keeper: { personName, otherNames? }
 //   POST /api/visitors/no-entry/:id/remove  keeper
+//   GET  /api/safety/incidents/:id/visitors                 roster reader; superintendent; school leaders after it ends
+//   POST /api/safety/incidents/:id/visitors/:visitId/mark   roster reader, while it is live: { status }
 //
 // The database decides who works the desk, keeps the list and decides on a match, and it compares the names itself.
 // The desk learns only that a visitor waits for the office. Audit rows carry ids, never a visitor's or an entry's name.
@@ -27,7 +30,8 @@ const TYPES = ["parent_guardian", "contractor", "volunteer", "guest_speaker", "d
 const REASONS = ["meeting", "drop_off", "delivery", "repair", "volunteering", "classroom_visit", "event", "other"];
 const PLACES = ["front_office", "health_office", "counseling", "cafeteria", "library", "gym", "classroom", "facilities", "other"];
 const ID_TYPES = ["drivers_license", "state_id", "passport", "military_id", "work_id", "other", "none"];
-const DUTIES = ["desk", "safety_contact"];
+const DUTIES = ["desk", "safety_contact", "roster"];
+const MARKS = ["accounted", "not_found", "left_before"];
 const VISIT_KEYS = ["requestId", "visitorName", "visitorType", "reason", "hostUserId", "destination", "idType"];
 
 const VISIT = `SELECT v.id, v.visitor_name, v.visitor_type, v.reason, v.destination, v.id_type, v.signed_in_at, v.signed_out_at, v.office_check, v.decided_at, d.display_name AS decided_by_name,
@@ -39,9 +43,21 @@ const visitRow = v => ({ id: v.id, visitorName: v.visitor_name, visitorType: v.v
   officeCheck: v.office_check, decidedBy: v.decided_by_name, decidedAt: v.decided_at });
 
 const ask = fn => async (c, req) => Boolean(req.actor.schoolId) && (await one(c, `SELECT ${fn}($1) AS ok`, [req.actor.schoolId])).ok;
-const worksDesk = ask("eduos_visitor_desk"), namesStaff = ask("eduos_crew_manager"), keepsList = ask("eduos_no_entry_keeper"), decides = ask("eduos_visit_decider");
+const worksDesk = ask("eduos_visitor_desk"), namesStaff = ask("eduos_crew_manager"), keepsList = ask("eduos_no_entry_keeper"), decides = ask("eduos_visit_decider"),
+  readsRoster = ask("eduos_visitor_roster_reader");
 const suspended = async (c, req) => (await one(c, "SELECT eduos_visits_suspended($1) AS ok", [req.actor.schoolId])).ok;
 
+const rosterAccess = async (c, id) => (await one(c, "SELECT eduos_visitor_roster_access($1) AS a", [id])).a;
+/** An incident's visitors and their counts, or null when the caller may not read them. safety-routes.js puts the counts on the board. */
+export async function visitorRoster(c, incidentId) {
+  const access = await rosterAccess(c, incidentId);
+  if (!["mark", "read"].includes(access)) return null;
+  const visitors = (await rows(c, "SELECT * FROM eduos_visitor_roster($1)", [incidentId])).map(v => ({ id: v.id, visitorName: v.visitor_name, visitorType: v.visitor_type, destination: v.destination, hostName: v.host_name,
+    waiting: v.waiting, signedInAt: v.signed_in_at, signedOutAt: v.signed_out_at, earlierDay: v.earlier_day, mark: v.mark, markedBy: v.marked_by, markedAt: v.marked_at }));
+  // Signed out beats any mark: the desk saw them go.
+  const left = v => Boolean(v.signedOutAt) || v.mark === "left_before", n = f => visitors.filter(f).length;
+  return { canMark: access === "mark", visitors, totals: { visitors: visitors.length, accounted: n(v => !left(v) && v.mark === "accounted"), notFound: n(v => !left(v) && v.mark === "not_found"), left: n(left), unmarked: n(v => !left(v) && !v.mark) } };
+}
 const tellHost = (c, req, id, host) => enqueueNotifications(c, { districtId: req.actor.districtId, schoolId: req.actor.schoolId, recipients: [host], kind: "visitor", title: "Your visitor has arrived",
   body: "Please meet them at the front office. Stay with them near students.", refType: "school_visit", refId: id });
 
@@ -61,7 +77,7 @@ export function registerVisitorRoutes(app) {
   const limit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `visitors:${req.actor.userId}` });
   const read = [requireSession, limit], write = [requireSession, limit, requireCsrf];
 
-  app.get("/api/visitors/me", ...read, wrap(null, async (c, req) => ({ data: { worksDesk: await worksDesk(c, req), namesStaff: await namesStaff(c, req), keepsList: await keepsList(c, req), decides: await decides(c, req) } })));
+  app.get("/api/visitors/me", ...read, wrap(null, async (c, req) => ({ data: { worksDesk: await worksDesk(c, req), namesStaff: await namesStaff(c, req), keepsList: await keepsList(c, req), decides: await decides(c, req), readsRoster: await readsRoster(c, req) } })));
 
   app.get("/api/visitors", ...read, wrap(worksDesk, async (c, req) => {
     const all = (await rows(c, `${VISIT} AND (v.signed_out_at IS NULL OR v.service_date = eduos_school_today($1)) ORDER BY v.signed_in_at DESC, v.id LIMIT 1000`, [req.actor.schoolId])).map(visitRow);
@@ -172,5 +188,25 @@ export function registerVisitorRoutes(app) {
     if (!v) throw new HttpError(404, "not_found");
     await audit(c, req, "remove", "school_visitor_staff", v.id, null);
     return { data: { id: v.id } };
+  }));
+
+  app.get("/api/safety/incidents/:id/visitors", ...read, wrap(null, async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_incident_id");
+    const roster = await visitorRoster(c, req.params.id);
+    if (!roster) throw new HttpError(403, "forbidden");
+    await audit(c, req, "read", "visitor_roster", req.params.id, `visitors=${roster.totals.visitors}`);
+    return { data: roster };
+  }));
+
+  app.post("/api/safety/incidents/:id/visitors/:visitId/mark", ...write, wrap(null, async (c, req) => {
+    const a = req.actor, { id, visitId } = req.params, status = req.body?.status;
+    if (!validId(id) || !validId(visitId) || !MARKS.includes(status)) throw new HttpError(400, "invalid_mark");
+    const access = await rosterAccess(c, id);
+    if (!access || a.role === "superintendent") throw new HttpError(403, "forbidden");
+    if (access !== "mark") throw new HttpError(409, "incident_not_live");
+    if (!(await one(c, "SELECT 1 AS ok FROM eduos_visitor_roster($1) WHERE id=$2", [id, visitId]))) throw new HttpError(404, "visitor_not_on_roster");
+    await c.query("INSERT INTO school_visit_marks(district_id,school_id,incident_id,visit_id,status,marked_by) VALUES ($1,$2,$3,$4,$5,$6)", [a.districtId, a.schoolId, id, visitId, status, a.userId]);
+    await audit(c, req, "mark", "school_visit", visitId, `incident=${id} status=${status}`);
+    return { status: 201, data: { id: visitId, status } };
   }));
 }

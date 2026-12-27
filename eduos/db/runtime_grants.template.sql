@@ -2284,3 +2284,7 @@ GRANT SELECT, INSERT ON school_no_entry_list TO eduos_app;
 GRANT UPDATE (removed_by) ON school_no_entry_list TO eduos_app;
 GRANT UPDATE (office_check, decided_by) ON school_visits TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_no_entry_keeper(uuid), eduos_visit_decider(uuid), eduos_visit_deciders(uuid), eduos_visit_matches(uuid), eduos_name_words(text) TO eduos_app;
+
+-- 417 (VISIT-01 slice 3): a roster mark is only ever added; the roster and the latest marks are read through eduos_visitor_roster().
+GRANT INSERT ON school_visit_marks TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_visitor_roster_reader(uuid), eduos_visitor_roster_access(uuid), eduos_visitor_roster(uuid) TO eduos_app;
