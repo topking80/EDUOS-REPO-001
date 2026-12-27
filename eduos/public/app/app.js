@@ -5361,6 +5361,7 @@ async function familyContributionsCard(k) {
   const body = h("textarea", { maxlength: 12000, rows: 3, placeholder: "Share a memory or milestone (optional)" });
   const localDateTime = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const occurredAt = h("input", { type: "datetime-local", required: true, value: localDateTime() });
+  const policy = (await safe(api.get("/api/history/media-policy")))?.data;
   const refresh = async () => {
     const result = await safe(api.get(`/api/family/children/${k.id}/history-contributions`), { data: null });
     if (!result?.data) {
@@ -5373,8 +5374,9 @@ async function familyContributionsCard(k) {
       item.body ? h("p", {}, item.body) : null,
       h("p", { class: "small muted" }, `Memory date: ${fmtDay(item.occurred_at)} · Submitted ${fmtTime(item.created_at)}`),
       item.review_note ? h("p", { class: "small muted" }, `School note: ${item.review_note}`) : null,
-      photoStrip(item.photos),
+      photoStrip(item.photos), documentLinks(item.documents),
       item.status === "submitted" ? photoAdder(item.id, `/api/family/children/${k.id}/history-contributions/${item.id}/photos`, refresh) : null,
+      item.status === "submitted" && policy?.documentsEnabled && policy.documentStorageReady ? documentAdder(item.id, `/api/family/children/${k.id}/history-contributions/${item.id}/documents`, refresh) : null,
       item.status === "submitted" ? h("button", { class: "btn danger small", type: "button", onclick: async () => {
         if (!await ask({ title: "Withdraw this family memory?", text: "This removes the pending submission from the school review queue.", confirm: "Withdraw", danger: true })) return;
         try {
@@ -5568,7 +5570,7 @@ VIEWS.portfolio = async () => {
   const card = item => h("li", { class: "card" },
     h("div", { class: "row" }, h("strong", { class: "grow" }, item.title), h("span", { class: "chip" }, PORTFOLIO_TYPE[item.entryType] || item.entryType)),
     h("p", { class: "small muted" }, `${fmtDay(item.occurredAt)} · ${PORTFOLIO_KIND[item.kind] || item.kind}${item.authorName ? ` · ${item.authorName}` : ""}${item.transferredFrom ? ` · from ${item.transferredFrom}` : ""}`),
-    item.body ? h("p", {}, item.body) : null, photoStrip(item.photos));
+    item.body ? h("p", {}, item.body) : null, photoStrip(item.photos), documentLinks(item.documents));
   const add = items => {
     for (const item of items) {
       let ul = sections.get(item.schoolYear);
@@ -6036,7 +6038,7 @@ VIEWS.history = async () => {
       h("div", { class: "row" }, h("strong", {}, item.title), chip("submitted")),
       h("p", { class: "small muted" }, `${item.student_name} · from ${item.guardian_name} · ${fmtDay(item.occurred_at)} · submitted ${fmtTime(item.created_at)}`),
       item.body ? h("p", {}, item.body) : h("p", { class: "small muted" }, "No additional memory text."),
-      photoStrip(item.photos),
+      photoStrip(item.photos), documentLinks(item.documents),
       h("label", {}, h("span", {}, "Review note (optional)"), note),
       h("div", { class: "btns" },
         h("button", { class: "btn primary", type: "button", onclick: () => decide("approve") }, "Approve"),
@@ -11017,8 +11019,54 @@ VIEWS.schoolnotices = async () => {
         group(current.length ? "Upcoming" : "More upcoming", future),
         group("Recently ended", recent)]
       : empty("No school calendar notices in this date range.")),
-    h("p", { class: "school-notices-foot small muted" }, "Emergency alerts appear separately."));
+    h("p", { class: "school-notices-foot small muted" }, "Emergency alerts appear separately."),
+    ...await schoolNoticeSenderCards(today));
 };
+// SAFE-06: the superintendent, and a principal or vice principal they named as a safety lead, post and cancel
+// these notices; only the superintendent sets who is told (src/district-alert-routes.js).
+const NOTICE_GROUP = { families: "Families", students: "Students", staff: "Staff" };
+async function schoolNoticeSenderCards(today) {
+  if (!["superintendent", "principal"].includes(state.me.role)) return [];
+  const sender = (await safe(api.get("/api/district-alerts")))?.data;
+  if (!sender?.canSend) return [];
+  const until = new Date(); until.setFullYear(until.getFullYear() + 1);
+  const [list, settings] = await Promise.all([safe(api.get(`/api/district-calendar-notices?from=${today}&to=${localDate(until)}`)), safe(api.get("/api/district-calendar-notice-settings"))]);
+  const coming = (list?.data.notices || []).filter(n => !n.cancelled && Object.hasOwn(SCHOOL_NOTICE_LABEL, n.kind));
+  const groups = Object.fromEntries((settings?.data.settings || []).map(s => [s.kind, s.groups]));
+  const told = kind => groups[kind] ? groups[kind].map(g => NOTICE_GROUP[g].toLowerCase()).join(", ") : "the people your superintendent chose";
+  const reload = () => go("schoolnotices", { push: false });
+  const days = n => n.startDate === n.endDate ? fmtDay(n.startDate) : `${fmtDay(n.startDate)} to ${fmtDay(n.endDate)}`;
+  const names = n => n.schoolIds?.length === sender.schools.length ? "All schools" : sender.schools.filter(s => n.schoolIds?.includes(s.id)).map(s => s.name).join(", ");
+  const kind = h("select", { id: "sn-kind" }, Object.entries(SCHOOL_NOTICE_LABEL).map(([k, t]) => h("option", { value: k }, t)));
+  const from = h("input", { id: "sn-from", type: "date", min: today, required: true }), to = h("input", { id: "sn-to", type: "date", min: today });
+  // shortcut: all schools or one, as the district alert card does; checkboxes when a district needs some of its schools at once.
+  const schools = h("select", { id: "sn-schools" }, h("option", { value: "all" }, "All schools"), sender.schools.map(s => h("option", { value: s.id }, s.name)));
+  const post = h("section", { class: "card", "aria-label": "Post a school notice" }, h("h3", {}, "Post a notice"),
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      const n = { kind: kind.value, startDate: from.value, endDate: to.value || from.value, schoolIds: schools.value === "all" ? null : [schools.value] };
+      if (n.endDate < n.startDate) return toast("The last day is before the first day.");
+      if (!(await ask({ title: `Post ${SCHOOL_NOTICE_LABEL[n.kind].toLowerCase()}, ${days(n)}?`, text: `This goes to ${told(n.kind)} at ${schools.value === "all" ? "every school in the district" : schools.selectedOptions[0].textContent} now.`, confirm: "Post notice" }))) return;
+      try { await api.post("/api/district-calendar-notices", n); toast("Notice posted."); reload(); }
+      catch (err) { toast(err.status === 400 ? "Check the days. A notice can't start in the past." : "Couldn't post the notice."); } } },
+      h("label", { for: "sn-kind" }, "Kind"), kind, h("label", { for: "sn-from" }, "First day"), from, h("label", { for: "sn-to" }, "Last day (optional)"), to,
+      h("label", { for: "sn-schools" }, "Schools"), schools, h("button", { class: "btn primary", type: "submit" }, "Post notice")),
+    h("h3", {}, "Posted notices"), !list ? h("p", { role: "alert" }, "Couldn't load the posted notices.") : coming.length ? h("ul", { class: "list" }, coming.map(n => h("li", { class: "row wrap" },
+      h("div", { class: "grow" }, h("b", {}, `${SCHOOL_NOTICE_LABEL[n.kind]}, ${days(n)}`), h("p", { class: "small muted" }, names(n))),
+      h("button", { class: "btn small", type: "button", "aria-label": `Cancel notice: ${SCHOOL_NOTICE_LABEL[n.kind]}, ${days(n)}`, onclick: async () => {
+        if (!(await ask({ title: `Cancel ${SCHOOL_NOTICE_LABEL[n.kind].toLowerCase()}, ${days(n)}?`, text: "It leaves everyone's school notices. EduOS doesn't tell people that it was cancelled.", confirm: "Cancel the notice", cancel: "Keep it", danger: true }))) return;
+        try { await api.post(`/api/district-calendar-notices/${n.id}/cancel`, {}); toast("Notice cancelled."); reload(); } catch { toast("Couldn't cancel it."); } } }, "Cancel notice")))) : empty("Nothing posted for the coming year."));
+  if (state.me.role !== "superintendent" || !settings) return [post];
+  const audience = h("section", { class: "card", "aria-label": "Who gets school notices" }, h("h3", {}, "Who gets these notices"),
+    h("p", { class: "small muted" }, "This also changes who can see the notices already posted."),
+    Object.entries(SCHOOL_NOTICE_LABEL).map(([k, label]) => h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      const picked = [...e.target.querySelectorAll("input:checked")].map(x => x.value);
+      if (!picked.length) return toast("Choose at least one group.");
+      try { await api.put("/api/district-calendar-notice-settings", { kind: k, groups: picked }); toast("Saved."); reload(); } catch { toast("Couldn't save it."); } } },
+      h("fieldset", { class: "caps" }, h("legend", {}, label), Object.entries(NOTICE_GROUP).map(([g, t]) => h("label", { class: "check", for: `sn-${k}-${g}` },
+        h("input", { id: `sn-${k}-${g}`, type: "checkbox", value: g, checked: groups[k]?.includes(g) }), ` ${t}`))),
+      h("button", { class: "btn", type: "submit" }, `Save for ${label.toLowerCase()}s`))));
+  return [post, audience];
+}
 // ---------------- alerts & account ----------------
 VIEWS.alerts = async () => {
   const [n, reports] = await Promise.all([api.get("/api/notifications"), ["principal", "superintendent"].includes(state.me.role) ? safe(api.get("/api/comms/reports")) : null]);
@@ -13030,6 +13078,35 @@ async function associationNoticesCard({ mine = false } = {}) {
         h("li", {}, `${SANCTION_CHANGE[x.change] || x.change}, version ${x.version}, ${fullDay(x.receivedAt)}${x.note ? `: ${x.note}` : ""}`))),
       noticeAppeals(n)))));
 }
+// SIS-02: automatic imports of one connector (docs/SIS-SCHEDULED-SYNC.md). One district lead sets the timing, another approves it.
+const SYNC_EVERY = { 60: "Every hour", 360: "Every 6 hours", 720: "Every 12 hours", 1440: "Every day", 10080: "Every week" };
+const syncEvery = m => SYNC_EVERY[m] || `Every ${m} minutes`;
+function syncScheduleCard(c, answer, reload) {
+  if (!answer) return h("p", { class: "small muted" }, "Couldn't load the automatic import settings.");
+  const s = answer.data, url = `/api/integrations/connectors/${c.id}/schedule`;
+  const send = async (request, done) => {
+    try { await request(); toast(done); reload(); }
+    catch (e) { toast({ approver_must_differ: "Someone else has to approve it: you set the timing last.", schedule_requires_current_preview: "Press Preview first, so you see what it would import.",
+      connector_approval_stale: "The data link changed. Set the timing again.", schedule_not_approved_or_connector_stale: "The data link changed. Set the timing again." }[e.body?.error] || "Couldn't save it. Try again."); }
+  };
+  const every = h("select", { id: `sch-${c.id}` }, [...new Set([...Object.keys(SYNC_EVERY).map(Number), ...(s ? [s.interval_minutes] : [])])].sort((a, b) => a - b)
+    .map(m => h("option", { value: m, selected: m === (s?.interval_minutes ?? 1440) }, syncEvery(m))));
+  const changes = h("input", { id: `sch-inc-${c.id}`, type: "checkbox", checked: Boolean(s?.incremental) });
+  const button = (label, onclick, primary) => h("button", { class: `btn small${primary ? " primary" : ""}`, type: "button", "aria-label": `${label}: ${c.name}`, onclick }, label);
+  return h("details", {}, h("summary", {}, `Automatic import: ${!s ? "off" : s.paused_at ? "paused" : s.enabled ? "on" : "waiting for approval"}`), h("div", { class: "stack" },
+    h("p", { class: "small muted" }, !s ? "Imports run only when someone presses Import."
+      : s.paused_at ? `${syncEvery(s.interval_minutes)}, paused ${fmtDay(s.paused_at)}.`
+      : s.enabled ? `${syncEvery(s.interval_minutes)}, approved by ${s.approved_by}.${s.next_run_at ? ` Next: ${fmtDay(s.next_run_at)} ${fmtTime(s.next_run_at)}.` : ""}`
+      : `${syncEvery(s.interval_minutes)}, set by ${s.updated_by}. Another district lead checks the preview and approves it.`),
+    h("div", { class: "row wrap" },
+      s && !s.enabled ? button("Approve automatic import", () => send(() => api.post(`${url}/approve`, {}), "Approved. The first import starts now."), true) : null,
+      s?.enabled && !s.paused_at ? button("Pause automatic import", () => send(() => api.post(`${url}/pause`, {}), "Paused.")) : null,
+      s?.paused_at ? button("Resume automatic import", () => send(() => api.post(`${url}/resume`, {}), "Resumed. An import starts now."), true) : null),
+    h("label", { for: every.id }, "How often"), every,
+    ["oneroster", "edfi"].includes(c.kind) ? h("label", { class: "check" }, changes, ` Read only what changed, with a full read every ${s?.full_sync_hours ?? 24} hours`) : null,
+    button(s ? "Change timing" : "Set up automatic import", () => send(() => api.put(url, { intervalMinutes: Number(every.value), incremental: changes.checked, fullSyncHours: s?.full_sync_hours ?? 24 }),
+      "Saved. Another district lead has to approve it."))));
+}
 VIEWS.integrations = async () => {
   const r = await api.get("/api/integrations/connectors");
   const { enabled, connectors = [], schools = [], teachers = [] } = r.data;
@@ -13060,6 +13137,10 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" && !state.me.schoolId ? await districtSportsSlipCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
+  // Canvas has no automatic import yet (src/integrations/routes.js).
+  const timed = connectors.filter(c => c.status === "active" && c.kind !== "canvas");
+  await Promise.all(timed.map(async c => { c.schedule = await safe(api.get(`/api/integrations/connectors/${c.id}/schedule`)) || null; }));
+  const running = timed.some(c => c.schedule?.data?.enabled && !c.schedule.data.paused_at);
   const resultCard = (c, res) => {
     const k = res.counts, map = new Map((res.externalSchools || []).map(x => [x.externalId, x]));
     const selects = [...map.values()].map(x => {
@@ -13161,9 +13242,13 @@ VIEWS.integrations = async () => {
             reload();
           } catch { toast("Could not turn it off."); }
         } }, "Turn off") : null),
-      slot);
+      c.schedule !== undefined ? syncScheduleCard(c, c.schedule, reload) : null, slot);
   };
   out.push(h("section", { class: "card", "aria-label": "Connectors" }, h("h2", {}, "Connectors"),
+    running ? h("button", { class: "btn small", type: "button", onclick: async () => {
+      if (!await ask({ title: "Pause all automatic imports?", text: "Nothing imports by itself until someone resumes each data link. An import that is already saving finishes.", confirm: "Pause all" })) return;
+      try { await api.post("/api/integrations/schedules/pause-all", {}); toast("All automatic imports are paused."); reload(); } catch { toast("Couldn't pause them. Try again."); }
+    } }, "Pause all automatic imports") : null,
     connectors.length ? h("ul", { class: "list" }, connectors.map(card)) : empty("No data links yet.")));
   const kind = h("select", { id: "dl-kind" }, Object.entries(CONNECTOR_KIND).map(([v, t]) => h("option", { value: v }, t)));
   const field = (id, label, attrs = {}) => ({ label: h("label", { for: id }, label), el: h("input", { id, required: true, ...attrs }) });
@@ -13994,7 +14079,8 @@ VIEWS.checkin = async () => {
       if (!mood) return toast("Pick how you're feeling.");
       try { const r = (await api.post("/api/wellbeing/checkins", { mood, needs: needs.map(l => l.querySelector("input")).filter(i => i.checked).map(i => i.value), note: note.value || null })).data;
         out.replaceChildren(...(r.crisis ? [wbCrisisCard(r.response)] : [h("p", { class: "notice" }, r.message)])); note.value = ""; }
-      catch { toast("Couldn't send. You can always talk to a counselor in person."); } } },
+      // Nothing reached the school, so 988 has to be on the screen.
+      catch { out.replaceChildren(h("p", { class: "notice" }, "Couldn't send, so nobody at school has seen this. Please talk to an adult at school."), wbCrisisCard(s.crisis)); } } },
     h("p", {}, "How are you feeling today?"), moods, h("p", {}, "Anything on your mind?"), ...needs,
     h("label", { for: "wb-note" }, "Anything you want a counselor to know (optional)"), note,
     h("button", { class: "btn primary", type: "submit" }, "Send to a counselor")), out,
@@ -16535,6 +16621,37 @@ function photoStrip(photos) {
     h("img", { src: `/api/history/photos/${p.id}`, alt: p.alt, loading: "lazy", decoding: "async", width: p.width || undefined, height: p.height || undefined, style: "max-width:100%;height:auto;border-radius:8px" }),
     p.caption ? h("figcaption", { class: "small muted" }, p.caption) : null)));
 }
+// TC-02: a family memory's plain-text documents. Always a download, never shown in the page.
+function documentLinks(documents) {
+  if (!documents?.length) return null;
+  return h("ul", { class: "list small", "aria-label": "Documents" }, documents.map(d => h("li", {}, h("a", { href: d.href, onclick: async e => { e.preventDefault();
+    try { await downloadFile(d.href, d.fileName); } catch { toast("Couldn't download the document."); } } }, `Download ${d.fileName}`))));
+}
+function documentAdder(contributionId, path, after) {
+  const file = h("input", { id: `doc-${contributionId}`, type: "file", accept: ".txt,text/plain" });
+  return h("details", { class: "card" }, h("summary", {}, "Add a document"),
+    h("p", { class: "small muted" }, "Plain text (.txt) only. EduOS checks it for malware before the school can open it. Don't include other students."),
+    h("label", { for: file.id }, "Document"), file,
+    h("button", { class: "btn small", type: "button", onclick: async e => {
+      const f = file.files?.[0];
+      if (!f) return toast("Choose a document.");
+      e.target.disabled = true;
+      try {
+        if (!api.csrf) api.csrf = (await api.get("/api/csrf")).csrfToken;
+        const r = await fetch(`${path}?name=${encodeURIComponent(f.name)}`, { method: "POST", credentials: "same-origin", body: f,
+          headers: { "content-type": "text/plain; charset=utf-8", "x-csrf-token": api.csrf, "idempotency-key": crypto.randomUUID().replace(/-/g, "") } });
+        if (!r.ok) {
+          const why = { invalid_document_name: "Use a .txt file whose name has only letters, numbers, spaces, dots and dashes.", unsupported_document_type: "Use a plain text (.txt) file up to 5 MB.",
+            invalid_utf8_text: "That file isn't plain text EduOS can read. Save it as UTF-8 text.", unsupported_text_control: "That file has hidden characters EduOS doesn't accept.",
+            document_too_large: "That document is too large.", too_many_documents: "This memory has as many documents as it can.", student_storage_full: "This student's history is full.",
+            documents_not_enabled: "Documents aren't turned on for this district.", contribution_not_editable: "The school has already reviewed this memory.",
+            document_failed_security_scan: "This file didn't pass the security check.", security_scan_unavailable: "The security check isn't available right now. Try again later." };
+          return toast(why[(await r.json().catch(() => ({}))).error] || "Couldn't add the document.");
+        }
+        toast("Document added."); await after();
+      } catch { toast("Couldn't add the document."); } finally { e.target.disabled = false; }
+    } }, "Upload document"));
+}
 const PHOTO_WHY = { no_pending_photo: "There is no photo waiting.", not_allowed: "You can't decide this photo." };
 // PHOTO-01: a guardian with custody rights approves or rejects the photo the school added.
 async function studentPhotoApprovalCard(k) {
@@ -16650,18 +16767,29 @@ async function mediaPolicyCard() {
   const d = (await safe(api.get("/api/history/media-policy")))?.data;
   if (!d?.canEdit) return null;
   const mb = v => Math.round(v / 1048576);
+  const docs = h("input", { id: "dp-on", type: "checkbox", checked: d.documentsEnabled, disabled: !d.documentStorageReady || undefined });
+  const docSize = h("input", { id: "dp-size", type: "number", min: 1, max: 5, value: Math.max(1, mb(d.maxDocumentBytes)), style: "width:6em" });
+  const docPer = h("input", { id: "dp-per", type: "number", min: 1, max: 10, value: d.maxDocumentsPerContribution, style: "width:6em" });
+  const documentCard = h("section", { class: "card", "aria-label": "Documents in family memories" }, h("h3", {}, "Documents in family memories"),
+    h("p", { class: "small muted" }, d.documentStorageReady ? "Families can add plain text (.txt) files to a memory they send. The school reviews them with it."
+      : "District IT needs to connect private storage and the ClamAV malware scanner before documents can be turned on."),
+    h("label", { class: "check" }, docs, " Allow documents on family memories"),
+    h("div", { class: "row wrap" }, h("div", {}, h("label", { for: "dp-size" }, "Largest document (MB)"), docSize), h("div", {}, h("label", { for: "dp-per" }, "Documents per memory"), docPer)),
+    h("button", { class: "btn small", type: "button", onclick: async () => {
+      try { await api.put("/api/history/document-policy", { documentsEnabled: docs.checked, maxDocumentBytes: Number(docSize.value) * 1048576, maxDocumentsPerContribution: Number(docPer.value) }); toast("Saved."); }
+      catch { toast("Couldn't save it. Check the numbers."); } } }, "Save document settings"));
   const on = h("input", { id: "mp-on", type: "checkbox", checked: d.imagesEnabled, disabled: !d.storageReady || undefined });
   const size = h("input", { id: "mp-size", type: "number", min: 1, max: 20, value: mb(d.maxImageBytes), style: "width:6em" });
   const per = h("input", { id: "mp-per", type: "number", min: 1, max: 20, value: d.maxPerEntry, style: "width:6em" });
   const total = h("input", { id: "mp-total", type: "number", min: 1, max: 5120, value: mb(d.maxBytesPerStudent), style: "width:7em" });
-  return h("section", { class: "card", "aria-label": "Photos in student history" }, h("h3", {}, "Photos in student history"),
+  return [h("section", { class: "card", "aria-label": "Photos in student history" }, h("h3", {}, "Photos in student history"),
     !d.storageReady ? h("p", { class: "small muted" }, "District IT needs to connect private photo storage (S3-compatible) and the ClamAV malware scanner before photos can be turned on.") : null,
     h("label", { class: "check" }, on, " Allow photos on history items"),
     h("div", { class: "row wrap" }, h("div", {}, h("label", { for: "mp-size" }, "Largest photo (MB)"), size), h("div", {}, h("label", { for: "mp-per" }, "Photos per item"), per),
       h("div", {}, h("label", { for: "mp-total" }, "Per student in total (MB)"), total)),
     h("button", { class: "btn small", type: "button", onclick: async () => {
       try { await api.put("/api/history/media-policy", { imagesEnabled: on.checked, maxImageBytes: Number(size.value) * 1048576, maxPerEntry: Number(per.value), maxBytesPerStudent: Number(total.value) * 1048576 }); toast("Saved."); }
-      catch { toast("Couldn't save it. Check the numbers."); } } }, "Save"));
+      catch { toast("Couldn't save it. Check the numbers."); } } }, "Save")), documentCard];
 }
 // ---- TC-05: download a copy of a student's history -------------------------
 function historyDownloadCard(studentId, role) {

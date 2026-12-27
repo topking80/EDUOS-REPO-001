@@ -27,7 +27,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Artwork design references | `eduos/artwork/chatgpt-library/`, `eduos/artwork/batch-e/` | Existing source sheets and proposed editable artwork designs; [Batch E registry](../artwork/batch-e/ART-ROADMAP.md). Reference-only, not runtime screens. |
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
-| Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal and durable local task queue; made-up data only |
+| Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal, durable local task queue and local AI model (`offline-model.sh`, `edos-model.service`); made-up data only |
 | Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
 | Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; [operator guide](PRIVATE-STAGING.md) |
 | School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
@@ -148,7 +148,7 @@ Slice 3 (`359_ath14_association_officials.sql`, the same two routes files and `f
 
 ATH-13 sanctions, slice 1 (`369_ath13_association_sanctions.sql`, `state-association-routes.js`, `athletic-contest-routes.js` and `federation/challenge.js`): the superintendent sends the signed `association_members` list for a link (`POST /api/district/association-links/:associationId/members`: member schools, sports and teams, names only, kept in owner-only `state_association_members`; unlinking deletes it). The association's athletics and admin groups issue, amend (a new version), rescind and close sanctions and mark fines (`/api/viewer/associations/:id/sanctions...`; owner-only `state_association_sanctions` with append-only versions and events); each change goes to the district as the signed kind `association_sanction`, kept in definer-only `athletic_sanctions_received` and append-only `athletic_sanction_messages_received`, with in-app notices naming only the school. `GET /api/athletics/association-notices` answers the superintendent, the school's principal and athletic director, and the named coach. An ATH-10 correction may carry `sanctionRef` (`athletic_contest_results.sanction_ref`, checked by `eduos_athletic_contest_result_sanction_guard`). Record only: nothing changes eligibility or entries.
 ATH-13 appeals, slice 2 (`383_ath13_sanction_appeals.sql`, the same routes file and `federation/challenge.js`): the superintendent or the sanctioned school's principal files an appeal on the current version by its appeal date (`POST /api/athletics/association-notices/:sanctionRef/appeal`) and withdraws it (`.../appeal/withdraw`), signed as the kind `association_appeal`; the association's athletics and admin groups set the hearing date and only its admin group, never the version's issuer, decides (`/api/viewer/associations/:id/appeals/:appealId/hearing` and `/decide`), signed back as `association_appeal_update`. A decision applies through slice 1's amend or rescind definer; `eduos_state_association_sanction_amend` takes the superseded appeal's message too. Kept in district-tenant definer-only `athletic_sanction_appeals` and append-only `athletic_sanction_appeal_messages`, and owner-only `state_association_sanction_appeals` and append-only `state_association_sanction_appeal_events`.
-Lesson Studio keeps original classroom samples in `public/app/lesson-media/`. The offline exporter `scripts/export-lesson-motion.js` builds the `motion-sample/` bundle. See [offline authoring](../scripts/lesson-media/README.md). Python tools are not used at runtime. The local-only MSW-01 script `scripts/verify-mascot-preview.js` checks a bounded fictional Rule 00 scene and optionally emits one static placeholder SVG for human review. It cannot approve artwork or publication. Teacher-reviewed text and editable RTF downloads share the same content projection in `public/app/lesson-export.js`; teacher-only source collections contain citations and reuse notes, not imported source content.
+Lesson Studio keeps original classroom samples in `public/app/lesson-media/`. The offline exporter `scripts/export-lesson-motion.js` builds the `motion-sample/` bundle. See [offline authoring](../scripts/lesson-media/README.md). Python tools are not used at runtime. The local-only MSW-01 script `scripts/verify-mascot-preview.js` checks a bounded fictional Rule 00 scene and optionally emits one static placeholder SVG for human review by beat or by exposure frame with explicit hold counts (MSW-17). It cannot approve artwork or publication. Teacher-reviewed text and editable RTF downloads share the same content projection in `public/app/lesson-export.js`; teacher-only source collections contain citations and reuse notes, not imported source content.
 
 Classroom Exchange (COX-01): `src/classroom-exchange-routes.js`, `db/358_classroom_exchange.sql`, `db/378_cox_saved.sql` (account favorites and saved searches), `db/387_cox07_asset_release.sql` (school release decisions), and the teacher, principal and superintendent browser views in `public/app/app.js`. Separate from vendor apps in `marketplace-routes.js`. Free physical lots are local to opted-in schools by default. Cross-district exchange requires both schools to opt in and uses fixed resource labels, never local titles or student information. See [COX-01](COX-01-CLASSROOM-EXCHANGE.md).
 `athletic-participation-report-routes.js` reads existing athletics records under runtime RLS and returns school and district aggregates with participant suppression.
@@ -414,23 +414,35 @@ as the web app.
 
 - **Tabs:** `lib/app/role_tabs.dart` follows `ROLE_TABS` in the web app, with a few tabs that only one of the two apps has.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
-- **Teacher shared materials (APP-03):** `shared_materials_screen.dart`, from School day → Colleagues.
-  Teachers browse, search and preview district-shared lessons and units, copy one into a course, and stop
-  sharing their own, through the existing `/api/materials` endpoints. Sharing a lesson or unit starts from the
-  phone's Courses screens (`shareMaterial()`, with the student-name check); "Co-write from" a lesson or shared material remains on the web.
+- **Shared materials (APP-03, APP-04):** `shared_materials_screen.dart`, from a teacher's School day → Colleagues
+  and a principal's Colleagues tab (`teacher_connections_screen.dart` with `colleaguesOnly`).
+  Teachers and principals browse, search and preview district-shared lessons and units, copy one into a course,
+  co-write from one (`startDraft()`), and stop sharing their own, through the existing `/api/materials` endpoints.
+  Sharing a lesson or unit starts from the phone's Courses screens (`shareMaterial()`, with the student-name check);
+  "Co-write from" a lesson remains on the web.
 - **Teacher Clubs & Sports (APP-03):** `teacher_clubs_sports_screen.dart`, the teacher's Clubs & Sports tab. The
   school's clubs and teams and upcoming events; for a team the teacher coaches (`/api/sports/my-roles`), eligibility,
   permission slips (send and close), event attendance, physicals and the MaxPreps and Hudl page links. Roster and
   schedule files, and Ticketing & revenue, remain on the web.
+- **Principal Clubs & Sports (APP-04):** the same tab for a principal or vice principal, with
+  `lead_clubs_sports.dart` for a school leader's own parts: every activity's slips, attendance and physicals, its
+  coaches or advisors (`ActivityStaffScreen`, assigned by the principal only), the athletic directors
+  (`AthleticDirectorsCard`) and certified volunteers (`VolunteersCard`), plus the existing trips, programs and
+  athletics entries. Ticketing & revenue, the MaxPreps and Hudl connectors and trip and program planning remain on the web.
 - **Course groups and versions (LRN-06 slice 3):** `course_groups_screen.dart`. On the course screen
   (`courses_screen.dart`), its managers get a Groups card: the course's teacher makes, renames and archives groups and
   ticks each learner (`GroupMembersScreen`); a principal reads them. On the assignment screen its managers get a
   Versions card to make, change and delete a group's instructions and due date (`VersionFormScreen`). A version's own
   quiz questions and new assignments are made on the web. Learner and family screens read no group or version; never
   queued.
-- **Teacher co-written drafts (APP-03, TEACH-03):** `co_written_drafts_screen.dart`, from School day → Colleagues.
-  Teachers start, edit, save (merged with colleagues' changes, or shown beside them on a clash), invite to, leave, copy
+- **Co-written drafts (APP-03, APP-04, TEACH-03):** `co_written_drafts_screen.dart`, from the same two places.
+  Teachers and principals start, edit, save (merged with colleagues' changes, or shown beside them on a clash), invite to, leave, copy
   and publish drafts through the existing `/api/drafts` routes. An error answer's JSON is on `ApiException.body`.
+- **Principal Rooms & devices (APP-04):** `rooms_devices_screen.dart`, the principal's and vice principal's tab. Asks
+  district IT for a classroom device and edits, places and retires it (`/api/devices`), keeps rooms (`/api/rooms`) and
+  their timetables (the vice principal reads only), ends pairings (`/api/pairings`) and sets shelter areas. A room's
+  roll reuses `MediaCenterScreen(roomId:)`. Approving devices and device keys are district IT's
+  (`it_admin_screens.dart`); door QR posters are made on the web. Never queued.
 - **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
   School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
   the web they're cards on Clubs & Sports and the superintendent's Data links.
@@ -623,8 +635,10 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/COX-DIR-ROADMAP.md` | Classroom Exchange (COX) and National District Directory (DIR) slices, with status |
 | `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work, one row for each piece, with its status, tests and the number of PRs left |
 | `eduos/docs/MASTER-ROADMAP-ACCEPTANCE.md` | Which roadmap rows passed their acceptance tests, in which run, and what each other built row still needs |
+| `eduos/docs/LIVE-01-RELEASE-CANDIDATE.md` | Production integration checkpoints, targeted reconciliation and release HOLD evidence register |
 | `eduos/docs/MASTER-ROADMAP-HISTORY.md` | Older dated snapshots, queues and slice logs from both files; not current |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
+| `eduos/docs/SRV-04-OFFLINE-AGENT-DESIGN.md` | Approved design for the coding server's local AI model (SRV-03) and offline worker (SRV-04) |
 | `eduos/docs/SRV-01-CODING-SERVER-DESIGN.md` | Approved design (with `SRV-01-BUILD-PLAN.md`) for the EdOS coding server installer |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
 | `skills/` | Fourteen optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification, animation production, animation verification |

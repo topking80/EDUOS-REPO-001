@@ -99,7 +99,7 @@ async function transition(client, req, a, to, note) {
 }
 
 export function registerEnrollmentRoutes(app, providers = historyMedia()) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: ENROLLMENT_RATE_LIMIT, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: ENROLLMENT_RATE_LIMIT, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const docBody = express.raw({ type: () => true, limit: M.DOC_MAX_BYTES });
   const familyOrLead = (req, res, next) => (req.actor && (req.actor.role === "parent" || LEADS.includes(req.actor.role))) ? next() : res.status(403).json({ error: "forbidden" });
 
@@ -125,7 +125,7 @@ export function registerEnrollmentRoutes(app, providers = historyMedia()) {
     await audit(client, req, "read", "enrollment_application", null, `mine=${out.length}`);
     return { applications: out, stages: M.STAGES.map(s => ({ id: s, label: M.LABELS[s] })) };
   }));
-  app.post("/api/enrollment/applications", limiter, requireSession, requireCsrf, requirePermission("enrollment", "apply"), wrap(async (client, req) => {
+  app.post("/api/enrollment/applications", requireSession, limiter, requireCsrf, requirePermission("enrollment", "apply"), wrap(async (client, req) => {
     const b = req.body || {};
     need(validId(b.schoolId) && M.SCHOOL_YEAR.test(b.schoolYear || "") && M.GRADE.test(b.gradeLevel || ""), 400, "invalid_school_year_or_grade");
     need(await one(client, `SELECT 1 FROM schools WHERE id=$1 AND status='active'`, [b.schoolId]), 404, "school_not_found");
@@ -175,7 +175,7 @@ export function registerEnrollmentRoutes(app, providers = historyMedia()) {
     await audit(client, req, "read", "enrollment_application", a.id);
     return v;
   }));
-  app.post("/api/enrollment/inquiries", limiter, requireSession, requireCsrf, requirePermission("enrollment", "manage"), wrap(async (client, req) => {
+  app.post("/api/enrollment/inquiries", requireSession, limiter, requireCsrf, requirePermission("enrollment", "manage"), wrap(async (client, req) => {
     const b = req.body || {};
     const schoolId = req.actor.role === "principal" ? req.actor.schoolId : b.schoolId;
     need(validId(schoolId) && M.SCHOOL_YEAR.test(b.schoolYear || "") && M.GRADE.test(b.gradeLevel || ""), 400, "invalid_school_year_or_grade");
@@ -192,7 +192,7 @@ export function registerEnrollmentRoutes(app, providers = historyMedia()) {
     await audit(client, req, "create", "enrollment_inquiry", r.id);
     return created({ id: r.id });
   }));
-  app.put("/api/enrollment/capacity", limiter, requireSession, requireCsrf, requirePermission("enrollment", "manage"), wrap(async (client, req) => {
+  app.put("/api/enrollment/capacity", requireSession, limiter, requireCsrf, requirePermission("enrollment", "manage"), wrap(async (client, req) => {
     const b = req.body || {};
     const schoolId = req.actor.role === "principal" ? req.actor.schoolId : b.schoolId;
     need(validId(schoolId) && M.SCHOOL_YEAR.test(b.schoolYear || "") && M.GRADE.test(b.gradeLevel || ""), 400, "invalid_school_year_or_grade");
@@ -205,14 +205,14 @@ export function registerEnrollmentRoutes(app, providers = historyMedia()) {
   }));
 
   // ---- status changes (family or staff, model + SQL trigger both check) ----
-  app.post("/api/enrollment/applications/:id/status", limiter, requireSession, requireCsrf, familyOrLead, wrap(async (client, req) => {
+  app.post("/api/enrollment/applications/:id/status", requireSession, limiter, requireCsrf, familyOrLead, wrap(async (client, req) => {
     const a = await appFor(client, req.params.id);
     const to = String(req.body?.to || "");
     need(M.STATUSES.includes(to) && to !== "enrolled", 400, "invalid_status");
     await transition(client, req, a, to, str(req.body?.note, 500, { optional: true }));
     return { id: a.id, status: to };
   }));
-  app.post("/api/enrollment/applications/:id/enroll", limiter, requireSession, requireCsrf, requirePermission("enrollment", "manage"), wrap(async (client, req) => {
+  app.post("/api/enrollment/applications/:id/enroll", requireSession, limiter, requireCsrf, requirePermission("enrollment", "manage"), wrap(async (client, req) => {
     const a = await appFor(client, req.params.id);
     need(a.status === "accepted", 409, "only_accepted_offers_can_be_enrolled");
     let number = req.body?.studentNumber ? str(req.body.studentNumber, 40) : null;
@@ -230,7 +230,7 @@ export function registerEnrollmentRoutes(app, providers = historyMedia()) {
   }));
 
   // ---- documents ----
-  app.post("/api/enrollment/applications/:id/documents", limiter, requireSession, requireCsrf, familyOrLead,
+  app.post("/api/enrollment/applications/:id/documents", requireSession, limiter, requireCsrf, familyOrLead,
     (req, res, next) => docBody(req, res, err => err ? res.status(err.status === 413 ? 413 : 400).json({ error: err.status === 413 ? "document_too_large" : "invalid_body", maxBytes: M.DOC_MAX_BYTES }) : next()),
     wrap(async (client, req) => {
       const a = await appFor(client, req.params.id);
@@ -292,7 +292,7 @@ export function registerEnrollmentRoutes(app, providers = historyMedia()) {
       res.end(d.content);
     } catch (e) { sendError(res, next, e); }
   });
-  app.post("/api/enrollment/documents/:id/review", limiter, requireSession, requireCsrf, requirePermission("enrollment", "manage"), wrap(async (client, req) => {
+  app.post("/api/enrollment/documents/:id/review", requireSession, limiter, requireCsrf, requirePermission("enrollment", "manage"), wrap(async (client, req) => {
     need(validId(req.params.id), 400, "invalid_document_id");
     const status = req.body?.status;
     need(["verified", "rejected"].includes(status), 400, "invalid_status");

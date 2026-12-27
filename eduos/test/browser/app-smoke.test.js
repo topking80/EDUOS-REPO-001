@@ -304,7 +304,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
     ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
   ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false;
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null, syncSchedule = null, syncSent = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
@@ -923,6 +923,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "c1", kind: "oneroster", name: "District SIS", baseUrl: "https://sis.example.org/ims/oneroster/rostering/v1p2", status: "active", updatedBy: "IT", approvedBy: "Supt", canApprove: false, lastSyncAt: now, lastSyncStatus: "completed", schoolMap: [],
         dataScope: ["students", "class_rosters"], staffMap: [] },
       { id: "c2", kind: "edfi", name: "State Ed-Fi", baseUrl: "https://edfi.example.org/api/data", status: "pending_approval", updatedBy: "IT", canApprove: true, schoolMap: [] }] } };
+    case "/api/integrations/connectors/c1/schedule": return { data: syncSchedule };
     // SIS-04: a preview with class rosters and one unmatched teacher.
     case "/api/integrations/connectors/c1/sync": return { data: { runId: "r1", mode: "preview", rejected: [{ externalId: "u-x", reason: "student_not_imported" }],
       externalSchools: [], counts: { studentsFetched: 3, toImport: 2, notMapped: 0, rejected: 1,
@@ -1029,6 +1030,11 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/students/c9/history-privacy": return { data: { student: { id: "c9", name: "Alice A" }, guardians: [{ id: "u1", name: "Parent A", restricted: false }, { id: "u2", name: "Parent Two", restricted: true }],
       restrictions: [{ id: "r1", person: "Parent Two", kind: "court_order", basis: "Order 2026-114", documentRef: null, setBy: "Principal S1", setAt: now, endsOn: null, liftedAt: null }],
       transition: null, grants: [], emergency: [{ id: "e1", person: "Counselor S1", role: "counselor", reason: "Student in crisis; safety plan needed", openedAt: now, expiresAt: now, closed: true, reviewed: false }] } };
+    // TC-02: a family memory with a document (familyDocs holds what the pages sent).
+    case "/api/history/media-policy": return familyDocs ? { data: { imagesEnabled: false, maxImageBytes: 10485760, maxPerEntry: 6, maxBytesPerStudent: 262144000, documentsEnabled: true, maxDocumentBytes: 1048576,
+      maxDocumentsPerContribution: 5, storageReady: true, documentStorageReady: true, canEdit: role === "superintendent" } } : { data: {} };
+    case "/api/family/children/c1/history-contributions": case "/api/history-contributions": return { data: familyDocs ? [{ id: "fc1", student_id: "c1", student_name: "Alice A", guardian_name: "Parent A",
+      title: "First recital", body: "She played twice.", status: "submitted", occurred_at: now, created_at: now, photos: [], documents: [{ id: "d1", fileName: "Program.txt", bytes: 120, href: "/api/history/documents/d1" }] }] : [] };
     case "/api/enrollment/board": return { data: { year: "2027-28", years: ["2027-28"], capacity: [], columns: [{ id: "inquiry", label: "Inquiry", items: [] }] } };
     case "/api/health/students/c9/reads": return { data: [{ user: "Nurse One", role: "nurse", recordType: "care_plans", rows: 1, readAt: now }] };
     case "/api/students/c9/guardians": return { data: [{ userId: "u1", name: "Parent A", relationship: "parent", status: linksEnded.length ? "disabled" : "active",
@@ -1424,6 +1430,12 @@ function startServer() {
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
     }
+    // Well-being: a learner's check-in when the send fails (state.checkinFails).
+    if (state.checkinFails && pathname.startsWith("/api/wellbeing/")) {
+      res.writeHead(req.method === "POST" ? 503 : 200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(req.method === "POST" ? { error: "unavailable" } : { data: { allowed: true, moods: ["okay", "low"], needs: ["sleep"], recent: [], privacy: "Only school counselors read check-ins.",
+        crisis: { title: "You don't have to handle this alone", lines: ["Call or text 988."], tel: "tel:988", sms: "sms:988" } } }));
+    }
     // PHOTO-01: the photo rules, and a guardian's withdrawal (state.photo).
     if (state.photo && /student-photos|profile-photo/.test(pathname)) {
       const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
@@ -1495,6 +1507,19 @@ function startServer() {
       if (state.cosTest.invalid) data.morningBrief = { status: "unavailable", generatedAt: null, schools: [], district: null };
       res.writeHead(authorized ? 200 : 403, { "content-type": "application/json", "cache-control": "no-store" });
       return res.end(JSON.stringify(authorized ? { data } : { error: "chief_of_staff_office_only" }));
+    }
+    if (state.noticeSender && pathname === "/api/district-alerts") {
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({ data: { alerts: [], canSend: true, messages: [], schools: [{ id: "s1", name: "Maple" }, { id: "s2", name: "Oak" }] } }));
+    }
+    if (pathname === "/api/district-calendar-notice-settings" && req.method === "GET") {
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({ data: { settings: [{ kind: "snow_day", groups: ["families", "students", "staff"] }, { kind: "in_service", groups: ["staff"] }] } }));
+    }
+    if (pathname.startsWith("/api/district-calendar-notice") && req.method !== "GET") {
+      let raw = ""; req.on("data", c => { raw += c; });
+      return req.on("end", () => { state.noticeWrites.push({ method: req.method, path: pathname, body: JSON.parse(raw || "{}") });
+        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: {} })); });
     }
     if (pathname === "/api/district-calendar-notices") {
       state.calendarRequests.push({ role: state.role, method: req.method, from: searchParams.get("from"), to: searchParams.get("to") });
@@ -1678,6 +1703,17 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { libraryNotices.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { queued: 2, notified: 5, channel: "in_app", noticeType: "overdue_digest" } })); });
+      }
+      if (/^\/api\/integrations\/(connectors\/c1\/schedule|schedules\/pause-all)/.test(pathname) && req.method !== "GET") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { syncSent.push({ method: req.method, path: pathname, body: JSON.parse(raw || "{}") });
+          const own = pathname.endsWith("/approve") && syncSchedule?.updated_by === "Supt";
+          res.writeHead(own ? 409 : 200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(own ? { error: "approver_must_differ" } : { data: {} })); });
+      }
+      if (familyDocs && ((pathname === "/api/family/children/c1/history-contributions/fc1/documents" && req.method === "POST") || (pathname === "/api/history/document-policy" && req.method === "PUT"))) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { familyDocs.push({ path: req.url, type: req.headers["content-type"], raw });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: {} })); });
       }
       if (inquirySchools && pathname === "/api/schools") {
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
@@ -2330,6 +2366,39 @@ test("school calendar notices open by role with local dates, and stay separate f
     ["More upcoming", ["2026-12-15"]],
     ["Recently ended", ["2026-12-10"]],
   ]);
+  // Senders post, cancel and set who is told. A principal who isn't a safety lead gets none of it.
+  assert.equal(await (await open("principal")).page.eval(`!!document.querySelector("#sn-kind")`), false);
+  state.noticeSender = true; state.noticeWrites = [];
+  state.calendarNotices = [{ id: "n1", kind: "snow_day", startDate: "2026-12-14", endDate: "2026-12-14", schoolIds: ["s2"], cancelled: false }];
+  try {
+    const sup = (await open("superintendent")).page;
+    assert.match(await sup.eval(`document.querySelector('section[aria-label="Post a school notice"]')?.textContent || ""`), /Snow day, .*Dec 14.*Oak/s);
+    await axeScan(sup, "superintendent school notices", a11y);
+    await layoutScan(sup, "superintendent school notices", a11y);
+    assert.equal(a11y.length, 0, JSON.stringify(a11y));
+    const until = async expr => { for (let i = 0; i < 50 && !(await sup.eval(expr)); i++) await new Promise(r => setTimeout(r, 100)); return sup.eval(expr); };
+    const answer = async (press, words) => {
+      await sup.eval(`document.querySelector("#sn-kind").dataset.old = "1"`); // so the wait below sees the page drawn after the write
+      await sup.eval(press);
+      assert.ok(await until(`!!document.querySelector("dialog[open]")`), press);
+      assert.match(await sup.eval(`document.querySelector("dialog[open]").textContent`), words);
+      await sup.eval(`document.querySelector("dialog[open] form").requestSubmit()`);
+      assert.ok(await until(`!!document.querySelector("#sn-kind:not([data-old])")`));
+    };
+    await answer(`(() => { document.querySelector("#sn-kind").value = "in_service"; document.querySelector("#sn-from").value = "2026-12-15"; document.querySelector("#sn-schools").value = "s1";
+      document.querySelector("#sn-from").form.requestSubmit(); })()`, /This goes to staff at Maple now/);
+    await answer(`document.querySelector('main button[aria-label^="Cancel notice: Snow day"]').click()`, /doesn't tell people/);
+    await sup.eval(`(() => { document.querySelector("#sn-in_service-families").checked = true; document.querySelector("#sn-in_service-families").form.requestSubmit(); })()`);
+    for (let i = 0; i < 50 && state.noticeWrites.length < 3; i++) await new Promise(r => setTimeout(r, 100));
+    assert.deepEqual(state.noticeWrites, [
+      { method: "POST", path: "/api/district-calendar-notices", body: { kind: "in_service", startDate: "2026-12-15", endDate: "2026-12-15", schoolIds: ["s1"] } },
+      { method: "POST", path: "/api/district-calendar-notices/n1/cancel", body: {} },
+      { method: "PUT", path: "/api/district-calendar-notice-settings", body: { kind: "in_service", groups: ["families", "staff"] } },
+    ]);
+    // A principal who is a safety lead posts too, but only the superintendent sets who is told.
+    const lead = (await open("principal")).page;
+    assert.equal(await lead.eval(`!!document.querySelector("#sn-kind") && !document.querySelector('section[aria-label="Who gets school notices"]')`), true);
+  } finally { state.noticeSender = false; }
   delete state.calendarNotices;
   state.calendarError = true;
   assert.match((await open("parent")).text, /Something went wrong.*Retry/s);
@@ -2781,6 +2850,36 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "superintendent integrations preview", a11y);
       if (page.errors.length) failures.push(`superintendent integrations preview: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
+  }
+  // SIS-02: one lead sets the timing, another approves, and anyone who manages data links can pause one or all.
+  {
+    const set = { id: "sy1", interval_minutes: 1440, incremental: false, full_sync_hours: 24, updated_by: "Supt", approved_by: null, enabled: false, next_run_at: null, paused_at: null };
+    const steps = [
+      [null, "Automatic import: off", "Set up automatic import: District SIS", null, { method: "PUT", path: "/api/integrations/connectors/c1/schedule", body: { intervalMinutes: 1440, incremental: false, fullSyncHours: 24 } }],
+      [set, "waiting for approval", "Approve automatic import: District SIS", "Someone else has to approve it", { method: "POST", path: "/api/integrations/connectors/c1/schedule/approve", body: {} }],
+      [{ ...set, enabled: true, approved_by: "IT", next_run_at: "2026-12-20T05:00:00Z" }, "Automatic import: on", "Pause automatic import: District SIS", null, { method: "POST", path: "/api/integrations/connectors/c1/schedule/pause", body: {} }],
+      [{ ...set, enabled: true, approved_by: "IT", paused_at: "2026-12-19T05:00:00Z" }, "Automatic import: paused", "Resume automatic import: District SIS", null, { method: "POST", path: "/api/integrations/connectors/c1/schedule/resume", body: {} }]];
+    for (const [schedule, words, press, says, want] of steps) {
+      syncSchedule = schedule; syncSent = [];
+      const page = await Page.open(chrome.port);
+      const until = async expr => { for (let i = 0; i < 60; i++) { if (await page.eval(expr)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+      try {
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+        const button = `document.querySelector('main button[aria-label="${press}"]')`;
+        if (!(await until(`!!${button}`))) { failures.push(`automatic import: no "${press}"`); continue; }
+        if (!(await page.eval(`document.querySelector("main").textContent`)).includes(words)) failures.push(`automatic import: "${words}" is missing`);
+        const all = await page.eval(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Pause all automatic imports")`);
+        if (all !== Boolean(schedule?.enabled && !schedule.paused_at)) failures.push(`automatic import: pause all ${all ? "shows" : "is missing"} when ${words}`);
+        await page.eval(`${button}.closest("details").open = true`);
+        await axeScan(page, `superintendent: ${words}`, a11y);
+        await page.eval(`${button}.click()`);
+        for (let i = 0; i < 60 && !syncSent.length; i++) await new Promise(r => setTimeout(r, 100));
+        if (says && !(await until(`document.body.textContent.includes(${JSON.stringify(says)})`))) failures.push(`automatic import: "${says}" isn't said`);
+        if (JSON.stringify(syncSent) !== JSON.stringify([want])) failures.push(`automatic import: sent ${JSON.stringify(syncSent)}`);
+        if (page.errors.length) failures.push(`automatic import: ${page.errors[0].split("\n")[0]}`);
+      } finally { page.close(); }
+    }
+    syncSchedule = null;
   }
   // UI-03: on a phone the bar holds at most five one-line items, and every tab it
   // leaves out is on the More screen.
@@ -6173,6 +6272,37 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`privacy page: ${page.errors[0].split("\n")[0]}`);
       page.close();
 
+      // TC-02: the superintendent turns documents on, the reviewer sees one before deciding, and a parent adds one.
+      familyDocs = [];
+      try {
+        const openAs = async (role, hash) => { state.role = role; page = await Page.open(chrome.port);
+          await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` }); await page.mainText(); };
+        await openAs("superintendent", "history");
+        if (!(await waitFor(`!!document.querySelector("#dp-on")`))) failures.push("superintendent: no document settings");
+        else {
+          await axeScan(page, "superintendent: history document settings", a11y);
+          await page.eval(`(() => { document.querySelector("#dp-size").value = "2"; [...document.querySelectorAll("main button")].find(b => b.textContent === "Save document settings").click(); })()`);
+          await waitFor(`(document.body.textContent || "").includes("Saved.")`);
+        }
+        page.close();
+        await openAs("principal", "history");
+        if (!(await waitFor(`!!document.querySelector('main ul[aria-label="Documents"] a')`))) failures.push("principal: a family memory's document doesn't show for review");
+        page.close();
+        await openAs("parent", "children");
+        if (!(await waitFor(`!!document.querySelector("#doc-fc1")`))) failures.push("parent: can't add a document to a family memory");
+        else {
+          await page.eval(`(() => { for (let d = document.querySelector("#doc-fc1"); d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true; })()`);
+          await axeScan(page, "parent: add a document to a family memory", a11y);
+          await page.eval(`(() => { const f = document.querySelector("#doc-fc1"), t = new DataTransfer(); t.items.add(new File(["Dear Alice"], "Letter 1.txt", { type: "text/plain" })); f.files = t.files;
+            f.closest("details").querySelector("button").click(); })()`);
+          await waitFor(`(document.body.textContent || "").includes("Document added.")`);
+        }
+        const want = [{ path: "/api/history/document-policy", type: "application/json", raw: JSON.stringify({ documentsEnabled: true, maxDocumentBytes: 2097152, maxDocumentsPerContribution: 5 }) },
+          { path: "/api/family/children/c1/history-contributions/fc1/documents?name=Letter%201.txt", type: "text/plain; charset=utf-8", raw: "Dear Alice" }];
+        if (JSON.stringify(familyDocs) !== JSON.stringify(want)) failures.push(`family documents: sent ${JSON.stringify(familyDocs)}`);
+        if (page.errors.length) failures.push(`family documents: ${page.errors[0].split("\n")[0]}`);
+      } finally { page.close(); familyDocs = null; }
+
       // The office writes down an inquiry for a family with no account (docs/ENROLLMENT.md); a superintendent picks the school.
       state.role = "superintendent"; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/enrollboard` });
@@ -7866,6 +7996,22 @@ test("PHOTO-01: a principal sets their school's photo rules, and can't lift the 
   await page.eval(`document.getElementById("spr-pickup").click()`); await new Promise(r => setTimeout(r, 500));
   assert.deepEqual(state.photo.puts, [["/api/student-photos/restrictions", { place: "pickup", on: true }]]);
   assert.deepEqual(page.errors, []);
+});
+
+test("well-being: a check-in that couldn't be sent says so and puts 988 on the screen", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "pupil"; state.checkinFails = true;
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/checkin` });
+  const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`never true: ${js}`); };
+  await until(`!!document.getElementById("wb-note")`);
+  assert.equal(await page.eval(`!!document.querySelector('main a[href="tel:988"]')`), false);
+  await page.eval(`(() => { document.querySelectorAll('main [role="radio"]')[1].click(); document.getElementById("wb-note").value = "Bad week"; document.getElementById("wb-note").form.requestSubmit(); })()`);
+  await until(`!!document.querySelector('main a[href="tel:988"]') && document.querySelector("main").innerText.includes("nobody at school has seen this")`);
+  assert.equal(await page.eval(`document.getElementById("wb-note").value`), "Bad week", "the words stay, to send again");
+  const a11y = []; await axeScan(page, "check-in not sent", a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y));
 });
 
 test("PHOTO-01: a guardian who withdrew a photo is told so and can show it again", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
