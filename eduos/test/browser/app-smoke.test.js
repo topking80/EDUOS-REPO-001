@@ -2015,6 +2015,7 @@ function startServer() {
         });
       }
       if (officerRules && pathname === "/api/admin/sro-policy") {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
         if (req.method === "GET") return reply(200, { data: { allowedSchoolIds: officerRules.saved, allSchoolsAllowed: officerRules.saved === null, requireSuperintendentApproval: false, updatedAt: null } });
         let raw = "";
         req.on("data", d => { raw += d; });
