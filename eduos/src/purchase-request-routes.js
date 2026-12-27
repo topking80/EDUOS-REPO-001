@@ -31,6 +31,29 @@ const invoiceShape = r => ({
   ...(r.executed_by ? { executedBy: r.executed_by } : {})
 });
 
+// FIN-05: allocates the value received on an order to its live invoices, oldest first.
+export async function matchInvoices(c, purchaseOrderId) {
+  const total = await one(c, `SELECT coalesce(sum(amount_cents),0) AS received
+    FROM purchase_order_receipts WHERE purchase_order_id=$1`, [purchaseOrderId]);
+  const receivedCents = Number(total.received);
+  const invoices = (await rows(c, `SELECT i.*, a.status AS control_status, a.approved_by, a.executed_by
+    FROM purchase_order_invoices i JOIN financial_control_actions a
+      ON a.district_id=i.district_id AND a.id=i.financial_control_id
+    WHERE i.purchase_order_id=$1 ORDER BY i.received_at, i.id`, [purchaseOrderId])).map(invoiceShape);
+  let invoicedCents = 0;
+  for (const invoice of invoices) {
+    if (["rejected", "cancelled"].includes(invoice.controlStatus)) {
+      invoice.matchStatus = "not_counted";
+      continue;
+    }
+    const available = receivedCents - invoicedCents;
+    invoice.matchStatus = available >= invoice.amountCents ? "matched"
+      : available > 0 ? "partly_received" : "not_received";
+    invoicedCents += invoice.amountCents;
+  }
+  return { receivedCents, invoicedCents, invoices };
+}
+
 export function registerPurchaseRequestRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
     keyGenerator: req => `purchase-requests:${req.actor?.userId}` });
@@ -327,28 +350,10 @@ export function registerPurchaseRequestRoutes(app) {
 
   app.get(`${base}/:id/invoices`, requireSession, limiter, run(async (c, req) => {
     const order = await issuedOrder(c, req);
-    const total = await one(c, `SELECT coalesce(sum(amount_cents),0) AS received
-      FROM purchase_order_receipts WHERE purchase_order_id=$1`, [order.id]);
-    const receivedCents = Number(total.received);
-    const invoices = await rows(c, `SELECT i.*, a.status AS control_status, a.approved_by, a.executed_by
-      FROM purchase_order_invoices i JOIN financial_control_actions a
-        ON a.district_id=i.district_id AND a.id=i.financial_control_id
-      WHERE i.purchase_order_id=$1 ORDER BY i.received_at, i.id`, [order.id]);
-    let invoicedCents = 0;
-    const matched = invoices.map(invoiceShape);
-    for (const invoice of matched) {
-      if (["rejected", "cancelled"].includes(invoice.controlStatus)) {
-        invoice.matchStatus = "not_counted";
-        continue;
-      }
-      const available = receivedCents - invoicedCents;
-      invoice.matchStatus = available >= invoice.amountCents ? "matched"
-        : available > 0 ? "partly_received" : "not_received";
-      invoicedCents += invoice.amountCents;
-    }
+    const { receivedCents, invoicedCents, invoices } = await matchInvoices(c, order.id);
     return { purchaseOrderId: order.id, orderNumber: order.order_number, currency: order.currency,
       totalCents: Number(order.total_cents), invoicedCents, receivedCents,
-      remainingCents: Number(order.total_cents) - invoicedCents, invoices: matched };
+      remainingCents: Number(order.total_cents) - invoicedCents, invoices };
   }));
 
   app.post(`${base}/:id/invoices`, requireSession, limiter, requireCsrf, run(async (c, req) => {

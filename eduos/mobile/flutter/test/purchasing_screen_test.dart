@@ -232,6 +232,9 @@ void main() {
     expect(find.text('2 of 4 received'), findsOneWidget);
     expect(find.text('Tumbling mat · 1 taken back: One was torn'), findsOneWidget);
     expect(find.textContaining('only part of the goods received'), findsOneWidget);
+    expect(find.text('Approve payment'), findsNothing, reason: 'its goods are not all here');
+    expect(find.text("Its payment can't be approved until all of its goods are recorded as received."), findsOneWidget);
+    expect(find.text('Reject payment'), findsOneWidget);
 
     Future<void> deliver(String n) async {
       await tapText(tester, 'Record delivery');

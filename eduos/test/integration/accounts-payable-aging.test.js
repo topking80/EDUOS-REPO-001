@@ -98,6 +98,8 @@ describe("FIN-05 accounts-payable aging", { skip }, () => {
       const invoice = ok(await record("p1", orderA.requestId, number, 1000, `${key}-invoice`), 201);
       at.set(invoice.id, day(offset));
     }
+    // A payment is approved only once its goods are recorded as received.
+    ok(await as("p1")("POST", `${R}/${orderA.requestId}/receipts`, { position: 1, quantity: 1, idempotencyKey: key("s1-receipt") }), 201);
     // Status lifecycle: submitted and approved stay open; the other four do not.
     const status = async (who, number, offset, amount, key) => {
       const invoice = ok(await record("p1", orderA.requestId, number, amount, `${key}-invoice`), 201);
