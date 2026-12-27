@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Visitor sign-in · EduOS</title>
+<link rel="stylesheet" href="visit.css">
+</head>
+<body>
+<main id="main">
+  <header>
+    <h1 id="title">Visitor sign-in</h1>
+    <p class="sub" id="school"></p>
+  </header>
+  <section id="pair" class="card" aria-labelledby="pairh" hidden>
+    <h2 id="pairh">Set up this tablet</h2>
+    <p>For school staff. In EduOS, open Visitors, then Sign-in tablets, and make a code.</p>
+    <form id="pairForm" autocomplete="off">
+      <label for="code">Code</label>
+      <input id="code" required maxlength="12" autocapitalize="characters" spellcheck="false" autocomplete="off">
+      <button type="submit">Set up</button>
+    </form>
+  </section>
+  <section id="paused" class="card" hidden>
+    <p class="notice">Visitor sign-in is paused. Please follow staff directions.</p>
+  </section>
+  <section id="entry" class="card" aria-labelledby="entryh" hidden>
+    <h2 id="entryh">Sign in</h2>
+    <form id="visitForm" autocomplete="off">
+      <label for="name">Your full name</label>
+      <input id="name" required minlength="2" maxlength="120" autocomplete="off" spellcheck="false" autocapitalize="words">
+      <label for="type">You are a</label>
+      <select id="type" required></select>
+      <label for="reason">Reason for your visit</label>
+      <select id="reason" required></select>
+      <label for="place">Where you're going</label>
+      <select id="place" required></select>
+      <button type="submit">Sign in</button>
+    </form>
+    <p class="small">The school keeps your name and visit for 60 days. Signing in doesn't allow anyone to collect a child.</p>
+  </section>
+  <section id="done" class="card" hidden tabindex="-1" aria-labelledby="doneh">
+    <h2 id="doneh" class="big"></h2>
+    <p id="doneText"></p>
+    <button id="next" type="button">Done</button>
+  </section>
+  <p id="message" role="status"></p>
+</main>
+<script src="visit.js" type="module"></script>
+</body>
+</html>

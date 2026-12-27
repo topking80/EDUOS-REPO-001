@@ -8083,14 +8083,14 @@ async function driverPanels(schoolNames) {
 const VISITOR_TYPES = { parent_guardian: "Parent or guardian", contractor: "Contractor", volunteer: "Volunteer", guest_speaker: "Guest speaker", delivery: "Delivery", other: "Other" };
 const VISIT_REASONS = { meeting: "Meeting", drop_off: "Dropping off or collecting an item", delivery: "Delivery", repair: "Repair or maintenance", volunteering: "Volunteering", classroom_visit: "Classroom visit", event: "School event", other: "Other" };
 const VISIT_PLACES = { front_office: "Front office", health_office: "Health office", counseling: "Counseling", cafeteria: "Cafeteria", library: "Library", gym: "Gym", classroom: "Classroom", facilities: "Facilities", other: "Somewhere else" };
-const VISIT_IDS = { drivers_license: "Driver's license", state_id: "State ID card", passport: "Passport", military_id: "Military ID", work_id: "Work ID", other: "Other ID", none: "No ID shown" };
+const VISIT_IDS = { drivers_license: "Driver's license", state_id: "State ID card", passport: "Passport", military_id: "Military ID", work_id: "Work ID", other: "Other ID", none: "No ID shown" }; // a tablet visit is "unchecked" until the desk looks
 const VISIT_ERRORS = { visits_suspended: "New visits are paused during the lockdown.", host_not_found: "That person isn't active staff at this school. Choose someone else.", already_signed_out: "They were already signed out.", visit_not_waiting: "Someone already decided, or they left.",
   visit_not_found: "That visit isn't on the list any more.", not_eligible: "That person isn't active staff at this school.", already_named: "That person is already added for this.", not_found: "That person was already taken off the desk." };
 VIEWS.visitors = async () => {
   const may = (await api.get("/api/visitors/me")).data;
   if (!may.worksDesk && !may.decides && !may.viewsIds) return h("section", { class: "card" }, h("h2", {}, "Visitor desk"), h("p", {}, "Your principal chooses who works the visitor desk. Ask them to add you."));
   const load = (ok, path) => ok ? api.get(path).then(r => r.data) : null;
-  const [d, staff, checks, noEntry, warned, ids] = await Promise.all([load(may.worksDesk, "/api/visitors"), load(may.namesStaff, "/api/visitors/staff"), load(may.decides, "/api/visitors/checks"), load(may.keepsList, "/api/visitors/no-entry"), load(may.decides, "/api/visitors/warnings"), load(may.viewsIds, "/api/visitors/id-images")]);
+  const [d, staff, checks, noEntry, warned, ids, tablets] = await Promise.all([load(may.worksDesk, "/api/visitors"), load(may.namesStaff, "/api/visitors/staff"), load(may.decides, "/api/visitors/checks"), load(may.keepsList, "/api/visitors/no-entry"), load(may.decides, "/api/visitors/warnings"), load(may.viewsIds, "/api/visitors/id-images"), load(may.namesStaff, "/api/visitors/tablets")]);
   const redraw = () => go("visitors", { push: false });
   const send = async (path, body, done, fallback, method = "POST") => {
     try { const r = await api.req(method, path, body); toast(typeof done === "function" ? await done(r.data) : done); await redraw(); return true; }
@@ -8101,22 +8101,24 @@ VIEWS.visitors = async () => {
     const done = await sendIdImage(v.id, file); toast(done === true ? "The ID image is saved." : done); redraw();
   };
   const idImage = v => {
-    if (!d.idImages || v.hasIdImage || v.idType === "none" || v.signedOutAt) return v.hasIdImage ? h("p", { class: "small muted" }, "ID image added") : null;
+    if (!d.idImages || v.hasIdImage || ["none", "unchecked"].includes(v.idType) || v.signedOutAt) return v.hasIdImage ? h("p", { class: "small muted" }, "ID image added") : null;
     const file = h("input", { id: `vis-img-${v.id}`, type: "file", accept: ID_IMAGE_ACCEPT, onchange: () => { if (file.files[0]) { file.disabled = true; addImage(v, file.files[0]); } } });
     return h("div", { class: "stack" }, h("label", { class: "small", for: file.id }, `Add an image of ${v.visitorName}'s ID`), file);
   };
+  const checkId = v => v.idType === "unchecked" && !v.signedOutAt ? h("div", { class: "stack" }, h("p", { class: "small" }, "Signed in on the tablet. Their ID hasn't been checked."),
+    h("button", { class: "btn small", type: "button", "aria-label": `Check ID: ${v.visitorName}`, onclick: () => visitorIdCheck(v, send) }, "Check ID")) : null;
   const visit = v => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName),
       h("p", { class: "small muted" }, [VISITOR_TYPES[v.visitorType], VISIT_REASONS[v.reason], v.hostName ? `to see ${v.hostName}` : null, v.destination ? VISIT_PLACES[v.destination] : null].filter(Boolean).join(" · ")),
-      h("p", { class: "small muted" }, `In ${v.earlierDay ? `${fmtDay(v.signedInAt)}, ` : ""}${fmtTime(v.signedInAt)} by ${v.signedInBy}${v.signedOutAt ? ` · Out ${fmtTime(v.signedOutAt)} by ${v.signedOutBy}` : ""}`),
+      h("p", { class: "small muted" }, `In ${v.earlierDay ? `${fmtDay(v.signedInAt)}, ` : ""}${fmtTime(v.signedInAt)} by ${v.signedInBy || "the sign-in tablet"}${v.signedOutAt ? ` · Out ${fmtTime(v.signedOutAt)} by ${v.signedOutBy}` : ""}`),
       v.volunteerCheck && VOLUNTEER_CHECK[v.volunteerCheck] ? h("p", { class: "small" }, VOLUNTEER_CHECK[v.volunteerCheck]) : null,
       v.badgeNumber && !v.signedOutAt && d.badge !== "none" ? h("p", { class: "small" }, `Badge ${v.badgeNumber}`) : null,
-      idImage(v),
+      checkId(v), idImage(v),
       v.earlierDay && !v.signedOutAt ? h("p", { class: "small" }, "Never signed out. Sign them out once you know they left.") : null),
     v.badgeNumber && !v.signedOutAt && d.badge === "printed" ? h("button", { class: "btn small", type: "button", "aria-label": `Print badge for ${v.visitorName}`, onclick: () => visitorBadge(v) }, "Print badge") : null,
     v.signedOutAt ? null : h("button", { class: "btn small", type: "button", "aria-label": `Sign out ${v.visitorName}`, onclick: e => { e.currentTarget.disabled = true; send(`/api/visitors/${v.id}/sign-out`, {}, `${v.visitorName} is signed out.`, "Couldn't sign them out. Try again.").then(ok => { if (!ok) redraw(); }); } }, "Sign out"));
   // The desk is told only to wait or what the office decided, never why.
   const waiting = v => v.officeCheck === "refused" ? h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, `The office said no. Decided by ${v.decidedBy}.`)))
-    : h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, "Please wait for the office. They aren't signed in yet."), idImage(v)),
+    : h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, "Please wait for the office. They aren't signed in yet."), checkId(v), idImage(v)),
       h("button", { class: "btn small", type: "button", "aria-label": `They left: ${v.visitorName}`, onclick: () => send(`/api/visitors/${v.id}/sign-out`, {}, `${v.visitorName} is marked as left.`, "Couldn't mark them as left. Try again.") }, "They left"));
   const visits = (list, none) => list.length ? h("ul", { class: "list" }, list.map(visit)) : empty(none);
   return [
@@ -8129,7 +8131,8 @@ VIEWS.visitors = async () => {
     h("section", { class: "card", "aria-label": "Left today" }, h("h2", {}, "Left today"), visits(d.left, "Nobody has signed out today."))] : []),
     noEntry ? noEntryCard(noEntry, send) : null,
     staff ? visitorStaffCard(staff, send) : null,
-    may.namesStaff ? visitorBadgeCard(d.badge, send) : null
+    may.namesStaff ? visitorBadgeCard(d.badge, send) : null,
+    tablets ? visitorTabletsCard(tablets, send) : null
   ];
 };
 const ID_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
@@ -8144,34 +8147,56 @@ async function sendIdImage(id, file) {
       file_failed_virus_scan: "That file didn't pass the safety scan, so it wasn't saved.", already_added: "This visit already has an ID image." }[code] || "The ID image wasn't saved. Try again from the list.";
   } catch { return "The ID image wasn't saved. Try again from the list."; }
 }
+// Find a staff member by name and pick one. value() is their id, or null.
+function visitHost(id) {
+  const q = h("input", { id, maxlength: 100, autocomplete: "off" });
+  let host = null;
+  const found = h("div", { class: "stack", role: "status" });
+  const chose = x => { host = x; found.replaceChildren(h("p", { class: "row wrap" }, h("span", { class: "grow" }, `Seeing ${x.displayName}. They'll get a notice.`), h("button", { class: "btn small", type: "button", onclick: () => { host = null; found.replaceChildren(); q.focus(); } }, "Change"))); };
+  const find = async () => {
+    if (q.value.trim().length < 2) return found.replaceChildren(h("p", { class: "small" }, "Type at least two letters of their name."));
+    const list = (await safe(api.get(`/api/visitors/hosts?q=${encodeURIComponent(q.value.trim())}`)))?.data;
+    found.replaceChildren(!list ? h("p", { class: "small" }, "Couldn't search staff. Try again.") : list.length ? h("div", { class: "btns" }, list.map(x => h("button", { class: "btn small", type: "button", onclick: () => chose(x) }, x.displayName))) : h("p", { class: "small" }, "No staff member here has that name."));
+  };
+  q.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); find(); } });
+  return { value: () => host?.userId ?? null, nodes: [h("label", { for: id }, "Staff member they're seeing (optional)"), h("div", { class: "row wrap" }, q, h("button", { class: "btn small", type: "button", onclick: find }, "Find staff")), found] };
+}
+async function visitorIdCheck(v, send) {
+  const kind = h("select", { id: "vic-type", required: true }, h("option", { value: "" }, "Choose the ID you checked"), Object.entries(VISIT_IDS).map(([k, l]) => h("option", { value: k }, l))), host = visitHost("vic-host");
+  const answer = await dialogForm(`Check ID: ${v.visitorName}`, () => ({ fields: [h("label", { for: "vic-type" }, "ID checked"), kind, host.nodes], value: () => kind.value ? { idType: kind.value, ...(host.value() ? { hostUserId: host.value() } : {}) } : undefined }), "Save");
+  if (answer) send(`/api/visitors/${v.id}/id-check`, answer, "Saved.", "Couldn't save that. Try again.");
+}
+function visitorTabletsCard(list, send) {
+  return h("section", { class: "card stack", "aria-label": "Sign-in tablets" }, h("h2", {}, "Sign-in tablets"),
+    h("p", { class: "small muted" }, "Visitors can sign themselves in on a tablet at the front desk. It shows no list and no names. Your desk still checks each ID."),
+    list.length ? h("ul", { class: "list" }, list.map((x, n) => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, `Tablet ${n + 1}`), h("p", { class: "small muted" }, x.pairedAt ? `Set up ${fmtDay(x.pairedAt)} by ${x.madeBy}` : `Waiting for its code, made by ${x.madeBy}`)),
+      h("button", { class: "btn small danger", type: "button", "aria-label": `Turn off tablet ${n + 1}`, onclick: async () => { if (await ask({ title: `Turn off tablet ${n + 1}?`, text: "It stops signing visitors in straight away. You can set it up again with a new code.", confirm: "Turn off", danger: true })) send(`/api/visitors/tablets/${x.id}/remove`, {}, "The tablet is off.", "Couldn't turn it off. Try again."); } }, "Turn off")))) : null,
+    h("button", { class: "btn", type: "button", onclick: async () => {
+      let t; try { t = (await api.post("/api/visitors/tablets", {})).data; } catch { return toast("Couldn't make a code. Try again."); }
+      await dialogForm("Set up a sign-in tablet", () => ({ fields: [h("ol", { class: "steps" }, h("li", {}, "On the tablet, open ", h("b", {}, `${location.origin}/visit/`)), h("li", {}, "Type this code: ", h("b", {}, `${t.code.slice(0, 5)}-${t.code.slice(5)}`))),
+        h("p", { class: "small muted" }, "The code works once, for ten minutes. Lock the tablet to that page, and don't leave anyone signed in to EduOS on it.")], value: () => undefined }), null);
+      go("visitors", { push: false });
+    } }, "Set up a tablet"));
+}
 function visitorForm(send, images) {
   const options = map => Object.entries(map).map(([v, l]) => h("option", { value: v }, l));
   const requestId = crypto.randomUUID(); // one visit however often Sign in is pressed
   const f = { name: h("input", { id: "vis-name", required: true, minlength: 2, maxlength: 120, autocomplete: "off" }), type: h("select", { id: "vis-type" }, options(VISITOR_TYPES)), reason: h("select", { id: "vis-reason" }, options(VISIT_REASONS)),
-    place: h("select", { id: "vis-place" }, options(VISIT_PLACES)), id: h("select", { id: "vis-idtype", required: true }, h("option", { value: "" }, "Choose the ID you checked"), options(VISIT_IDS)),
-    q: h("input", { id: "vis-host", maxlength: 100, autocomplete: "off" }) };
+    place: h("select", { id: "vis-place" }, options(VISIT_PLACES)), id: h("select", { id: "vis-idtype", required: true }, h("option", { value: "" }, "Choose the ID you checked"), options(VISIT_IDS)) };
   const image = images ? h("input", { id: "vis-image", type: "file", accept: ID_IMAGE_ACCEPT }) : null;
-  let host = null;
-  const found = h("div", { class: "stack", role: "status" });
-  const chose = x => { host = x; found.replaceChildren(h("p", { class: "row wrap" }, h("span", { class: "grow" }, `Seeing ${x.displayName}. They'll get a notice.`), h("button", { class: "btn small", type: "button", onclick: () => { host = null; found.replaceChildren(); f.q.focus(); } }, "Change"))); };
-  const find = async () => {
-    if (f.q.value.trim().length < 2) return found.replaceChildren(h("p", { class: "small" }, "Type at least two letters of their name."));
-    const list = (await safe(api.get(`/api/visitors/hosts?q=${encodeURIComponent(f.q.value.trim())}`)))?.data;
-    found.replaceChildren(!list ? h("p", { class: "small" }, "Couldn't search staff. Try again.") : list.length ? h("div", { class: "btns" }, list.map(x => h("button", { class: "btn small", type: "button", onclick: () => chose(x) }, x.displayName))) : h("p", { class: "small" }, "No staff member here has that name."));
-  };
-  f.q.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); find(); } });
+  const host = visitHost("vis-host");
   const button = h("button", { class: "btn primary", type: "submit" }, "Sign in");
   return h("form", { class: "stack", onsubmit: async e => {
       e.preventDefault(); if (button.disabled) return; button.disabled = true;
       const file = f.id.value === "none" ? null : image?.files[0];
-      const ok = await send("/api/visitors", { requestId, visitorName: f.name.value.trim(), visitorType: f.type.value, reason: f.reason.value, destination: f.place.value, idType: f.id.value, ...(host ? { hostUserId: host.userId } : {}) }, async v => {
+      const ok = await send("/api/visitors", { requestId, visitorName: f.name.value.trim(), visitorType: f.type.value, reason: f.reason.value, destination: f.place.value, idType: f.id.value, ...(host.value() ? { hostUserId: host.value() } : {}) }, async v => {
         const saved = file ? await sendIdImage(v.id, file) : true, said = v.officeCheck === "waiting" ? "Please wait for the office." : `${v.visitorName} is signed in.`;
         return saved === true ? said : `${said} ${saved}`;
       }, "Couldn't sign them in. Try again.");
       if (!ok) button.disabled = false;
     } },
     h("label", { for: "vis-name" }, "Visitor's name"), f.name, h("label", { for: "vis-type" }, "Kind of visitor"), f.type, h("label", { for: "vis-reason" }, "Reason"), f.reason, h("label", { for: "vis-place" }, "Where they're going"), f.place,
-    h("label", { for: "vis-host" }, "Staff member they're seeing (optional)"), h("div", { class: "row wrap" }, f.q, h("button", { class: "btn small", type: "button", onclick: find }, "Find staff")), found,
+    host.nodes,
     h("label", { for: "vis-idtype" }, "ID checked"), f.id,
     image ? [h("label", { for: "vis-image" }, "Image of their ID (optional)"), image, h("p", { class: "small muted" }, "A scan or picture file. Only the people your principal chose can open it, and it's deleted with the visit.")] : null, h("p", { class: "small muted" }, "Visiting doesn't allow anyone to collect a child. Use the pick-up desk for that."), button);
 }

@@ -1,4 +1,5 @@
-// VISIT-01 slices 1 to 5 (db/415 to db/419): the front-office visitor desk, the no-entry list, the emergency roster, badges, warnings and ID images,
+// VISIT-01 slices 1 to 6 (db/415 to db/420): the front-office visitor desk, the no-entry list, the emergency roster, badges, warnings, ID images
+// and the self sign-in tablet,
 // district schools only.
 //
 //   GET  /api/visitors/me                   anyone: do I work the desk, name who does, keep the no-entry list, decide on a match?
@@ -16,6 +17,12 @@
 //   POST /api/visitors/:id/id-image         desk: the image file; scanned, re-encoded, stored privately
 //   GET  /api/visitors/:id/id-image         the people the principal chose: the image itself; every view is audited
 //   GET  /api/visitors/id-images            the same people: visits that have one
+//   POST /api/visitors/:id/id-check         desk: a tablet visit's { idType, hostUserId? }, once
+//   GET/POST /api/visitors/tablets          principal / vice principal: the sign-in tablets; POST answers a one-time code
+//   POST /api/visitors/tablets/:id/remove   principal / vice principal
+//   POST /api/visitor-tablet/pair           the tablet, no session: { code } -> an HttpOnly key cookie
+//   GET  /api/visitor-tablet                the tablet: its school's name, and whether visits are paused
+//   POST /api/visitor-tablet/visits         the tablet: the visitor's own entry; answers only signed_in or waiting
 //   GET  /api/visitors/no-entry             keeper (principal, vice principal, school officer)
 //   POST /api/visitors/no-entry             keeper: { personName, otherNames? }
 //   POST /api/visitors/no-entry/:id/remove  keeper
@@ -26,9 +33,11 @@
 // The desk learns only that a visitor waits for the office. Audit rows carry ids, never a visitor's or an entry's name.
 import crypto from "node:crypto";
 import express from "express";
+import { parse, serialize } from "./cookies.js";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
-import { withTenantTransaction } from "./db.js";
+import { config } from "./config.js";
+import { pool, withTenantTransaction } from "./db.js";
 import { enqueueNotifications, registerNotificationKind } from "./notify.js";
 import { historyMedia } from "./history-media-routes.js";
 import { processHistoryImage, HISTORY_IMAGE_TYPES } from "./history-image.js";
@@ -44,13 +53,13 @@ const BADGES = ["none", "printed", "sticker"];
 const MARKS = ["accounted", "not_found", "left_before"];
 const VISIT_KEYS = ["requestId", "visitorName", "visitorType", "reason", "hostUserId", "destination", "idType"];
 
-const VISIT = `SELECT v.id, v.visitor_name, v.visitor_type, v.reason, v.destination, v.id_type, v.signed_in_at, v.signed_out_at, v.office_check, v.decided_at, v.badge_number, v.volunteer_check, v.id_image, d.display_name AS decided_by_name,
+const VISIT = `SELECT v.id, v.visitor_name, v.visitor_type, v.reason, v.destination, v.id_type, v.signed_in_at, v.signed_out_at, v.office_check, v.decided_at, v.badge_number, v.volunteer_check, v.id_image, v.tablet_id, d.display_name AS decided_by_name,
     h.display_name AS host_name, i.display_name AS in_by, o.display_name AS out_by, v.service_date < eduos_school_today(v.school_id) AS earlier_day
-  FROM school_visits v JOIN users i ON i.id = v.signed_in_by LEFT JOIN users h ON h.id = v.host_user_id LEFT JOIN users o ON o.id = v.signed_out_by LEFT JOIN users d ON d.id = v.decided_by
+  FROM school_visits v LEFT JOIN users i ON i.id = v.signed_in_by LEFT JOIN users h ON h.id = v.host_user_id LEFT JOIN users o ON o.id = v.signed_out_by LEFT JOIN users d ON d.id = v.decided_by
   WHERE v.school_id = $1`;
 const visitRow = v => ({ id: v.id, visitorName: v.visitor_name, visitorType: v.visitor_type, reason: v.reason, destination: v.destination, hostName: v.host_name,
   idType: v.id_type, signedInAt: v.signed_in_at, signedInBy: v.in_by, signedOutAt: v.signed_out_at, signedOutBy: v.out_by, earlierDay: v.earlier_day,
-  officeCheck: v.office_check, decidedBy: v.decided_by_name, decidedAt: v.decided_at, badgeNumber: v.badge_number, volunteerCheck: v.volunteer_check, hasIdImage: v.id_image });
+  officeCheck: v.office_check, decidedBy: v.decided_by_name, decidedAt: v.decided_at, badgeNumber: v.badge_number, volunteerCheck: v.volunteer_check, hasIdImage: v.id_image, byTablet: Boolean(v.tablet_id) });
 
 const ask = fn => async (c, req) => Boolean(req.actor.schoolId) && (await one(c, `SELECT ${fn}($1) AS ok`, [req.actor.schoolId])).ok;
 const worksDesk = ask("eduos_visitor_desk"), namesStaff = ask("eduos_crew_manager"), keepsList = ask("eduos_no_entry_keeper"), decides = ask("eduos_visit_decider"),
@@ -71,6 +80,10 @@ export async function visitorRoster(c, incidentId) {
 const tellHost = (c, req, id, host) => enqueueNotifications(c, { districtId: req.actor.districtId, schoolId: req.actor.schoolId, recipients: [host], kind: "visitor", title: "Your visitor has arrived",
   body: "Please meet them at the front office. Stay with them near students.", refType: "school_visit", refId: id });
 
+const NOTICES = { waiting: ["A visitor is waiting for your decision", "Open Visitors in EduOS, or go to the front office."], warn: ["Please check on a visitor", "Open Visitors in EduOS for details."] };
+const tellDeciders = (c, req, id, recipients, about) => enqueueNotifications(c, { districtId: req.actor.districtId, schoolId: req.actor.schoolId, recipients, kind: "visitor",
+  title: NOTICES[about][0], body: NOTICES[about][1], refType: "school_visit", refId: id });
+
 const wrap = (allowed, fn) => async (req, res, next) => {
   try {
     const { status = 200, data } = await withTenantTransaction(req.actor, async c => {
@@ -84,6 +97,12 @@ const wrap = (allowed, fn) => async (req, res, next) => {
 
 const sha256 = body => crypto.createHash("sha256").update(body).digest("hex");
 const imageKey = (req, id) => `visitors/${req.actor.districtId}/${id}`;
+// The tablet's key lives in a cookie that page scripts and other sites can't read or send. Its writes also need a
+// header a form or another site can't add, because there is no session and so no CSRF token.
+const TABLET_COOKIE = "eduos_visitor_tablet", TABLET_DAYS = 365;
+const tabletKey = req => { const t = parse(req.headers.cookie || "")[TABLET_COOKIE]; return /^[A-Za-z0-9_-]{43}$/.test(t || "") ? t : null; };
+const fromTabletPage = req => req.get("x-eduos-visitor-tablet") === "1";
+const CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // none that look alike
 const IMAGE_REFUSED = { no_id_shown: 409, already_added: 409, visit_over: 409 };
 
 export function registerVisitorRoutes(app, providers = historyMedia()) {
@@ -116,15 +135,14 @@ export function registerVisitorRoutes(app, providers = historyMedia()) {
     await audit(c, req, "sign_in", "school_visit", v.id, `type=${b.visitorType}`);
     if (v.office_check === "waiting") {
       await audit(c, req, "name_check_match", "school_visit", v.id, null);
-      await enqueueNotifications(c, { districtId: a.districtId, schoolId: a.schoolId, recipients: (await rows(c, "SELECT eduos_visit_deciders($1) AS id", [a.schoolId])).map(r => r.id), kind: "visitor",
-        title: "A visitor is waiting for your decision", body: "Open Visitors in EduOS, or go to the front office.", refType: "school_visit", refId: v.id });
+      await tellDeciders(c, req, v.id, (await rows(c, "SELECT eduos_visit_deciders($1) AS id", [a.schoolId])).map(r => r.id), "waiting");
     } else {
       if (host) await tellHost(c, req, v.id, host);
       // A waiting visitor's deciders were just told; they see a warning beside the possible match.
       const warn = (await rows(c, "SELECT eduos_visit_warned($1) AS id", [v.id])).map(r => r.id);
       if (warn.length) {
         await audit(c, req, "warn", "school_visit", v.id, null);
-        await enqueueNotifications(c, { districtId: a.districtId, schoolId: a.schoolId, recipients: warn, kind: "visitor", title: "Please check on a visitor", body: "Open Visitors in EduOS for details.", refType: "school_visit", refId: v.id });
+        await tellDeciders(c, req, v.id, warn, "warn");
       }
     }
     return { status: 201, data: visitRow(await one(c, `${VISIT} AND v.id = $2`, [a.schoolId, v.id])) };
@@ -298,4 +316,85 @@ export function registerVisitorRoutes(app, providers = historyMedia()) {
     await audit(c, req, "mark", "school_visit", visitId, `incident=${id} status=${status}`);
     return { status: 201, data: { id: visitId, status } };
   }));
+
+  app.post("/api/visitors/:id/id-check", ...write, wrap(worksDesk, async (c, req) => {
+    const a = req.actor, idType = req.body?.idType, host = req.body?.hostUserId ?? null;
+    if (!validId(req.params.id) || !ID_TYPES.includes(idType) || (host !== null && !validId(host))) throw new HttpError(400, "invalid_id_check");
+    if (host && !(await one(c, "SELECT eduos_visitor_staff_member($1,$2,true) AS ok", [a.schoolId, host])).ok) throw new HttpError(409, "host_not_found");
+    const v = await one(c, `UPDATE school_visits SET id_type=$3, host_user_id=$4, id_checked_by=$5 WHERE id=$1 AND school_id=$2 AND id_type='unchecked' AND signed_out_at IS NULL AND office_check <> 'refused'
+      RETURNING id, office_check`, [req.params.id, a.schoolId, idType, host, a.userId]);
+    if (!v) throw new HttpError(404, "nothing_to_check");
+    await audit(c, req, "check_id", "school_visit", v.id, null);
+    if (host && v.office_check !== "waiting") await tellHost(c, req, v.id, host);
+    return { data: visitRow(await one(c, `${VISIT} AND v.id = $2`, [a.schoolId, v.id])) };
+  }));
+
+  app.get("/api/visitors/tablets", ...read, wrap(namesStaff, async (c, req) => ({ data: (await rows(c, `SELECT t.id, t.paired_at, t.made_at, t.code_expires_at, u.display_name FROM school_visitor_tablets t JOIN users u ON u.id = t.made_by
+      WHERE t.school_id = $1 AND t.removed_at IS NULL AND (t.paired_at IS NOT NULL OR t.code_expires_at > now()) ORDER BY t.made_at, t.id`, [req.actor.schoolId])).map(t => ({ id: t.id, madeBy: t.display_name, madeAt: t.made_at, pairedAt: t.paired_at })) })));
+
+  app.post("/api/visitors/tablets", ...write, wrap(namesStaff, async (c, req) => {
+    const a = req.actor, code = Array.from({ length: 10 }, () => CODE_LETTERS[crypto.randomInt(CODE_LETTERS.length)]).join("");
+    const t = await one(c, "INSERT INTO school_visitor_tablets(district_id,school_id,code_hash,made_by) VALUES ($1,$2,$3,$4) RETURNING id, code_expires_at", [a.districtId, a.schoolId, sha256(code), a.userId]);
+    await audit(c, req, "add", "school_visitor_tablet", t.id, null);
+    return { status: 201, data: { id: t.id, code, expiresAt: t.code_expires_at } };
+  }));
+
+  app.post("/api/visitors/tablets/:id/remove", ...write, wrap(namesStaff, async (c, req) => {
+    if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+    const t = await one(c, "UPDATE school_visitor_tablets SET removed_by=$3 WHERE id=$1 AND school_id=$2 AND removed_at IS NULL RETURNING id", [req.params.id, req.actor.schoolId, req.actor.userId]);
+    if (!t) throw new HttpError(404, "not_found");
+    await audit(c, req, "remove", "school_visitor_tablet", t.id, null);
+    return { data: { id: t.id } };
+  }));
+
+  // The tablet itself: no session, so its own limiters, keyed on the network address (pairing) and the key.
+  const pairLimit = rateLimit({ windowMs: 10 * 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const tabletLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `visitor-tablet:${sha256(tabletKey(req) || "none")}` });
+  // Acts for its school with a role that has no rights of its own; the functions it calls check the key again.
+  const tabletActor = t => ({ districtId: t.district_id, schoolId: t.school_id, userId: t.made_by, role: "visitor_tablet", membershipRole: "visitor_tablet" });
+  const findTablet = async key => (await pool.query("SELECT * FROM eduos_visitor_tablet($1)", [sha256(key)])).rows[0];
+
+  app.post("/api/visitor-tablet/pair", pairLimit, async (req, res, next) => {
+    try {
+      const code = typeof req.body?.code === "string" ? req.body.code.toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
+      if (!fromTabletPage(req) || code.length !== 10) return res.status(400).json({ error: "code_not_valid" });
+      const key = crypto.randomBytes(32).toString("base64url");
+      if (!(await pool.query("SELECT eduos_visitor_tablet_pair($1,$2) AS ok", [sha256(code), sha256(key)])).rows[0].ok) return res.status(400).json({ error: "code_not_valid" });
+      res.append("Set-Cookie", serialize(TABLET_COOKIE, key, { httpOnly: true, secure: config.secureCookies, sameSite: "strict", path: "/api/visitor-tablet", maxAge: TABLET_DAYS * 86400 }));
+      res.set("Cache-Control", "no-store").status(201).json({ data: { paired: true } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.get("/api/visitor-tablet", tabletLimit, async (req, res, next) => {
+    try {
+      const key = tabletKey(req);
+      if (!key) return res.status(401).json({ error: "tablet_not_paired" });
+      const t = await findTablet(key);
+      if (!t) return res.status(401).json({ error: "tablet_not_paired" });
+      req.actor = tabletActor(t);
+      const paused = await withTenantTransaction(req.actor, c => suspended(c, req));
+      res.set("Cache-Control", "no-store").json({ data: { schoolName: t.school_name, suspended: paused } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.post("/api/visitor-tablet/visits", tabletLimit, async (req, res, next) => {
+    try {
+      const key = tabletKey(req), b = req.body || {};
+      if (!key || !fromTabletPage(req)) return res.status(401).json({ error: "tablet_not_paired" });
+      if (Object.keys(b).some(k => !["requestId", "visitorName", "visitorType", "reason", "destination"].includes(k)) || !validId(b.requestId) || !cleanText(b.visitorName, 120, 2)
+          || !TYPES.includes(b.visitorType) || !REASONS.includes(b.reason) || !PLACES.includes(b.destination)) return res.status(400).json({ error: "invalid_visit" });
+      const t = await findTablet(key);
+      if (!t) return res.status(401).json({ error: "tablet_not_paired" });
+      req.actor = tabletActor(t);
+      const outcome = await withTenantTransaction(req.actor, async c => {
+        const r = (await one(c, "SELECT eduos_visitor_tablet_sign_in($1,$2,$3,$4,$5,$6) AS r", [sha256(key), b.requestId, b.visitorName, b.visitorType, b.reason, b.destination])).r;
+        if (!r) throw new HttpError(401, "tablet_not_paired");
+        if (r.outcome === "suspended") throw new HttpError(409, "visits_suspended");
+        if (!r.again) await audit(c, req, "sign_in", "school_visit", r.visitId, `tablet=${t.id}`); // recorded against whoever set the tablet up, with its own role
+        if (r.tell.length) await tellDeciders(c, req, r.visitId, r.tell, r.outcome === "waiting" ? "waiting" : "warn");
+        return r.outcome;
+      });
+      res.set("Cache-Control", "no-store").status(201).json({ data: { outcome } });
+    } catch (e) { sendError(res, next, e); }
+  });
 }
