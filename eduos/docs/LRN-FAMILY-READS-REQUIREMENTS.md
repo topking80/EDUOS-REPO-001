@@ -1,6 +1,6 @@
 # LRN family and learner reads: college and career (LRN-11), workforce credentials (LRN-12), CTE (LRN-10), reading proficiency (LRN-09) (ENG-04 brief)
 
-Status: **owner answered 27 December 2026 (section 4)**. No code is built from this brief yet. It follows `ENG-04-REQUIREMENTS.md`. The roadmap lists these as the remaining read paths: LRN-11 and LRN-12 "family reads" (and LRN-12's learner list), LRN-10 "the learner's own history and family reads", LRN-09 "family reads". LRN-09's improvement plans and notices stay with the owner and are not part of this brief.
+Status: **built for all four items** (`db/414`, `GET /api/learning/progress`, Grades on the web and the phone). The owner answered section 4 on 27 December 2026, then chose one shared read, in one pull request, over the per-item routes in section 2, and a reading result without its score. It follows `ENG-04-REQUIREMENTS.md`. The roadmap lists these as the remaining read paths: LRN-11 and LRN-12 "family reads" (and LRN-12's learner list), LRN-10 "the learner's own history and family reads", LRN-09 "family reads". LRN-09's improvement plans and notices stay with the owner and are not part of this brief.
 
 ## 1. Problem
 

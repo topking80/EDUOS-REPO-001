@@ -1,7 +1,8 @@
 -- LRN-09 to LRN-12: a learner and their linked guardians read the learner's own reading screenings, career
 -- programs, readiness milestones and industry credentials (owner decision, 27 December 2026).
 -- The tables stay staff-only under row security. This function is the one way in for a family, and it returns
--- only what a family needs: a screening's band but not its score, no voided record, no staff name, no withdrawal or void reason, no other learner.
+-- only what a family needs: a screening's band but not its score, no voided record, no staff name, no withdrawal
+-- or void reason, no other learner.
 -- A guardian's read ends when the learner holds their own rights (db/118), and a custody restriction that
 -- closes the parent app (db/202) closes this too. Roles are tested with eduos_ctx_role(), never with a helper
 -- that trusts the table owner. NULL means the caller may not see this learner's records.
@@ -33,3 +34,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     AND NOT (eduos_ctx_role() = 'parent' AND eduos_student_holds_rights(s.id))
 $$;
 REVOKE ALL ON FUNCTION eduos_family_learning_records(uuid) FROM PUBLIC;
+
+-- It replaces the readiness-only family read from 411, which no screen used (owner decision, 27 December 2026).
+DROP FUNCTION eduos_readiness_family_records(uuid);
