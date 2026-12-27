@@ -166,7 +166,7 @@ and print checks before any app integration. No renderer, model uploader,
 hosted embed, student-facing gallery, vendor credential, rigging or animation
 integration is added by this slice.
 
-## Mascot Wars Rule 00 (MSW-01, local structural fixture only)
+## Mascot Wars Rule 00 (MSW-01, local fixture and static review)
 
 A first, deliberately limited scripted preview uses two fictional placeholders,
 `mascot-a` and `mascot-b`, not school or person identities. Its only effects
@@ -179,15 +179,22 @@ Rule 00 and the school release gates in the master backlog remain controlling.
 
 ```sh
 node eduos/scripts/verify-mascot-preview.js < eduos/scripts/mascot-preview-fixture.json
+node eduos/scripts/verify-mascot-preview.js --frame 3 < eduos/scripts/mascot-preview-fixture.json
 node --test eduos/test/mascot-preview-rule00.test.js
 ```
+
+Without arguments the CLI returns its JSON receipt. For a single editable SVG
+on stdout, pass `--frame N` with a one-based beat number. The entire scene
+must pass before any frame is emitted. Beat 3 shows A back at neutral while
+B keeps the paper star. Beat 6 shows both neutral. Inspect locally only.
+These geometric placeholders carry no official mascot or school identity.
 
 The verifier accepts only the version 1 fictional-preview JSON structure,
 2–32 beats, 8 KiB maximum, exact field names and listed values (no duplicate
 keys or escaped alternate tokens). It reads bounded stdin, does not access
-assets, create files, send data, animate, score or publish. Output explicitly
+assets, create files, send data, animate, score or publish. The JSON receipt explicitly
 marks media safety and publication authorization as false. This is not content
-moderation, proof of original artwork, or a launch guarantee. Any later
+moderation, proof of original artwork, or a launch guarantee. Any production
 renderer must map these tokens to reviewed original artwork and enforce Rule
 00 independently; teacher, district, rights, privacy, accessibility, emergency
 preemption and MSW-51 public-playback gates remain separate and unchanged.

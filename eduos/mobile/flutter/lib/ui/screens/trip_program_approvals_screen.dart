@@ -10,6 +10,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'program_fees.dart';
 
 class TripProgramApprovalsEntry extends StatelessWidget {
   const TripProgramApprovalsEntry({super.key});
@@ -25,6 +26,12 @@ class TripProgramApprovalsEntry extends StatelessWidget {
         onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TripProgramApprovalsScreen())),
         icon: const Icon(Icons.fact_check_outlined),
         label: const Text('Review trips and programs'),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FeeActivitiesScreen())),
+        icon: const Icon(Icons.request_quote_outlined),
+        label: const Text('Fees and waivers'),
       ),
     ]);
   }

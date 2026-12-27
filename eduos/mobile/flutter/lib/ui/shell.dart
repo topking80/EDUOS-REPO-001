@@ -41,6 +41,7 @@ import 'screens/school_notices_screen.dart';
 import 'screens/staff_pickup_screen.dart';
 import 'screens/staffing_screen.dart';
 import 'screens/student_support_screen.dart';
+import 'screens/teacher_clubs_sports_screen.dart';
 import 'screens/teacher_screens.dart';
 import 'screens/teacher_connections_screen.dart';
 import 'screens/teacher_dashboard_screen.dart';
@@ -142,6 +143,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'staffing' => const StaffingScreen(),
       'news' when role == 'pupil' => const NewsScreen(),
       'activities' when role == 'pupil' => const ClubsSportsScreen(),
+      'activities' when role == 'teacher' => const TeacherClubsSportsScreen(), // APP-03
       'arrival' => const ArrivalScreen(),
       'pickup' when role == 'parent' => const FamilyPickupScreen(),
       'pickup' => const StaffPickupScreen(),
