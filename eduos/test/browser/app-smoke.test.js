@@ -8764,7 +8764,7 @@ test("PHOTO-01: an adult adds, confirms and withdraws their own photo on Account
   };
   const card = 'section[aria-label="Your profile photo"]';
   const press = async (page, text, within = card) => {
-    assert.ok(await page.eval(`(() => { const b = [...document.querySelectorAll('${within} button')].find(x => x.textContent.trim() === ${JSON.stringify(text)}); b?.click(); return Boolean(b); })()`), `no button: ${text}`);
+    assert.ok(await page.eval(`(() => { const b = [...document.querySelectorAll('${within} button')].find(x => x.textContent.trim() === '${text}'); b?.click(); return Boolean(b); })()`), `no button: ${text}`);
     await new Promise(r => setTimeout(r, 900));
   };
   const page = await open("teacher");
