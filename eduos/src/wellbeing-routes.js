@@ -63,8 +63,8 @@ export async function raiseCrisisAlert(client, req, studentId, source, checkinId
 }
 
 export function registerWellbeingRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: RATE, standardHeaders: true, legacyHeaders: false });
-  const staffLimiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: RATE, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
+  const staffLimiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
 
   // ---- learner ----
   app.get("/api/wellbeing/status", requireSession, requirePermission("wellbeing", "checkin"), wrap(async (client, req) => {
@@ -76,7 +76,7 @@ export function registerWellbeingRoutes(app) {
       recent: recent.map(c => ({ id: c.id, mood: c.mood, at: c.created_at, seen: c.status !== "new" })),
       privacy: "Only school counselors read check-ins. Nothing is scored or used to predict anything about you." };
   }));
-  app.post("/api/wellbeing/checkins", limiter, requireSession, requireCsrf, requirePermission("wellbeing", "checkin"), wrap(async (client, req) => {
+  app.post("/api/wellbeing/checkins", requireSession, limiter, requireCsrf, requirePermission("wellbeing", "checkin"), wrap(async (client, req) => {
     const me = await myStudent(client, req.actor);
     need(me, 404, "no_linked_learner");
     const body = req.body || {};
@@ -119,7 +119,7 @@ export function registerWellbeingRoutes(app) {
         needsNewDecision: k.decision === "opted_in" && k.notice_version !== s.notice_version,
         active: s.checkins_enabled && k.decision === "opted_in" && k.notice_version === s.notice_version })) };
   }));
-  app.post("/api/wellbeing/consent", staffLimiter, requireSession, requireCsrf, requirePermission("wellbeing", "consent"), wrap(async (client, req) => {
+  app.post("/api/wellbeing/consent", requireSession, staffLimiter, requireCsrf, requirePermission("wellbeing", "consent"), wrap(async (client, req) => {
     const { studentId, decision, noticeVersion, verificationId } = req.body || {};
     need(validId(studentId) && ["opted_in", "opted_out"].includes(decision), 400, "invalid_value");
     // SIGN-01: opting in is a signing and carries the fresh sign-in made for it; opting out never waits on one.
@@ -155,7 +155,7 @@ export function registerWellbeingRoutes(app) {
       rule: "“Needs a person now” = crisis words, asked to talk, or checked “safety”. Everything else: oldest first. No scores or rankings.",
       crisis: CRISIS_RESPONSE };
   }));
-  app.post("/api/wellbeing/checkins/:id/actions", staffLimiter, requireSession, requireCsrf, requirePermission("wellbeing", "queue"), wrap(async (client, req) => {
+  app.post("/api/wellbeing/checkins/:id/actions", requireSession, staffLimiter, requireCsrf, requirePermission("wellbeing", "queue"), wrap(async (client, req) => {
     need(validId(req.params.id), 400, "invalid_checkin_id");
     const action = req.body?.action;
     need(ACTIONS.includes(action), 400, "invalid_action");
@@ -173,7 +173,7 @@ export function registerWellbeingRoutes(app) {
     await audit(client, req, `action.${action}`, "wellbeing_checkin", c.id);
     return { id: c.id, status: next };
   }));
-  app.post("/api/wellbeing/alerts/:id/ack", staffLimiter, requireSession, requireCsrf, requirePermission("wellbeing", "queue"), wrap(async (client, req) => {
+  app.post("/api/wellbeing/alerts/:id/ack", requireSession, staffLimiter, requireCsrf, requirePermission("wellbeing", "queue"), wrap(async (client, req) => {
     need(validId(req.params.id), 400, "invalid_alert_id");
     const r = await one(client, `UPDATE wellbeing_alerts SET acknowledged_by=$2, acknowledged_at=now() WHERE id=$1 AND acknowledged_at IS NULL RETURNING id,work_id,school_id`, [req.params.id, req.actor.userId]);
     need(r, 404, "not_found");
@@ -189,7 +189,7 @@ export function registerWellbeingRoutes(app) {
     const s = await settings(client);
     return { enabled: s.checkins_enabled, noticeVersion: s.notice_version, notice: s.notice_text, retentionDays: s.retention_days, defaultNotice: DEFAULT_NOTICE };
   }));
-  app.put("/api/wellbeing/settings", staffLimiter, requireSession, requireCsrf, requirePermission("wellbeing", "settings"), wrap(async (client, req) => {
+  app.put("/api/wellbeing/settings", requireSession, staffLimiter, requireCsrf, requirePermission("wellbeing", "settings"), wrap(async (client, req) => {
     const b = req.body || {};
     need(typeof b.enabled === "boolean", 400, "invalid_value");
     const notice = str(b.notice, 3000, { min: 20 });
