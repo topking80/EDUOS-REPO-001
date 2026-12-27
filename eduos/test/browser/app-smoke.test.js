@@ -1430,6 +1430,12 @@ function startServer() {
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
     }
+    // OPS-11: a changed program schedule (state.schedules: what was sent; state.scheduleRefusal: the error to answer with).
+    if (state.schedules && req.method === "PATCH" && pathname === "/api/programs/pg1/schedule") {
+      let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.schedules.push(JSON.parse(body));
+        res.writeHead(state.scheduleRefusal ? 409 : 200, { "content-type": "application/json" }); res.end(JSON.stringify(state.scheduleRefusal ? { error: state.scheduleRefusal } : { data: {} })); });
+      return;
+    }
     // Issued credentials and revoking one (state.credentials; state.revokes: what was sent).
     if (state.credentials && /^\/api\/learning\/(approvals|credentials)/.test(pathname)) {
       const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
@@ -8136,6 +8142,30 @@ test("OPS-11: a family is told when the fee or a waiver couldn't be read", { ski
     for (const s of shows) assert.ok(text.includes(s), `${feeCase}: missing ${s}: ${text}`);
     for (const s of hides) assert.ok(!text.includes(s), `${feeCase}: shows ${s}: ${text}`);
   }
+});
+
+test("OPS-11: a leader changes a program's days, times and places", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "principal"; state.schedules = []; state.scheduleRefusal = "capacity_below_enrolled";
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+  const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`never true: ${js}`); };
+  const open = `document.querySelector('main button[aria-label="Change days and times: Homework club"]')`, form = `document.querySelector('form[aria-label="Days and times: Homework club"]')`;
+  await until(`!!${open}`);
+  await page.eval(`${open}.click()`);
+  assert.deepEqual(await page.eval(`[[...${form}.querySelectorAll("input[type=checkbox]")].map(i => i.checked), document.getElementById("ps-starts-pg1").value, document.getElementById("ps-ends-pg1").value, document.getElementById("ps-places-pg1").value]`),
+    [[true, false, true, false, false, false, false], "15:00", "16:30", "20"], "starts from the schedule as it is");
+  const a11y = []; await axeScan(page, "program schedule", a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  await page.eval(`(() => { const f = ${form}; f.querySelectorAll("input[type=checkbox]")[4].click(); document.getElementById("ps-ends-pg1").value = "17:00"; f.requestSubmit(); })()`);
+  await until(`document.body.innerText.includes("More children than that already have a place.")`);
+  state.scheduleRefusal = null;
+  await page.eval(`${form}.requestSubmit()`);
+  await until(`!${form}`);
+  const sent = { days: ["mon", "wed", "fri"], startsAt: "15:00", endsAt: "17:00", capacity: 20 };
+  assert.deepEqual(state.schedules, [sent, sent]);
+  assert.deepEqual(page.errors.filter(e => !/409/.test(String(e))), []);
 });
 
 test("OPS-11: a program pick-up names the adult, and refuses what the pass check refuses", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
