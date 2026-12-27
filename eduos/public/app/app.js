@@ -16810,7 +16810,7 @@ function recordsPrivacyCard() {
   const box = h("div", {});
   const q = h("input", { id: "rp-q", type: "search", maxlength: 100, placeholder: "Name or student number" });
   return h("section", { class: "card", "aria-label": "Records and privacy" }, h("h2", { class: "card-title" }, "Records & privacy"),
-    h("p", { class: "small muted" }, "Custody restrictions, a student taking over their own record rights, what they share, emergency access, and who looked."),
+    h("p", { class: "small muted" }, "Custody restrictions, ending a guardian's app access, a student taking over their own record rights, what they share, emergency access, and who looked."),
     h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault();
         const r = (await safe(api.get(`/api/students?q=${encodeURIComponent(q.value.trim())}&limit=10`)))?.data;
         const list = Array.isArray(r) ? r : r?.students || r?.items || [];
@@ -16818,10 +16818,33 @@ function recordsPrivacyCard() {
           h("button", { class: "btn small", type: "button", "aria-label": `Privacy: ${x.display_name}`, onclick: () => openView("historyprivacy", { privacyStudentId: x.id }) }, "Open")))) : empty("No students found.")); } },
       h("div", { class: "grow" }, h("label", { for: "rp-q" }, "Find a student"), q), h("button", { class: "btn", type: "submit" }, "Search")), box);
 }
+// A guardian's link to a child (db/182): ending it stops their app access to that child and cancels their pick-up passes.
+function guardianLinksCard(student, links, reload) {
+  const change = async (g, end) => {
+    const reason = await ask({ title: end ? `End ${g.name}'s access to ${student.name}?` : `Restore ${g.name}'s access to ${student.name}?`,
+      text: end ? `${g.name} stops seeing ${student.name} in EduOS at once, and their pick-up passes for ${student.name} are cancelled. For a court order, also restrict access above and add a pick-up restriction.`
+        : `${g.name} sees ${student.name} in EduOS again. Pick-up passes that were cancelled stay cancelled.`,
+      label: "Why", confirm: end ? "End access" : "Restore access", danger: end });
+    if (!reason) return;
+    if (reason.length < 3) return toast("Say why in at least 3 characters.");
+    try {
+      const r = (await api.post(`/api/students/${student.id}/guardians/${g.userId}/${end ? "disable" : "enable"}`, { reason })).data;
+      toast(end ? `Access ended.${r.passesCancelled ? ` Pick-up passes cancelled: ${r.passesCancelled}.` : ""}` : "Access restored.");
+    } catch { toast("Couldn't confirm the change. Check the list before you try again."); }
+    reload();
+  };
+  return h("section", { class: "card", "aria-label": "Family app access" }, h("h3", {}, "Family app access"),
+    h("p", { class: "small muted" }, `Who is linked to ${student.name} as a parent or guardian in EduOS. End a link when someone should no longer see this child at all.`),
+    !links ? h("p", { class: "small muted" }, "Couldn't load the family links.") : links.length ? h("ul", { class: "list" }, links.map(g => h("li", { class: "row wrap" },
+      h("div", { class: "grow" }, g.name, h("p", { class: "small muted" }, [g.relationship, g.status === "active" ? null : `ended ${fmtDay(g.disabledAt)}`, g.disabledReason].filter(Boolean).join(" · "))),
+      g.status === "active" ? h("button", { class: "btn small", type: "button", "aria-label": `End access: ${g.name}`, onclick: () => change(g, true) }, "End access")
+        : [chip("absent", "Ended"), h("button", { class: "btn small", type: "button", "aria-label": `Restore access: ${g.name}`, onclick: () => change(g, false) }, "Restore")]))) : empty("No parent or guardian is linked."));
+}
 VIEWS.historyprivacy = async () => {
   if (!state.privacyStudentId) return VIEWS.history();
   const d = (await api.get(`/api/students/${state.privacyStudentId}/history-privacy`)).data;
-  const log = (await safe(api.get(`/api/students/${d.student.id}/history-access-log`)))?.data || [];
+  const [logged, links] = await Promise.all([safe(api.get(`/api/students/${d.student.id}/history-access-log`)), safe(api.get(`/api/students/${d.student.id}/guardians`))]);
+  const log = logged?.data || [];
   const reload = () => go("historyprivacy", { push: false });
   const restrict = async g => {
     const v = await dialogForm(`Restrict ${g.name}'s access`, () => {
@@ -16843,6 +16866,7 @@ VIEWS.historyprivacy = async () => {
         !r.liftedAt ? h("button", { class: "btn small", type: "button", "aria-label": `Lift restriction: ${r.person}`, onclick: async () => {
           const note = await ask({ title: `Lift the restriction on ${r.person}?`, label: "Why (e.g. order vacated)", confirm: "Lift" }); if (!note) return;
           try { await api.post(`/api/custody-restrictions/${r.id}/lift`, { note }); toast("Lifted."); reload(); } catch { toast("Couldn't lift it."); } } }, "Lift") : null)))] : null),
+    guardianLinksCard(d.student, links?.data, reload),
     h("section", { class: "card", "aria-label": "Record rights" }, h("h3", {}, "Record rights"),
       d.transition ? [h("p", {}, `${d.student.name} holds their own record rights (${BASIS_TEXT[d.transition.basis]}, from ${d.transition.effectiveOn}, recorded by ${d.transition.recordedBy}). Guardians see only what they wrote and what ${first(d.student.name)} shares.`),
         h("button", { class: "btn small", type: "button", onclick: async () => {

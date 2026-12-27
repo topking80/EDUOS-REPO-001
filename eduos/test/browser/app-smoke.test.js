@@ -304,7 +304,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
     ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
   ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [];
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
@@ -1029,6 +1029,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/students/c9/history-privacy": return { data: { student: { id: "c9", name: "Alice A" }, guardians: [{ id: "u1", name: "Parent A", restricted: false }, { id: "u2", name: "Parent Two", restricted: true }],
       restrictions: [{ id: "r1", person: "Parent Two", kind: "court_order", basis: "Order 2026-114", documentRef: null, setBy: "Principal S1", setAt: now, endsOn: null, liftedAt: null }],
       transition: null, grants: [], emergency: [{ id: "e1", person: "Counselor S1", role: "counselor", reason: "Student in crisis; safety plan needed", openedAt: now, expiresAt: now, closed: true, reviewed: false }] } };
+    case "/api/students/c9/guardians": return { data: [{ userId: "u1", name: "Parent A", relationship: "parent", status: linksEnded.length ? "disabled" : "active",
+      disabledAt: linksEnded.length ? now : null, disabledReason: linksEnded[0]?.reason || null }] };
     case "/api/students/c9/history-transfers": return { data: { signingReady: true, keyFingerprint: "TEST-FP", transfers: [
       { id: "tr1", receivingDistrict: "Lakeside Unified", basis: "enrollment_request", note: "Request dated Nov 20", includeFamily: true, familyDecision: "approved", status: "ready",
         requestedBy: "Principal S1", createdAt: now, readyAt: now, items: 4, downloads: 1 }] } };
@@ -1665,6 +1667,12 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { libraryNotices.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { queued: 2, notified: 5, channel: "in_app", noticeType: "overdue_digest" } })); });
+      }
+      if (pathname === "/api/students/c9/guardians/u1/disable" && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { linksEnded.push(JSON.parse(raw || "{}"));
+          res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: { status: "disabled", passesCancelled: 1 } })); });
       }
       if ((pathname.startsWith("/api/facilities/parts") || /^\/api\/school-operations\/facilities\/[^/]+\/assign$/.test(pathname)) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -6132,6 +6140,16 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const w of ["Restricted", "Order 2026-114", "Who looked", "Teacher S1 (teacher)", "Transfer to another district", "Download transfer file", "TEST-FP"]) if (!t.includes(w)) failures.push(`privacy page: ${w}`);
       for (const w of ["Legal hold", "Case 26-CV-0142", "nothing can be deleted"]) if (!t.includes(w)) failures.push(`privacy page (TC-08): ${w}`);
       await axeScan(page, "principal: records & privacy", a11y);
+      // db/182: the principal ends a guardian's app access, with a reason.
+      await page.eval(`document.querySelector('main button[aria-label="End access: Parent A"]')?.click()`);
+      if (!(await waitFor(`!!document.querySelector("dialog[open] textarea")`))) failures.push("privacy page: ending access doesn't ask why");
+      else {
+        await axeScan(page, "principal: end a guardian's access", a11y);
+        await page.eval(`(() => { const d = document.querySelector("dialog[open]"); d.querySelector("textarea").value = "Order received by the office"; d.querySelector("form").requestSubmit(); })()`);
+        if (!(await waitFor(`!!document.querySelector('main button[aria-label="Restore access: Parent A"]')`))) failures.push("privacy page: the ended link can't be restored");
+        if (linksEnded.length !== 1 || linksEnded[0].reason !== "Order received by the office") failures.push(`privacy page: sent ${JSON.stringify(linksEnded)}`);
+      }
+      linksEnded = [];
       if (page.errors.length) failures.push(`privacy page: ${page.errors[0].split("\n")[0]}`);
       page.close();
 
