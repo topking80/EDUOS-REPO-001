@@ -2277,3 +2277,20 @@ GRANT UPDATE (removed_by) ON school_visitor_staff TO eduos_app;
 GRANT UPDATE (signed_out_by) ON school_visits TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_visitor_staff_roles(), eduos_visitor_desk(uuid), eduos_visitor_staff_member(uuid, uuid, boolean),
   eduos_visitor_hosts(text), eduos_visits_suspended(uuid) TO eduos_app;
+
+-- 416 (VISIT-01 slice 2): the no-entry list and the office's decision. The name check runs in a trigger as the owner,
+-- so the runtime role gets neither the matching functions nor school_visit_matches: it reads a match through eduos_visit_matches().
+GRANT SELECT, INSERT ON school_no_entry_list TO eduos_app;
+GRANT UPDATE (removed_by) ON school_no_entry_list TO eduos_app;
+GRANT UPDATE (office_check, decided_by) ON school_visits TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_no_entry_keeper(uuid), eduos_visit_decider(uuid), eduos_visit_deciders(uuid), eduos_visit_matches(uuid), eduos_name_words(text) TO eduos_app;
+
+-- 417 (VISIT-01 slice 3): a roster mark is only ever added; the roster and the latest marks are read through eduos_visitor_roster().
+GRANT INSERT ON school_visit_marks TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_visitor_roster_reader(uuid), eduos_visitor_roster_access(uuid), eduos_visitor_roster(uuid) TO eduos_app;
+
+-- 418 (VISIT-01 slice 4): the school's badge choice, and the warnings. The runtime role can't read school_visit_warnings:
+-- the deciders read theirs through eduos_visit_warnings(), and the server learns only whom to tell.
+GRANT SELECT, INSERT ON school_visitor_settings TO eduos_app;
+GRANT UPDATE (badge, set_by, set_at) ON school_visitor_settings TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_save_custody_visitor_desk(uuid, boolean), eduos_visit_warnings(), eduos_visit_warned(uuid) TO eduos_app;

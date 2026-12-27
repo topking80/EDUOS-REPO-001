@@ -103,6 +103,10 @@ const STATE_SCHOOL_DATA = {
     url: "https://reportcards.doe.mass.edu/",
     description: "Find an individual school or district report card by name.",
     source: "https://www.doe.mass.edu/accountability/report-cards/default.html", checked: "2026-12-17" },
+  NC: { category: "agency", title: "North Carolina Department of Public Instruction: School Report Cards",
+    url: "https://www.dpi.nc.gov/data-reports/school-report-cards",
+    description: "Find report card data for North Carolina schools and districts.",
+    source: "https://www.dpi.nc.gov/data-reports/school-report-cards", checked: "2026-12-27" },
   NY: { category: "agency", title: "New York State Education Department: School Report Cards",
     url: "https://data.nysed.gov/",
     description: "Find public school and district data, including report cards, through the state data portal.",
@@ -111,10 +115,18 @@ const STATE_SCHOOL_DATA = {
     url: "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards",
     description: "State information about public school and district performance reports.",
     source: "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards", checked: "2026-12-17" },
+  TN: { category: "agency", title: "Tennessee Department of Education: State Report Card",
+    url: "https://www.tn.gov/education/families/report-card.html.html",
+    description: "Follow the department’s link to interactive school and district report cards.",
+    source: "https://www.tn.gov/education/families/report-card.html.html", checked: "2026-12-27" },
   TX: { category: "agency", title: "Texas Education Agency: School Report Cards",
     url: "https://tea.texas.gov/school-and-district-leaders/accountability/academic-accountability/performance-reporting/school-report-cards",
     description: "Find Texas public school report cards and information on how to read them.",
-    source: "https://tea.texas.gov/school-and-district-leaders/accountability/academic-accountability/performance-reporting/school-report-cards", checked: "2026-12-20" }
+    source: "https://tea.texas.gov/school-and-district-leaders/accountability/academic-accountability/performance-reporting/school-report-cards", checked: "2026-12-20" },
+  VA: { category: "agency", title: "Virginia Department of Education: School Quality Profiles",
+    url: "https://schoolquality.virginia.gov/",
+    description: "Search for a Virginia public school or school division to view its profile.",
+    source: "https://schoolquality.virginia.gov/", checked: "2026-12-27" }
 };
 const ATHLETICS = {
   AL: ["Alabama High School Athletic Association", "https://www.ahsaa.com/"],
