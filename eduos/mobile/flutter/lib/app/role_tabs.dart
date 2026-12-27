@@ -111,6 +111,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('library', 'Library', Icons.menu_book, native: true),
     RoleTab('pickup', 'Pick-up', Icons.directions_car, native: true),
     RoleTab('apps', 'Apps', Icons.apps, native: true), // APP-04: first under More, so Pick-up stays in the bar
+    RoleTab('courses', 'Courses', Icons.school_outlined, native: true), // APP-04: the school's courses and course setup
     RoleTab('transport', 'Transport', Icons.directions_bus, native: true),
     RoleTab('activities', 'Clubs & Sports', Icons.emoji_events_outlined, native: true), // APP-04
     RoleTab('budgets', 'Budgets', Icons.balance_outlined, native: true),
