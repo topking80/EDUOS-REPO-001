@@ -4173,7 +4173,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText();
       if (!(await waitFor(`(${card}?.innerText || "").includes("Games scheduled")`))) failures.push("athletic director: no participation report");
       const t = await page.eval(`${card}?.innerText || ""`);
-      for (const w of ["Students on active rosters", "41", "12", "This school"]) if (!t.includes(w)) failures.push(`athletic director participation: "${w}" is missing`);
+      for (const w of ["Students on today's rosters", "41", "12", "This school"]) if (!t.includes(w)) failures.push(`athletic director participation: "${w}" is missing`);
       if (t.includes("District total")) failures.push("athletic director: sees a district total");
       await axeScan(page, "athletic director: participation report", a11y);
       page.close();
@@ -6992,14 +6992,25 @@ test("OPS-10 meal accounts respect role boundaries and show signed activity", { 
     const view = await page.eval(`(async () => {
       const original = window.fetch;
       window.calls = [];
-      let balanceCents = -325;
+      let balanceCents = -325, category = "reduced", since = "2026-09-01";
+      window.prices = [{ service: "lunch", category: "paid", priceCents: 325 }];
       window.fetch = async (path, init) => {
         if (path === "/api/csrf") return Response.json({ csrfToken: "smoke" });
         if (path === "/api/schools") return Response.json({ data: [{ id: "s1", name: "Maple" }] });
         if (!path.startsWith("/api/meal-service/")) return original(path, init);
         calls.push([path, init.body && JSON.parse(init.body)]);
         if (path.includes("account-learners?")) return Response.json({ data: [{ id: "c1", displayName: "Alice A" }] });
-        if (path.includes("/prices?")) return Response.json({ data: { current: [{ service: "lunch", category: "paid", priceCents: 325 }] } });
+        if (path.includes("/prices?")) return Response.json({ data: { current: prices } });
+        if (path.includes("/eligibility/")) {
+          if (init.method === "PUT") { category = JSON.parse(init.body).category; since = "2026-12-26"; }
+          return Response.json({ data: { studentId: "c1", category, recorded: true, startsOn: since, changed: true } });
+        }
+        if (path.includes("/prices/") && init.method === "PUT") {
+          const b = JSON.parse(init.body);
+          window.prices = [...prices.filter(p => p.service !== b.service || p.category !== b.category), b];
+          // The price is saved, but the answer is lost on the way back.
+          return Response.json({ error: "gateway_timeout" }, { status: 504 });
+        }
         if (init.method === "POST") {
           if (!init.headers["x-csrf-token"]) throw Error("Missing CSRF");
           balanceCents += JSON.parse(init.body).amountCents;
@@ -7030,6 +7041,9 @@ test("OPS-10 meal accounts respect role boundaries and show signed activity", { 
     assert.match(view, /Balance -\$3.25.*Meal charge · -\$3.25/s);
     assert.equal(view.includes("Record deposit"), ["lunch_staff", "superintendent"].includes(role));
     assert.equal(view.includes("Record correction"), role === "superintendent");
+    // The meal category (it can reveal a family's income) is for the district and the learner's principal only.
+    assert.equal(view.includes("Meal category: Reduced · since 2026-09-01"), ["principal", "superintendent"].includes(role), role + " category");
+    assert.equal(view.includes("Save category"), role === "superintendent", role + " category editor");
     const checks = [];
     await axeScan(page, role, checks);
     await focusScan(page, role, checks);
@@ -7054,9 +7068,44 @@ test("OPS-10 meal accounts respect role boundaries and show signed activity", { 
       assert.ok(updated.includes(correction ? "Balance -$5.75" : "Balance $7.00"));
     }
     const calls = await page.eval("calls");
-    assert.ok(calls.every(([path]) => !path.includes("eligibility")));
+    assert.deepEqual(calls.filter(([path]) => path.includes("eligibility")).map(([path]) => path),
+      // The superintendent's correction reloads the account panel, so the category is read again.
+      role === "principal" ? ["/api/meal-service/eligibility/c1"] : role === "superintendent" ? Array(2).fill("/api/meal-service/eligibility/c1") : [],
+      role + " category reads");
     assert.deepEqual(calls.filter(([, body]) => body), correction ? [["/api/meal-service/accounts/c1/corrections", { amountCents: -250, reason: "Receipt" }]]
       : role === "lunch_staff" ? [["/api/meal-service/accounts/c1/deposits", { amountCents: 1025, note: "Receipt" }]] : []);
+    if (correction) {
+      // The district changes the learner's category, then sets a price whose answer is lost.
+      const after = await page.eval(`(async () => {
+        const main = document.querySelector("main"), wait = async fn => {
+          for (let i = 0; i < 100; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 20)); }
+          throw Error(main.innerText);
+        };
+        const form = main.querySelector('form[aria-label="Change the meal category"]');
+        form.elements[0].value = "free";
+        form.requestSubmit();
+        await wait(() => main.innerText.includes("Meal category saved"));
+        const category = main.innerText;
+        [...main.querySelectorAll("button")].find(b => b.textContent.includes("School meal prices")).click();
+        await wait(() => main.querySelector('form[aria-label="Set a meal price"]'));
+        const price = main.querySelector('form[aria-label="Set a meal price"]');
+        price.elements[0].value = "lunch";
+        price.elements[1].value = "reduced";
+        price.elements[2].value = "1.50";
+        price.requestSubmit();
+        await wait(() => main.innerText.includes("couldn't confirm whether the price was saved"));
+        return [category, main.innerText];
+      })()`);
+      assert.ok(after[0].includes("Meal category: Free · since 2026-12-26"), after[0]);
+      assert.ok(!/Meal category saved.*(Free|Reduced|Paid)/.test(after[0].split("\n").find(l => l.includes("Meal category saved")) || ""), "the status names no category");
+      assert.ok(after[1].includes("lunch · reduced · $1.50"), "the price list was read again after the lost answer");
+      const writes = (await page.eval("calls")).filter(([, body]) => body).slice(1);
+      assert.deepEqual(writes, [["/api/meal-service/eligibility/c1", { category: "free" }],
+        ["/api/meal-service/prices/s1", { service: "lunch", category: "reduced", priceCents: 150 }]]);
+      const editor = [];
+      await axeScan(page, "superintendent price editor", editor);
+      assert.deepEqual([...editor], []);
+    }
     assert.deepEqual(page.errors, []);
     page.close();
   }
