@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { one, rows, validId, keysOnly, HttpError } from "./role-app-util.js";
+import { matchInvoices } from "./purchase-request-routes.js";
 
 const FINANCE_ROLES = new Set(["superintendent", "principal", "vice_principal"]);
 const actorRole = req => req.actor?.membershipRole || req.actor?.role;
@@ -69,7 +70,14 @@ export function registerFinancialControlRoutes(app) {
     const b = req.body || {};
     if (!validId(req.params.id) || !keysOnly(b, ["approve","reason"]) || typeof b.approve !== "boolean"
       || (b.reason != null && (typeof b.reason !== "string" || b.reason.length > 500))) throw new HttpError(400, "invalid_decision");
-    return out(await one(c, "SELECT * FROM eduos_financial_control_decide($1,$2,$3)", [req.params.id,b.approve,b.reason || null]));
+    const decided = await one(c, "SELECT * FROM eduos_financial_control_decide($1,$2,$3)", [req.params.id,b.approve,b.reason || null]);
+    // FIN-05: no payment is approved before its goods are recorded. Throwing rolls the decision back, and
+    // checking after it keeps the database's own refusals (own action, wrong school) first.
+    const invoice = b.approve && await one(c, "SELECT id,purchase_order_id FROM purchase_order_invoices WHERE financial_control_id=$1", [decided.id]);
+    if (invoice && (await matchInvoices(c, invoice.purchase_order_id)).invoices.find(i => i.id === invoice.id).matchStatus !== "matched") {
+      throw new HttpError(409, "invoice_goods_not_received");
+    }
+    return out(decided);
   }));
   app.post(`${base}/:id/execution`, requireSession, limiter, requireCsrf, run(200, async (c, req) => {
     const b = req.body || {};

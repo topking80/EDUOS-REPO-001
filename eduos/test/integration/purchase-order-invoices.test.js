@@ -42,6 +42,10 @@ describe("FIN-05 vendor invoices against purchase orders", { skip }, () => {
       { idempotencyKey: `fin05-${tag}-order-key-0001` }), 201);
     return { requestId: request.id, order };
   };
+  // A payment is approved only once its goods are recorded as received.
+  const receive = async (requestId, tag) => {
+    ok(await as("vp1")("POST", `${R}/${requestId}/receipts`, { position: 1, quantity: 1, idempotencyKey: `fin05-${tag}-receipt-key-001` }), 201);
+  };
 
   before(async () => {
     db = await createDatabase();
@@ -115,6 +119,7 @@ describe("FIN-05 vendor invoices against purchase orders", { skip }, () => {
     const { requestId } = await newOrder(100000, "lifecycle");
     const a = ok(await record("p1", requestId, "INV-A", 60000, "fin05-life-a-invoice-key-001"), 201);
     const b = ok(await record("p1", requestId, "INV-B", 40000, "fin05-life-b-invoice-key-001"), 201);
+    await receive(requestId, "life");
     assert.equal((await read(requestId)).remainingCents, 0);
 
     ok(await as("supt1")("POST", `${F}/${a.financialControlId}/decision`, { approve: true }));
@@ -205,6 +210,7 @@ describe("FIN-05 vendor invoices against purchase orders", { skip }, () => {
   it("refuses recording the same person's approval and accepts another finance person", async () => {
     const { requestId } = await newOrder(100000, "sod");
     const invoice = ok(await record("p1", requestId, "INV-SOD", 10000, "fin05-sod-invoice-key-0001"), 201);
+    await receive(requestId, "sod");
     assert.equal((await as("p1")("POST", `${F}/${invoice.financialControlId}/decision`, { approve: true })).status, 403,
       "the recorder cannot approve their own vendor payment");
     const approved = ok(await as("supt1")("POST", `${F}/${invoice.financialControlId}/decision`, { approve: true }));

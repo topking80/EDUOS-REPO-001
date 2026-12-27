@@ -7398,6 +7398,7 @@ const PURCHASE_ERR = {
   purchasing_role_required: "You don't have access to purchasing.",
   purchasing_forbidden: "You can't do that for this request.",
   financial_control_role_required: "You don't have access to purchasing.",
+  invoice_goods_not_received: "The goods for this invoice aren't all recorded as received, so its payment can't be approved yet.",
   financial_control_forbidden: "You can't decide this request. The person who asked for it can't approve it, and only leaders at its school or the district can.",
   financial_control_conflict: "This request has already been decided or changed. Reload to see where it stands.",
   invalid_purchase_request: "Check the title, vendor, reason and amount.",
@@ -7671,14 +7672,15 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
     const recorded = i.receivedBy === me.userId, approved = i.approvedBy === me.userId;
     if (i.controlStatus === "submitted") {
       if (recorded) return h("p", { class: "small" }, "You recorded this invoice, so another school or district leader must approve its payment.");
+      const held = ["partly_received", "not_received"].includes(i.matchStatus);
       const slot = h("div", { class: "btns" },
-        h("button", { class: "btn primary small", type: "button", "aria-label": `Approve payment for ${label}`, onclick: async () => {
-          if (await ask({ title: "Approve this payment?", text: `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)}. ${{ partly_received: "Only part of these goods is recorded as received. ", not_received: "No goods are recorded as received for it. " }[i.matchStatus] || ""}An approval can't be undone. It doesn't pay the vendor.`, confirm: "Approve payment" }))
+        held ? null : h("button", { class: "btn primary small", type: "button", "aria-label": `Approve payment for ${label}`, onclick: async () => {
+          if (await ask({ title: "Approve this payment?", text: `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)}. An approval can't be undone. It doesn't pay the vendor.`, confirm: "Approve payment" }))
             await send("decision", { approve: true }, "Payment approved.");
         } }, "Approve payment"),
         h("button", { class: "btn small", type: "button", "aria-label": `Reject payment for ${label}`, onclick: e => reasonForm(slot, "Why reject this payment?",
           why => send("decision", { approve: false, reason: why }, "Payment rejected."), 500, e.currentTarget) }, "Reject payment"));
-      return slot;
+      return held ? h("div", { class: "stack" }, h("p", { class: "small" }, "Its payment can't be approved until all of its goods are recorded as received."), slot) : slot;
     }
     if (i.controlStatus === "approved") return h("div", { class: "btns" },
       h("button", { class: "btn small", type: "button", "aria-label": `Mark paid, ${label}`, onclick: async () => {

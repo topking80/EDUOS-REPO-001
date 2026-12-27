@@ -121,6 +121,31 @@ describe("FIN-05 purchase order receipts", { skip }, () => {
     assert.ok(audits.every(a => !a.detail.includes(correction.reason)));
   });
 
+  it("holds an invoice's payment until its goods are recorded as received", async () => {
+    const { requestId } = await newOrder(700, "hold");
+    const path = `${R}/${requestId}/receipts`;
+    const first = ok(await record("p1", requestId, "INV-HOLD-1", 300, "fin05-hold-invoice-0001"), 201);
+    const second = ok(await record("p1", requestId, "INV-HOLD-2", 100, "fin05-hold-invoice-0002"), 201);
+    const decide = (who, invoice, approve) => as(who)("POST", `${F}/${invoice.financialControlId}/decision`,
+      approve ? { approve } : { approve, reason: "Wrong goods" });
+    const refused = async invoice => {
+      const r = await decide("supt1", invoice, true);
+      assert.deepEqual([r.status, r.body.error], [409, "invoice_goods_not_received"]);
+    };
+    assert.equal((await decide("p1", first, true)).status, 403, "the recorder still can't approve their own invoice");
+    await refused(first);
+    ok(await as("vp1")("POST", path, delivery(2, "hold-part")), 201);
+    await refused(first);
+    await refused(second);
+    assert.deepEqual((await read(requestId)).invoices.map(i => i.controlStatus), ["submitted", "submitted"], "a refused approval leaves the payment undecided");
+    const events = (await admin.query("SELECT event_type FROM financial_control_events WHERE action_id=$1", [first.financialControlId])).rows;
+    assert.deepEqual(events.map(e => e.event_type), ["submitted"], "and records no approval");
+    ok(await as("vp1")("POST", path, delivery(1, "hold-rest")), 201);
+    assert.equal(ok(await decide("supt1", first, true)).status, "approved");
+    await refused(second);
+    assert.equal(ok(await decide("supt1", second, false)).status, "rejected", "a payment can always be rejected");
+  });
+
   it("serializes competing deliveries and refuses malformed or unauthorized requests", async () => {
     const { requestId } = await newOrder(700, "race");
     const path = `${R}/${requestId}/receipts`;

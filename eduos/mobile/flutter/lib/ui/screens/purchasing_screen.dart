@@ -26,6 +26,7 @@ const purchaseErrorMessages = {
   'purchasing_role_required': "You don't have access to purchasing.",
   'purchasing_forbidden': "You can't do that for this request.",
   'financial_control_role_required': "You don't have access to purchasing.",
+  'invoice_goods_not_received': "The goods for this invoice aren't all recorded as received, so its payment can't be approved yet.",
   'financial_control_forbidden': "You can't decide this request. The person who asked for it can't approve it, "
       'and only leaders at its school or the district can.',
   'financial_control_conflict': 'This request has already been decided or changed. Pull down to see where it stands.',
@@ -54,11 +55,6 @@ const purchaseErrorMessages = {
 
 /// What the server found when it compared an invoice with the goods received.
 const _match = {'matched': 'goods received', 'partly_received': 'only part of the goods received', 'not_received': 'nothing received for it'};
-const _shortfall = {
-  'partly_received': 'Only part of these goods is recorded as received. ',
-  'not_received': 'No goods are recorded as received for it. ',
-};
-
 String _errorText(ApiException e, String fallback) => e.isOffline
     ? "You're offline. Nothing was sent."
     : purchaseErrorMessages[e.error] ?? (e.status == 429 ? 'Too many requests. Try again in a minute.' : fallback);
@@ -496,11 +492,13 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
     switch (str(i['controlStatus'])) {
       case 'submitted':
         if (recorded) return const Text('You recorded this invoice, so another school or district leader must approve its payment.');
+        final held = const ['partly_received', 'not_received'].contains(i['matchStatus']);
         return Wrap(spacing: 8, runSpacing: 8, children: [
-          FilledButton(
+          if (held) const Text("Its payment can't be approved until all of its goods are recorded as received."),
+          if (!held) FilledButton(
             onPressed: _busy ? null : () async {
               if (!await confirm(context, title: 'Approve this payment?',
-                  text: "Invoice $number · $amount. ${_shortfall[i['matchStatus']] ?? ''}An approval can't be undone. It doesn't pay the vendor.", action: 'Approve payment')) {
+                  text: "Invoice $number · $amount. An approval can't be undone. It doesn't pay the vendor.", action: 'Approve payment')) {
                 return;
               }
               if (mounted) await send('$control/decision', {'approve': true}, 'Payment approved.');
