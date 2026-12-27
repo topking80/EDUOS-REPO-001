@@ -14433,6 +14433,14 @@ async function libraryInsightCard() {
         "Check the shelf first, then decide whether to replace it or buy more."))]
       : h("p", { class: "notice" }, "Suggestions couldn't be loaded. Reload Library to try again."));
 }
+// Renews one loan; the server adds the days and refuses past the school's limit or when someone is waiting.
+const LIB_RENEW_ERRORS = { renewal_limit_reached: "This book has been renewed as many times as the school allows.", item_has_waiting_reservation: "Someone is waiting for this book, so it can't be renewed.",
+  overdue_loan_requires_librarian: "This book is overdue. Ask the school library.", loan_not_renewable: "This book has already been returned." };
+const libraryRenewButton = l => l.overdue || l.returned_at ? null : h("button", { class: "btn small", type: "button", "aria-label": `Renew ${l.title}, due ${fmtDay(l.due_at)}`, onclick: async e => {
+  const b = e.currentTarget; b.disabled = true;
+  try { const { data } = await api.post(`/api/library/loans/${l.id}/renew`); toast(`Renewed. Now due ${fmtDay(data.due_at)}.`); go("library", { push: false }); }
+  catch (err) { b.disabled = false; toast(LIB_RENEW_ERRORS[err.body?.error] || "Couldn't renew. Try again."); }
+} }, "Renew");
 VIEWS.library = async () => {
   if (state.me.role === "parent" || state.me.role === "pupil") {
     const endpoint = state.me.role === "parent" ? "/api/library/family-loans" : "/api/library/my-loans";
@@ -14440,8 +14448,8 @@ VIEWS.library = async () => {
     const loans = state.me.role === "parent" ? forChild(result?.data || [], "student_id") : result?.data || [];
     return [h("h2", {}, state.me.role === "parent" ? "Family library books" : "My library books"),
       h("p", { class: "muted" }, "View current loans, due dates, returns and overdue items. Renewals are subject to school library rules."),
-      loans.length ? h("section", { class: "card" }, h("ul", { class: "list" }, loans.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"), h("span", { class: "muted small" }, `${l.student_name ? `${l.student_name} · ` : ""}Due ${fmtDay(l.due_at)}`)), chip(l.overdue ? "absent" : l.returned_at ? "expected" : "present", l.returned_at ? "Returned" : l.overdue ? "Overdue" : "Checked out"))))) : empty(state.me.role === "parent" && state.childId != null ? "No library loans to display for the selected child." : "No library loans to display."),
-      h("p", { class: "muted small" }, "For renewals, returns or questions, contact your school library."), ...await familyReadingCards()];
+      loans.length ? h("section", { class: "card" }, h("ul", { class: "list" }, loans.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"), h("span", { class: "muted small" }, `${l.student_name ? `${l.student_name} · ` : ""}Due ${fmtDay(l.due_at)}`)), chip(l.overdue ? "absent" : l.returned_at ? "expected" : "present", l.returned_at ? "Returned" : l.overdue ? "Overdue" : "Checked out"), state.me.role === "pupil" ? libraryRenewButton(l) : null)))) : empty(state.me.role === "parent" && state.childId != null ? "No library loans to display for the selected child." : "No library loans to display."),
+      h("p", { class: "muted small" }, state.me.role === "pupil" ? "For overdue books, returns or questions, contact your school library." : "For renewals, returns or questions, contact your school library."), ...await familyReadingCards()];
   }
   const canCirculate = ["principal", "superintendent", "it_admin", "librarian"].includes(state.me.role);
   const [inv, loans, summary, policy] = await Promise.all([
@@ -14468,7 +14476,7 @@ VIEWS.library = async () => {
     const loanDays = policy?.data?.loan_days;
     due.value=localDay(Number.isInteger(loanDays) ? loanDays : 14);
   }
-  out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out")))):empty("No active loans.")));
+  out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out"),canCirculate?libraryRenewButton(l):null))):empty("No active loans.")));
   out.push(...await libraryHoldCards(canCirculate, inventory, refresh), ...await libraryReadingCards(inventory));
   const schools = await libSchools();
   out.push(...(await Promise.all([libraryInsightCard(), libraryRequestsCard(schools), LIB_MANAGERS.includes(state.me.role) ? libraryImportCard(schools) : null, libraryPolicyCard(schools)])).filter(Boolean));
