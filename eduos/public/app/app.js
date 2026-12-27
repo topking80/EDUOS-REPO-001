@@ -14040,7 +14040,8 @@ VIEWS.checkin = async () => {
       if (!mood) return toast("Pick how you're feeling.");
       try { const r = (await api.post("/api/wellbeing/checkins", { mood, needs: needs.map(l => l.querySelector("input")).filter(i => i.checked).map(i => i.value), note: note.value || null })).data;
         out.replaceChildren(...(r.crisis ? [wbCrisisCard(r.response)] : [h("p", { class: "notice" }, r.message)])); note.value = ""; }
-      catch { toast("Couldn't send. You can always talk to a counselor in person."); } } },
+      // Nothing reached the school, so 988 has to be on the screen.
+      catch { out.replaceChildren(h("p", { class: "notice" }, "Couldn't send, so nobody at school has seen this. Please talk to an adult at school."), wbCrisisCard(s.crisis)); } } },
     h("p", {}, "How are you feeling today?"), moods, h("p", {}, "Anything on your mind?"), ...needs,
     h("label", { for: "wb-note" }, "Anything you want a counselor to know (optional)"), note,
     h("button", { class: "btn primary", type: "submit" }, "Send to a counselor")), out,

@@ -1424,6 +1424,12 @@ function startServer() {
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
     }
+    // Well-being: a learner's check-in when the send fails (state.checkinFails).
+    if (state.checkinFails && pathname.startsWith("/api/wellbeing/")) {
+      res.writeHead(req.method === "POST" ? 503 : 200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(req.method === "POST" ? { error: "unavailable" } : { data: { allowed: true, moods: ["okay", "low"], needs: ["sleep"], recent: [], privacy: "Only school counselors read check-ins.",
+        crisis: { title: "You don't have to handle this alone", lines: ["Call or text 988."], tel: "tel:988", sms: "sms:988" } } }));
+    }
     // PHOTO-01: the photo rules, and a guardian's withdrawal (state.photo).
     if (state.photo && /student-photos|profile-photo/.test(pathname)) {
       const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
@@ -7912,6 +7918,22 @@ test("PHOTO-01: a principal sets their school's photo rules, and can't lift the 
   await page.eval(`document.getElementById("spr-pickup").click()`); await new Promise(r => setTimeout(r, 500));
   assert.deepEqual(state.photo.puts, [["/api/student-photos/restrictions", { place: "pickup", on: true }]]);
   assert.deepEqual(page.errors, []);
+});
+
+test("well-being: a check-in that couldn't be sent says so and puts 988 on the screen", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "pupil"; state.checkinFails = true;
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/checkin` });
+  const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`never true: ${js}`); };
+  await until(`!!document.getElementById("wb-note")`);
+  assert.equal(await page.eval(`!!document.querySelector('main a[href="tel:988"]')`), false);
+  await page.eval(`(() => { document.querySelectorAll('main [role="radio"]')[1].click(); document.getElementById("wb-note").value = "Bad week"; document.getElementById("wb-note").form.requestSubmit(); })()`);
+  await until(`!!document.querySelector('main a[href="tel:988"]') && document.querySelector("main").innerText.includes("nobody at school has seen this")`);
+  assert.equal(await page.eval(`document.getElementById("wb-note").value`), "Bad week", "the words stay, to send again");
+  const a11y = []; await axeScan(page, "check-in not sent", a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y));
 });
 
 test("PHOTO-01: a guardian who withdrew a photo is told so and can show it again", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {

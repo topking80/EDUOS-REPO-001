@@ -24,7 +24,7 @@ import { config } from "./config.js";
 import { enqueueNotifications, registerNotificationKind } from "./notify.js";
 import { audit, rows, one, validId, HttpError } from "./role-app-util.js";
 import { wrap, created, need, str } from "./route-helpers.js";
-import { validateCheckin, detectCrisis, CRISIS_RESPONSE, orderQueue, MOODS, NEEDS, DEFAULT_NOTICE } from "./wellbeing-model.js";
+import { validateCheckin, detectCrisis, CRISIS_RESPONSE, crisisResponse, orderQueue, MOODS, NEEDS, DEFAULT_NOTICE } from "./wellbeing-model.js";
 
 registerNotificationKind("wellbeing");
 const ACTIONS = ["seen", "assigned", "met_with_student", "contacted_family", "referred", "note", "closed", "reopened"];
@@ -59,7 +59,7 @@ export async function raiseCrisisAlert(client, req, studentId, source, checkinId
     title: "Urgent: a student needs a trained adult now", body: "A student used crisis words and no counselor is set up for your school. Please check on the student in person and add a counselor.",
     refType: "wellbeing_alert", refId: alertId });
   await audit(client, req, "crisis_alert", "wellbeing_alert", alertId, `source=${source} notified=${counselors.length + fallback.length} queue=${r[0]?.work_id ? "yes" : "no"}`);
-  return { alertId, workId: r[0]?.work_id || null, notified: counselors.length + fallback.length };
+  return { alertId, workId: r[0]?.work_id || null, counselors: counselors.length, notified: counselors.length + fallback.length };
 }
 
 export function registerWellbeingRoutes(app) {
@@ -88,7 +88,7 @@ export function registerWellbeingRoutes(app) {
     if (!allowed || !v) {
       if (crisis.crisis) {
         const alert = await raiseCrisisAlert(client, req, me.id, "checkin", null);
-        return created({ stored: false, crisis: true, response: CRISIS_RESPONSE, alerted: alert.notified > 0 });
+        return created({ stored: false, crisis: true, response: crisisResponse(alert), alerted: alert.notified > 0 });
       }
       throw new HttpError(403, "wellbeing_not_enabled", { message: "Check-ins need a family opt-in first. You can always talk to a counselor in person." });
     }
@@ -103,7 +103,7 @@ export function registerWellbeingRoutes(app) {
         title: "A student asked to talk", body: "Open Well-being check-ins.", refType: "wellbeing_checkin", refId: r.id });
     }
     await audit(client, req, "create", "wellbeing_checkin", r.id, crisis.crisis ? "crisis_rule" : null);
-    return created({ id: r.id, stored: true, crisis: crisis.crisis, response: crisis.crisis ? CRISIS_RESPONSE : null, alerted: Boolean(alert?.notified),
+    return created({ id: r.id, stored: true, crisis: crisis.crisis, response: crisis.crisis ? crisisResponse(alert) : null, alerted: Boolean(alert?.notified),
       message: v.wantsTalk ? "Thanks. A counselor will find a time to talk with you." : "Thanks for checking in. A counselor will read this." });
   }));
 
