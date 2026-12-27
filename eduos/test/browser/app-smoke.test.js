@@ -397,10 +397,15 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     const one = list.find(r => pathname === `/api/purchasing/requests/${r.id}`);
     if (one) return { data: one };
     if (pathname === "/api/purchasing/requests/pr5/purchase-order") return { data: { id: "po5", orderNumber: "PO-0000000005AB", requestId: "pr5", quoteId: "q5", vendorId: "v1",
-      financialControlId: "fc-pr5", currency: "USD", totalCents: 50000, issuedBy: "u9", issuedAt: now, lineItems: [] } };
+      financialControlId: "fc-pr5", currency: "USD", totalCents: 50000, issuedBy: "u9", issuedAt: now, lineItems: [
+        { position: 1, description: "Tumbling mat", quantity: 4, unitPriceCents: 10000, lineTotalCents: 40000 }, { position: 2, description: "Mat cart", quantity: 1, unitPriceCents: 10000, lineTotalCents: 10000 }] } };
+    if (pathname === "/api/purchasing/requests/pr5/receipts") return { data: { purchaseOrderId: "po5", currency: "USD", totalCents: 50000, receivedCents: 20000, receipts: [
+      { id: "gr1", purchaseOrderId: "po5", position: 1, quantity: 2, amountCents: 20000, recordedBy: "u1", recordedAt: now, reversalOf: null, reason: null },
+      { id: "gr2", purchaseOrderId: "po5", position: 2, quantity: 1, amountCents: 10000, recordedBy: "u1", recordedAt: now, reversalOf: null, reason: null },
+      { id: "gr3", purchaseOrderId: "po5", position: 2, quantity: -1, amountCents: -10000, recordedBy: "u1", recordedAt: now, reversalOf: "gr2", reason: "Wrong order" }] } };
     if (pathname === "/api/purchasing/requests/pr5/invoices") {
       const inv = (n, controlStatus, receivedBy, approvedBy) => ({ id: `i${n}`, purchaseOrderId: "po5", invoiceNumber: `INV-${n}`, amountCents: 10000, currency: "USD",
-        receivedBy, receivedAt: now, financialControlId: `fc-i${n}`, controlStatus, ...(approvedBy ? { approvedBy } : {}) });
+        receivedBy, receivedAt: now, financialControlId: `fc-i${n}`, controlStatus, matchStatus: n === 1 ? "matched" : n === 2 ? "partly_received" : "not_received", ...(approvedBy ? { approvedBy } : {}) });
       // The smoke user recorded INV-1 and approved INV-4, so neither offers them the next step.
       return { data: { purchaseOrderId: "po5", orderNumber: "PO-0000000005AB", currency: "USD", totalCents: 50000, invoicedCents: 50000, remainingCents: 0,
         invoices: [inv(1, "submitted", "u1"), inv(2, "submitted", "u9"), inv(3, "approved", "u9", "u8"), inv(4, "executed", "u9", "u1"), inv(5, "executed", "u9", "u8")] } };
@@ -5474,8 +5479,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           if (!pay.includes("You approved this payment, so a third leader must reconcile it.")) failures.push("principal: approved payment doesn't say a third leader reconciles it");
           if (!(await page.eval(`!!${payButton("Reconcile invoice INV-5")}`))) failures.push("principal: another leader's paid invoice has no Reconcile");
           await axeScan(page, "principal: vendor invoice payments", a11y);
+          for (const w of ["$200.00 of $500.00 has arrived", "Tumbling mat · 2 of 4 received", "Mat cart · 0 of 1 received", "Mat cart · 1 taken back: Wrong order", "Goods received", "Only part received", "Nothing received for it"])
+            if (!pay.includes(w)) failures.push(`principal goods received: "${w}" is missing`);
+          if (await page.eval(`!!${payButton("Take back 1 Mat cart")}`)) failures.push("principal: a delivery already taken back can be taken back again");
           await page.eval(`${payButton("Approve payment for invoice INV-2")}.click()`);
           await waitFor(`!!document.querySelector("dialog[open]")`);
+          if (!(await page.eval(`document.querySelector("dialog[open]").innerText`)).includes("Only part of these goods is recorded as received.")) failures.push("principal: approving a payment doesn't say what has arrived");
           await page.eval(`document.querySelector("dialog[open] button[type=submit]").click()`);
           await sentCount(4);
           if (JSON.stringify(purchaseSent[3]) !== JSON.stringify({ path: "/api/finance/controls/fc-i2/decision", approve: true }))
@@ -5489,6 +5498,28 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
             if (JSON.stringify(purchaseSent[4]) !== JSON.stringify({ path: "/api/finance/controls/fc-i3/execution", externalReference: "CHQ-2041" }))
               failures.push(`principal mark paid: ${JSON.stringify(purchaseSent[4])}`);
           }
+          // FIN-05: a delivery is counted and recorded, more than is left sends nothing, and a mistake is taken back with a reason.
+          const deliver = async n => {
+            await waitFor(`!document.querySelector("dialog[open]") && !!${payButton("Record a delivery of Tumbling mat")}`);
+            await page.eval(`${payButton("Record a delivery of Tumbling mat")}.click()`);
+            await waitFor(`!!document.querySelector("dialog[open] textarea")`);
+            await page.eval(`(() => { document.querySelector("dialog[open] textarea").value = "${n}"; document.querySelector("dialog[open] button[type=submit]").click(); })()`);
+          };
+          await deliver("3");
+          if (!(await waitFor(`document.body.innerText.includes("Enter a whole number from 1 to 2.")`)) || purchaseSent.length !== 5) failures.push("principal: more than was ordered can be received");
+          await deliver("1");
+          await sentCount(6);
+          const { idempotencyKey, ...delivery } = purchaseSent[5] || {};
+          if (JSON.stringify(delivery) !== JSON.stringify({ path: "/api/purchasing/requests/pr5/receipts", position: 1, quantity: 1 }) || !/^[0-9a-f]{32}$/.test(idempotencyKey || ""))
+            failures.push(`principal record delivery: ${JSON.stringify(purchaseSent[5])}`);
+          await waitFor(`document.body.innerText.includes("Delivery recorded.") && !!${payButton("Take back 2 Tumbling mat")}`);
+          await page.eval(`${payButton("Take back 2 Tumbling mat")}.click()`);
+          await waitFor(`!!document.querySelector('input[aria-label="Why take this back?"]')`);
+          await page.eval(confirm("Why take this back?", "Counted twice"));
+          await sentCount(7);
+          const { idempotencyKey: key2, ...back } = purchaseSent[6] || {};
+          if (JSON.stringify(back) !== JSON.stringify({ path: "/api/purchasing/requests/pr5/receipts/gr1/reversal", quantity: 2, reason: "Counted twice" }) || !key2)
+            failures.push(`principal take back a delivery: ${JSON.stringify(purchaseSent[6])}`);
         }
       }
       if (page.errors.length) failures.push(`principal purchasing: ${page.errors[0].split("\n")[0]}`);
