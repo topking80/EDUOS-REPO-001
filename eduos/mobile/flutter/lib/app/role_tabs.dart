@@ -114,6 +114,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('payables', 'Payables', Icons.receipt_long_outlined, native: true),
     RoleTab('grants', 'Grants', Icons.account_balance_outlined, native: true),
     RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true),
+    RoleTab('network', 'Colleagues', Icons.people_outline, native: true), // APP-04
     RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true),
     RoleTab('capsules', 'Time Capsules', Icons.hourglass_bottom, native: true),
     _schoolNotices,

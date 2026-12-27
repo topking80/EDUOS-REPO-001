@@ -19,12 +19,13 @@ import '../widgets.dart';
 
 typedef _Viewer = ({String userId, String districtId, String? schoolId});
 
-/// The server lets teachers and principals co-write; on the phone this sits
-/// in the teacher's School day tab, so only a teacher in a district sees it.
+/// The server lets teachers and principals co-write (a vice principal's session
+/// acts as 'principal'); on the phone this sits in the teacher's School day tab
+/// and the principal's Colleagues tab, in a district and not on a TV.
 _Viewer? _viewer(BuildContext context) {
   final app = AppScope.of(context);
   final me = app.me;
-  if (me == null || !me.inDistrict || me.role != 'teacher' || app.isTv) return null;
+  if (me == null || !me.inDistrict || (me.role != 'teacher' && me.role != 'principal') || app.isTv) return null;
   return (userId: me.userId, districtId: me.districtId, schoolId: me.schoolId);
 }
 
@@ -64,6 +65,23 @@ Object? _at(Object? body, String path) {
 }
 
 String _level(String kind, Object? grade) => _coaching(kind) ? str(grade) : 'Grade ${str(grade)}';
+
+/// Start a draft from a lesson, unit or shared material (POST /api/drafts) and open it.
+Future<void> startDraft(BuildContext context, {required String from, required String sourceId}) async {
+  final viewer = _viewer(context);
+  if (viewer == null) return;
+  try {
+    final r = await AppScope.read(context).api.post('/api/drafts', {'from': from, 'sourceId': sourceId});
+    if (!context.mounted) return;
+    toast(context, 'Draft started. Add colleagues to write it together.');
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _DraftScreen(viewer: viewer, id: str(obj(r.data)['id']))));
+  } on ApiException catch (e) {
+    if (!context.mounted) return;
+    toast(context, _unknown(e)
+        ? 'We couldn\'t confirm whether the draft was started. Check your co-written drafts before trying again.'
+        : e.status == 404 ? 'It\'s no longer shared.' : 'Couldn\'t start the draft.');
+  }
+}
 
 class CoWrittenDraftsEntry extends StatelessWidget {
   const CoWrittenDraftsEntry({super.key});
@@ -391,7 +409,11 @@ class _DraftScreenState extends State<_DraftScreen> {
     final editors = objs(_d?['editors']).map((e) => str(e['user_id'])).toSet();
     final ids = await showDialog<List<String>>(
       context: context,
-      builder: (_) => _ColleaguePicker(colleagues: colleagues.where((c) => !editors.contains(str(c['user_id']))).toList()),
+      builder: (_) => ColleaguePicker(
+        title: 'Invite colleagues to co-write',
+        action: 'Invite',
+        colleagues: colleagues.where((c) => !editors.contains(str(c['user_id']))).toList(),
+      ),
     );
     if (ids == null || ids.isEmpty || !mounted) return;
     try {
@@ -717,15 +739,17 @@ class _DraftScreenState extends State<_DraftScreen> {
 }
 
 /// Choose up to 20 colleagues from the district network (GET /api/network/colleagues).
-class _ColleaguePicker extends StatefulWidget {
-  const _ColleaguePicker({required this.colleagues});
+/// Resolves to the chosen user ids. Also used by Colleagues › Message several colleagues.
+class ColleaguePicker extends StatefulWidget {
+  const ColleaguePicker({super.key, required this.colleagues, required this.title, required this.action});
   final List<Json> colleagues;
+  final String title, action;
 
   @override
-  State<_ColleaguePicker> createState() => _ColleaguePickerState();
+  State<ColleaguePicker> createState() => _ColleaguePickerState();
 }
 
-class _ColleaguePickerState extends State<_ColleaguePicker> {
+class _ColleaguePickerState extends State<ColleaguePicker> {
   final _picked = <String>{};
   String _q = '';
 
@@ -737,7 +761,7 @@ class _ColleaguePickerState extends State<_ColleaguePicker> {
         .take(60)
         .toList();
     return AlertDialog(
-      title: const Text('Invite colleagues to co-write'),
+      title: Text(widget.title),
       content: SizedBox(
         width: 460,
         height: 420,
@@ -775,14 +799,14 @@ class _ColleaguePickerState extends State<_ColleaguePicker> {
             }
             if (_picked.isNotEmpty) Navigator.pop(context, _picked.toList());
           },
-          child: const Text('Invite'),
+          child: Text(widget.action),
         ),
       ],
     );
   }
 }
 
-/// Which of the teacher's courses (and, for a lesson, which unit) a draft is copied into.
+/// Which of the writer's courses (and, for a lesson, which unit) a draft is copied into.
 class _CopyTargetDialog extends StatefulWidget {
   const _CopyTargetDialog({required this.kind, required this.title, required this.courses});
   final String kind, title;
