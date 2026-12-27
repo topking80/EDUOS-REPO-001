@@ -235,7 +235,8 @@ const DISMISSAL_CREW_ROLES = ["sro", "counselor", "school_secretary"];
 // db/415: staff a principal can name to the visitor desk. Named, they get the Visitors tab (a secretary always has it).
 const VISITOR_DESK_ROLES = ["teacher", "sro", "librarian", "counselor", "nurse", "maintenance", "lunch_staff", "coach", "driver"];
 async function loadVisitorDesk() {
-  state.visitorDesk = VISITOR_DESK_ROLES.includes(state.me?.role) && (await safe(api.get("/api/visitors/me")))?.data?.worksDesk === true;
+  const may = VISITOR_DESK_ROLES.includes(state.me?.role) ? (await safe(api.get("/api/visitors/me")))?.data : null;
+  state.visitorDesk = may?.worksDesk === true || may?.decides === true; // an officer or safety contact decides on a waiting visitor
 }
 const onDismissalCrew = () => api.get("/api/dismissal-crew/me").then(r => r.data?.onCrew === true, () => false);
 
@@ -8079,15 +8080,16 @@ const VISITOR_TYPES = { parent_guardian: "Parent or guardian", contractor: "Cont
 const VISIT_REASONS = { meeting: "Meeting", drop_off: "Dropping off or collecting an item", delivery: "Delivery", repair: "Repair or maintenance", volunteering: "Volunteering", classroom_visit: "Classroom visit", event: "School event", other: "Other" };
 const VISIT_PLACES = { front_office: "Front office", health_office: "Health office", counseling: "Counseling", cafeteria: "Cafeteria", library: "Library", gym: "Gym", classroom: "Classroom", facilities: "Facilities", other: "Somewhere else" };
 const VISIT_IDS = { drivers_license: "Driver's license", state_id: "State ID card", passport: "Passport", military_id: "Military ID", work_id: "Work ID", other: "Other ID", none: "No ID shown" };
-const VISIT_ERRORS = { visits_suspended: "New visits are paused during the lockdown.", host_not_found: "That person isn't active staff at this school. Choose someone else.", already_signed_out: "They were already signed out.",
-  visit_not_found: "That visit isn't on the list any more.", not_eligible: "That person isn't active staff at this school.", already_named: "That person already works the desk.", not_found: "That person was already taken off the desk." };
+const VISIT_ERRORS = { visits_suspended: "New visits are paused during the lockdown.", host_not_found: "That person isn't active staff at this school. Choose someone else.", already_signed_out: "They were already signed out.", visit_not_waiting: "Someone already decided, or they left.",
+  visit_not_found: "That visit isn't on the list any more.", not_eligible: "That person isn't active staff at this school.", already_named: "That person is already added for this.", not_found: "That person was already taken off the desk." };
 VIEWS.visitors = async () => {
   const may = (await api.get("/api/visitors/me")).data;
-  if (!may.worksDesk) return h("section", { class: "card" }, h("h2", {}, "Visitor desk"), h("p", {}, "Your principal chooses who works the visitor desk. Ask them to add you."));
-  const [d, staff] = await Promise.all([api.get("/api/visitors").then(r => r.data), may.namesStaff ? api.get("/api/visitors/staff").then(r => r.data) : null]);
+  if (!may.worksDesk && !may.decides) return h("section", { class: "card" }, h("h2", {}, "Visitor desk"), h("p", {}, "Your principal chooses who works the visitor desk. Ask them to add you."));
+  const load = (ok, path) => ok ? api.get(path).then(r => r.data) : null;
+  const [d, staff, checks, noEntry] = await Promise.all([load(may.worksDesk, "/api/visitors"), load(may.namesStaff, "/api/visitors/staff"), load(may.decides, "/api/visitors/checks"), load(may.keepsList, "/api/visitors/no-entry")]);
   const redraw = () => go("visitors", { push: false });
   const send = async (path, body, done, fallback) => {
-    try { await api.post(path, body); toast(done); await redraw(); return true; }
+    try { const r = await api.post(path, body); toast(typeof done === "function" ? done(r.data) : done); await redraw(); return true; }
     catch (e) { toast(VISIT_ERRORS[e.body?.error] || fallback); return false; }
   };
   const visit = v => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName),
@@ -8095,11 +8097,18 @@ VIEWS.visitors = async () => {
       h("p", { class: "small muted" }, `In ${v.earlierDay ? `${fmtDay(v.signedInAt)}, ` : ""}${fmtTime(v.signedInAt)} by ${v.signedInBy}${v.signedOutAt ? ` · Out ${fmtTime(v.signedOutAt)} by ${v.signedOutBy}` : ""}`),
       v.earlierDay && !v.signedOutAt ? h("p", { class: "small" }, "Never signed out. Sign them out once you know they left.") : null),
     v.signedOutAt ? null : h("button", { class: "btn small", type: "button", "aria-label": `Sign out ${v.visitorName}`, onclick: e => { e.currentTarget.disabled = true; send(`/api/visitors/${v.id}/sign-out`, {}, `${v.visitorName} is signed out.`, "Couldn't sign them out. Try again.").then(ok => { if (!ok) redraw(); }); } }, "Sign out"));
+  // The desk is told only to wait or what the office decided, never why.
+  const waiting = v => v.officeCheck === "refused" ? h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, `The office said no. Decided by ${v.decidedBy}.`)))
+    : h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, "Please wait for the office. They aren't signed in yet.")),
+      h("button", { class: "btn small", type: "button", "aria-label": `They left: ${v.visitorName}`, onclick: () => send(`/api/visitors/${v.id}/sign-out`, {}, `${v.visitorName} is marked as left.`, "Couldn't mark them as left. Try again.") }, "They left"));
   const visits = (list, none) => list.length ? h("ul", { class: "list" }, list.map(visit)) : empty(none);
   return [
-    h("section", { class: "card stack", "aria-label": "Sign in a visitor" }, h("h2", {}, "Sign in a visitor"), d.suspended ? h("p", { class: "notice", role: "status" }, "New visits are paused while a lockdown or lockdown drill is on. You can still sign people out.") : visitorForm(send)),
+    checks ? visitorChecksCard(checks, send) : null,
+    ...(d ? [h("section", { class: "card stack", "aria-label": "Sign in a visitor" }, h("h2", {}, "Sign in a visitor"), d.suspended ? h("p", { class: "notice", role: "status" }, "New visits are paused while a lockdown or lockdown drill is on. You can still sign people out.") : visitorForm(send)),
+    d.waiting.length ? h("section", { class: "card", "aria-label": "Waiting for the office" }, h("h2", {}, "Waiting for the office"), h("ul", { class: "list" }, d.waiting.map(waiting))) : null,
     h("section", { class: "card", "aria-label": "On site now" }, h("h2", {}, `On site now (${d.onSite.length})`), visits(d.onSite, "No visitors are on site.")),
-    h("section", { class: "card", "aria-label": "Left today" }, h("h2", {}, "Left today"), visits(d.left, "Nobody has signed out today.")),
+    h("section", { class: "card", "aria-label": "Left today" }, h("h2", {}, "Left today"), visits(d.left, "Nobody has signed out today."))] : []),
+    noEntry ? noEntryCard(noEntry, send) : null,
     staff ? visitorStaffCard(staff, send) : null
   ];
 };
@@ -8121,21 +8130,49 @@ function visitorForm(send) {
   const button = h("button", { class: "btn primary", type: "submit" }, "Sign in");
   return h("form", { class: "stack", onsubmit: async e => {
       e.preventDefault(); if (button.disabled) return; button.disabled = true;
-      const ok = await send("/api/visitors", { requestId, visitorName: f.name.value.trim(), visitorType: f.type.value, reason: f.reason.value, destination: f.place.value, idType: f.id.value, ...(host ? { hostUserId: host.userId } : {}) }, `${f.name.value.trim()} is signed in.`, "Couldn't sign them in. Try again.");
+      const ok = await send("/api/visitors", { requestId, visitorName: f.name.value.trim(), visitorType: f.type.value, reason: f.reason.value, destination: f.place.value, idType: f.id.value, ...(host ? { hostUserId: host.userId } : {}) }, v => v.officeCheck === "waiting" ? "Please wait for the office." : `${v.visitorName} is signed in.`, "Couldn't sign them in. Try again.");
       if (!ok) button.disabled = false;
     } },
     h("label", { for: "vis-name" }, "Visitor's name"), f.name, h("label", { for: "vis-type" }, "Kind of visitor"), f.type, h("label", { for: "vis-reason" }, "Reason"), f.reason, h("label", { for: "vis-place" }, "Where they're going"), f.place,
     h("label", { for: "vis-host" }, "Staff member they're seeing (optional)"), h("div", { class: "row wrap" }, f.q, h("button", { class: "btn small", type: "button", onclick: find }, "Find staff")), found,
     h("label", { for: "vis-idtype" }, "ID checked"), f.id, h("p", { class: "small muted" }, "Visiting doesn't allow anyone to collect a child. Use the pick-up desk for that."), button);
 }
+// The principal, a vice principal, the school officer and the named safety contact: a person decides, EduOS only says two names are close.
+function visitorChecksCard(list, send) {
+  const row = v => h("li", { class: "stack" }, h("b", {}, v.visitorName),
+    h("p", { class: "small muted" }, `${VISITOR_TYPES[v.visitorType]} · ${VISIT_REASONS[v.reason]} · ${VISIT_IDS[v.idType]} · Came at ${v.earlierDay ? `${fmtDay(v.signedInAt)}, ` : ""}${fmtTime(v.signedInAt)}`),
+    h("p", {}, `Close to ${v.matches.map(m => m.personName + (m.otherNames.length ? ` (also ${m.otherNames.join(", ")})` : "")).join("; ") || "an entry that was taken off the list"} on the no-entry list.`),
+    v.officeCheck !== "waiting" ? h("p", { class: "small muted" }, `${v.officeCheck === "admitted" ? "Let in" : "Not let in"} by ${v.decidedBy}, ${fmtTime(v.decidedAt)}`) : v.signedOutAt ? h("p", { class: "small muted" }, "They left before anyone decided.")
+      : h("div", { class: "btns" }, h("button", { class: "btn", type: "button", "aria-label": `Let them in: ${v.visitorName}`, onclick: () => decide(v, true) }, "Let them in"),
+        h("button", { class: "btn danger", type: "button", "aria-label": `Don't let them in: ${v.visitorName}`, onclick: () => decide(v, false) }, "Don't let them in")));
+  const decide = async (v, admit) => {
+    if (await ask({ title: admit ? `Let ${v.visitorName} in?` : `Turn ${v.visitorName} away?`, text: "Your name is recorded with the decision. It can't be changed afterwards.", confirm: admit ? "Let them in" : "Don't let them in", danger: !admit }))
+      send(`/api/visitors/${v.id}/decision`, { admit }, "The front desk can see your decision.", "Couldn't record that. Try again.");
+  };
+  return h("section", { class: "card stack", "aria-label": "Possible matches" }, h("h2", {}, "Possible matches"),
+    h("p", { class: "small muted" }, "EduOS compares names only, and two people can share a name. Check their ID, then decide."),
+    list.length ? h("ul", { class: "list" }, list.map(row)) : empty("Nobody is waiting for a decision."));
+}
+function noEntryCard(list, send) {
+  const name = h("input", { id: "ne-name", required: true, minlength: 2, maxlength: 120, autocomplete: "off" }), others = h("input", { id: "ne-others", maxlength: 600, autocomplete: "off", "aria-describedby": "ne-others-hint" });
+  return h("section", { class: "card stack", "aria-label": "No-entry list" }, h("h2", {}, "No-entry list"),
+    h("p", { class: "small muted" }, "Only you, your principals and your school officer can read this list. Don't add a student, and keep reasons in your own office records: EduOS doesn't store them."),
+    list.length ? h("ul", { class: "list" }, list.map(e => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, e.personName), e.otherNames.length ? h("p", { class: "small" }, `Also ${e.otherNames.join(", ")}`) : null, h("p", { class: "small muted" }, `Added by ${e.addedBy}, ${fmtDay(e.addedAt)}`)),
+      h("button", { class: "btn small danger", type: "button", "aria-label": `Take off ${e.personName}`, onclick: async () => { if (await ask({ title: `Take ${e.personName} off the no-entry list?`, text: "The desk stops being told to wait for this name straight away.", confirm: "Take off", danger: true })) send(`/api/visitors/no-entry/${e.id}/remove`, {}, `${e.personName} is off the list.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody is on the list."),
+    h("form", { class: "stack", onsubmit: e => { e.preventDefault(); const more = others.value.split(",").map(x => x.trim()).filter(Boolean); send("/api/visitors/no-entry", { personName: name.value.trim(), ...(more.length ? { otherNames: more } : {}) }, "Added to the no-entry list.", "Couldn't add them. Check the names and try again."); } },
+      h("label", { for: "ne-name" }, "Person's full name"), name, h("label", { for: "ne-others" }, "Other names they use (optional)"), others, h("p", { class: "small muted", id: "ne-others-hint" }, "Up to five, separated by commas. Short names like Bob for Robert are already checked."),
+      h("button", { class: "btn", type: "submit" }, "Add to the list")));
+}
+const VISITOR_DUTIES = { desk: "Works the desk", safety_contact: "Safety contact" };
 function visitorStaffCard(d, send) {
   const pick = h("select", { id: "vis-staff" }, d.eligible.map(x => h("option", { value: x.userId }, x.displayName)));
+  const duty = h("select", { id: "vis-duty" }, Object.entries(VISITOR_DUTIES).map(([v, l]) => h("option", { value: v }, l)));
   return h("section", { class: "card stack", "aria-label": "Who works the desk" }, h("h2", {}, "Who works the desk"),
-    h("p", { class: "small muted" }, "You and your vice principals can always use it. Add the staff who sign visitors in and out."),
-    d.staff.length ? h("ul", { class: "list" }, d.staff.map(x => h("li", { class: "row wrap" }, h("b", { class: "grow" }, x.displayName), h("button", { class: "btn small danger", type: "button", "aria-label": `Take off ${x.displayName}`,
-      onclick: async () => { if (await ask({ title: `Take ${x.displayName} off the visitor desk?`, text: "They lose the visitor list straight away.", confirm: "Take off", danger: true })) send(`/api/visitors/staff/${x.id}/remove`, {}, `${x.displayName} is off the desk.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody else works the desk yet."),
-    d.eligible.length ? h("form", { class: "stack", onsubmit: e => { e.preventDefault(); send("/api/visitors/staff", { userId: pick.value }, `${pick.selectedOptions[0].textContent} works the desk now.`, "Couldn't add them. Try again."); } },
-      h("label", { for: "vis-staff" }, "Staff member"), pick, h("button", { class: "btn", type: "submit" }, "Add to the desk")) : null);
+    h("p", { class: "small muted" }, "You and your vice principals can always use it. Add the staff who sign visitors in and out. A safety contact is warned about a possible match and can decide, as your school officer does."),
+    d.staff.length ? h("ul", { class: "list" }, d.staff.map(x => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, x.displayName), h("p", { class: "small muted" }, VISITOR_DUTIES[x.duty])), h("button", { class: "btn small danger", type: "button", "aria-label": `Take off ${x.displayName}: ${VISITOR_DUTIES[x.duty].toLowerCase()}`,
+      onclick: async () => { if (await ask({ title: `Take ${x.displayName} off the visitor desk?`, text: x.duty === "desk" ? "They lose the visitor list straight away." : "They stop being warned about possible matches.", confirm: "Take off", danger: true })) send(`/api/visitors/staff/${x.id}/remove`, {}, `${x.displayName} is taken off.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody else works the desk yet."),
+    d.eligible.length ? h("form", { class: "stack", onsubmit: e => { e.preventDefault(); send("/api/visitors/staff", { userId: pick.value, duty: duty.value }, `${pick.selectedOptions[0].textContent} is added.`, "Couldn't add them. Try again."); } },
+      h("label", { for: "vis-staff" }, "Staff member"), pick, h("label", { for: "vis-duty" }, "What they do"), duty, h("button", { class: "btn", type: "submit" }, "Add")) : null);
 }
 
 // TRN-08 / SAFE-07 (0.9): the school's dismissal and transport crew (db/227). A principal names

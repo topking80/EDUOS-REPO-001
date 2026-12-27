@@ -885,8 +885,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/dismissal-crew": return { data: { crew: [{ id: "dc1", schoolId: "s1", userId: "u-sro", role: "sro", addedBy: "u1", addedAt: now, displayName: "Sam Officer" }],
       eligible: role === "principal" ? [{ userId: "u-couns", role: "counselor", displayName: "Casey Counselor" }] : [] } };
     // VISIT-01: the visitor desk. A test with its own data sets state.visitors.
-    case "/api/visitors/me": return { data: { worksDesk: role === "principal", namesStaff: role === "principal" } };
-    case "/api/visitors": return { data: { suspended: false, onSite: [], left: [] } };
+    case "/api/visitors/me": return { data: { worksDesk: role === "principal", namesStaff: role === "principal", keepsList: role === "principal", decides: role === "principal" } };
+    case "/api/visitors": return { data: { suspended: false, onSite: [], waiting: [], left: [] } };
+    case "/api/visitors/checks": case "/api/visitors/no-entry": return { data: [] };
     case "/api/visitors/staff": return { data: { staff: [], eligible: [] } };
     case "/api/dismissal-crew/me": return { data: { onCrew: ["sro", "counselor", "school_secretary"].includes(role) } };
     case "/api/christie/path": return { data: { learner: { grade: "4" }, skills: [], activeSessionId: null } };
@@ -1471,15 +1472,19 @@ function startServer() {
       const reply = (code, data) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(data)); };
       if (req.method === "POST") { let body = ""; req.on("data", c => { body += c; }); req.on("end", () => {
         const sent = JSON.parse(body); v.sent.push([pathname, sent]);
-        if (pathname === "/api/visitors") v.visits.unshift({ id: `v${v.visits.length + 1}`, visitorName: sent.visitorName, visitorType: sent.visitorType, reason: sent.reason, destination: sent.destination, hostName: sent.hostUserId ? "Tess Teacher" : null, idType: sent.idType, signedInAt: "2026-12-01T15:00:00Z", signedInBy: "Smoke Test", signedOutAt: null, signedOutBy: null, earlierDay: false });
+        if (pathname === "/api/visitors/no-entry") v.list.push({ id: "ne1", personName: sent.personName, otherNames: sent.otherNames || [], addedBy: "Smoke Test", addedAt: "2026-12-01T15:00:00Z" });
+        else if (pathname.endsWith("/decision")) Object.assign(v.visits.find(x => pathname.includes(`/${x.id}/`)), { officeCheck: sent.admit ? "admitted" : "refused", decidedBy: "Smoke Test", decidedAt: "2026-12-01T15:05:00Z" });
+        else if (pathname === "/api/visitors") v.visits.unshift({ officeCheck: v.list.some(e => e.personName === sent.visitorName) ? "waiting" : "clear", id: `v${v.visits.length + 1}`, visitorName: sent.visitorName, visitorType: sent.visitorType, reason: sent.reason, destination: sent.destination, hostName: sent.hostUserId ? "Tess Teacher" : null, idType: sent.idType, signedInAt: "2026-12-01T15:00:00Z", signedInBy: "Smoke Test", signedOutAt: null, signedOutBy: null, earlierDay: false });
         else if (pathname.endsWith("/sign-out")) Object.assign(v.visits.find(x => pathname.includes(`/${x.id}/`)), { signedOutAt: "2026-12-01T16:00:00Z", signedOutBy: "Smoke Test" });
-        else if (pathname === "/api/visitors/staff") { v.staff.push({ id: "vs1", userId: sent.userId, displayName: "Sam Secretary" }); }
+        else if (pathname === "/api/visitors/staff") { v.staff.push({ id: "vs1", userId: sent.userId, duty: sent.duty, displayName: "Sam Secretary" }); }
         else v.staff.length = 0;
-        reply(201, { data: {} }); }); return; }
-      if (pathname === "/api/visitors/me") return reply(200, { data: { worksDesk: lead || v.desk, namesStaff: lead } });
+        reply(201, { data: pathname === "/api/visitors" ? v.visits[0] : {} }); }); return; }
+      if (pathname === "/api/visitors/me") return reply(200, { data: { worksDesk: lead || v.desk, namesStaff: lead, keepsList: lead || state.role === "sro", decides: lead || state.role === "sro" } });
+      if (pathname === "/api/visitors/no-entry") return reply(200, { data: v.list });
+      if (pathname === "/api/visitors/checks") return reply(200, { data: v.visits.filter(x => x.officeCheck !== "clear").map(x => ({ ...x, matches: [{ personName: "Robert Marchetti", otherNames: ["Rocco Bell"] }] })) });
       if (pathname === "/api/visitors/hosts") return reply(200, { data: [{ userId: "u-t1", displayName: "Tess Teacher" }] });
       if (pathname === "/api/visitors/staff") return reply(200, { data: { staff: v.staff, eligible: v.staff.length ? [] : [{ userId: "u-sec", displayName: "Sam Secretary" }] } });
-      return reply(200, { data: { suspended: v.suspended, onSite: v.visits.filter(x => !x.signedOutAt), left: v.visits.filter(x => x.signedOutAt) } });
+      return reply(200, { data: { suspended: v.suspended, onSite: v.visits.filter(x => !x.signedOutAt && ["clear", "admitted"].includes(x.officeCheck)), waiting: v.visits.filter(x => !x.signedOutAt && ["waiting", "refused"].includes(x.officeCheck)), left: v.visits.filter(x => x.signedOutAt) } });
     }
     // Assigning a school officer to a live alert, and the officer's answer (state.assignment: the timeline; state.assignSent: what was sent).
     if (state.assignment && /^\/api\/safety\/incidents\/inc1\/sro-assignment/.test(pathname)) {
@@ -9925,7 +9930,7 @@ test("VISIT-01: the desk signs a visitor in and out, the principal names who wor
   t.after(() => { server.closeAllConnections?.(); server.close(); });
   const chrome = await startChrome(t), a11y = [];
   const open = async (role, desk = true) => {
-    state.role = role; state.visitors = { suspended: false, desk, visits: [], staff: [], sent: [], ...(state.visitors || {}), desk };
+    state.role = role; state.visitors = { suspended: false, desk, visits: [], staff: [], list: [], sent: [], ...(state.visitors || {}), desk };
     const page = await Page.open(chrome.port); t.after(() => page.close());
     await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/visitors` });
     const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); };
@@ -9936,7 +9941,7 @@ test("VISIT-01: the desk signs a visitor in and out, the principal names who wor
   await lead.until(`${card("Who works the desk")}?.innerText.includes("Nobody else works the desk yet.")`);
   await lead.page.eval(`${card("Who works the desk")}.querySelector("form").requestSubmit()`);
   await lead.until(`${card("Who works the desk")}?.querySelector("li")?.innerText.includes("Sam Secretary")`);
-  assert.deepEqual(state.visitors.sent, [["/api/visitors/staff", { userId: "u-sec" }]]);
+  assert.deepEqual(state.visitors.sent, [["/api/visitors/staff", { userId: "u-sec", duty: "desk" }]]);
   await axeScan(lead.page, "visitor desk, principal", a11y);
 
   const desk = await open("school_secretary");
@@ -9970,4 +9975,46 @@ test("VISIT-01: the desk signs a visitor in and out, the principal names who wor
   assert.equal(await outsider.page.eval(`Boolean(document.querySelector('#tabs a[href="#/visitors"]'))`), false);
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   for (const { page } of [lead, desk, locked, unnamed]) assert.deepEqual(page.errors, []);
+});
+
+test("VISIT-01: a possible match waits; the desk hears only to wait, and the officer decides", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t), a11y = [];
+  state.visitors = { suspended: false, desk: false, visits: [], staff: [], list: [], sent: [] };
+  const open = async (role, desk = false) => {
+    state.role = role; state.visitors.desk = desk;
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/visitors` });
+    const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); };
+    return { page, until };
+  };
+  const card = name => `document.querySelector('main section[aria-label="${name}"]')`;
+  const officer = await open("sro");
+  await officer.until(`${card("No-entry list")}?.innerText.includes("Nobody is on the list.")`);
+  assert.equal(await officer.page.eval(`Boolean(${card("Sign in a visitor")})`), false, "an officer the principal didn't name doesn't work the desk");
+  await officer.page.eval(`document.getElementById("ne-name").value = "Robert Marchetti"; document.getElementById("ne-others").value = "Rocco Bell, "; ${card("No-entry list")}.querySelector("form").requestSubmit()`);
+  await officer.until(`${card("No-entry list")}?.innerText.includes("Also Rocco Bell")`);
+  assert.deepEqual(state.visitors.sent, [["/api/visitors/no-entry", { personName: "Robert Marchetti", otherNames: ["Rocco Bell"] }]]);
+
+  const desk = await open("school_secretary", true);
+  await desk.until(`Boolean(${card("Sign in a visitor")}?.querySelector("form"))`);
+  await desk.page.eval(`document.getElementById("vis-name").value = "Robert Marchetti"; document.getElementById("vis-idtype").value = "state_id"; ${card("Sign in a visitor")}.querySelector("form").requestSubmit()`);
+  await desk.until(`${card("Waiting for the office")}?.innerText.includes("Please wait for the office.")`);
+  assert.ok(await desk.page.eval(`${card("On site now")}.innerText.includes("No visitors are on site.")`));
+  assert.equal(await desk.page.eval(`Boolean(${card("Possible matches")} || ${card("No-entry list")}) || document.querySelector("main").innerText.includes("Rocco")`), false, "the desk sees no list and no match");
+  await axeScan(desk.page, "visitor waiting", a11y);
+
+  const decider = await open("sro");
+  await decider.until(`${card("Possible matches")}?.innerText.includes("Close to Robert Marchetti (also Rocco Bell) on the no-entry list.")`);
+  await axeScan(decider.page, "possible matches", a11y);
+  await decider.page.eval(`[...${card("Possible matches")}.querySelectorAll("button")].find(b => b.textContent === "Don't let them in").click()`);
+  await decider.until(`Boolean(document.querySelector("dialog[open]"))`);
+  await decider.page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Don't let them in").click()`);
+  await decider.until(`${card("Possible matches")}?.innerText.includes("Not let in by Smoke Test")`);
+  assert.deepEqual(state.visitors.sent.at(-1), ["/api/visitors/v1/decision", { admit: false }]);
+  const told = await open("school_secretary", true);
+  await told.until(`${card("Waiting for the office")}?.innerText.includes("The office said no. Decided by Smoke Test.")`);
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  for (const { page } of [officer, desk, decider, told]) assert.deepEqual(page.errors, []);
 });
