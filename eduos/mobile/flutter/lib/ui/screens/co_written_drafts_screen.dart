@@ -16,6 +16,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'course_setup.dart';
 
 typedef _Viewer = ({String userId, String districtId, String? schoolId});
 
@@ -464,10 +465,7 @@ class _DraftScreenState extends State<_DraftScreen> {
         return;
       }
       if (!mounted) return;
-      if (courses.isEmpty) {
-        toast(context, 'Make a course first, then copy into it.');
-        return;
-      }
+      if (courses.isEmpty) return offerNewCourse(context, 'copy into it');
       final picked = await showDialog<Map<String, Object?>>(
           context: context, builder: (_) => _CopyTargetDialog(kind: _kind, title: str(_d?['title']), courses: courses));
       if (picked == null || !mounted) return;
