@@ -1946,7 +1946,6 @@ GRANT INSERT (district_id, school_id, student_id, milestone_id, completed_on, re
   ON student_readiness_records TO eduos_app;
 GRANT UPDATE (voided_by, void_reason) ON student_readiness_records TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_readiness_milestone_guard(), eduos_readiness_record_guard() TO eduos_app;
-GRANT EXECUTE ON FUNCTION eduos_readiness_family_records(uuid) TO eduos_app;
 
 -- LRN-12 workforce credential catalog and factual attainments (db/316).
 GRANT SELECT ON workforce_credentials, student_credential_attainments TO eduos_app;
@@ -2267,6 +2266,6 @@ REVOKE ALL ON FUNCTION eduos_transport_work_order_guard() FROM eduos_app;
 -- 404 (SAFE-06): a school's own uncleared notices (the function checks the sender).
 GRANT EXECUTE ON FUNCTION eduos_school_notices_sent() TO eduos_app;
 
--- 413 (LRN-09 to LRN-12): a learner and their linked guardians read the learner's own records. The function
+-- 414 (LRN-09 to LRN-12): a learner and their linked guardians read the learner's own records. The function
 -- checks the reader; the tables stay staff-only.
 GRANT EXECUTE ON FUNCTION eduos_family_learning_records(uuid) TO eduos_app;
