@@ -1019,7 +1019,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         items: [{ kind: "grading", title: "Grade submitted work", detail: "2 submission(s) waiting", count: 2, target: "grading", priority: "high" }],
         checklistItems: [{ itemId: "cli1", checklistId: "cl1", title: "Morning Library Check", label: "Unlock media cart", domain: "library" }]
       },
-      connections: { unreadMessages: 2, pendingHandoffsCount: 1, recentHandoffs: [{ id: "h1", domain: "library", summary: "Cart ready", next_action: "Shelve returns", acknowledged_at: null, created_at: now }], staffAnnouncements: [{ id: "sa1", title: "Staff briefing", body: "Meet at 8:00 AM", audience: "all_staff", created_at: now }], recentAnnouncements: [] },
+      connections: { unreadMessages: 2, pendingHandoffsCount: 1, recentHandoffs: [{ id: "h1", domain: "library", summary: "Cart ready", next_action: "Shelve returns", acknowledged_at: null, created_at: now }], recentAnnouncements: [{ id: "sa1", title: "Staff briefing", body: "Meet at 8:00 AM", scope: "school", created_at: now, author_name: "Pat Principal" }] },
       alerts: { unreadNotifications: 1, notifications: [{ id: "n1", kind: "announcement", title: "Bus 12 delayed 5m", body: "Updated arrival time", created_at: now, read_at: null }], safetyIncidents: [], urgentTasksCount: 0, urgentTasks: [], pendingArrivalsCount: 1, weatherPassOn: true, weatherAdvisories: [{ id: "wx1", event: "Winter Weather Advisory", level: "advisory", headline: "Snow expected this afternoon", expires: now }] }
     } };
     // DEV-01: rooms and the classroom device registry.

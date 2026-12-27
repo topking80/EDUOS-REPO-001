@@ -81,7 +81,7 @@ class _TeacherDashboardData {
     required this.handoffsCount,
     required this.workItems,
     required this.unreadMessages,
-    required this.staffAnnouncements,
+    required this.announcements,
     required this.unreadNotifications,
     required this.notifications,
     required this.safetyIncidents,
@@ -123,7 +123,7 @@ class _TeacherDashboardData {
   final int handoffsCount;
   final List<Json> workItems;
   final int unreadMessages;
-  final List<Json> staffAnnouncements;
+  final List<Json> announcements;
   final int unreadNotifications;
   final List<Json> notifications;
   final List<Json> safetyIncidents;
@@ -173,7 +173,7 @@ class _TeacherDashboardData {
       handoffsCount: integer(wq['pendingHandoffs']),
       workItems: objs(wq['items']),
       unreadMessages: integer(cn['unreadMessages']),
-      staffAnnouncements: objs(cn['staffAnnouncements']),
+      announcements: objs(cn['recentAnnouncements']),
       unreadNotifications: integer(al['unreadNotifications']),
       notifications: objs(al['notifications']),
       safetyIncidents: objs(al['safetyIncidents']),
@@ -273,7 +273,7 @@ class TeacherDashboardScreen extends StatelessWidget {
       handoffsCount: handoffs.length,
       workItems: const [],
       unreadMessages: 0,
-      staffAnnouncements: objs(workspace['announcements']),
+      announcements: const [],
       unreadNotifications: 0,
       notifications: const [],
       safetyIncidents: const [],
@@ -632,7 +632,7 @@ class TeacherDashboardScreen extends StatelessWidget {
                               )
                         : const StatusChip('present', text: 'Acknowledged'),
                   ),
-                for (final ann in data.staffAnnouncements.take(2))
+                for (final ann in data.announcements.take(2))
                   ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
