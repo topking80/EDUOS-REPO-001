@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="8in" height="10.4in" viewBox="0 0 800 1040" role="img" aria-labelledby="title desc">
+  <title id="title">Confetti close-up</title>
+  <desc id="desc">A round smiling mascot looks up at three tiny striped paper diamonds. Draw a matching diamond bigger than the mascot in the space above. Add a medium one and curve the eyebrows. Which piece feels closest? Imagine all the paper gone and the face relaxed.</desc>
+  <rect width="800" height="1040" fill="white"/>
+  <g font-family="sans-serif" fill="black" text-anchor="middle">
+    <text x="400" y="72" font-size="49" font-weight="bold">Confetti close-up</text>
+    <text x="400" y="120" font-size="26">Draw one striped diamond bigger than our friend.</text>
+    <text x="400" y="158" font-size="26">Try a medium one too. Which looks closest?</text>
+    <text x="400" y="945" font-size="25">Add curved eyebrows. How does our friend feel?</text>
+    <text x="400" y="986" font-size="23">Now imagine the paper gone and the face relaxed.</text>
+  </g>
+  <g fill="white" stroke="black" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke-width="4">
+      <path d="M226 610l20 27-20 27-20-27Z M214 627h24 M214 647h24"/>
+      <path d="M459 559l20 27-20 27-20-27Z M447 576h24 M447 596h24"/>
+      <path d="M605 674l20 27-20 27-20-27Z M593 691h24 M593 711h24"/>
+    </g>
+    <g stroke-width="7">
+      <ellipse cx="400" cy="886" rx="119" ry="6" fill="black"/>
+      <rect x="313" y="846" width="69" height="35" rx="17"/>
+      <rect x="418" y="846" width="69" height="35" rx="17"/>
+      <circle cx="400" cy="749" r="116"/>
+      <ellipse cx="359" cy="747" rx="19" ry="26"/>
+      <ellipse cx="441" cy="747" rx="19" ry="26"/>
+      <circle cx="363" cy="736" r="10" fill="black"/>
+      <circle cx="445" cy="736" r="10" fill="black"/>
+      <path d="M353 794Q400 841 447 794"/>
+    </g>
+  </g>
+</svg>

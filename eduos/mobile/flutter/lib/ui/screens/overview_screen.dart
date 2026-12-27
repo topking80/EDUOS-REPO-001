@@ -4,6 +4,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'student_photo.dart';
 import 'activity_rolls_screen.dart';
 import 'association_memberships_screen.dart';
 import 'athletic_dashboard_screen.dart';
@@ -138,6 +139,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
           const AssociationNoticesEntry(),
           // OPS-11: after the entries above, for the same reason.
           const TripProgramApprovalsEntry(),
+          const PhotoRulesEntry(), // PHOTO-01
         ]);
       },
     );

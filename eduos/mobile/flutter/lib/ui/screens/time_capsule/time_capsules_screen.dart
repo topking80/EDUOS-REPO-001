@@ -244,6 +244,8 @@ class _HubList extends StatelessWidget {
           const Text('Teachers\' items waiting for the school\'s review before families see them.'),
           const SizedBox(height: 8),
           FilledButton.tonal(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HistoryReviewScreen())), child: const Text('Review teachers\' items')),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FamilyMemoryReviewScreen())), child: const Text('Review family memories')),
         ]),
     ]);
   }

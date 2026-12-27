@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'student_photo.dart';
 import 'family_enrollment_screen.dart';
 import 'emergency_contact_check.dart';
 import 'health_office_screen.dart';
@@ -194,6 +195,7 @@ class _ChildCard extends StatelessWidget {
         ]),
       ],
       if (data.toAcknowledge.isNotEmpty) _ToAcknowledge(name: firstName(k.name), events: data.toAcknowledge, onChanged: onChanged),
+      FamilyPhotoBlock(studentId: k.id, name: k.name), // PHOTO-01
       FamilyHealthVisits(studentId: k.id), // HO-01
       FamilyCarePlans(studentId: k.id), // HO-02
       FamilyEmergencyAccess(studentId: k.id), // HO-03
