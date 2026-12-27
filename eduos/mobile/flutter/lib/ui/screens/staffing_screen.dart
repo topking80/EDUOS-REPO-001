@@ -12,6 +12,7 @@ import 'reunification_screen.dart';
 import 'access_reviews_screen.dart';
 import 'employee_checklists_screen.dart';
 import 'staff_credentials_screen.dart';
+import 'staff_planning_screen.dart';
 import 'continuing_education_screen.dart';
 import 'cte_programs_screen.dart';
 import 'facility_inspections_screen.dart';
@@ -391,6 +392,7 @@ class _StaffingScreenState extends State<StaffingScreen> {
                 label: const Text('Open my continuing education'),
               ),
             ]),
+          const StaffPlanningEntry(),
           const ReadingProgramsEntry(),
           const WorkforceCredentialsEntry(),
           const CteProgramsEntry(),
