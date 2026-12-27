@@ -791,6 +791,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         rooms: [{ id: "r12", name: "Room 12", building: "North", areas: { tornado: { id: "a2", area: "Interior hallway B", route: null, setBy: "Principal S1", setAt: now } } }, { id: "r14", name: "Room 14", building: "North", areas: {} }] } };
     case "/api/safety/incidents/inc1/rollcall": return { data: { incident: {}, learners: [{ studentId: "c9", name: "Alice A", grade: "3", status: null, note: null }], extras: [], submittedAt: null } };
     case "/api/safety/incidents/inc1/sro-status": return { data: { incident: {}, updates: [] } };
+    case "/api/safety/incidents/inc1/reunification-manifest": return { data: { incident: {}, summary: { enrolled: 3, accountedFor: 2, missing: 1, injured: 0, awaitingRollcall: 1, released: 1, awaitingGuardianRelease: 2 },
+        learners: [{ studentId: "c1", name: "Alice A", grade: "3", rollcallStatus: "present", eligibleGuardians: 2, releasedAt: now, releasedTo: "Pat Parent" },
+          { studentId: "c2", name: "Ben A", grade: "7", rollcallStatus: "missing", eligibleGuardians: 0, releasedAt: null, releasedTo: null },
+          { studentId: "c3", name: "Cleo C", grade: "3", rollcallStatus: null, eligibleGuardians: 1, releasedAt: null, releasedTo: null }] } };
     case "/api/safety/incidents/inc1/board": return { data: { totals: { enrolled: 2, accounted: 1, present: 1, missing: 0, injured: 0, unaccounted: 1, extra: 0, released: 0 },
         missing: [], injured: [], teachers: [{ name: "Teacher S1", roster: 2, submittedAt: null }], unaccounted: [{ name: "Ben A", grade: "3" }], events: [] } };
     // TRN-09: counts only, and only for safety leads (the API refuses everyone else).
@@ -7693,6 +7697,38 @@ test("a post to all staff is sent and read by staff without conversations", { sk
   assert.ok(await waitFor(`document.body.innerText.includes("Posted to 41 people")`), "principal: not posted");
   assert.deepEqual(staffNews.filter(x => x.includes("POST")),
     [`principal POST /api/comms/announcements ${JSON.stringify({ scope: "school", title: "Staff meeting", body: "Library, 3 PM.", audience: ["staff", "parent", "pupil"] })}`]);
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// During reunification a principal sees who is still with the school, who left with whom, and who has no linked guardian;
+// before it starts there is no list, and a school officer is never offered one. Passes axe.
+test("a principal sees the reunification list once reunification starts", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); liveLockdown = false; liveStatus = "active"; sosCaps = false; });
+  const chrome = await startChrome(t), a11y = [];
+  liveLockdown = true; sosCaps = true;
+  let page;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async (role, status, ready) => {
+    state.role = role; liveStatus = status;
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+    await page.mainText();
+    assert.ok(await waitFor(`!!document.querySelector('main section[aria-label="${ready}"]')`), `${role} ${status}: Safety didn't open`);
+  };
+  const card = `document.querySelector('main section[aria-label="Reunification list"]')`;
+  await open("principal", "active", "Accountability");
+  assert.equal(await page.eval(`!!${card}`), false, "a list before reunification starts");
+  await open("sro", "reunification", "SRO incident workspace");
+  assert.equal(await page.eval(`!!${card}`), false, "a school officer is offered student names");
+  await open("principal", "reunification", "Reunification list");
+  const text = await page.eval(`${card}.innerText`);
+  for (const w of ["Alice A · grade 3", "To Pat Parent", "Ben A · grade 7", "Reported missing", "No parent or guardian is linked in EduOS.", "Not reported yet"]) assert.ok(text.includes(w), `"${w}" is missing: ${text}`);
+  assert.ok(text.indexOf("Ben A") < text.indexOf("Alice A"), "students still at the school come first");
+  await axeScan(page, "principal: reunification list", a11y);
+  await page.eval(`(f => { f.value = "cleo"; f.dispatchEvent(new Event("input")); })(${card}.querySelector("input"))`);
+  assert.equal(await page.eval(`[...${card}.querySelectorAll("li strong")].map(x => x.textContent).join()`), "Cleo C · grade 3");
+  assert.deepEqual(page.errors, []);
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
