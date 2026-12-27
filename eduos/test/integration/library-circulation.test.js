@@ -142,6 +142,23 @@ describe("APP-09 library circulation", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     assert.equal(expect(await api("p1")("GET", "/api/library/notices", undefined, false), 200).length, 1);
   });
 
+  it("a renewal is refused with its reason: someone is waiting, the limit, overdue, returned, or not the caller's loan", async () => {
+    const renew = (name, id) => api(name)("POST", `/api/library/loans/${id}/renew`, {});
+    const loan = expect(await checkout("lib1", item1), 201);
+    const hold = expect(await api("lib1")("POST", "/api/library/reservations", { itemId: item1, borrowerUserId: USERS.supt1[0] }), 201);
+    for (const name of ["pu", "lib1"]) expect(await renew(name, loan.id), 409, "item_has_waiting_reservation");
+    expect(await api("lib1")("POST", `/api/library/reservations/${hold.id}/status`, { status: "cancelled" }), 200);
+    assert.equal(expect(await renew("lib1", loan.id), 200).renewal_count, 1);
+    assert.equal(expect(await renew("pu", loan.id), 200).renewal_count, 2);
+    for (const name of ["pu", "lib1"]) expect(await renew(name, loan.id), 409, "renewal_limit_reached");
+    expect(await renew("lib2", loan.id), 404, "loan_not_found");
+    expect(await renew("t1", loan.id), 403, "library_renewal_forbidden");
+    expect(await api("lib1")("POST", `/api/library/loans/${loan.id}/return`, {}), 200);
+    expect(await renew("lib1", loan.id), 409, "loan_not_renewable");
+    const late = await overdueLoan();
+    for (const name of ["pu", "lib1"]) expect(await renew(name, late), 409, "overdue_loan_requires_librarian");
+  });
+
   it("another school's staff, other roles, other districts and requests without CSRF are refused", async () => {
     const loan = expect(await checkout("lib1", item1), 201);
     expect(await checkout("lib2", item1), 403, "school_scope_denied");
