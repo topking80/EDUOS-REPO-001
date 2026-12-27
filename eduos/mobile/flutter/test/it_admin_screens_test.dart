@@ -54,7 +54,8 @@ void main() {
     for (final role in roleTabs.keys.where((r) => r != 'it_admin')) {
       final ids = [for (final t in roleTabs[role]!) t.id];
       // APP-06: the superintendent is the second approver for apps and data links.
-      expect(ids.contains('apps'), role == 'superintendent', reason: role);
+      // APP-04: a principal has a school's own Apps tab (PrincipalAppsScreen).
+      expect(ids.contains('apps'), role == 'superintendent' || role == 'principal', reason: role);
       expect(ids.contains('integrations'), role == 'superintendent', reason: role);
       expect(ids, isNot(contains('devices')), reason: role);
     }
