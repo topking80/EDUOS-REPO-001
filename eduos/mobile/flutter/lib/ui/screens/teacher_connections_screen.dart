@@ -4,6 +4,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'co_written_drafts_screen.dart';
 import 'library_management_screens.dart';
 import 'messages_screen.dart';
 import 'shared_materials_screen.dart';
@@ -584,6 +585,7 @@ class _TeacherConnectionsScreenState extends State<TeacherConnectionsScreen> {
         objs(c['schools']).any((s) => str(s['name']).toLowerCase().contains(_search.toLowerCase()))).toList();
     return ListView(padding: const EdgeInsets.all(16), children: [
       const SharedMaterialsEntry(),
+      const CoWrittenDraftsEntry(), // TEACH-03: lessons and units written with colleagues
       SectionCard(title: 'Educator network', children: [
         const Text('Find verified teachers and principals across your district. Learners and families cannot join this network.'),
         TextField(
