@@ -1496,6 +1496,19 @@ function startServer() {
       res.writeHead(authorized ? 200 : 403, { "content-type": "application/json", "cache-control": "no-store" });
       return res.end(JSON.stringify(authorized ? { data } : { error: "chief_of_staff_office_only" }));
     }
+    if (state.noticeSender && pathname === "/api/district-alerts") {
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({ data: { alerts: [], canSend: true, messages: [], schools: [{ id: "s1", name: "Maple" }, { id: "s2", name: "Oak" }] } }));
+    }
+    if (pathname === "/api/district-calendar-notice-settings" && req.method === "GET") {
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({ data: { settings: [{ kind: "snow_day", groups: ["families", "students", "staff"] }, { kind: "in_service", groups: ["staff"] }] } }));
+    }
+    if (pathname.startsWith("/api/district-calendar-notice") && req.method !== "GET") {
+      let raw = ""; req.on("data", c => { raw += c; });
+      return req.on("end", () => { state.noticeWrites.push({ method: req.method, path: pathname, body: JSON.parse(raw || "{}") });
+        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: {} })); });
+    }
     if (pathname === "/api/district-calendar-notices") {
       state.calendarRequests.push({ role: state.role, method: req.method, from: searchParams.get("from"), to: searchParams.get("to") });
       const notices = state.calendarNotices ?? (state.role === "parent" ? [{ kind: "snow_day", startDate: "2026-12-12", endDate: "2026-12-13" }]
@@ -2330,6 +2343,39 @@ test("school calendar notices open by role with local dates, and stay separate f
     ["More upcoming", ["2026-12-15"]],
     ["Recently ended", ["2026-12-10"]],
   ]);
+  // Senders post, cancel and set who is told. A principal who isn't a safety lead gets none of it.
+  assert.equal(await (await open("principal")).page.eval(`!!document.querySelector("#sn-kind")`), false);
+  state.noticeSender = true; state.noticeWrites = [];
+  state.calendarNotices = [{ id: "n1", kind: "snow_day", startDate: "2026-12-14", endDate: "2026-12-14", schoolIds: ["s2"], cancelled: false }];
+  try {
+    const sup = (await open("superintendent")).page;
+    assert.match(await sup.eval(`document.querySelector('section[aria-label="Post a school notice"]')?.textContent || ""`), /Snow day, .*Dec 14.*Oak/s);
+    await axeScan(sup, "superintendent school notices", a11y);
+    await layoutScan(sup, "superintendent school notices", a11y);
+    assert.equal(a11y.length, 0, JSON.stringify(a11y));
+    const until = async expr => { for (let i = 0; i < 50 && !(await sup.eval(expr)); i++) await new Promise(r => setTimeout(r, 100)); return sup.eval(expr); };
+    const answer = async (press, words) => {
+      await sup.eval(`document.querySelector("#sn-kind").dataset.old = "1"`); // so the wait below sees the page drawn after the write
+      await sup.eval(press);
+      assert.ok(await until(`!!document.querySelector("dialog[open]")`), press);
+      assert.match(await sup.eval(`document.querySelector("dialog[open]").textContent`), words);
+      await sup.eval(`document.querySelector("dialog[open] form").requestSubmit()`);
+      assert.ok(await until(`!!document.querySelector("#sn-kind:not([data-old])")`));
+    };
+    await answer(`(() => { document.querySelector("#sn-kind").value = "in_service"; document.querySelector("#sn-from").value = "2026-12-15"; document.querySelector("#sn-schools").value = "s1";
+      document.querySelector("#sn-from").form.requestSubmit(); })()`, /This goes to staff at Maple now/);
+    await answer(`document.querySelector('main button[aria-label^="Cancel notice: Snow day"]').click()`, /doesn't tell people/);
+    await sup.eval(`(() => { document.querySelector("#sn-in_service-families").checked = true; document.querySelector("#sn-in_service-families").form.requestSubmit(); })()`);
+    for (let i = 0; i < 50 && state.noticeWrites.length < 3; i++) await new Promise(r => setTimeout(r, 100));
+    assert.deepEqual(state.noticeWrites, [
+      { method: "POST", path: "/api/district-calendar-notices", body: { kind: "in_service", startDate: "2026-12-15", endDate: "2026-12-15", schoolIds: ["s1"] } },
+      { method: "POST", path: "/api/district-calendar-notices/n1/cancel", body: {} },
+      { method: "PUT", path: "/api/district-calendar-notice-settings", body: { kind: "in_service", groups: ["families", "staff"] } },
+    ]);
+    // A principal who is a safety lead posts too, but only the superintendent sets who is told.
+    const lead = (await open("principal")).page;
+    assert.equal(await lead.eval(`!!document.querySelector("#sn-kind") && !document.querySelector('section[aria-label="Who gets school notices"]')`), true);
+  } finally { state.noticeSender = false; }
   delete state.calendarNotices;
   state.calendarError = true;
   assert.match((await open("parent")).text, /Something went wrong.*Retry/s);
