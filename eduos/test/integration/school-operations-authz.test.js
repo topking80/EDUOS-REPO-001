@@ -39,6 +39,72 @@ describe("school operations authorization against real PostgreSQL", { skip }, ()
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
 
+  it("filters before the active and historical caps and pages tied work without scope drift", async () => {
+    const center = "/api/school-operations/command-center", queue = "/api/school-operations/facilities";
+    const read = async (path, who = "p2") => {
+      const r = await as(who)("GET", path);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      return r.body;
+    };
+    // School two starts empty. Equal timestamps and priority force the ID tie-break.
+    const fixture = await admin.query(`INSERT INTO school_service_work
+      (district_id,school_id,domain,kind,summary,status,priority,created_by)
+      SELECT $1,$2,CASE WHEN n<=250 THEN 'meal_service' ELSE 'facilities' END,
+        'other','Synthetic queue '||n,CASE WHEN n>251 THEN 'completed' ELSE 'open' END,
+        CASE WHEN n=251 THEN 'normal' ELSE 'urgent' END,$3
+      FROM generate_series(1,351) n RETURNING id,domain,status`, [ID.d1,ID.s2,USERS.p2[0]]);
+    const ids = new Set(fixture.rows.map(r => r.id));
+    try {
+      const board = await read(center), history = await read(queue);
+      assert.equal(board.data.work.length, 250);
+      assert.equal(board.page.nextOffset, 250);
+      assert.ok(board.data.work.every(r => r.domain === "meal_service"));
+      assert.equal(history.data.length, 100);
+      assert.equal(history.page.nextOffset, 100);
+      assert.ok(history.data.every(r => r.status === "completed"));
+      const filtered = await read(center + "?domain=facilities&status=open");
+      assert.deepEqual(filtered.data.summary, board.data.summary);
+      assert.equal(filtered.page.returned, 1);
+      const active = await read(queue + "?status=active", "maint2");
+      assert.equal(active.page.nextOffset, null);
+      assert.deepEqual(active.data.map(r => r.id), [filtered.data.work[0].id]);
+      assert.equal((await read(queue + "?status=completed")).page.returned, 100);
+
+      for (const path of [center, queue]) {
+        const seen = [];
+        let offset = 0;
+        do {
+          const result = await read(path + "?limit=80&offset=" + offset);
+          const rows = path === center ? result.data.work : result.data;
+          assert.equal(result.page.returned, rows.length);
+          assert.equal(result.page.offset, offset);
+          seen.push(...rows.map(r => r.id));
+          offset = result.page.nextOffset;
+          if (offset !== null) {
+            assert.equal(rows.length, 80);
+            assert.equal(offset, seen.length);
+          }
+          assert.ok(seen.length <= 351);
+        } while (offset !== null);
+        const expected = fixture.rows.filter(r => path === center ? r.status === "open" : r.domain === "facilities");
+        assert.equal(seen.length, expected.length);
+        assert.deepEqual(new Set(seen), new Set(expected.map(r => r.id)));
+        for (const who of ["p1", "supt2"]) {
+          const result = await read(path + "?status=active", who);
+          assert.ok((path === center ? result.data.work : result.data).every(r => !ids.has(r.id)));
+        }
+        for (const q of ["limit=0", "limit=251", "offset=-1", "offset=1.5", "limit=1&limit=2", "status=lost", "domain=unknown"])
+          assert.equal((await as("p2")("GET", path + "?" + q)).status, 400, q);
+        assert.equal((await as("t1")("GET", path + "?limit=1")).status, 403);
+      }
+      assert.equal((await as("maint2")("GET", center + "?domain=meal_service")).status, 403);
+      assert.equal((await as("p2")("GET", center + "?status=completed")).status, 400);
+      assert.equal((await as("p2")("GET", queue + "?limit=101")).status, 400);
+    } finally {
+      await admin.query("DELETE FROM school_service_work WHERE id=ANY($1::uuid[])", [[...ids]]);
+    }
+  });
+
   it("restricted queues can't be read by other teams, teachers or families", async () => {
     for (const [who, domain] of [["maint1", "health_office"], ["maint1", "counseling"], ["nurse1", "counseling"], ["counselor1", "health_office"],
       ["lunch1", "health_office"], ["t1", "health_office"], ["pa", "counseling"], ["t1", "facilities"]]) {

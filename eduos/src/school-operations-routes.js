@@ -1,19 +1,41 @@
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { HttpError } from "./role-app-util.js";
+import { pageOf, pageSql, paged } from "./paging.js";
+
+// Keep each legacy page size as its ceiling. Reject malformed input rather than
+// silently restarting at offset zero. Offsets cover unchanged data, not snapshots.
+export function workPage(req, ceiling) {
+  const { limit, offset } = req.query;
+  const integer = v => typeof v === "string" && /^\d{1,9}$/.test(v);
+  if ((limit !== undefined && (!integer(limit) || Number(limit) < 1 || Number(limit) > ceiling)) ||
+      (offset !== undefined && !integer(offset))) throw new HttpError(400, "invalid_work_page");
+  if (limit === undefined && offset === undefined) return { limit: ceiling, offset: 0 };
+  const page = pageOf(req, { defaultLimit: ceiling });
+  if (limit !== undefined && page.limit !== Number(limit)) throw new HttpError(400, "invalid_work_page");
+  return page;
+}
+
 // Each queue's team, and principals and vice principals (their session role is principal) for every queue (db/244).
 const DOMAIN_ROLES={facilities:["maintenance","principal"],health_office:["nurse","principal"],counseling:["counselor","principal"],meal_service:["lunch_staff","principal"]};
 const ALL=["superintendent","it_admin","principal","vice_principal","counselor","nurse","maintenance","lunch_staff"];
 const clean=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
-const wrap=fn=>async(req,res,next)=>{try{const data=await withTenantTransaction(req.actor,c=>fn(c,req));res.setHeader("Cache-Control","no-store");res.json({data});}catch(e){next(e)}};
+const wrap=fn=>async(req,res,next)=>{try{const data=await withTenantTransaction(req.actor,c=>fn(c,req));res.setHeader("Cache-Control","no-store");res.json(data);}catch(e){next(e)}};
 export function registerSchoolOperationsRoutes(app){
  app.get("/api/school-operations/:domain",requireSession,wrap(async(c,req)=>{
   const a=req.actor,d=req.params.domain;if(!ALL.includes(a.role)||!["facilities","health_office","counseling","meal_service"].includes(d))throw new HttpError(403,"operations_access_denied");
   if(!["superintendent","it_admin"].includes(a.role)&&!DOMAIN_ROLES[d].includes(a.role))throw new HttpError(403,"operations_access_denied");
   const school=a.schoolId;
   if(!school&&!["superintendent","it_admin"].includes(a.role))throw new HttpError(403,"school_scope_required");
-  const q=await c.query(`SELECT id,domain,kind,status,priority,summary,created_at,updated_at FROM school_service_work WHERE district_id=$1 AND domain=$2 AND ($3::uuid IS NULL OR school_id=$3) ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,created_at DESC LIMIT 100`,[a.districtId,d,school||null]);
-  return q.rows;
+  const { status, domain } = req.query;
+  if ((domain !== undefined && domain !== d) ||
+      (status !== undefined && !["active","open","in_progress","completed","cancelled"].includes(status)))
+    throw new HttpError(400,"invalid_work_filter");
+  const page = workPage(req, 100);
+  const q=await c.query(`SELECT id,domain,kind,status,priority,summary,created_at,updated_at FROM school_service_work WHERE district_id=$1 AND domain=$2 AND ($3::uuid IS NULL OR school_id=$3)
+    AND ($4::text IS NULL OR status=$4 OR ($4='active' AND status IN ('open','in_progress')))
+    ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,created_at DESC,id ${pageSql(page)}`,[a.districtId,d,school||null,status??null]);
+  return paged(q.rows,page,{returned:Math.min(page.limit,q.rows.length)});
  }));
  app.post("/api/school-operations/:domain",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor,d=req.params.domain,b=req.body||{};
