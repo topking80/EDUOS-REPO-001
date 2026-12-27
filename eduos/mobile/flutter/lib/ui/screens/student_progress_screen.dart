@@ -5,6 +5,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'courses_screen.dart';
+import 'cte_programs_screen.dart' show cteClusters;
 
 /// Student app Phase C: one place for grades, mastery, returned work and
 /// feedback. Every number says what kind it is: an official final grade, a
@@ -72,6 +73,7 @@ class StudentProgressScreen extends StatelessWidget {
                   ]),
                 ),
             ]),
+            ..._records(obj(p['records']), small),
             if (practice.isNotEmpty)
               SectionCard(title: 'Practice estimates', children: [
                 Text('From practice with Christie on skills that aren\'t tied to a standard. Not part of any grade.', style: small),
@@ -89,6 +91,44 @@ class StudentProgressScreen extends StatelessWidget {
           ]);
         },
       );
+
+  /// LRN-09 to LRN-12: the learner's own screenings, career programs, milestones
+  /// and industry credentials. Nothing shows when the server sends none.
+  List<Widget> _records(Json r, TextStyle? small) {
+    List<Widget> group(String title, String? note, List<Json> list, String Function(Json) name, List<String?> Function(Json) facts) => list.isEmpty
+        ? const []
+        : [
+            Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(header: true, child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)))),
+            if (note != null) Text(note, style: small),
+            for (final x in list)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name(x), style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(facts(x).whereType<String>().join(' · '), style: small),
+                ]),
+              ),
+          ];
+    const windows = {'fall': 'Fall', 'winter': 'Winter', 'spring': 'Spring'};
+    const statuses = {'active': 'Active', 'completed': 'Completed', 'withdrawn': 'Withdrawn'};
+    final parts = [
+      ...group('Reading screenings', 'A screening is one short test on one day. It isn\'t a grade.', objs(r['reading']), (x) => str(x['band']),
+          (x) => [str(x['program']), str(x['screener']), '${windows[x['window']]} ${str(x['schoolYear'])}', fmtDate(x['on'])]),
+      ...group('Career and technical programs', null, objs(r['careerPrograms']), (x) => str(x['title']),
+          (x) => [cteClusters[x['cluster']], statuses[x['status']], 'started ${fmtDate(x['startedOn'])}', '${integer(x['coursesCompleted'])} ${integer(x['coursesCompleted']) == 1 ? 'course' : 'courses'} completed']),
+      ...group('College and career milestones', null, objs(r['readiness']), (x) => str(x['label']), (x) => [fmtDate(x['on'])]),
+      ...group('Industry credentials', null, objs(r['industryCredentials']), (x) => str(x['label']),
+          (x) => ['earned ${fmtDate(x['on'])}', if (x['expiresOn'] != null) 'expires ${fmtDate(x['expiresOn'])}']),
+    ];
+    return parts.isEmpty
+        ? const []
+        : [
+            SectionCard(title: 'Reading, career and credential records', children: [
+              ...parts,
+              Text('Recorded by the school. If something looks wrong, ask the school to correct it.', style: small),
+            ])
+          ];
+  }
 
   Widget _course(BuildContext context, Json c, TextStyle? small) {
     final g = obj(c['grade']), n = obj(c['counts']), m = obj(c['mastery']), work = objs(c['work']);

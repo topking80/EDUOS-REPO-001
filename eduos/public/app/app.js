@@ -10886,6 +10886,19 @@ VIEWS.mastery = async () => {
 const WORK_STATUS = { graded: ["present", "Graded"], submitted: ["expected", "Turned in · waiting"], needs_review: ["expected", "Waiting for your teacher"],
   in_progress: ["expected", "Started"], not_started: ["expected", "Not started"] };
 const RETAKE_TEXT = { highest: "your best attempt counts", latest: "your latest attempt counts", average: "your attempts are averaged" };
+// The learner's own screenings, career programs, milestones and industry credentials (LRN-09 to LRN-12), for them and their guardians.
+function learnerRecordsCard(r) {
+  const group = (title, note, list) => list?.length ? [h("h3", {}, title), note ? h("p", { class: "small muted" }, note) : null, h("ul", { class: "list" }, list)] : [];
+  const item = (title, ...facts) => h("li", {}, h("b", {}, title), h("br"), h("span", { class: "small muted" }, facts.filter(Boolean).join(" · ")));
+  const parts = !r ? [] : [
+    ...group("Reading screenings", "A screening is one short test on one day. It isn't a grade.", r.reading.map(x => item(x.band, x.program, x.screener, `${RP_WINDOWS[x.window]} ${x.schoolYear}`, fullDay(x.on)))),
+    ...group("Career and technical programs", null, r.careerPrograms.map(x => item(x.title, CTE_CLUSTERS[x.cluster], CTE_PART_STATUS[x.status][1], `started ${fullDay(x.startedOn)}`,
+      `${x.coursesCompleted} course${x.coursesCompleted === 1 ? "" : "s"} completed`))),
+    ...group("College and career milestones", null, r.readiness.map(x => item(x.label, fullDay(x.on)))),
+    ...group("Industry credentials", null, r.industryCredentials.map(x => item(x.label, `earned ${fullDay(x.on)}`, x.expiresOn ? `expires ${fullDay(x.expiresOn)}` : null)))];
+  return parts.length ? h("section", { class: "card", "aria-label": "Reading, career and credential records" }, h("h2", {}, "Reading, career and credential records"),
+    ...parts, h("p", { class: "small muted" }, "Recorded by the school. If something looks wrong, ask the school to correct it.")) : null;
+}
 VIEWS.progress = async () => {
   if (state.me.role === "parent" && state.childId) state.learnerId = state.childId;
   if (state.me.role === "parent" && !state.learnerId) {
@@ -10941,6 +10954,7 @@ VIEWS.progress = async () => {
         p.credentials.map(c => h("li", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, c.title), h("p", { class: "small muted" }, `${c.revoked_at ? "Revoked" : "Issued"} ${fmtDay(c.revoked_at || c.issued_at)}`)),
           c.edal_entry_id ? h("button", { class: "btn small-btn", type: "button", "aria-label": `Check record: ${c.title}`, onclick: () => openView("proof", { edalEntry: c.edal_entry_id }) }, "Check record") : null))) : empty("None yet."),
       p.fundFootnote ? h("p", { class: "small muted fund-footnote", role: "note" }, `* ${p.fundFootnote.fundName}: ${money(p.fundFootnote.givenCents)} given and ${money(p.fundFootnote.spentCents)} spent on district-wide preservation so far. Totals only; no donor names.`) : null),
+    learnerRecordsCard(p.records),
     practice.length ? h("section", { class: "card", "aria-label": "Practice estimates" }, h("h2", {}, "Practice estimates"),
       h("p", { class: "small muted" }, "From practice with Christie on skills that aren't tied to a standard. Not part of any grade."),
       h("ul", { class: "list" }, practice.map(k => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, k.title), h("span", { class: "muted small" }, ` · ${k.subject} · ${k.attempts} tries`)),

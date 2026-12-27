@@ -4,7 +4,7 @@ import { requireCsrf, requireSession } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, HttpError, keysOnly, one, rows, sendError, validId } from "./role-app-util.js";
 
-const milestonesByCode = {
+export const milestonesByCode = {
   graduation_plan_meeting: { category: "academic", label: "Completed a graduation plan meeting" },
   dual_enrollment_course_completed: { category: "academic", label: "Completed a dual enrollment course" },
   advanced_course_completed: { category: "academic", label: "Completed an AP, IB or other advanced course" },
@@ -154,20 +154,6 @@ export function registerReadinessRoutes(app) {
     const student = await getStudent(client, req.params.studentId);
     return rows(client, `SELECT * FROM student_readiness_records WHERE student_id = $1 ORDER BY completed_on DESC, id`, [student.id]);
   }, { record: true }));
-
-  // A linked parent reads their own child's live completed milestones (db/411); no one else, no recorder, no void history.
-  app.get("/api/family/children/:studentId/readiness", requireSession, readLimiter, async (req, res, next) => {
-    try {
-      if (!validId(req.params.studentId) || Object.keys(req.query).length) throw new HttpError(400, "invalid_readiness_query");
-      const data = await withTenantTransaction(req.actor, async client => {
-        const { ok } = await one(client, "SELECT (eduos_ctx_role() = 'parent' AND eduos_is_linked_student($1) AND NOT eduos_student_holds_rights($1)) AS ok", [req.params.studentId]);
-        if (!ok) throw new HttpError(404, "student_not_found");
-        return (await rows(client, "SELECT * FROM eduos_readiness_family_records($1)", [req.params.studentId])).map(view);
-      });
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ data });
-    } catch (error) { sendError(res, next, error); }
-  });
 
   app.post(records, requireSession, requireCsrf, writeLimiter, wrap(async (client, req, body) => {
     const student = await getStudent(client, body.student_id);

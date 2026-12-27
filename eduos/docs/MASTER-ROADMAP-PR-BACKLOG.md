@@ -655,10 +655,10 @@ AI assistants never make consequential decisions about learners.
 | 8.6 | LRN-06 | Differentiated instruction | Agent | ENG-04 brief agreed with the owner (23 December 2026). Merged: server #866, web #877, Flutter #882, follow-ups #884, #891. A version's own quiz questions and new assignments stay on the web | 0 |
 | 8.7 | LRN-07 | Special education and accommodations completion | ENG-04 first | Extra time and read-aloud exist (`db/014`); plans are not built | 1 decision |
 | 8.8 | LRN-08 | Intervention tracking | Agent | Merged: #621, screens #756. Adding and retiring a measure stays on the web | 0 |
-| 8.9 | LRN-09 | Reading proficiency programs | Agent | Merged: #637, screens #751. Left to build: family reads. Left for the owner: improvement plans and notices | 1 ready, 1 decision |
-| 8.10 | LRN-10 | Career and technical education | Agent | Merged: #625, #628, screens #759. Left: the learner's own history and family reads | 1 ready |
-| 8.11 | LRN-11 | College and career readiness | Agent | Merged: #638, screens #752. Family read API (`db/411`). Left: family screens (owner) | 0 |
-| 8.12 | LRN-12 | Workforce credentialing | Agent | Merged: #639, screens #755. Left: the learner's own list and family reads | 1 ready |
+| 8.9 | LRN-09 | Reading proficiency programs | Agent | Merged: #637, screens #751, family reads (`db/414`). Left for the owner: improvement plans and notices | 1 decision |
+| 8.10 | LRN-10 | Career and technical education | Agent | Merged: #625, #628, screens #759, the learner's own and family reads (`db/414`) | 0 |
+| 8.11 | LRN-11 | College and career readiness | Agent | Merged: #638, screens #752, family reads (`db/414`) | 0 |
+| 8.12 | LRN-12 | Workforce credentialing | Agent | Merged: #639, screens #755, the learner's own and family reads (`db/414`) | 0 |
 | 8.13 | LRN-13 | Continuing education | Agent | Merged: #640, screens #740. Managers record completions on the web only | 0 |
 | 8.14 | LRN-14 | District-approved AI teaching assistants | ENG-04 first | Not built | 1 decision |
 | 8.15 | LRN-15 | Explainable learning analytics (no individual prediction) | ENG-04 first | Mastery evidence exists (`src/edal-routes.js`); no analytics view | 1 decision |

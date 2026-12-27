@@ -902,6 +902,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
           { id: "w2", title: "Reading log", kind: "work", category: "Classwork", points: 10, dueAt: now, status: "not_started", earned: null, feedback: null, missing: true, counted: false },
           { id: "q1", title: "Fractions quiz", kind: "quiz", category: "Quizzes", points: 5, dueAt: null, status: "needs_review", earned: null, feedback: null, missing: false, counted: false, attempts: 1, maxAttempts: 2, retakePolicy: "highest", canRetake: true }] }],
       finalGrades: [{ id: "f2", course_id: "k0", course: "Math 2", term: "Spring", course_status: "archived", percent: 88, letter: "B", posted_at: now, reason: "Late work policy applied after review.", supersedes: "f1", edal_entry_id: null, replaced_letter: "A", replaced_percent: 92 }],
+      records: { reading: [{ on: "2025-09-10", band: "At benchmark", window: "fall", program: "Early reading", screener: "Synthetic screener", schoolYear: "2025-2026" }],
+        careerPrograms: [{ title: "Welding", status: "active", cluster: "advanced_manufacturing", startedOn: "2025-09-01", coursesCompleted: 1 }], readiness: [{ on: "2025-10-02", label: "Attended a career fair" }],
+        industryCredentials: [{ on: "2025-11-03", label: "CPR, First Aid and AED", expiresOn: "2027-11-03" }] },
       credentials: [], practice: [{ skillId: "sk1", title: "Skip counting", subject: "Math", estimate: 62, attempts: 4 }] } };
     case "/api/notifications": return ["nurse", "athletic_trainer"].includes(role) // ATH-07: the 30-day expiry notice
       ? { data: { unread: 1, items: [{ id: "n1", kind: "health", title: "Sports clearance", body: "Gia's sports physical expires on 12 Aug 2027.", ref_type: "sports_clearance", created_at: now, read_at: null }] } }
@@ -6247,7 +6250,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     state.role = "pupil";
     const page = await Page.open(chrome.port);
     const wants = ["My grades & progress", "How to read this", "Current grade:", "calculated from graded work", "Missing · not counted yet", "Teacher: Lovely poster.",
-      "attempt 1 of 2 · your best attempt counts", "Corrected from A (92%)", "past course", "Practice estimates", "about 62%", "Not part of any grade"];
+      "attempt 1 of 2 · your best attempt counts", "Corrected from A (92%)", "past course", "Practice estimates", "about 62%", "Not part of any grade",
+      "At benchmark", "Early reading · Synthetic screener · Fall 2025-2026", "It isn't a grade.", "Advanced manufacturing · Active", "1 course completed", "Attended a career fair", "CPR, First Aid and AED"];
     try {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/progress` });
       let text = await page.mainText();

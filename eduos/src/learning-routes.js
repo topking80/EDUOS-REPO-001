@@ -13,6 +13,8 @@ import { audit, rows, one, validId, cleanText, HttpError, sendError, roleIn } fr
 import { validRubric, rubricTotals, letterFor } from "./gradebook.js";
 import { scoreItem, validKey, deadlineFor } from "./quiz-scoring.js";
 import { appendEntry } from "./edal.js";
+import { milestonesByCode } from "./readiness-routes.js";
+import { credentialsByCode } from "./workforce-credential-routes.js";
 import { resolveLearner, linkedChildren, addEvidence, masteryExplanation, courseGradeData, courseStandards,
   learnerStandardMastery, courseMastery, postFinalGrade } from "./learning-service.js";
 
@@ -766,10 +768,15 @@ export function registerLearningRoutes(app) {
     // once enough people have given; the district can turn it off (db/137).
     const fn = (await one(client, "SELECT eduos_preservation_fund_grade_card_footnote() AS r")).r;
     const fundFootnote = fn?.shown ? { fundName: fn.fundName, givenCents: Number(fn.givenCents), spentCents: Number(fn.spentCents) } : null;
+    // LRN-09 to LRN-12 (db/414): the learner's own screenings, career programs, milestones and industry credentials.
+    // Null for staff, who read them in Student support, and for a guardian whose child now holds their own rights.
+    const records = (await one(client, "SELECT eduos_family_learning_records($1) AS r", [learner.id])).r;
+    for (const m of records?.readiness || []) m.label = milestonesByCode[m.code].label;
+    for (const c of records?.industryCredentials || []) c.label = credentialsByCode[c.code].label;
     await audit(client, req, "read", "learning_progress", learner.id);
     return { learner: { id: learner.id, name: learner.display_name, grade: learner.grade_level }, courses, fundFootnote,
       finalGrades: finals.filter(f => !finals.some(n => n.supersedes === f.id)), corrections: finals.filter(f => f.supersedes).length,
-      credentials: creds, accommodations: acc ? { extraTimePct: acc.extra_time_pct, readAloud: acc.read_aloud } : null,
+      credentials: creds, records, accommodations: acc ? { extraTimePct: acc.extra_time_pct, readAloud: acc.read_aloud } : null,
       practice: practice.map(k => ({ skillId: k.id, title: k.title, subject: k.subject, estimate: k.estimate == null ? null : Math.round(k.estimate), attempts: k.attempts })) };
   }));
   app.get("/api/learning/mastery/:standardId", ...read, wrap(async (client, req) => {
