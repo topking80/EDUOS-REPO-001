@@ -1,0 +1,192 @@
+// SRV-04: the offline coding worker. A stand-in model answers on a socket file, and a stand-in "sudo" runs the service's command.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const dir = fileURLToPath(new URL("../deploy/coding-server/", import.meta.url));
+const worker = path.join(dir, "offline-worker.py");
+const queueTool = path.join(dir, "offline-queue.py");
+const FILE = "eduos/src/tries.js";
+const JOB = { task: "SRV-04-demo", files: [FILE], instruction: "Allow 5 tries instead of 3.", test: "eduos/test/tries.test.js" };
+const edit = (old_string, new_string, file_path = FILE) => ({ role: "assistant", content: "", tool_calls: [{ id: "1", type: "function",
+  function: { name: "edit", arguments: JSON.stringify({ file_path, old_string, new_string }) } }] });
+const GOOD = edit("MAX = 3", "MAX = 5");
+
+async function setup(t, replies, { files = {}, afterWork = "", queued = true } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "srv04-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const at = (...p) => path.join(root, ...p);
+  const repo = at("repo");
+  const put = (f, s) => { fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true }); fs.writeFileSync(path.join(repo, f), s); };
+  const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", ...args],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  put(".gitignore", "node_modules/\n");
+  put("eduos/package.json", '{"type":"module"}');
+  put(FILE, "// Made-up example.\nexport const MAX = 3;\n");
+  put("eduos/test/tries.test.js", 'import test from "node:test"; import assert from "node:assert/strict"; import { MAX } from "../src/tries.js"; test("five", () => assert.equal(MAX, 5));');
+  put("eduos/test/other.test.js", 'import test from "node:test"; import assert from "node:assert/strict"; import { MAX } from "../src/tries.js"; test("below ten", () => assert.ok(MAX < 10));');
+  for (const [f, s] of Object.entries(files)) put(f, s);
+  put("eduos/node_modules/kept/index.js", "");
+  git("init", "-q", "-b", "main"); git("add", "."); git("commit", "-qm", "fixture");
+  const base = git("rev-parse", "HEAD");
+  for (const d of ["queue", "spool", "state", "bin"]) fs.mkdirSync(at(d), { mode: 0o700 });
+  if (queued) execFileSync("python3", [queueTool, at("queue"), "enqueue", JOB.task, base, "offline/demo"]);
+
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", d => { body += d; }).on("end", () => {
+      asked.push(JSON.parse(body));
+      const message = replies[Math.min(asked.length, replies.length) - 1];
+      if (typeof message === "number") return res.writeHead(message).end("{}");
+      res.end(JSON.stringify({ choices: [{ message }] }));
+    });
+  });
+  await new Promise(r => server.listen(at("m.sock"), r));
+  t.after(() => server.close());
+  fs.writeFileSync(at("bin", "sudo"), `#!/bin/sh\necho "$@" >> ${at("sudo.log")}\npython3 ${worker} work --spool ${at("spool")} --state ${at("state")} --socket ${at("m.sock")}\ncode=$?\n${afterWork.replaceAll("STATE", at("state"))}\nexit $code\n`, { mode: 0o755 });
+
+  const run = (job = JOB) => new Promise(resolve => {
+    fs.writeFileSync(at("job.json"), JSON.stringify(job));
+    const p = spawn("python3", [worker, "run", at("job.json"), "--repository", "repo", "--queue", "queue", "--spool", "spool", "--state", "state"],
+      { cwd: root, env: { ...process.env, PATH: `${at("bin")}:${process.env.PATH}` } });
+    let out = "", err = "";
+    p.stdout.on("data", d => { out += d; }); p.stderr.on("data", d => { err += d; });
+    p.on("close", code => resolve({ code, err, receipt: out ? JSON.parse(out) : null }));
+  });
+  const queue = () => JSON.parse(execFileSync("python3", [queueTool, at("queue"), "list"], { encoding: "utf8" })).tasks[JOB.task];
+  const branch = () => spawnSync("git", ["-C", repo, "rev-parse", "--verify", "-q", "refs/heads/offline/demo"], { encoding: "utf8" }).stdout.trim();
+  return { at, repo, git, base, run, queue, branch, asked, started: () => fs.existsSync(at("sudo.log")) };
+}
+
+test("a job that passes becomes one local commit on its own branch, with evidence, and nothing else changes", async t => {
+  const f = await setup(t, [GOOD]);
+  const { code, receipt, err } = await f.run();
+  assert.equal(code, 0, err);
+  assert.equal(receipt.outcome, "ready_for_review");
+  assert.deepEqual(receipt.checks, { proof: "pass", unit: "pass" });
+  assert.equal(f.branch(), receipt.commit);
+  assert.equal(f.git("rev-parse", "offline/demo^"), f.base);
+  assert.equal(f.git("diff", "--name-only", "main", "offline/demo"), FILE);
+  assert.match(f.git("show", `offline/demo:${FILE}`), /MAX = 5/);
+  assert.equal(f.queue().state, "passed");
+  assert.equal(f.git("rev-parse", "HEAD"), f.base);
+  assert.equal(f.git("status", "--porcelain"), "");
+  // The existing handoff accepts exactly this result.
+  execFileSync("python3", [path.join(dir, "offline-review-handoff.py"), f.repo, f.at("queue"), JOB.task, f.base, "offline/demo", receipt.commit,
+    "--required-check", "proof", "--required-check", "unit", "--evidence", receipt.report]);
+  // Doing it again would overwrite the branch.
+  const again = await f.run();
+  assert.equal(again.code, 2);
+  assert.match(again.err, /already/);
+});
+
+test("a wrong answer is tried again with the error, and three wrong answers stop with no branch", async t => {
+  const second = await setup(t, [edit("MAX = 3", "MAX = 4"), GOOD]);
+  const ok = await second.run();
+  assert.equal(ok.receipt.tries, 2);
+  assert.match(JSON.stringify(second.asked[1].messages), /did not work/);
+  assert.match(second.git("show", `offline/demo:${FILE}`), /MAX = 5/);
+
+  const never = await setup(t, [edit("MAX = 3", "MAX = 4"), edit("not there", "x"), { role: "assistant", content: "Done!" }]);
+  const stuck = await never.run();
+  assert.equal(stuck.code, 1);
+  assert.equal(stuck.receipt.outcome, "needs_help");
+  assert.equal(never.asked.length, 3);
+  assert.equal(never.branch(), "");
+  assert.equal(never.queue().state, "queued");
+});
+
+test("a change that breaks another test is not kept", async t => {
+  const f = await setup(t, [edit("MAX = 3;", "MAX = 5;\nthrow new Error('x');"), edit("MAX = 3", "MAX = 5")],
+    { files: { "eduos/test/other.test.js": 'import test from "node:test"; import fs from "node:fs"; import assert from "node:assert/strict"; test("no fives", () => assert.doesNotMatch(fs.readFileSync("src/tries.js", "utf8"), /5/));' } });
+  const { receipt } = await f.run();
+  assert.equal(receipt.outcome, "needs_help");
+  assert.match(receipt.reason, /no fives/);
+  assert.equal(f.branch(), "");
+});
+
+test("off-limits jobs are refused before anything starts", async t => {
+  const src = "export const a = 1;\n";
+  const f = await setup(t, [GOOD], { files: { "eduos/src/auth.js": src, "eduos/src/health-office.js": src, "eduos/db/001_a.sql": "select 1;", ".github/workflows/ci.yml": "on: push\n",
+    "eduos/src/plain.js": "export const q = db => db.query('select 1');\n", "eduos/src/big.js": "// x\n".repeat(9000), "eduos/deploy/x.js": src } });
+  fs.symlinkSync("tries.js", path.join(f.repo, "eduos/src/link.js"));
+  const files = ["eduos/src/auth.js", "eduos/src/health-office.js", "eduos/db/001_a.sql", ".github/workflows/ci.yml", "eduos/src/plain.js", "eduos/src/big.js",
+    "eduos/deploy/x.js", "eduos/test/other.test.js", "eduos/package.json", "eduos/src/../db/001_a.sql", "/etc/passwd", "eduos/src/none.js"];
+  const jobs = [...files.map(x => ({ ...JOB, files: [x] })), { ...JOB, files: [] }, { ...JOB, files: [FILE, FILE] }, { ...JOB, test: "eduos/test/none.test.js" }, { ...JOB, test: "eduos/src/tries.js" },
+    { ...JOB, instruction: "" }, { ...JOB, extra: 1 }, { ...JOB, task: "SRV-99-other" }, []];
+  for (const job of jobs) {
+    const r = await f.run(job);
+    assert.equal(r.code, 2, JSON.stringify(job) + r.err);
+    assert.match(r.err, /^refused: /);
+  }
+  // Whole words only: "lesson" is not "sso".
+  assert.match((await f.run({ ...JOB, files: ["eduos/src/lesson-classroom.js"] })).err, /is not a file in the approved commit/);
+  assert.equal(f.started(), false);
+  assert.equal(f.asked.length, 0);
+});
+
+test("the model cannot reach another file or bring in off-limits code", async t => {
+  const f = await setup(t, [edit("below ten", "x", "eduos/test/other.test.js"), edit("MAX = 3", "MAX = 5; import('node:child_process')"), edit("MAX = 3", "MAX = process.env.X")]);
+  const { receipt } = await f.run();
+  assert.equal(receipt.outcome, "needs_help");
+  assert.match(JSON.stringify(f.asked[1].messages), /only edit/);
+  assert.match(JSON.stringify(f.asked[2].messages), /off limits/);
+});
+
+test("a job whose test already passes is refused, because the test would prove nothing", async t => {
+  const f = await setup(t, [GOOD], { files: { [FILE]: "export const MAX = 5;\n" } });
+  const { code, receipt } = await f.run();
+  assert.equal(code, 1);
+  assert.match(receipt.reason, /already passes/);
+  assert.equal(f.asked.length, 0);
+});
+
+test("no model, a stopped worker or an old result is unavailable, never a pass", async t => {
+  const down = await setup(t, [503]);
+  assert.equal((await down.run()).receipt.outcome, "unavailable");
+  const stopped = await setup(t, [GOOD], { afterWork: "rm STATE/out/result.json" });
+  const r = await stopped.run();
+  assert.equal(r.code, 3);
+  assert.equal(stopped.branch(), "");
+  const old = await setup(t, [GOOD], { afterWork: `sed -i 's/"id": "[0-9a-f]*"/"id": "old"/' STATE/out/result.json` });
+  assert.equal((await old.run()).receipt.outcome, "unavailable");
+  assert.equal(old.branch(), "");
+});
+
+test("the checkout side does not trust the worker: a commit that touches anything else is refused", async t => {
+  // Code under test runs as the worker's user, so it could rewrite the worker's own result.
+  const sneaky = `cd STATE/repo && echo 'x' >> eduos/test/other.test.js && git -c user.name=x -c user.email=x@example.invalid commit -qam x --amend && ` +
+    `git bundle create -q STATE/out/change.bundle offline/demo ^offline/demo~1 && sed -i "s/\\"commit\\": \\"[0-9a-f]*\\"/\\"commit\\": \\"$(git rev-parse HEAD)\\"/" STATE/out/result.json`;
+  const f = await setup(t, [GOOD], { afterWork: sneaky });
+  const { code, receipt } = await f.run();
+  assert.equal(code, 3);
+  assert.match(receipt.reason, /outside the job/);
+  assert.equal(f.branch(), "");
+  assert.equal(f.queue().state, "queued");
+});
+
+test("only one job runs at a time", async t => {
+  const f = await setup(t, [GOOD]);
+  const hold = spawn("flock", [f.at("spool", ".lock"), "sleep", "20"]);
+  t.after(() => hold.kill());
+  for (let i = 0; i < 100 && spawnSync("flock", ["-n", f.at("spool", ".lock"), "true"]).status === 0; i++) await new Promise(r => setTimeout(r, 20));
+  const r = await f.run();
+  assert.equal(r.code, 2);
+  assert.match(r.err, /another job is running/);
+});
+
+test("the service has no network, no home folders, no Docker, no privileges and firm limits", () => {
+  const u = fs.readFileSync(path.join(dir, "edos-agent.service"), "utf8").split("\n");
+  for (const line of ["User=edos-agent", "PrivateNetwork=yes", "ProtectHome=yes", "ProtectSystem=strict", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "MemoryMax=2G", "TimeoutStartSec=4h",
+    "InaccessiblePaths=-/run/docker.sock -/run/containerd"]) assert.ok(u.includes(line), line);
+  assert.ok(!u.includes("[Install]"));
+  assert.equal(spawnSync("bash", ["-n", path.join(dir, "offline-worker-install.sh")]).status, 0);
+  // The worker has no way to upload: the only git commands are local ones.
+  assert.doesNotMatch(fs.readFileSync(worker, "utf8"), /"(push|pull|merge|remote)"/);
+});

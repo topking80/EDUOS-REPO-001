@@ -30,9 +30,9 @@ class SocketConnection(http.client.HTTPConnection):
         self.sock.connect(self.host)
 
 
-def ask(path):
+def ask(path, request):
     link = SocketConnection(path, timeout=1800)
-    link.request("POST", "/v1/chat/completions", json.dumps(BODY), {"Content-Type": "application/json", "Host": "localhost"})
+    link.request("POST", "/v1/chat/completions", json.dumps(request), {"Content-Type": "application/json", "Host": "localhost"})
     response = link.getresponse()
     return response.status, response.read()
 
@@ -50,7 +50,7 @@ def main():
     path = sys.argv[1] if len(sys.argv) > 1 else "/run/edos-model/model.sock"
     started = time.monotonic()
     try:
-        status, body = ask(path)
+        status, body = ask(path, BODY)
         if status != 200:
             raise OSError(f"the model answered {status}")
         answer = json.loads(body)

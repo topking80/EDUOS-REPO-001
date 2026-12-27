@@ -89,6 +89,56 @@ Keep the Dell's receipt: it is the evidence that decides whether this model stay
 The model answers only on a socket file that administrators can open. It has no network, can't use more than 4 GB, and never
 starts by itself. The checksum list catches damage, not a payload someone swapped on purpose: prepare it yourself.
 
+## Offline coding agent (SRV-04)
+
+Does one small, clear coding job with the local model and no internet. It never uploads or merges.
+[Design and limits](../../docs/SRV-04-OFFLINE-AGENT-DESIGN.md).
+
+Install it once, after the local model, from a checkout you trust (no internet needed):
+
+```sh
+sudo eduos/deploy/coding-server/offline-worker-install.sh
+```
+
+For each job:
+
+1. Commit a test that fails now and will pass when the job is done. That commit is the job's approved base.
+2. Put the job in the [queue](#offline-task-queue-srv-06), then describe it in a file such as `job.json`:
+
+   ```json
+   {
+     "task": "SRV-04-example",
+     "files": ["eduos/src/gradebook.js"],
+     "instruction": "Add a quiz attempt policy named \"lowest\": it returns the lowest scored attempt.",
+     "test": "eduos/test/quiz-lowest.test.js"
+   }
+   ```
+
+3. Run it from the top of the checkout, as yourself. It asks for your password to start the service:
+
+   ```sh
+   python3 eduos/deploy/coding-server/offline-worker.py run job.json --queue "$HOME/eduos-offline-queue"
+   ```
+
+It waits, then prints a receipt:
+
+| Exit | Outcome | Meaning |
+|---|---|---|
+| 0 | `ready_for_review` | The change is one commit on the job's `offline/…` branch, and the queue has the evidence. Review it; it is not approved. |
+| 1 | `needs_help` | Three tries failed, or the test already passed. Nothing was kept. Give the job to Claude, Codex or a person. |
+| 2 | `refused: …` | The job isn't allowed. Nothing started. |
+| 3 | `unavailable` | The model or a tool was missing, the job was stopped, or the result failed its checks. Nothing was kept. |
+
+- **Stop it at any time:** `sudo systemctl stop edos-agent edos-model`
+- **Size:** up to three existing `.js` or `.css` files in `eduos/src` or `eduos/public/app`, 16,000 bytes together.
+- **Off limits:** sign-in, permissions, privacy, health, safety, payments, outside services, database code and tests. The lists
+  are at the top of `offline-worker.py`; they judge by file name and content, so they also refuse some harmless files.
+- **Limits:** one job at a time, 2 GB of memory besides the model's 4 GB, and 4 hours.
+- **Skipped tests:** the queue marks a job `incomplete` when any unit test was skipped, such as the one that needs `butane`.
+  The branch is still there to review.
+- **Trust:** the job's code runs in the same sandbox that writes the test report, so a report is evidence, not proof. What
+  `run` does check itself is that the commit sits on the approved base and changes only the named files.
+
 ## Offline task queue (SRV-06)
 
 The local queue records approved roadmap task metadata and actual local test outcomes before any online handoff. It runs on Linux with Python 3, in a dedicated, private operator-owned directory outside the worktree. No Git, network, credentials, source uploads or synchronization are involved.
