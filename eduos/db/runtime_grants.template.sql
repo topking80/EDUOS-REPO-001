@@ -2269,3 +2269,11 @@ GRANT EXECUTE ON FUNCTION eduos_school_notices_sent() TO eduos_app;
 -- 414 (LRN-09 to LRN-12): a learner and their linked guardians read the learner's own records. The function
 -- checks the reader; the tables stay staff-only.
 GRANT EXECUTE ON FUNCTION eduos_family_learning_records(uuid) TO eduos_app;
+
+-- 415 (VISIT-01 slice 1): the visitor desk. The policies and guard triggers decide who; a visit is only ever
+-- signed out, never edited or deleted, and a named person is only ever taken off.
+GRANT SELECT, INSERT ON school_visitor_staff, school_visits TO eduos_app;
+GRANT UPDATE (removed_by) ON school_visitor_staff TO eduos_app;
+GRANT UPDATE (signed_out_by) ON school_visits TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_visitor_staff_roles(), eduos_visitor_desk(uuid), eduos_visitor_staff_member(uuid, uuid, boolean),
+  eduos_visitor_hosts(text), eduos_visits_suspended(uuid) TO eduos_app;
