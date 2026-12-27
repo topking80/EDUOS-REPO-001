@@ -107,6 +107,8 @@ test("SRV-05: a deadline stops the Node test group and preserves the timeout rec
   assert.ok(report.exit_code < 0);
   for (const pid of JSON.parse(readFileSync(pids, "utf8"))) {
     const alive = () => {
+      // A container without an init reaper keeps an ended process as a zombie, which still takes a signal.
+      try { if (/\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"))) return false; } catch { /* gone, or no /proc */ }
       try { process.kill(pid, 0); return true; }
       catch (err) { if (err.code === "ESRCH") return false; throw err; }
     };
