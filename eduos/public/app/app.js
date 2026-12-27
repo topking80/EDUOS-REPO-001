@@ -17572,14 +17572,38 @@ VIEWS.enrollboard = async () => {
       h("ul", { class: "list" }, c.items.map(a => h("li", { class: "row" }, h("span", { class: "grow" }, `${a.child.firstName} ${a.child.lastName}`, h("br"), h("span", { class: "small muted" }, `${ENR_GRADE(a.grade)} · ${a.schoolName}${a.waitlistPosition ? ` · #${a.waitlistPosition}` : ""}`)),
         h("button", { class: "btn", type: "button", onclick: () => { state.enrollApp = a.id; go("enrollapp"); } }, "Open")))))),
     b.columns.some(c => c.items.length) ? null : empty("No applications for this year."),
+    await inquiryForm(b.year),
     capForm ? h("section", { class: "card", "aria-label": "Set seats" }, h("h2", {}, "Set seats"), capForm) : null];
 };
+// A family with no EduOS account yet: the office writes the inquiry down for them (docs/ENROLLMENT.md).
+async function inquiryForm(year) {
+  const district = state.me.role === "superintendent", schools = district ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
+  if (district && !schools.length) return h("section", { class: "card", "aria-label": "Add an inquiry" }, h("h2", {}, "Add an inquiry"), h("p", { role: "alert" }, "Couldn't load the schools, so an inquiry can't be added now. Try again later."));
+  const school = h("select", { id: "ei-s" }, schools.map(s => h("option", { value: s.id }, s.name)));
+  const field = (id, label, props = {}) => { const el = h("input", { id, autocomplete: "off", ...props }); return [el, [h("label", { for: id }, label), el]]; };
+  const [first, firstRow] = field("ei-f", "Child's first name", { required: true, maxlength: 80 }), [last, lastRow] = field("ei-l", "Child's last name", { required: true, maxlength: 80 });
+  const [guardian, guardianRow] = field("ei-g", "Parent or guardian's name", { required: true, maxlength: 120 });
+  const [email, emailRow] = field("ei-e", "Their email (optional)", { type: "email", maxlength: 320 }), [phone, phoneRow] = field("ei-p", "Their phone (optional)", { type: "tel", maxlength: 30 });
+  const [yr, yearRow] = field("ei-y", "School year", { required: true, value: year || "", placeholder: "2027-28", pattern: "\\d{4}-\\d{2}" });
+  const grade = h("select", { id: "ei-gr" }, ["PK", "K", ...Array.from({ length: 12 }, (_, i) => String(i + 1))].map(g => h("option", { value: g }, ENR_GRADE(g))));
+  const note = h("textarea", { id: "ei-n", maxlength: 500, rows: 2 });
+  return h("section", { class: "card", "aria-label": "Add an inquiry" }, h("h2", {}, "Add an inquiry"),
+    h("p", { class: "small muted" }, "For a family that doesn't have an EduOS account yet."),
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      try {
+        await api.post("/api/enrollment/inquiries", { ...(district ? { schoolId: school.value } : {}), schoolYear: yr.value, gradeLevel: grade.value,
+          childFirstName: first.value, childLastName: last.value, guardianName: guardian.value, guardianEmail: email.value.trim() || null, guardianPhone: phone.value.trim() || null, note: note.value.trim() || null });
+        state.enrollYear = yr.value; toast("Inquiry added"); go("enrollboard", { push: false });
+      } catch (err) { toast({ invalid_email: "Check the email address.", invalid_phone: "Check the phone number.", invalid_school_year_or_grade: "Write the school year like 2027-28." }[err.body?.error] || "Couldn't add the inquiry."); } } },
+      firstRow, lastRow, guardianRow, emailRow, phoneRow, district ? [h("label", { for: "ei-s" }, "School"), school] : null, yearRow,
+      h("label", { for: "ei-gr" }, "Grade"), grade, h("label", { for: "ei-n" }, "Note (optional)"), note, h("button", { class: "btn primary", type: "submit" }, "Add inquiry")));
+}
 VIEWS.enrollapp = async () => {
   if (!state.enrollApp) return VIEWS.enrollboard();
   const a = (await api.get(`/api/enrollment/applications/${state.enrollApp}`)).data;
   return [back("enrollboard", "Enrollment"), h("h2", {}, `${a.child.firstName} ${a.child.lastName}`),
     h("section", { class: "card" }, h("ul", { class: "list" }, kv("Status", a.statusLabel), kv("School", a.schoolName), kv("Grade", ENR_GRADE(a.grade)), kv("Year", a.schoolYear),
-      kv("Guardian", a.guardian.name), kv("Seats", a.seats?.seats == null ? "No limit set" : `${a.seats.committed} of ${a.seats.seats} committed`))),
+      kv("Guardian", a.guardian.name), a.guardian.email ? kv("Email", a.guardian.email) : null, a.guardian.phone ? kv("Phone", a.guardian.phone) : null, kv("Seats", a.seats?.seats == null ? "No limit set" : `${a.seats.committed} of ${a.seats.seats} committed`))),
     h("section", { class: "card", "aria-label": "Documents" }, h("h2", {}, "Documents"), a.files.length ? h("ul", { class: "list" }, a.files.map(f => h("li", { class: "row wrap" },
       h("a", { class: "grow", href: `/api/enrollment/documents/${f.id}`, onclick: async e => { e.preventDefault();
         try { await downloadFile(`/api/enrollment/documents/${f.id}`, f.filename); }
