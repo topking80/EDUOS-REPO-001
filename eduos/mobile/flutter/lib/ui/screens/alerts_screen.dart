@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'messages_screen.dart' show AnnouncementList;
+import 'wellbeing_screens.dart' show openWellbeing;
 
 class _Alerts {
   const _Alerts(this.items, this.unread, this.news);
@@ -71,6 +72,7 @@ class AlertsScreen extends StatelessWidget {
               title: Text(a.title, style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text([if (a.body != null) a.body!, ago(a.createdAt)].join('\n')),
               trailing: a.read ? null : const StatusChip('current', text: 'New'),
+              onTap: openWellbeing(context, a.kind),
             ),
         ]),
         if (alerts.news != null) SectionCard(title: 'Announcements', children: [AnnouncementList(alerts.news!, onChanged: reload)]),
