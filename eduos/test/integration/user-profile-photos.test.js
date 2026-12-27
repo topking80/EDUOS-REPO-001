@@ -197,7 +197,8 @@ describe("PHOTO-01 slice 7a: an adult's own profile photo against real PostgreSQ
     assert.equal((await decide("tp", TP, "approve")).status, 200);
     const waiting = await add("next-one-here");
     await act(other);
-    assert.equal((await status("tp", TP)).body.data.approved, null, "district 1's photo doesn't show in district 2");
+    const there = (await status("tp", TP)).body.data;
+    assert.deepEqual([there.approved, there.pending], [null, null], "district 1's photos, approved or waiting, don't show in district 2");
     assert.equal((await photo("tp", first)).status, 404);
     const second = await add("same-key-in-both");
     assert.notEqual(second, first, "the same upload key in another district is another photo");

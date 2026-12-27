@@ -87,6 +87,13 @@ describe("LRN-09 to LRN-12 family reads against real PostgreSQL", { skip: !PG_UR
         [USERS.pa[0], "teacher", ID.d1, "a guardian acting as staff"], [USERS.pa[0], "parent", ID.d2, "another district"], [USERS.pa[0], "chief_of_staff", ID.d1, "chief of staff"]]) {
         await actor(user, role, district); assert.equal(await read(), null, why);
       }
+      // A learner whose records were deleted: neither the guardian nor the learner reads them.
+      const [pupil] = (await admin.query("SELECT user_id FROM student_user_links WHERE student_id=$1 AND relationship='pupil' AND status='active'", [ID.alice])).rows;
+      await admin.query("UPDATE students SET records_deleted_at=now() WHERE id=$1", [ID.alice]);
+      await actor(USERS.pa[0], "parent"); assert.equal(await read(), null, "deleted learner, guardian");
+      if (pupil) { await actor(pupil.user_id, "pupil"); assert.equal(await read(), null, "deleted learner, the learner"); }
+      await admin.query("UPDATE students SET records_deleted_at=NULL WHERE id=$1", [ID.alice]);
+      await actor(USERS.pa[0], "parent"); assert.ok(await read(), "readable again once restored");
     } finally { await app.end(); }
   });
 
