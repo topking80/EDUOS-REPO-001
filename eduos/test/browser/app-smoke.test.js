@@ -2356,7 +2356,15 @@ test("course setup: teachers and principals make a course, learners and families
     const page = await Page.open(chrome.port);
     t.after(() => page.close());
     await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
-    assert.match(await page.mainText(), /courses/i, `${role}: ${JSON.stringify(page.errors)}`);
+    const first = await page.mainText();
+    if (role === "parent") {
+      // Families have no Courses tab, so the route falls back to their home screen with no setup on it.
+      for (const s of ["New course", "Make course", "New unit", "Write a lesson", "Suggest a primary source"]) assert.ok(!first.includes(s), `parent sees ${s}`);
+      assert.deepEqual(state.crs.sent, [], "parent sends nothing");
+      assert.deepEqual(page.errors, [], "parent: browser errors");
+      continue;
+    }
+    assert.match(first, /courses/i, `${role}: ${JSON.stringify(page.errors)}`);
     // Helpers that live in the page for this role's steps (hash navigation keeps them).
     await page.eval(`(() => {
       window.toasts = [];
