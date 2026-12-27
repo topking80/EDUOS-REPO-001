@@ -196,8 +196,18 @@ void main() {
     expect(fake.sent('GET', '/api/stream-seasons'), isEmpty);
   });
 
-  testWidgets('a family sees no ticket setup or revenue: no parent tab, and a student\'s Clubs & Sports has none', (tester) async {
-    expect(tabsFor('parent').any((t) => t.id == 'activities'), isFalse);
+  testWidgets('a family\'s Clubs & Sports has no ticket setup or revenue', (tester) async {
+    // APP-02 (#1178) gave families their own Clubs & Sports tab.
+    final fake = FakeServer({...ticketing(), 'GET /api/activities': (_) => {'data': []}, 'GET /api/events': (_) => {'data': []}}, role: 'parent');
+    await launch(tester, fake);
+    await openTab(tester, 'Clubs & Sports');
+    expect(find.textContaining('Ticketing & revenue'), findsNothing);
+    expect(find.text('Add tickets'), findsNothing);
+    expect(find.byType(LeadTicketingScreen), findsNothing);
+    expect(fake.sent('GET', '/api/commerce/report'), isEmpty);
+  });
+
+  testWidgets('a student\'s Clubs & Sports has no ticket setup or revenue', (tester) async {
     final fake = FakeServer({...ticketing(), 'GET /api/my/sports-clearance': (_) => {'data': []}}, role: 'pupil');
     await launch(tester, fake);
     await openTab(tester, 'Clubs & Sports');
