@@ -106,6 +106,10 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // HO-01 (migration 192): clinical records have no table grants at all; definer functions are the only way in.
       "ho_physical_forms", "ho_physical_links", // ATH-07C: school medical staff redeem logged links through definers.
       "ho_rtp_holds", "ho_rtp_steps", "ho_rtp_notes", // ATH-07D: return-to-play holds, definer-only.
+      "school_visit_matches", // VISIT-01 (db/416): which entry a visitor's name is close to; read only through eduos_visit_matches().
+      "school_visit_marks", // VISIT-01 (db/417): added by the runtime role, read only through eduos_visitor_roster().
+      "school_visit_warnings", // VISIT-01 (db/418): read only through eduos_visit_warnings().
+      "school_visit_id_images", // VISIT-01 (db/419): read only through eduos_visit_id_image() and eduos_visit_id_images().
       "physical_expiry_notices", // ATH-07 (db/400): the 30-day notice stamps; only the definer job writes them.
       "transport_eligibility_rules", "transport_eligibility_decisions", // TRN-06 slice 1 (db/386): bus eligibility, definer-only.
       "transport_home_addresses", // TRN-06 slice 2 (db/388): the home address, a closed record, definer-only.
