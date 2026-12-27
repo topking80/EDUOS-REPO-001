@@ -73,14 +73,57 @@ Future<void> startDraft(BuildContext context, {required String from, required St
   if (viewer == null) return;
   try {
     final r = await AppScope.read(context).api.post('/api/drafts', {'from': from, 'sourceId': sourceId});
-    if (!context.mounted) return;
+    if (!context.mounted || _viewer(context) != viewer) return;
     toast(context, 'Draft started. Add colleagues to write it together.');
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _DraftScreen(viewer: viewer, id: str(obj(r.data)['id']))));
   } on ApiException catch (e) {
-    if (!context.mounted) return;
+    if (!context.mounted || _viewer(context) != viewer) return;
     toast(context, _unknown(e)
         ? 'We couldn\'t confirm whether the draft was started. Check your co-written drafts before trying again.'
+        : e.status == 404 && from == 'lesson' ? 'This lesson is no longer available.'
         : e.status == 404 ? 'It\'s no longer shared.' : 'Couldn\'t start the draft.');
+  }
+}
+
+/// Start a separate draft without changing the lesson or inviting anyone.
+class CoWriteLessonButton extends StatefulWidget {
+  const CoWriteLessonButton({super.key, required this.lessonId});
+  final String lessonId;
+
+  @override
+  State<CoWriteLessonButton> createState() => _CoWriteLessonButtonState();
+}
+
+class _CoWriteLessonButtonState extends State<CoWriteLessonButton> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final viewer = _viewer(context);
+    final id = widget.lessonId;
+    if (viewer == null || id.isEmpty) return const SizedBox.shrink();
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        icon: const Icon(Icons.edit_note),
+        label: Text(_busy ? 'Starting draft…' : 'Co-write with colleagues'),
+        onPressed: _busy ? null : () async {
+          if (_busy) return;
+          setState(() => _busy = true);
+          try {
+            final ok = await confirm(context,
+              title: 'Start a co-written draft?',
+              text: 'Copy this lesson into a separate draft. The course stays unchanged. You can invite colleagues from the draft.',
+              action: 'Start draft',
+            );
+            if (!context.mounted || !ok || widget.lessonId != id || _viewer(context) != viewer) return;
+            await startDraft(context, from: 'lesson', sourceId: id);
+          } finally {
+            if (mounted) setState(() => _busy = false);
+          }
+        },
+      ),
+    );
   }
 }
 
