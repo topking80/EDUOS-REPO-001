@@ -27,7 +27,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Artwork design references | `eduos/artwork/chatgpt-library/`, `eduos/artwork/batch-e/` | Existing source sheets and proposed editable artwork designs; [Batch E registry](../artwork/batch-e/ART-ROADMAP.md). Reference-only, not runtime screens. |
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
-| Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal and durable local task queue; made-up data only |
+| Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal, durable local task queue and local AI model (`offline-model.sh`, `edos-model.service`); made-up data only |
 | Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
 | Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; [operator guide](PRIVATE-STAGING.md) |
 | School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
@@ -414,23 +414,35 @@ as the web app.
 
 - **Tabs:** `lib/app/role_tabs.dart` follows `ROLE_TABS` in the web app, with a few tabs that only one of the two apps has.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
-- **Teacher shared materials (APP-03):** `shared_materials_screen.dart`, from School day → Colleagues.
-  Teachers browse, search and preview district-shared lessons and units, copy one into a course, and stop
-  sharing their own, through the existing `/api/materials` endpoints. Sharing a lesson or unit starts from the
-  phone's Courses screens (`shareMaterial()`, with the student-name check); "Co-write from" a lesson or shared material remains on the web.
+- **Shared materials (APP-03, APP-04):** `shared_materials_screen.dart`, from a teacher's School day → Colleagues
+  and a principal's Colleagues tab (`teacher_connections_screen.dart` with `colleaguesOnly`).
+  Teachers and principals browse, search and preview district-shared lessons and units, copy one into a course,
+  co-write from one (`startDraft()`), and stop sharing their own, through the existing `/api/materials` endpoints.
+  Sharing a lesson or unit starts from the phone's Courses screens (`shareMaterial()`, with the student-name check);
+  "Co-write from" a lesson remains on the web.
 - **Teacher Clubs & Sports (APP-03):** `teacher_clubs_sports_screen.dart`, the teacher's Clubs & Sports tab. The
   school's clubs and teams and upcoming events; for a team the teacher coaches (`/api/sports/my-roles`), eligibility,
   permission slips (send and close), event attendance, physicals and the MaxPreps and Hudl page links. Roster and
   schedule files, and Ticketing & revenue, remain on the web.
+- **Principal Clubs & Sports (APP-04):** the same tab for a principal or vice principal, with
+  `lead_clubs_sports.dart` for a school leader's own parts: every activity's slips, attendance and physicals, its
+  coaches or advisors (`ActivityStaffScreen`, assigned by the principal only), the athletic directors
+  (`AthleticDirectorsCard`) and certified volunteers (`VolunteersCard`), plus the existing trips, programs and
+  athletics entries. Ticketing & revenue, the MaxPreps and Hudl connectors and trip and program planning remain on the web.
 - **Course groups and versions (LRN-06 slice 3):** `course_groups_screen.dart`. On the course screen
   (`courses_screen.dart`), its managers get a Groups card: the course's teacher makes, renames and archives groups and
   ticks each learner (`GroupMembersScreen`); a principal reads them. On the assignment screen its managers get a
   Versions card to make, change and delete a group's instructions and due date (`VersionFormScreen`). A version's own
   quiz questions and new assignments are made on the web. Learner and family screens read no group or version; never
   queued.
-- **Teacher co-written drafts (APP-03, TEACH-03):** `co_written_drafts_screen.dart`, from School day → Colleagues.
-  Teachers start, edit, save (merged with colleagues' changes, or shown beside them on a clash), invite to, leave, copy
+- **Co-written drafts (APP-03, APP-04, TEACH-03):** `co_written_drafts_screen.dart`, from the same two places.
+  Teachers and principals start, edit, save (merged with colleagues' changes, or shown beside them on a clash), invite to, leave, copy
   and publish drafts through the existing `/api/drafts` routes. An error answer's JSON is on `ApiException.body`.
+- **Principal Rooms & devices (APP-04):** `rooms_devices_screen.dart`, the principal's and vice principal's tab. Asks
+  district IT for a classroom device and edits, places and retires it (`/api/devices`), keeps rooms (`/api/rooms`) and
+  their timetables (the vice principal reads only), ends pairings (`/api/pairings`) and sets shelter areas. A room's
+  roll reuses `MediaCenterScreen(roomId:)`. Approving devices and device keys are district IT's
+  (`it_admin_screens.dart`); door QR posters are made on the web. Never queued.
 - **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
   School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
   the web they're cards on Clubs & Sports and the superintendent's Data links.
@@ -623,8 +635,10 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/COX-DIR-ROADMAP.md` | Classroom Exchange (COX) and National District Directory (DIR) slices, with status |
 | `eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md` | The remaining work, one row for each piece, with its status, tests and the number of PRs left |
 | `eduos/docs/MASTER-ROADMAP-ACCEPTANCE.md` | Which roadmap rows passed their acceptance tests, in which run, and what each other built row still needs |
+| `eduos/docs/LIVE-01-RELEASE-CANDIDATE.md` | Production integration checkpoints, targeted reconciliation and release HOLD evidence register |
 | `eduos/docs/MASTER-ROADMAP-HISTORY.md` | Older dated snapshots, queues and slice logs from both files; not current |
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
+| `eduos/docs/SRV-04-OFFLINE-AGENT-DESIGN.md` | Approved design for the coding server's local AI model (SRV-03) and offline worker (SRV-04) |
 | `eduos/docs/SRV-01-CODING-SERVER-DESIGN.md` | Approved design (with `SRV-01-BUILD-PLAN.md`) for the EdOS coding server installer |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
 | `skills/` | Fourteen optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification, animation production, animation verification |

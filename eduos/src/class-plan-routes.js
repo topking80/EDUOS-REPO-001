@@ -42,9 +42,9 @@ async function checkRefs(client, courseId, blocks) {
 }
 
 export function registerClassPlanRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const read = [requireSession, requirePermission("learning", "read"), only];
-  const write = [limiter, requireSession, requireCsrf, requirePermission("learning", "teach"), only];
+  const write = [requireSession, limiter, requireCsrf, requirePermission("learning", "teach"), only];
 
   app.get("/api/class-plans", ...read, async (req, res, next) => {
     const date = req.query.date;

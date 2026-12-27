@@ -10,6 +10,7 @@ import 'courses_screen.dart';
 import 'messages_screen.dart';
 import 'student_attendance_screen.dart';
 import 'student_schedule_screen.dart';
+import 'wellbeing_screens.dart' show CrisisCard;
 
 /// A mastery ring: percent in the middle, the label read by screen readers.
 class MasteryRing extends StatelessWidget {
@@ -400,6 +401,7 @@ class _ChristieChatScreenState extends State<ChristieChatScreen> {
   String _masteryLine = '';
   Object? _error;
   bool _busy = false;
+  Json? _crisis; // 988, when Christie's answer carries it
 
   @override
   void initState() {
@@ -453,6 +455,7 @@ class _ChristieChatScreenState extends State<ChristieChatScreen> {
       if (!mounted) return;
       setState(() {
         _turns.addAll(replies);
+        if (r['crisis'] != null) _crisis = obj(r['crisis']);
         if (m.isNotEmpty) _masteryLine = 'Mastery: ${(number(m['mastery']) ?? 0).round()}%${boolean(m['mastered']) ? ' · Mastered!' : ''}';
       });
       for (final t in replies) {
@@ -529,6 +532,7 @@ class _ChristieChatScreenState extends State<ChristieChatScreen> {
                               ),
                             ),
                           ),
+                        if (_crisis != null) CrisisCard(_crisis!),
                         const Notice(christieNotice),
                       ]),
                     ),

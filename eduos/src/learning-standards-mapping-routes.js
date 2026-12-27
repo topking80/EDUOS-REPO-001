@@ -93,7 +93,7 @@ export function registerLearningStandardsMappingRoutes(app) {
 
   app.post("/api/learning/state-standard-sets", ...write, wrap(async (client, req, body) => {
     const { districtId, userId } = req.actor;
-    const { future } = await one(client, "SELECT $1::date > CURRENT_DATE AS future", [body.adopted_on]);
+    const { future } = await one(client, "SELECT $1::date > eduos_district_today($2) AS future", [body.adopted_on, districtId]);
     if (future) throw new HttpError(400, "future_adopted_on");
     const set = await one(client, `INSERT INTO state_standard_sets
       (district_id,state_code,subject,title,version,adopted_on,source_url,created_by)

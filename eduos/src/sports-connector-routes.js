@@ -36,7 +36,7 @@ const connOut = k => ({ id: k.id, schoolId: k.school_id, school: k.school, servi
 const K = "k.id,k.district_id,k.school_id,k.service,k.base_url,k.key_hint,k.send_roster,k.send_schedule,k.pull_results,k.pull_film,k.status,k.requested_by,k.requested_at,k.decided_by,k.decided_at,k.decision_note,k.last_run_at";
 
 export function registerSportsConnectorRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const syncLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `sync:${req.actor?.userId}` });
   const only = roles => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
   const run = (fn, ok = 200) => async (req, res, next) => {
@@ -66,7 +66,7 @@ export function registerSportsConnectorRoutes(app) {
        JOIN users r ON r.id=k.requested_by LEFT JOIN users d ON d.id=k.decided_by WHERE k.status<>'revoked' AND ($1<>'teacher' OR eduos_sports_lead(k.school_id))
        ORDER BY (k.status='pending') DESC,s.name,k.service`, [req.actor.role])).map(connOut)));
 
-  app.post("/api/sports/connectors", limiter, requireSession, requireCsrf, only(LEADS), run(async (c, req) => {
+  app.post("/api/sports/connectors", requireSession, limiter, requireCsrf, only(LEADS), run(async (c, req) => {
     if (!config.integrationsKey) throw new HttpError(409, "connectors_need_integrations_key");
     if (!(await isLead(c, req.actor.schoolId))) throw new HttpError(403, "sports_leads_only");
     const v = parse(req.body || {});
@@ -79,7 +79,7 @@ export function registerSportsConnectorRoutes(app) {
     return connOut(await loadConn(c, id));
   }, 201));
 
-  app.put("/api/sports/connectors/:id", limiter, requireSession, requireCsrf, only(LEADS), run(async (c, req) => {
+  app.put("/api/sports/connectors/:id", requireSession, limiter, requireCsrf, only(LEADS), run(async (c, req) => {
     const k = await loadConn(c, req.params.id);
     if (!(await isLead(c, k.school_id))) throw new HttpError(403, "sports_leads_only");
     const v = parse({ ...req.body, service: k.service, key: req.body?.key || "keep-the-current-key" });
@@ -92,7 +92,7 @@ export function registerSportsConnectorRoutes(app) {
     return connOut(await loadConn(c, k.id));
   }));
 
-  app.post("/api/sports/connectors/:id/decision", limiter, requireSession, requireCsrf, only(["it_admin"]), run(async (c, req) => {
+  app.post("/api/sports/connectors/:id/decision", requireSession, limiter, requireCsrf, only(["it_admin"]), run(async (c, req) => {
     const { decision, note = null } = req.body || {};
     if (!["approved", "rejected"].includes(decision) || (note != null && note !== "" && !cleanText(note, 500))) throw new HttpError(400, "invalid_decision");
     const k = await loadConn(c, req.params.id);
@@ -103,7 +103,7 @@ export function registerSportsConnectorRoutes(app) {
   }));
 
   for (const [verb, from, to] of [["pause", ["approved"], "paused"], ["resume", ["paused"], "approved"], ["revoke", ["pending", "approved", "paused", "rejected"], "revoked"]]) {
-    app.post(`/api/sports/connectors/:id/${verb}`, limiter, requireSession, requireCsrf, only([...LEADS, "it_admin"]), run(async (c, req) => {
+    app.post(`/api/sports/connectors/:id/${verb}`, requireSession, limiter, requireCsrf, only([...LEADS, "it_admin"]), run(async (c, req) => {
       const k = await loadConn(c, req.params.id);
       if (req.actor.role !== "it_admin" && !(await isLead(c, k.school_id))) throw new HttpError(403, "sports_leads_only");
       if (!from.includes(k.status)) throw new HttpError(409, `cannot_${verb}`);
@@ -123,7 +123,7 @@ export function registerSportsConnectorRoutes(app) {
   const connFor = (c, a, service) => one(c, `SELECT ${K},t.external_team_id FROM sports_connectors k LEFT JOIN sports_connector_teams t ON t.connector_id=k.id AND t.activity_id=$2
       WHERE k.school_id=$1 AND k.service=$3 AND k.status<>'revoked'`, [a.school_id, a.id, service]);
 
-  app.put("/api/activities/:id/connectors/:service/team", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.put("/api/activities/:id/connectors/:service/team", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const a = await team(c, req);
     const ext = req.body?.externalTeamId;
     if (!SERVICES.includes(req.params.service) || typeof ext !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(ext)) throw new HttpError(400, "invalid_team_id");
@@ -218,7 +218,7 @@ export function registerSportsConnectorRoutes(app) {
       film: film.map(f => ({ id: f.id, title: f.title, url: f.url, hidden: Boolean(f.hidden_at) })) };
   }));
 
-  app.post("/api/sports/inbound/:id/decision", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/sports/inbound/:id/decision", requireSession, limiter, requireCsrf, run(async (c, req) => {
     const { decision } = req.body || {};
     if (!validId(req.params.id) || !["approved", "rejected"].includes(decision)) throw new HttpError(400, "invalid_decision");
     const i = await one(c, `SELECT i.*,a.school_id FROM sports_inbound_results i JOIN school_activities a ON a.id=i.activity_id WHERE i.id=$1 AND i.status='pending' AND eduos_manages_team(i.activity_id)`, [req.params.id]);
@@ -235,7 +235,7 @@ export function registerSportsConnectorRoutes(app) {
     return { status: decision };
   }));
 
-  app.post("/api/sports/film/:id/hide", limiter, requireSession, requireCsrf, run(async (c, req) => {
+  app.post("/api/sports/film/:id/hide", requireSession, limiter, requireCsrf, run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const f = await one(c, `UPDATE sports_film_links SET hidden_at=now(),hidden_by=$2 WHERE id=$1 AND hidden_at IS NULL AND eduos_manages_team(activity_id) RETURNING id`, [req.params.id, req.actor.userId]);
     if (!f) throw new HttpError(404, "film_not_found");
