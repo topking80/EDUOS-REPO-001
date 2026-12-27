@@ -110,6 +110,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('library', 'Library', Icons.menu_book, native: true),
     RoleTab('pickup', 'Pick-up', Icons.directions_car, native: true),
     RoleTab('transport', 'Transport', Icons.directions_bus, native: true),
+    RoleTab('activities', 'Clubs & Sports', Icons.emoji_events_outlined, native: true), // APP-04
     RoleTab('budgets', 'Budgets', Icons.balance_outlined, native: true),
     RoleTab('payables', 'Payables', Icons.receipt_long_outlined, native: true),
     RoleTab('grants', 'Grants', Icons.account_balance_outlined, native: true),

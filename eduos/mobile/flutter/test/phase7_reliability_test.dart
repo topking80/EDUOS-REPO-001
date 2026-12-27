@@ -67,6 +67,7 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'volunteering' => VolunteeringScreen,
       'children' => ChildrenScreen,
       'activities' when role == 'teacher' => TeacherClubsSportsScreen,
+      'activities' when role == 'principal' => TeacherClubsSportsScreen, // APP-04
       'activities' => ClubsSportsScreen,
       'teams' => CoachTeamsScreen,
       'travel' when role == 'athletic_trainer' => TravelCardsScreen,
