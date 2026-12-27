@@ -8973,7 +8973,7 @@ async function sroAssignmentPart(i) {
           h("button", { class: "btn", type: "button", onclick: () => send(`${path}-response`, { response: "declined" }, "Answer sent") }, "Decline")) : null,
       ] : [
         d.timeline.length ? h("ul", { class: "list" }, d.timeline.map(e => h("li", {}, [name(e), said(e), e.note, fmtTime(e.at)].filter(Boolean).join(" · ")))) : empty("No officer is assigned to this alert."),
-        role !== "principal" ? null : d.officers.length ? h("form", { class: "stack", onsubmit: e => {
+        role !== "principal" || isVP() ? null : d.officers.length ? h("form", { class: "stack", onsubmit: e => {
           e.preventDefault(); const f = e.currentTarget, note = f.elements.assignNote.value.trim();
           return send(path, { sroUserId: f.elements.officer.value, ...(note ? { note } : {}) }, "Officer assigned and told in EduOS");
         } },
