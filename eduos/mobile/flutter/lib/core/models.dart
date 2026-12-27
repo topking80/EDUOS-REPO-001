@@ -227,11 +227,13 @@ class PickupAdult {
 }
 
 class EarlyDismissal {
-  const EarlyDismissal({this.day, required this.time, required this.adultName, required this.reason, required this.status});
+  const EarlyDismissal({required this.id, this.day, required this.time, required this.adultName, required this.reason, required this.status});
   factory EarlyDismissal.fromJson(Json j) => EarlyDismissal(
-      day: date(j['dismissal_date']), time: str(j['time']), adultName: str(j['adult_name']), reason: str(j['reason']), status: str(j['status']));
+      id: str(j['id']), day: date(j['dismissal_date']), time: str(j['time']), adultName: str(j['adult_name']), reason: str(j['reason']), status: str(j['status']));
+  final String id;
   final DateTime? day;
   final String time, adultName, reason, status;
+  bool get canCancel => status == 'requested' || status == 'approved';
 }
 
 class PickupLog {

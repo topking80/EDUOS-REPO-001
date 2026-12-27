@@ -1430,6 +1430,14 @@ function startServer() {
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
     }
+    // Pick-up: a family's early dismissals, and cancelling one (state.earlyDismissals).
+    if (state.earlyDismissals && pathname.startsWith("/api/pickup/")) {
+      const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
+      if (pathname === "/api/pickup/family") return reply({ children: [{ id: "c1", display_name: "Alice A", school_name: "Maple", log: [], earlyDismissals: state.earlyDismissals,
+        adults: [{ id: "a1", full_name: "Pat Parent", relationship: "Parent", kind: "guardian", status: "approved", is_me: true }] }] });
+      const id = req.method === "POST" && /^\/api\/pickup\/early-dismissals\/(\w+)\/cancel$/.exec(pathname)?.[1];
+      if (id) { state.earlyDismissals.find(e => e.id === id).status = "cancelled"; return reply({ status: "cancelled" }); }
+    }
     // Well-being: a learner's check-in when the send fails (state.checkinFails).
     if (state.checkinFails && pathname.startsWith("/api/wellbeing/")) {
       res.writeHead(req.method === "POST" ? 503 : 200, { "content-type": "application/json" });
@@ -8177,6 +8185,32 @@ test("PHOTO-01: a principal sets their school's photo rules, and can't lift the 
   assert.deepEqual(boxes, [["spr-roll", true, false], ["spr-run", true, true], ["spr-pickup", false, false], ["spr-capture", false, false]]);
   await page.eval(`document.getElementById("spr-pickup").click()`); await new Promise(r => setTimeout(r, 500));
   assert.deepEqual(state.photo.puts, [["/api/student-photos/restrictions", { place: "pickup", on: true }]]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("a guardian cancels an early dismissal after confirming, and only one that is still open", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "parent";
+  const early = (id, status) => ({ id, status, dismissal_date: "2030-03-04", time: "13:30", reason: "Dentist", adult_name: "Pat Parent" });
+  state.earlyDismissals = [early("ed1", "approved"), early("ed2", "declined")];
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/pickup` });
+  await page.mainText();
+  const until = async js => { for (let i = 0; i < 50; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`never true: ${js}`); };
+  const buttons = `[...document.querySelectorAll('main button[aria-label^="Cancel early dismissal"]')]`;
+  const answer = text => page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === ${JSON.stringify(text)}).click()`);
+  await until(`${buttons}.length === 1`);
+  await page.eval(`${buttons}[0].click()`);
+  await until(`!!document.querySelector("dialog[open]")`);
+  await answer("Keep it");
+  assert.equal(state.earlyDismissals[0].status, "approved", "keeping it sends nothing");
+  await page.eval(`${buttons}[0].click()`);
+  await until(`!!document.querySelector("dialog[open]")`);
+  await answer("Cancel early dismissal");
+  await until(`${buttons}.length === 0 && !document.querySelector("dialog[open]")`);
+  assert.deepEqual(state.earlyDismissals.map(e => e.status), ["cancelled", "declined"]);
   assert.deepEqual(page.errors, []);
 });
 
