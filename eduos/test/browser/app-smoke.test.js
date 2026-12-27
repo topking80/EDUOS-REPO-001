@@ -2777,6 +2777,8 @@ test("private-school billing supports three-person verification before issue or 
     await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
     await wait(input);
+    // From the top, so the sticky header doesn't cover a field that axe measures.
+    await page.eval("window.scrollTo(0, 0)");
     await axeScan(page, `billing verification for ${row}`, a11y);
     if (forcedColors) {
       await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
@@ -2805,12 +2807,14 @@ test("private-school billing supports three-person verification before issue or 
   for (const { path, body } of state.billing.writes.filter(w => w.path.endsWith("/verify"))) {
     assert.deepEqual(body, { reference: "DOC-321" }, path);
   }
+  await page.send("Emulation.setEmulatedMedia", { features: [] }); // axe can't judge contrast in forced colours
   // Unpaid balances load only when asked for, and each family's invoices are split by age.
   const unpaid = `document.querySelector('[aria-label="Unpaid balances by account"]')`, showUnpaid = `document.getElementById("pb-aging-day").form.requestSubmit()`;
   assert.equal(await page.eval(`!!${unpaid}`), false, "unpaid balances were read before anyone asked");
   await page.eval(showUnpaid);
   await wait(`!!${unpaid}`);
   assert.match(await page.eval(`${unpaid}.closest("[role=status]").innerText`), /\$525\.00 unpaid on [^]* on 2 invoices\.[^]*Lin family[^]*\$125\.00[^]*\$400\.00/);
+  await page.eval("window.scrollTo(0, 0)");
   await axeScan(page, "private school: unpaid balances", a11y);
   await page.eval(`document.getElementById("pb-aging-day").value = "2026-01-31"; ${showUnpaid}`);
   await wait(`!${unpaid} && document.body.innerText.includes("Nothing was unpaid on")`);
