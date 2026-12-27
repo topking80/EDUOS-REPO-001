@@ -14,6 +14,7 @@ import 'screens/arrival_screen.dart';
 import 'screens/children_screen.dart';
 import 'screens/class_register_screen.dart';
 import 'screens/clubs_sports_screen.dart';
+import 'screens/family_clubs_sports_screen.dart';
 import 'screens/coach_teams_screen.dart';
 import 'screens/courses_screen.dart';
 import 'screens/dismissal_crew_screen.dart';
@@ -139,12 +140,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'path' when role == 'pupil' => const PathScreen(),
       'christie' when role == 'pupil' => const ChristieTab(),
       'courses' when role == 'pupil' => const LearnerCoursesScreen(),
-      'courses' when role == 'teacher' => const TeacherCoursesScreen(),
+      'courses' when role == 'teacher' || role == 'principal' => const TeacherCoursesScreen(), // APP-04: a principal's Courses, with course setup
       'grading' when role == 'teacher' => const GradingScreen(),
       'copilot' when role == 'teacher' => const CopilotScreen(),
       'staffing' => const StaffingScreen(),
       'news' when role == 'pupil' => const NewsScreen(),
       'activities' when role == 'pupil' => const ClubsSportsScreen(),
+      'activities' when role == 'parent' => const FamilyClubsSportsScreen(),
       'activities' when role == 'teacher' => const TeacherClubsSportsScreen(), // APP-03
       'activities' when role == 'principal' => const TeacherClubsSportsScreen(), // APP-04: the same tab, with a school leader's parts
       'arrival' => const ArrivalScreen(),

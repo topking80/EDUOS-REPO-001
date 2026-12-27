@@ -162,4 +162,4 @@ The screens show counts only: no predictions, rankings or career suggestions.
 
 ## Family reads
 
-A learner and their linked guardians read the learner's own program history with its count of completed courses on Grades, on the web and the phone, through `GET /api/learning/progress` (`records`) and `eduos_family_learning_records` (`db/413`, owner decision of 27 December 2026). The end reason and staff names are left out. A guardian's view ends when the learner holds their own rights, and where a custody restriction closes the parent app. The tables stay staff-only.
+A learner and their linked guardians read the learner's own program history with its count of completed courses on Grades, on the web and the phone, through `GET /api/learning/progress` (`records`) and `eduos_family_learning_records` (`db/414`, owner decision of 27 December 2026). The end reason and staff names are left out. A guardian's view ends when the learner holds their own rights, and where a custody restriction closes the parent app. The tables stay staff-only.

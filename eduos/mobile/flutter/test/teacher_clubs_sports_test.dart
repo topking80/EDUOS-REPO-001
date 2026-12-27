@@ -39,7 +39,8 @@ Future<void> openClubs(WidgetTester tester) => openTab(tester, 'Clubs & Sports')
 void main() {
   test('a teacher has a native Clubs & Sports tab; a learner keeps their own screen', () {
     expect(tabsFor('teacher').where((t) => t.id == 'activities' && t.native), hasLength(1));
-    expect(tabsFor('parent').any((t) => t.id == 'activities'), isFalse, reason: 'families reach clubs another way');
+    expect(tabsFor('parent').where((t) => t.id == 'activities' && t.native), hasLength(1));
+    expect(tabsFor('pupil').where((t) => t.id == 'activities' && t.native), hasLength(1));
   });
 
   testWidgets('a coach sees the school\'s clubs and teams, upcoming events and the tools for their own team', (tester) async {
