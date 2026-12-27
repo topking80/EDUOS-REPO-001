@@ -33,7 +33,7 @@ function listingOut(l, extra = {}) {
 const dpaExpired = l => Boolean(l.dpa_expires_on) && new Date(l.dpa_expires_on) < new Date(new Date().toISOString().slice(0, 10));
 
 export function registerMarketplaceRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
 
   app.get("/api/marketplace", requireSession, canBrowse, wrap(async (client, req) => {
     const district = isDistrictRole(req.actor.role);
@@ -56,7 +56,7 @@ export function registerMarketplaceRoutes(app) {
         requestable: l.privacy_status === "approved" && l.status === "listed" && !dpaExpired(l) })) };
   }));
 
-  app.post("/api/marketplace/vendors", limiter, requireSession, requireCsrf, requirePermission("apps", "manage"), wrap(async (client, req) => {
+  app.post("/api/marketplace/vendors", requireSession, limiter, requireCsrf, requirePermission("apps", "manage"), wrap(async (client, req) => {
     const b = req.body || {};
     const name = str(b.name, 120);
     need(b.website == null || b.website === "" || /^https:\/\/\S{3,300}$/.test(b.website), 400, "invalid_website");
@@ -67,7 +67,7 @@ export function registerMarketplaceRoutes(app) {
     await audit(client, req, "create", "marketplace_vendor", r.id, name);
     return created({ id: r.id });
   }));
-  app.post("/api/marketplace/listings", limiter, requireSession, requireCsrf, requirePermission("apps", "manage"), wrap(async (client, req) => {
+  app.post("/api/marketplace/listings", requireSession, limiter, requireCsrf, requirePermission("apps", "manage"), wrap(async (client, req) => {
     const b = req.body || {};
     need(validId(b.vendorId), 400, "invalid_vendor_id");
     need(/^https:\/\/\S{3,500}$/.test(b.launchUrl || ""), 400, "invalid_launch_url");
@@ -80,7 +80,7 @@ export function registerMarketplaceRoutes(app) {
     await audit(client, req, "create", "marketplace_listing", r.id);
     return created({ id: r.id, privacyStatus: "not_reviewed" });
   }));
-  app.post("/api/marketplace/listings/:id/status", limiter, requireSession, requireCsrf, requirePermission("apps", "manage"), wrap(async (client, req) => {
+  app.post("/api/marketplace/listings/:id/status", requireSession, limiter, requireCsrf, requirePermission("apps", "manage"), wrap(async (client, req) => {
     need(validId(req.params.id) && ["listed", "unlisted"].includes(req.body?.status), 400, "invalid_value");
     const r = await client.query(`UPDATE marketplace_listings SET status=$2 WHERE id=$1 RETURNING id`, [req.params.id, req.body.status]);
     need(r.rowCount, 404, "not_found");
@@ -89,7 +89,7 @@ export function registerMarketplaceRoutes(app) {
   }));
 
   // Privacy review: every checklist item must be true to approve.
-  app.post("/api/marketplace/listings/:id/review", limiter, requireSession, requireCsrf, requirePermission("apps", "manage"), wrap(async (client, req) => {
+  app.post("/api/marketplace/listings/:id/review", requireSession, limiter, requireCsrf, requirePermission("apps", "manage"), wrap(async (client, req) => {
     need(validId(req.params.id), 400, "invalid_listing_id");
     const b = req.body || {};
     need(STATUSES.includes(b.status), 400, "invalid_status");
@@ -111,7 +111,7 @@ export function registerMarketplaceRoutes(app) {
   }));
 
   // School request -> the existing app_requests queue, tied to the listing.
-  app.post("/api/marketplace/listings/:id/request", limiter, requireSession, requireCsrf, requirePermission("apps", "request"), wrap(async (client, req) => {
+  app.post("/api/marketplace/listings/:id/request", requireSession, limiter, requireCsrf, requirePermission("apps", "request"), wrap(async (client, req) => {
     need(validId(req.params.id), 400, "invalid_listing_id");
     need(req.actor.schoolId, 400, "school_required");
     const l = await one(client, `SELECT l.*, v.name AS vendor_name FROM marketplace_listings l JOIN marketplace_vendors v ON v.id=l.vendor_id WHERE l.id=$1`, [req.params.id]);
@@ -134,7 +134,7 @@ export function registerMarketplaceRoutes(app) {
   }));
 
   // District approval: app (created from the listing once) -> license -> assignment, plus the fee hook.
-  app.post("/api/marketplace/requests/:id/approve", limiter, requireSession, requireCsrf, requirePermission("apps", "decide"), wrap(async (client, req) => {
+  app.post("/api/marketplace/requests/:id/approve", requireSession, limiter, requireCsrf, requirePermission("apps", "decide"), wrap(async (client, req) => {
     need(validId(req.params.id), 400, "invalid_request_id");
     const q = await one(client, `SELECT * FROM app_requests WHERE id=$1 AND listing_id IS NOT NULL FOR UPDATE`, [req.params.id]);
     need(q, 404, "request_not_found");

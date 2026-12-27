@@ -33,7 +33,7 @@ const ROLL_READERS = ["teacher", "principal", "vice_principal", "it_admin", "sup
 const hhmm = t => String(t).slice(0, 5);
 
 export function registerRoomCheckinRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const scanLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `scan:${req.actor?.userId || ipKeyGenerator(req.ip)}` });
   // A kiosk at the media-center door scans a whole class in a minute or two.
   const agentLimiter = rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyHeaders: false,
@@ -87,7 +87,7 @@ export function registerRoomCheckinRoutes(app) {
     (await rows(c, `SELECT * FROM eduos_my_room_checkins()`))
       .map(k => ({ roomId: k.room_id, room: k.room, kind: k.kind, method: k.method, at: k.checked_in_at, class: k.class }))));
 
-  app.post("/api/rooms/:id/door-qr", limiter, requireSession, requireCsrf, (req, res, next) => MANAGERS.includes(req.actor.role) ? next() : res.status(403).json({ error: "forbidden" }),
+  app.post("/api/rooms/:id/door-qr", requireSession, limiter, requireCsrf, (req, res, next) => MANAGERS.includes(req.actor.role) ? next() : res.status(403).json({ error: "forbidden" }),
     run(async (c, req) => {
       if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
       const secret = crypto.randomBytes(18).toString("base64url");

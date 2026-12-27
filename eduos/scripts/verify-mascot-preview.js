@@ -45,6 +45,22 @@ export function verifyMascotPreview(json) {
     mediaSafetyVerified: false, publicationAuthorized: false };
 }
 
+// MSW-17: one-based exposure sheet. Validate every hold, including later
+// ones, before resolving a single frame. Never expand holds into frames.
+function previewSelection(args) {
+  if (args.length === 2 && args[0] === "--frame" && /^[1-9][0-9]?$/.test(args[1])) return { beat: Number(args[1]) };
+  if (args.length !== 3 || args[0] !== "--scrub" || !/^[1-9][0-9]{0,4}$/.test(args[1]) ||
+      args[2].length > MAX_BEATS * 4 - 1) throw refused();
+  const holds = args[2].split(",");
+  if (holds.length > MAX_BEATS || !holds.every(n => /^[1-9][0-9]{0,2}$/.test(n))) throw refused();
+  let frame = Number(args[1]);
+  for (const [index, hold] of holds.entries()) {
+    frame -= Number(hold);
+    if (frame <= 0) return { beat: index + 1, holdCount: holds.length };
+  }
+  throw refused();
+}
+
 // Only called after the complete scene, including later recoveries, passes.
 function reviewFrame(beats, number, sourceSha256) {
   if (number > beats.length) throw refused();
@@ -103,7 +119,7 @@ function reviewFrame(beats, number, sourceSha256) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
-    if (args.length && (args.length !== 2 || args[0] !== "--frame" || !/^[1-9][0-9]?$/.test(args[1]))) throw refused();
+    const selection = args.length ? previewSelection(args) : null;
     const chunks = [];
     let bytes = 0;
     for await (const chunk of process.stdin) {
@@ -114,9 +130,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const source = Buffer.concat(chunks);
     const json = new TextDecoder("utf-8", { fatal: true }).decode(source);
     const receipt = verifyMascotPreview(json);
-    if (args.length) {
+    if (selection) {
+      if (selection.holdCount !== undefined && selection.holdCount !== receipt.beatCount) throw refused();
       const digest = createHash("sha256").update(source).digest("hex");
-      console.log(reviewFrame(JSON.parse(json).beats, Number(args[1]), digest));
+      console.log(reviewFrame(JSON.parse(json).beats, selection.beat, digest));
     } else console.log(JSON.stringify(receipt));
   } catch {
     // No input, filenames, scene labels, or other private content in output.

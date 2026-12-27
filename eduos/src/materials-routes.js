@@ -105,9 +105,9 @@ export async function publish(client, req, { kind, sourceId, src, summary, confi
 }
 
 export function registerMaterialsRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const read = [requireSession, requirePermission("learning", "read"), only(READERS, "teacher_network_only")];
-  const write = [limiter, requireSession, requireCsrf, requirePermission("learning", "teach"), only(AUTHORS, "teachers_and_principals_only")];
+  const write = [requireSession, limiter, requireCsrf, requirePermission("learning", "teach"), only(AUTHORS, "teachers_and_principals_only")];
 
   app.get("/api/materials", ...read, async (req, res, next) => {
     const str = (v, n) => typeof v === "string" ? v.trim().slice(0, n) : "";
@@ -191,7 +191,7 @@ export function registerMaterialsRoutes(app) {
   });
 
   // The author withdraws; the author's school leader or the superintendent may too.
-  app.post("/api/materials/:id/withdraw", limiter, requireSession, requireCsrf, only(READERS, "teacher_network_only"), async (req, res, next) => {
+  app.post("/api/materials/:id/withdraw", requireSession, limiter, requireCsrf, only(READERS, "teacher_network_only"), async (req, res, next) => {
     const { reason = null } = req.body || {};
     if (!validId(req.params.id) || (reason !== null && !cleanText(reason, 500))) return res.status(400).json({ error: "invalid_withdraw" });
     try {

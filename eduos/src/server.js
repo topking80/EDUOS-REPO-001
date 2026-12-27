@@ -2560,7 +2560,9 @@ export { app };
 if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1])){
   try{await assertSafeRuntimeRole();await assertSchemaReady();}
   catch(error){console.error(error.message);process.exit(1);}
-  const server=app.listen(config.port,()=>{
+  const server=app.listen(config.port,error=>{
+    // Express 5 calls this for a failed bind too; without this the server claims to listen and runs its sweeps.
+    if(error){console.error(`EduOS API can't listen on ${config.port}: ${error.message}`);process.exit(1);}
     console.log(`EduOS API listening on ${config.port}${config.nodeTier?` (EDEN ${config.nodeTier} tier)`:""}`);
     startWebhookSweep();
     startWeatherSweep();

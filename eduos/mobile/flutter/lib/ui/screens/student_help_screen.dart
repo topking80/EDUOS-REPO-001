@@ -6,6 +6,7 @@ import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../theme_picker.dart';
 import '../widgets.dart';
+import 'wellbeing_screens.dart';
 
 /// Student app Phase E: who to ask, where help with work is, the school's
 /// approved resources, and display settings that follow the student to every
@@ -74,6 +75,8 @@ class StudentHelpScreen extends StatelessWidget {
           SectionCard(title: 'Talk to an adult at school', children: [
             for (final MapEntry(key: name, value: course) in teachers.entries) Text('$name · $course'),
             const Text('You can ask any of your teachers before or after class, or visit the school office or counselor.'),
+            const SizedBox(height: 8),
+            const CheckInButton(),
           ]),
           const SectionCard(title: 'Help with your work', children: [
             Text('Each assignment\'s page has your teacher\'s instructions. Open it from Courses.'),

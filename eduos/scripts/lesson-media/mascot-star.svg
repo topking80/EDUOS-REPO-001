@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="8in" height="10.4in" viewBox="0 0 800 1040"
+     role="img" aria-labelledby="title desc">
+  <title id="title">A star for a wink</title>
+  <desc id="desc">A smiling, rounded square winks and holds up a big paper star. The star has five points and a wide empty middle for your marks. The mascot has one round open eye and one curved eyelid.</desc>
+  <rect width="800" height="1040" fill="white"/>
+  <g stroke="black" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="white">
+    <g id="mascot-b" transform="rotate(-12 352 715)">
+      <path id="feet" d="M238 822v83q-48 0-48 34q0 15 20 15h70q17 0 17-17V822Z
+        M410 822v90q0 18 18 18h76q18 0 18-16q0-32-54-32v-60Z"/>
+      <path id="arms" d="M201 682Q137 677 107 609C88 566 49 597 60 631Q90 731 201 745Z
+        M504 678Q580 678 605 591C616 555 663 567 657 608Q633 734 504 741Z"/>
+      <rect id="body" x="172" y="535" width="360" height="360" rx="100"/>
+      <ellipse cx="287" cy="686" rx="22" ry="34" fill="black"/>
+      <circle cx="293" cy="674" r="7" fill="white" stroke="none"/>
+      <path id="wink" d="M385 692Q413 645 443 692" fill="none" stroke-width="14"/>
+      <path id="smile" d="M306 757Q352 770 398 757Q352 849 306 757Z"/>
+      <ellipse cx="232" cy="742" rx="24" ry="13" stroke-width="6"/>
+      <ellipse cx="477" cy="742" rx="24" ry="13" stroke-width="6"/>
+    </g>
+    <path id="paper-star" transform="translate(16 -20) rotate(5 427 310)" d="M414 76Q425 52 438 76L511 215L674 237Q702 241 682 261L565 375L594 532Q598 559 574 546L428 471L286 548Q260 562 265 534L290 377L171 265Q150 244 179 240L340 216Z"/>
+    <path id="sparkles" fill="none" d="M196 170l-37-40 M252 139l-12-46 M154 205l-54-13
+      M621 165l34-38 M570 135l11-41 M664 194l47-14"/>
+  </g>
+</svg>
