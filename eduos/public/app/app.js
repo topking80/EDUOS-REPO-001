@@ -13078,6 +13078,35 @@ async function associationNoticesCard({ mine = false } = {}) {
         h("li", {}, `${SANCTION_CHANGE[x.change] || x.change}, version ${x.version}, ${fullDay(x.receivedAt)}${x.note ? `: ${x.note}` : ""}`))),
       noticeAppeals(n)))));
 }
+// SIS-02: automatic imports of one connector (docs/SIS-SCHEDULED-SYNC.md). One district lead sets the timing, another approves it.
+const SYNC_EVERY = { 60: "Every hour", 360: "Every 6 hours", 720: "Every 12 hours", 1440: "Every day", 10080: "Every week" };
+const syncEvery = m => SYNC_EVERY[m] || `Every ${m} minutes`;
+function syncScheduleCard(c, answer, reload) {
+  if (!answer) return h("p", { class: "small muted" }, "Couldn't load the automatic import settings.");
+  const s = answer.data, url = `/api/integrations/connectors/${c.id}/schedule`;
+  const send = async (request, done) => {
+    try { await request(); toast(done); reload(); }
+    catch (e) { toast({ approver_must_differ: "Someone else has to approve it: you set the timing last.", schedule_requires_current_preview: "Press Preview first, so you see what it would import.",
+      connector_approval_stale: "The data link changed. Set the timing again.", schedule_not_approved_or_connector_stale: "The data link changed. Set the timing again." }[e.body?.error] || "Couldn't save it. Try again."); }
+  };
+  const every = h("select", { id: `sch-${c.id}` }, [...new Set([...Object.keys(SYNC_EVERY).map(Number), ...(s ? [s.interval_minutes] : [])])].sort((a, b) => a - b)
+    .map(m => h("option", { value: m, selected: m === (s?.interval_minutes ?? 1440) }, syncEvery(m))));
+  const changes = h("input", { id: `sch-inc-${c.id}`, type: "checkbox", checked: Boolean(s?.incremental) });
+  const button = (label, onclick, primary) => h("button", { class: `btn small${primary ? " primary" : ""}`, type: "button", "aria-label": `${label}: ${c.name}`, onclick }, label);
+  return h("details", {}, h("summary", {}, `Automatic import: ${!s ? "off" : s.paused_at ? "paused" : s.enabled ? "on" : "waiting for approval"}`), h("div", { class: "stack" },
+    h("p", { class: "small muted" }, !s ? "Imports run only when someone presses Import."
+      : s.paused_at ? `${syncEvery(s.interval_minutes)}, paused ${fmtDay(s.paused_at)}.`
+      : s.enabled ? `${syncEvery(s.interval_minutes)}, approved by ${s.approved_by}.${s.next_run_at ? ` Next: ${fmtDay(s.next_run_at)} ${fmtTime(s.next_run_at)}.` : ""}`
+      : `${syncEvery(s.interval_minutes)}, set by ${s.updated_by}. Another district lead checks the preview and approves it.`),
+    h("div", { class: "row wrap" },
+      s && !s.enabled ? button("Approve automatic import", () => send(() => api.post(`${url}/approve`, {}), "Approved. The first import starts now."), true) : null,
+      s?.enabled && !s.paused_at ? button("Pause automatic import", () => send(() => api.post(`${url}/pause`, {}), "Paused.")) : null,
+      s?.paused_at ? button("Resume automatic import", () => send(() => api.post(`${url}/resume`, {}), "Resumed. An import starts now."), true) : null),
+    h("label", { for: every.id }, "How often"), every,
+    ["oneroster", "edfi"].includes(c.kind) ? h("label", { class: "check" }, changes, ` Read only what changed, with a full read every ${s?.full_sync_hours ?? 24} hours`) : null,
+    button(s ? "Change timing" : "Set up automatic import", () => send(() => api.put(url, { intervalMinutes: Number(every.value), incremental: changes.checked, fullSyncHours: s?.full_sync_hours ?? 24 }),
+      "Saved. Another district lead has to approve it."))));
+}
 VIEWS.integrations = async () => {
   const r = await api.get("/api/integrations/connectors");
   const { enabled, connectors = [], schools = [], teachers = [] } = r.data;
@@ -13108,6 +13137,10 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" && !state.me.schoolId ? await districtSportsSlipCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
+  // Canvas has no automatic import yet (src/integrations/routes.js).
+  const timed = connectors.filter(c => c.status === "active" && c.kind !== "canvas");
+  await Promise.all(timed.map(async c => { c.schedule = await safe(api.get(`/api/integrations/connectors/${c.id}/schedule`)) || null; }));
+  const running = timed.some(c => c.schedule?.data?.enabled && !c.schedule.data.paused_at);
   const resultCard = (c, res) => {
     const k = res.counts, map = new Map((res.externalSchools || []).map(x => [x.externalId, x]));
     const selects = [...map.values()].map(x => {
@@ -13209,9 +13242,13 @@ VIEWS.integrations = async () => {
             reload();
           } catch { toast("Could not turn it off."); }
         } }, "Turn off") : null),
-      slot);
+      c.schedule !== undefined ? syncScheduleCard(c, c.schedule, reload) : null, slot);
   };
   out.push(h("section", { class: "card", "aria-label": "Connectors" }, h("h2", {}, "Connectors"),
+    running ? h("button", { class: "btn small", type: "button", onclick: async () => {
+      if (!await ask({ title: "Pause all automatic imports?", text: "Nothing imports by itself until someone resumes each data link. An import that is already saving finishes.", confirm: "Pause all" })) return;
+      try { await api.post("/api/integrations/schedules/pause-all", {}); toast("All automatic imports are paused."); reload(); } catch { toast("Couldn't pause them. Try again."); }
+    } }, "Pause all automatic imports") : null,
     connectors.length ? h("ul", { class: "list" }, connectors.map(card)) : empty("No data links yet.")));
   const kind = h("select", { id: "dl-kind" }, Object.entries(CONNECTOR_KIND).map(([v, t]) => h("option", { value: v }, t)));
   const field = (id, label, attrs = {}) => ({ label: h("label", { for: id }, label), el: h("input", { id, required: true, ...attrs }) });

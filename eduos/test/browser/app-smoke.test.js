@@ -304,7 +304,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
     ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
   ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null;
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null, syncSchedule = null, syncSent = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
@@ -923,6 +923,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "c1", kind: "oneroster", name: "District SIS", baseUrl: "https://sis.example.org/ims/oneroster/rostering/v1p2", status: "active", updatedBy: "IT", approvedBy: "Supt", canApprove: false, lastSyncAt: now, lastSyncStatus: "completed", schoolMap: [],
         dataScope: ["students", "class_rosters"], staffMap: [] },
       { id: "c2", kind: "edfi", name: "State Ed-Fi", baseUrl: "https://edfi.example.org/api/data", status: "pending_approval", updatedBy: "IT", canApprove: true, schoolMap: [] }] } };
+    case "/api/integrations/connectors/c1/schedule": return { data: syncSchedule };
     // SIS-04: a preview with class rosters and one unmatched teacher.
     case "/api/integrations/connectors/c1/sync": return { data: { runId: "r1", mode: "preview", rejected: [{ externalId: "u-x", reason: "student_not_imported" }],
       externalSchools: [], counts: { studentsFetched: 3, toImport: 2, notMapped: 0, rejected: 1,
@@ -1702,6 +1703,12 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { libraryNotices.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { queued: 2, notified: 5, channel: "in_app", noticeType: "overdue_digest" } })); });
+      }
+      if (/^\/api\/integrations\/(connectors\/c1\/schedule|schedules\/pause-all)/.test(pathname) && req.method !== "GET") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { syncSent.push({ method: req.method, path: pathname, body: JSON.parse(raw || "{}") });
+          const own = pathname.endsWith("/approve") && syncSchedule?.updated_by === "Supt";
+          res.writeHead(own ? 409 : 200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(own ? { error: "approver_must_differ" } : { data: {} })); });
       }
       if (familyDocs && ((pathname === "/api/family/children/c1/history-contributions/fc1/documents" && req.method === "POST") || (pathname === "/api/history/document-policy" && req.method === "PUT"))) {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -2843,6 +2850,36 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "superintendent integrations preview", a11y);
       if (page.errors.length) failures.push(`superintendent integrations preview: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
+  }
+  // SIS-02: one lead sets the timing, another approves, and anyone who manages data links can pause one or all.
+  {
+    const set = { id: "sy1", interval_minutes: 1440, incremental: false, full_sync_hours: 24, updated_by: "Supt", approved_by: null, enabled: false, next_run_at: null, paused_at: null };
+    const steps = [
+      [null, "Automatic import: off", "Set up automatic import: District SIS", null, { method: "PUT", path: "/api/integrations/connectors/c1/schedule", body: { intervalMinutes: 1440, incremental: false, fullSyncHours: 24 } }],
+      [set, "waiting for approval", "Approve automatic import: District SIS", "Someone else has to approve it", { method: "POST", path: "/api/integrations/connectors/c1/schedule/approve", body: {} }],
+      [{ ...set, enabled: true, approved_by: "IT", next_run_at: "2026-12-20T05:00:00Z" }, "Automatic import: on", "Pause automatic import: District SIS", null, { method: "POST", path: "/api/integrations/connectors/c1/schedule/pause", body: {} }],
+      [{ ...set, enabled: true, approved_by: "IT", paused_at: "2026-12-19T05:00:00Z" }, "Automatic import: paused", "Resume automatic import: District SIS", null, { method: "POST", path: "/api/integrations/connectors/c1/schedule/resume", body: {} }]];
+    for (const [schedule, words, press, says, want] of steps) {
+      syncSchedule = schedule; syncSent = [];
+      const page = await Page.open(chrome.port);
+      const until = async expr => { for (let i = 0; i < 60; i++) { if (await page.eval(expr)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+      try {
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+        const button = `document.querySelector('main button[aria-label="${press}"]')`;
+        if (!(await until(`!!${button}`))) { failures.push(`automatic import: no "${press}"`); continue; }
+        if (!(await page.eval(`document.querySelector("main").textContent`)).includes(words)) failures.push(`automatic import: "${words}" is missing`);
+        const all = await page.eval(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Pause all automatic imports")`);
+        if (all !== Boolean(schedule?.enabled && !schedule.paused_at)) failures.push(`automatic import: pause all ${all ? "shows" : "is missing"} when ${words}`);
+        await page.eval(`${button}.closest("details").open = true`);
+        await axeScan(page, `superintendent: ${words}`, a11y);
+        await page.eval(`${button}.click()`);
+        for (let i = 0; i < 60 && !syncSent.length; i++) await new Promise(r => setTimeout(r, 100));
+        if (says && !(await until(`document.body.textContent.includes(${JSON.stringify(says)})`))) failures.push(`automatic import: "${says}" isn't said`);
+        if (JSON.stringify(syncSent) !== JSON.stringify([want])) failures.push(`automatic import: sent ${JSON.stringify(syncSent)}`);
+        if (page.errors.length) failures.push(`automatic import: ${page.errors[0].split("\n")[0]}`);
+      } finally { page.close(); }
+    }
+    syncSchedule = null;
   }
   // UI-03: on a phone the bar holds at most five one-line items, and every tab it
   // leaves out is on the More screen.
