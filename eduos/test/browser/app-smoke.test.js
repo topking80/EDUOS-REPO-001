@@ -8217,7 +8217,8 @@ test("a principal revokes an issued credential with a reason, and a short reason
     await page.eval(`${buttons}[0].click()`);
     await until(`!!document.querySelector("dialog[open] textarea")`);
     if (text === "Keep it") await axeScan(page, "revoke a credential", a11y);
-    await page.eval(`(() => { const d = document.querySelector("dialog[open]"); d.querySelector("textarea").value = ${JSON.stringify(reason)}; [...d.querySelectorAll("button")].find(b => b.textContent === ${JSON.stringify(text)}).click(); })()`);
+    await page.eval(`document.querySelector("dialog[open] textarea").value = ${JSON.stringify(reason)}`);
+    await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === ${JSON.stringify(text)}).click()`);
     await until(`!document.querySelector("dialog[open]")`);
   };
   const a11y = [];
