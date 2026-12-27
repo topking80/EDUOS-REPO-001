@@ -2226,7 +2226,7 @@ VIEWS.staffing = async () => {
   });
   const shiftItems = d.shifts.map(x => h("li",{class:"item"},h("div",{class:"row"},h("strong",{class:"grow"},x.display_name||"Staff member"),chip(x.status)),
     h("p",{class:"small muted"},`${fmtDay(x.shift_date)} · ${fmtTime(x.starts_at)}–${fmtTime(x.ends_at)} · ${x.department.replaceAll("_"," ")}`),h("p",{},x.assignment),
-    staffLead() && ["scheduled","confirmed"].includes(x.status) ? h("button",{class:"btn danger small",type:"button","aria-label":`Cancel ${x.display_name||"staff member"}'s shift, ${x.assignment}`,onclick:()=>cancelShift(x.id)},"Cancel shift") : null));
+    staffLead() && ["scheduled","confirmed"].includes(x.status) ? h("button",{class:"btn danger small",type:"button","aria-label":`Cancel shift for ${x.display_name||"staff member"}: ${x.assignment}`,onclick:()=>cancelShift(x.id)},"Cancel shift") : null));
   return [
     h("section", { class:"card hero" }, h("p", {class:"small muted"}, "STAFF OPERATIONS"), h("h2", {}, "Staffing workspace"), h("p", {class:"muted"}, "Manage absence requests, substitute coverage and scheduled shifts.")),
     h("div", { class:"stats" }, stat(d.absences.length,"absence requests"), stat(pendingAbsences.length,"awaiting review",true), stat(d.coverage.length,"coverage requests"), stat(d.shifts.length,"upcoming shifts")),

@@ -7711,7 +7711,7 @@ test("leaders set up shifts and daily checklists, and staff complete them", { sk
     await page.mainText();
   };
   const form = `document.querySelector('main section[aria-label="Schedule a shift"] form')`, lists = `document.querySelector('main section[aria-label="Daily checklists"]')`;
-  const cancel = `document.querySelector('button[aria-label="Cancel Lee Lunch\\'s shift, Serving line"]')`;
+  const cancel = `document.querySelector('button[aria-label="Cancel shift for Lee Lunch: Serving line"]')`;
   const sent = async n => { for (let i = 0; i < 50 && staffPlan.sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); return staffPlan.sent[n - 1]; };
 
   await open("principal");
