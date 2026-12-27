@@ -65,7 +65,7 @@ export function startCommerceReconcile() {
 }
 
 export function registerCommerceRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
 
   // Anyone signed in: is paid checkout on, and at what rates (shown on receipts).
   app.get("/api/commerce/status", requireSession, wrap(async (c, req) => {
@@ -81,7 +81,7 @@ export function registerCommerceRoutes(app) {
         : "Test mode: payments go to the processor's test system. No real money moves." };
   }));
 
-  app.put("/api/commerce/settings", limiter, requireSession, requireCsrf, requirePermission("commerce", "settings"), wrap(async (c, req) => {
+  app.put("/api/commerce/settings", requireSession, limiter, requireCsrf, requirePermission("commerce", "settings"), wrap(async (c, req) => {
     const b = req.body || {}, cur = await loadSettings(c, req.actor.districtId);
     const v = {
       enabled: b.enabled === undefined ? cur.enabled : b.enabled,
@@ -164,7 +164,7 @@ export function registerCommerceRoutes(app) {
         : r.mode === "live" ? "Paid through the district's payment processor." : "Test-mode receipt: the processor's test system, no real money." };
   }));
 
-  app.post("/api/commerce/payments/:id/confirm", limiter, requireSession, requireCsrf, canPay, phased(async (c, req) => {
+  app.post("/api/commerce/payments/:id/confirm", requireSession, limiter, requireCsrf, canPay, phased(async (c, req) => {
     need(validId(req.params.id), 400, "invalid_payment_id");
     // testOutcome applies to sandbox payments only; a processor payment is
     // confirmed by asking the processor.
@@ -173,7 +173,7 @@ export function registerCommerceRoutes(app) {
     return confirmPayment(c, req, req.params.id, outcome);
   }));
 
-  app.post("/api/commerce/payments/:id/refund", limiter, requireSession, requireCsrf, requirePermission("commerce", "refund"), phased(async (c, req) => {
+  app.post("/api/commerce/payments/:id/refund", requireSession, limiter, requireCsrf, requirePermission("commerce", "refund"), phased(async (c, req) => {
     need(validId(req.params.id), 400, "invalid_payment_id");
     return refundPayment(c, req, req.params.id);
   }));
@@ -243,7 +243,7 @@ export function registerCommerceRoutes(app) {
       .map(r => ({ id: r.request_id, paymentId: r.payment_id, title: r.event_title, payer: r.payer_name, amountCents: r.amount_cents,
         currency: r.currency, requestedBy: r.requested_by_name, requestedAt: r.requested_at }))));
   // Confirming runs the district's own refund as the principal or superintendent; a refusal there rolls the decision back.
-  app.post("/api/commerce/viewer-refund-requests/:id/decision", limiter, requireSession, requireCsrf, requirePermission("commerce", "refund"), phased(async (c, req) => {
+  app.post("/api/commerce/viewer-refund-requests/:id/decision", requireSession, limiter, requireCsrf, requirePermission("commerce", "refund"), phased(async (c, req) => {
     const b = req.body || {};
     need(validId(req.params.id) && ["approved", "declined"].includes(b.decision) && Object.keys(b).every(k => k === "decision"), 400, "invalid_decision");
     let paymentId;
@@ -286,7 +286,7 @@ export function registerCommerceRoutes(app) {
   }));
 
   // Marketplace (district): price a listing, see approved licenses, pay.
-  app.post("/api/commerce/marketplace/listings/:id/price", limiter, requireSession, requireCsrf, requirePermission("commerce", "settings"), wrap(async (c, req) => {
+  app.post("/api/commerce/marketplace/listings/:id/price", requireSession, limiter, requireCsrf, requirePermission("commerce", "settings"), wrap(async (c, req) => {
     need(validId(req.params.id), 400, "invalid_listing_id");
     const b = req.body || {}, price = b.unitPriceCents ?? null, unit = b.priceUnit ?? "seat";
     need((price === null || intIn(price, 1, 10_000_000)) && ["seat", "flat"].includes(unit), 400, "invalid_price");
@@ -305,7 +305,7 @@ export function registerCommerceRoutes(app) {
     return { marketplaceFeeBps: s.marketplace_fee_bps, defaultFeeBps: DEFAULT_RATES.marketplaceFeeBps, licenses: list.map(f => ({ feeEventId: f.id, approvedAt: f.created_at,
       listingId: f.listing_id, name: f.name, vendor: f.vendor, unitPriceCents: f.unit_price_cents, priceUnit: f.price_unit, seatLimit: f.seat_limit, purchase: f.purchase })) };
   }));
-  app.post("/api/commerce/marketplace/fee-events/:id/checkout", limiter, requireSession, requireCsrf, requirePermission("commerce", "purchase"), phased(async (c, req) => {
+  app.post("/api/commerce/marketplace/fee-events/:id/checkout", requireSession, limiter, requireCsrf, requirePermission("commerce", "purchase"), phased(async (c, req) => {
     need(validId(req.params.id), 400, "invalid_fee_event_id");
     return startMarketplaceCheckout(c, req, req.params.id, req.body || {});
   }, r => (r.replayed ? r : created(r))));
@@ -313,7 +313,7 @@ export function registerCommerceRoutes(app) {
   // 37.7.1 District payment providers (superintendent and district IT).
   // Credentials are write-only: responses say which secrets are set, never
   // their values.
-  const provAdmin = [limiter, requireSession, requireCsrf, requirePermission("commerce", "providers")];
+  const provAdmin = [requireSession, limiter, requireCsrf, requirePermission("commerce", "providers")];
   app.get("/api/commerce/providers", requireSession, requirePermission("commerce", "providers"), wrap(async (c, req) => providersOverview(c, req.actor.districtId)));
   // Provider administrators can inspect terminal webhook failures without
   // exposing callback payloads, endpoint tokens, or payer identity.

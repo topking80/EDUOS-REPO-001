@@ -45,7 +45,7 @@ const slotOut = t => ({ id: t.id, roomId: t.room_id, teacherId: t.teacher_user_i
 const pairingOut = p => ({ id: p.id, roomId: p.room_id, room: p.room, teacherId: p.teacher_user_id, teacher: p.teacher, controller: p.controller_name, pairedAt: p.paired_at, until: p.expires_at, via: p.via });
 
 export function registerPairingRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   // Guessing a code: a few tries per person per ten minutes.
   const pairLimiter = rateLimit({ windowMs: 600_000, limit: 8, standardHeaders: true, legacyHeaders: false,
     keyGenerator: req => `pair:${req.actor?.userId || ipKeyGenerator(req.ip)}` });
@@ -77,7 +77,7 @@ export function registerPairingRoutes(app) {
     return teachers.map(t => ({ ...t, courses: courses.filter(x => x.teacher_user_id === t.id).map(x => ({ id: x.id, title: x.title })) }));
   }));
 
-  app.post("/api/rooms/:id/timetable", limiter, requireSession, principalOnly, requireCsrf, only(MANAGERS), run(async (c, req) => {
+  app.post("/api/rooms/:id/timetable", requireSession, limiter, principalOnly, requireCsrf, only(MANAGERS), run(async (c, req) => {
     const v = parseSlot(req.body || {});
     if (!validId(req.params.id) || !v) throw new HttpError(400, "invalid_slot");
     const room = await one(c, `SELECT id,school_id FROM classroom_rooms WHERE id=$1 AND archived_at IS NULL`, [req.params.id]);
@@ -92,7 +92,7 @@ export function registerPairingRoutes(app) {
     return t;
   }, 201));
 
-  app.post("/api/room-timetable/:id/end", limiter, requireSession, principalOnly, requireCsrf, only(MANAGERS), run(async (c, req) => {
+  app.post("/api/room-timetable/:id/end", requireSession, limiter, principalOnly, requireCsrf, only(MANAGERS), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const t = await one(c, `UPDATE classroom_room_teachers SET ended_at=now(),ended_by=$2 WHERE id=$1 AND ended_at IS NULL RETURNING id`, [req.params.id, req.actor.userId]);
     if (!t) throw new HttpError(404, "slot_not_found");
@@ -102,7 +102,7 @@ export function registerPairingRoutes(app) {
   }));
 
   // ---------- device keys (IT) ----------
-  app.post("/api/devices/:id/key", limiter, requireSession, requireCsrf, only(["it_admin"]), run(async (c, req) => {
+  app.post("/api/devices/:id/key", requireSession, limiter, requireCsrf, only(["it_admin"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const secret = crypto.randomBytes(32).toString("base64url");
     const d = await one(c, `UPDATE classroom_devices SET token_hash=$2,token_issued_at=now(),token_issued_by=$3 WHERE id=$1 AND status='approved' RETURNING id,name`,
@@ -112,7 +112,7 @@ export function registerPairingRoutes(app) {
     return { deviceId: d.id, key: `cdk1.${d.id}.${secret}`, note: "Shown once. Enter it in the room display's EduOS agent." };
   }));
 
-  app.post("/api/devices/:id/key/revoke", limiter, requireSession, requireCsrf, only(["it_admin"]), run(async (c, req) => {
+  app.post("/api/devices/:id/key/revoke", requireSession, limiter, requireCsrf, only(["it_admin"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const d = await one(c, `UPDATE classroom_devices SET token_hash=NULL,token_issued_at=now(),token_issued_by=$2 WHERE id=$1 RETURNING id`, [req.params.id, req.actor.userId]);
     if (!d) throw new HttpError(404, "device_not_found");
@@ -169,7 +169,7 @@ export function registerPairingRoutes(app) {
     (await rows(c, `SELECT p.*,r.name AS room,u.display_name AS teacher,d.name AS via FROM classroom_pairings p JOIN classroom_rooms r ON r.id=p.room_id
        JOIN users u ON u.id=p.teacher_user_id JOIN classroom_devices d ON d.id=p.via_device_id WHERE p.ended_at IS NULL AND p.expires_at>now() ORDER BY r.name`)).map(pairingOut)));
 
-  app.post("/api/pairings/:id/end", limiter, requireSession, requireCsrf, only([...MANAGERS, "teacher"]), run(async (c, req) => {
+  app.post("/api/pairings/:id/end", requireSession, limiter, requireCsrf, only([...MANAGERS, "teacher"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const p = await one(c, `UPDATE classroom_pairings SET ended_at=now(),ended_by=$2,end_reason=CASE WHEN teacher_user_id=$2 THEN 'teacher' ELSE 'school' END
         WHERE id=$1 AND ended_at IS NULL AND expires_at>now() RETURNING id`, [req.params.id, req.actor.userId]);

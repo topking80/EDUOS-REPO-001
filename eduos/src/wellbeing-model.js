@@ -30,16 +30,22 @@ export function detectCrisis(...texts) {
   const matched = CRISIS_PHRASES.filter(p => hay.includes(` ${p} `));
   return { crisis: matched.length > 0, matched };
 }
+// Help that is always true. It never says anyone at school was told: only crisisResponse() may, after someone was.
 export const CRISIS_RESPONSE = Object.freeze({
   title: "You don't have to handle this alone",
   lines: [
     "Call or text 988 to reach the 988 Suicide & Crisis Lifeline, any time, day or night.",
     "If you are in immediate danger, call 911.",
-    "A counselor at your school has been told and will find you as soon as they can.",
     "You can also talk to any adult you trust at school right now."
   ],
   tel: "tel:988", sms: "sms:988"
 });
+/** The answer to crisis words, for the alert raiseCrisisAlert() just sent ({counselors, notified}); no alert, or nobody to send it to, adds nothing. */
+export function crisisResponse(alert) {
+  if (!alert?.notified) return CRISIS_RESPONSE;
+  const [first, danger, ...rest] = CRISIS_RESPONSE.lines;
+  return { ...CRISIS_RESPONSE, lines: [first, danger, `${alert.counselors ? "A counselor" : "An adult"} at your school has been told and will find you as soon as they can.`, ...rest] };
+}
 
 /** Validate a learner's check-in. Throws Error(code) on invalid input. */
 export function validateCheckin(body = {}) {

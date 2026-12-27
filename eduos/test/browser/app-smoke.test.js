@@ -177,6 +177,10 @@ let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
 // APP-15: one finished shift, as src/substitute-coverage-routes.js answers it: { status, sent, refuse }.
 let app15 = null;
+// When set, the district's officer rules as saved, and each save.
+let officerRules = null;
+// When set, the school has one shift and one daily checklist, and writes to either are listed.
+let staffPlan = null;
 // When set, the school has one unread post to staff; staffNews lists each request about announcements and conversations.
 let staffNews = null;
 let ops08 = false, ops08Sent = [], ops08Trail = [];
@@ -304,7 +308,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
     ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
   ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false;
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null, syncSchedule = null, syncSent = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
@@ -758,6 +762,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       sessions: [{ id: "a1", day: "2026-11-25", minutes: 240, kind: "instruction", courseId: "c1", voided: false }] } };
     case "/api/homeschool/learners/l1/work": return { data: [{ id: "w1", courseId: "c1", title: "Unit 1 test", kind: "test", doneOn: "2026-11-24", score: 18, maxScore: 20, provenance: "parent_entered", voided: false }] };
     case "/api/homeschool/calendar": return { data: [{ id: "e1", learnerId: "l1", title: "Fractions", kind: "lesson", startsAt: now, endsAt: now, allDay: false, cancelled: false }] };
+    case "/api/homeschool/learners": return { data: [{ id: "l1", displayName: "Mia", gradeBand: "3", status: "active", authority: "full" }, { id: "l2", displayName: "Theo", gradeBand: "12", status: "archived", authority: "full" }] };
     case "/api/homeschool/members": return { data: { members: [{ id: "m1", role: "owner", name: "Smoke Test", you: true }, { id: "m2", role: "co_educator", name: "Tutor Tess", you: false }], invitations: [] } };
     case "/api/session/contexts": return { data: { current: role === "homeschool" ? { kind: "homeschool_family", membershipId: "m1" }
       : role === "private_school" && hsp10 ? { kind: "private_school", membershipId: HSP10[hsp10Who].id } : { kind: "district" },
@@ -768,6 +773,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         weather: sosCaps ? [{ id: "w1", schoolId: "s1", school: "Maple", event: "Tornado Warning", level: "warning", hazard: "tornado", hazardLabel: "Tornado warning", suggestedKind: "shelter",
           headline: "Tornado Warning issued until 8:15PM", instruction: "TAKE COVER NOW!", expires: now, prompt: true }] : [] } };
     // SAFE-10: the drill schedule (one with a drill run to complete it, one overdue), counts and school plans.
+    case "/api/admin/sro-policy": return { data: { allowedSchoolIds: null, allSchoolsAllowed: true, requireSuperintendentApproval: false, updatedAt: null } };
     case "/api/safety/drills": return { data: [
       { id: "dr1", schoolId: "s1", kind: "lockdown", scheduledFor: "2099-01-15", status: "scheduled", incidentId: null, createdAt: "2026-01-01T00:00:00.000Z", endedAt: null },
       { id: "dr2", schoolId: "s1", kind: "hold", scheduledFor: "2026-01-02", status: "scheduled", incidentId: null, createdAt: "2026-01-01T00:00:00.000Z", endedAt: null },
@@ -793,6 +799,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         rooms: [{ id: "r12", name: "Room 12", building: "North", areas: { tornado: { id: "a2", area: "Interior hallway B", route: null, setBy: "Principal S1", setAt: now } } }, { id: "r14", name: "Room 14", building: "North", areas: {} }] } };
     case "/api/safety/incidents/inc1/rollcall": return { data: { incident: {}, learners: [{ studentId: "c9", name: "Alice A", grade: "3", status: null, note: null }], extras: [], submittedAt: null } };
     case "/api/safety/incidents/inc1/sro-status": return { data: { incident: {}, updates: [] } };
+    case "/api/safety/incidents/inc1/reunification-manifest": return { data: { incident: {}, summary: { enrolled: 3, accountedFor: 2, missing: 1, injured: 0, awaitingRollcall: 1, released: 1, awaitingGuardianRelease: 2 },
+        learners: [{ studentId: "c1", name: "Alice A", grade: "3", rollcallStatus: "present", eligibleGuardians: 2, releasedAt: now, releasedTo: "Pat Parent" },
+          { studentId: "c2", name: "Ben A", grade: "7", rollcallStatus: "missing", eligibleGuardians: 0, releasedAt: null, releasedTo: null },
+          { studentId: "c3", name: "Cleo C", grade: "3", rollcallStatus: null, eligibleGuardians: 1, releasedAt: null, releasedTo: null }] } };
     case "/api/safety/incidents/inc1/board": return { data: { totals: { enrolled: 2, accounted: 1, present: 1, missing: 0, injured: 0, unaccounted: 1, extra: 0, released: 0 },
         missing: [], injured: [], teachers: [{ name: "Teacher S1", roster: 2, submittedAt: null }], unaccounted: [{ name: "Ben A", grade: "3" }], events: [] } };
     // TRN-09: counts only, and only for safety leads (the API refuses everyone else).
@@ -928,6 +938,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "c1", kind: "oneroster", name: "District SIS", baseUrl: "https://sis.example.org/ims/oneroster/rostering/v1p2", status: "active", updatedBy: "IT", approvedBy: "Supt", canApprove: false, lastSyncAt: now, lastSyncStatus: "completed", schoolMap: [],
         dataScope: ["students", "class_rosters"], staffMap: [] },
       { id: "c2", kind: "edfi", name: "State Ed-Fi", baseUrl: "https://edfi.example.org/api/data", status: "pending_approval", updatedBy: "IT", canApprove: true, schoolMap: [] }] } };
+    case "/api/integrations/connectors/c1/schedule": return { data: syncSchedule };
     // SIS-04: a preview with class rosters and one unmatched teacher.
     case "/api/integrations/connectors/c1/sync": return { data: { runId: "r1", mode: "preview", rejected: [{ externalId: "u-x", reason: "student_not_imported" }],
       externalSchools: [], counts: { studentsFetched: 3, toImport: 2, notMapped: 0, rejected: 1,
@@ -1034,6 +1045,11 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/students/c9/history-privacy": return { data: { student: { id: "c9", name: "Alice A" }, guardians: [{ id: "u1", name: "Parent A", restricted: false }, { id: "u2", name: "Parent Two", restricted: true }],
       restrictions: [{ id: "r1", person: "Parent Two", kind: "court_order", basis: "Order 2026-114", documentRef: null, setBy: "Principal S1", setAt: now, endsOn: null, liftedAt: null }],
       transition: null, grants: [], emergency: [{ id: "e1", person: "Counselor S1", role: "counselor", reason: "Student in crisis; safety plan needed", openedAt: now, expiresAt: now, closed: true, reviewed: false }] } };
+    // TC-02: a family memory with a document (familyDocs holds what the pages sent).
+    case "/api/history/media-policy": return familyDocs ? { data: { imagesEnabled: false, maxImageBytes: 10485760, maxPerEntry: 6, maxBytesPerStudent: 262144000, documentsEnabled: true, maxDocumentBytes: 1048576,
+      maxDocumentsPerContribution: 5, storageReady: true, documentStorageReady: true, canEdit: role === "superintendent" } } : { data: {} };
+    case "/api/family/children/c1/history-contributions": case "/api/history-contributions": return { data: familyDocs ? [{ id: "fc1", student_id: "c1", student_name: "Alice A", guardian_name: "Parent A",
+      title: "First recital", body: "She played twice.", status: "submitted", occurred_at: now, created_at: now, photos: [], documents: [{ id: "d1", fileName: "Program.txt", bytes: 120, href: "/api/history/documents/d1" }] }] : [] };
     case "/api/enrollment/board": return { data: { year: "2027-28", years: ["2027-28"], capacity: [], columns: [{ id: "inquiry", label: "Inquiry", items: [] }] } };
     case "/api/health/students/c9/reads": return { data: [{ user: "Nurse One", role: "nurse", recordType: "care_plans", rows: 1, readAt: now }] };
     case "/api/students/c9/guardians": return { data: [{ userId: "u1", name: "Parent A", relationship: "parent", status: linksEnded.length ? "disabled" : "active",
@@ -1429,6 +1445,59 @@ function startServer() {
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
     }
+    // HSP-01 and HSP-03: a family's or school's own name, and deleting a learner's records (state.ownWrites: what was sent).
+    if (state.ownWrites && ["POST", "PATCH"].includes(req.method) && /^\/api\/(homeschool|private-school)\/(family|school|learners\/\w+\/records-delete)$/.test(pathname)) {
+      let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.ownWrites.push([req.method, pathname, JSON.parse(body)]);
+        res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: { deleted: true } })); });
+      return;
+    }
+    // OPS-11: a changed program schedule (state.schedules: what was sent; state.scheduleRefusal: the error to answer with).
+    if (state.schedules && req.method === "PATCH" && pathname === "/api/programs/pg1/schedule") {
+      let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.schedules.push(JSON.parse(body));
+        res.writeHead(state.scheduleRefusal ? 409 : 200, { "content-type": "application/json" }); res.end(JSON.stringify(state.scheduleRefusal ? { error: state.scheduleRefusal } : { data: {} })); });
+      return;
+    }
+    // Issued credentials and revoking one (state.credentials; state.revokes: what was sent).
+    if (state.credentials && /^\/api\/learning\/(approvals|credentials)/.test(pathname)) {
+      const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
+      if (req.method === "POST") { let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.revokes.push([pathname, JSON.parse(body)]);
+        state.credentials.find(c => pathname.includes(`/${c.id}/`)).revoked_at = "2026-12-02T12:00:00Z"; reply({ revoked: true }); }); return; }
+      return reply(pathname === "/api/learning/approvals" ? { sources: [], lessons: [] } : state.credentials);
+    }
+    // Christie practice skills (state.skills; state.skillWrites: what was sent).
+    if (state.skills && /^\/api\/christie\/skills/.test(pathname)) {
+      const reply = (code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+      if (req.method === "GET") return reply(200, { data: state.skills });
+      let body = ""; req.on("data", c => { body += c; }); req.on("end", () => {
+        state.skillWrites.push([pathname, JSON.parse(body || "{}")]);
+        const [, id, action] = /skills\/(\w+)\/(approve|retire)$/.exec(pathname) || [];
+        if (action === "approve") state.skills.find(k => k.id === id).status = "approved";
+        if (action === "retire") state.skills = state.skills.filter(k => k.id !== id);
+        reply(200, { data: {} });
+      });
+      return;
+    }
+    // Library loans and renewing one (state.renewals: the paths sent; state.renewRefusal: the error to answer with).
+    if (state.renewals && /^\/api\/library\/(my-loans|loans)/.test(pathname)) {
+      const reply = (code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+      if (req.method === "POST") { state.renewals.push(pathname); return state.renewRefusal ? reply(409, { error: state.renewRefusal }) : reply(200, { data: { id: "ln1", due_at: "2030-03-18T12:00:00Z", renewal_count: 1 } }); }
+      const loan = (id, title, more = {}) => ({ id, item_id: id, title, due_at: "2030-03-04T12:00:00Z", returned_at: null, overdue: false, status: "checked_out", ...more });
+      return reply(200, { data: [loan("ln1", "Holes"), loan("ln2", "Wonder", { overdue: true }), loan("ln3", "Hatchet", { returned_at: "2026-12-01T12:00:00Z", status: "returned" })] });
+    }
+    // Pick-up: a family's early dismissals, and cancelling one (state.earlyDismissals).
+    if (state.earlyDismissals && pathname.startsWith("/api/pickup/")) {
+      const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
+      if (pathname === "/api/pickup/family") return reply({ children: [{ id: "c1", display_name: "Alice A", school_name: "Maple", log: [], earlyDismissals: state.earlyDismissals,
+        adults: [{ id: "a1", full_name: "Pat Parent", relationship: "Parent", kind: "guardian", status: "approved", is_me: true }] }] });
+      const id = req.method === "POST" && /^\/api\/pickup\/early-dismissals\/(\w+)\/cancel$/.exec(pathname)?.[1];
+      if (id) { state.earlyDismissals.find(e => e.id === id).status = "cancelled"; return reply({ status: "cancelled" }); }
+    }
+    // Well-being: a learner's check-in when the send fails (state.checkinFails).
+    if (state.checkinFails && pathname.startsWith("/api/wellbeing/")) {
+      res.writeHead(req.method === "POST" ? 503 : 200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(req.method === "POST" ? { error: "unavailable" } : { data: { allowed: true, moods: ["okay", "low"], needs: ["sleep"], recent: [], privacy: "Only school counselors read check-ins.",
+        crisis: { title: "You don't have to handle this alone", lines: ["Call or text 988."], tel: "tel:988", sms: "sms:988" } } }));
+    }
     // PHOTO-01: the photo rules, and a guardian's withdrawal (state.photo).
     if (state.photo && /student-photos|profile-photo/.test(pathname)) {
       const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
@@ -1492,6 +1561,62 @@ function startServer() {
           standards: [{ id: "s1", code: "3.NF.A.1" }] }];
       res.writeHead(permitted ? 200 : 403, { "content-type": "application/json", "cache-control": "no-store" });
       return res.end(JSON.stringify(permitted ? { data } : { error: "forbidden" }));
+    }
+    // Course setup: the course, unit, enrollment, lesson and source routes as src/learning-routes.js answers them, with every
+    // request in state.crs.trail ("role METHOD path") and every write in state.crs.sent. With crs.loseCourse the new course is
+    // saved, but its answer is lost on the way back. Only teachers and principals write; anyone else is refused, and a write
+    // without the CSRF token handed out here is refused too.
+    const crs = state.crs;
+    if (crs && pathname === "/api/csrf") {
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({ csrfToken: "crs-smoke" }));
+    }
+    if (crs && (pathname === "/api/students" || pathname === "/api/learning/standards" || pathname === "/api/learning/sources"
+        || /^\/api\/learning\/(courses(\/k1(\/units|\/enrollments)?)?|lessons(\/l1)?)$/.test(pathname))) {
+      let raw = ""; req.on("data", c => { raw += c; });
+      return req.on("end", () => {
+        const { role } = state, body = JSON.parse(raw || "{}"), setUp = ["teacher", "principal"].includes(role);
+        const json = (code, out) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(out)); };
+        crs.trail.push(`${role} ${req.method} ${pathname}`);
+        if (req.method !== "GET") {
+          crs.sent.push({ role, method: req.method, path: pathname, csrf: req.headers["x-csrf-token"], ...body });
+          if (req.headers["x-csrf-token"] !== "crs-smoke") return json(403, { error: "csrf_failed" });
+          if (!setUp) return json(403, { error: "forbidden" });
+        }
+        const course = { id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", teacher_name: "Teacher S1", status: "active" };
+        const units = crs.units.map(u => ({ ...u, lessons: crs.lessons.filter(l => l.unit_id === u.id && (setUp || l.status === "published")) }));
+        const pupils = [{ id: "st1", display_name: "Alice A", grade_level: "3", local_student_number: "S1", school_id: "s1", school_name: "Maple" },
+          { id: "st2", display_name: "Ben B", grade_level: "3", local_student_number: "S2", school_id: "s1", school_name: "Maple" }];
+        switch (`${req.method} ${pathname}`) {
+          case "GET /api/learning/courses": return json(200, { data: { courses: !crs.made ? [] : setUp
+            ? [{ ...course, students: crs.students.length, lessons: crs.lessons.length, to_review: 0, to_grade: 0 }]
+            : [{ ...course, grade: null, mastery: { average: 0, mastered: 0, total: 0 }, next: null }] } });
+          case "POST /api/learning/courses": crs.made = true;
+            return crs.loseCourse ? (crs.loseCourse = false, json(504, { error: "gateway_timeout" })) : json(201, { data: { id: "k1", title: body.title } });
+          case "GET /api/learning/courses/k1": return json(200, { data: { ...course, canManage: setUp, gradeWeights: { Classwork: 40, Quizzes: 60 }, standards: [], units, assignments: [],
+            ...(setUp ? { students: crs.students } : { learner: { id: "st1", name: "Alice A" }, grade: null, mastery: { mastered: 0, total: 0 } }) } });
+          case "POST /api/learning/courses/k1/units": crs.units.push({ id: "u1", seq: 1, title: body.title, summary: body.summary });
+            return json(201, { data: { id: "u1", seq: 1, title: body.title } });
+          case "GET /api/students": return json(200, { data: setUp ? pupils : [], page: { limit: 50, offset: 0, nextOffset: null } });
+          case "POST /api/learning/courses/k1/enrollments":
+            crs.students.push(...pupils.filter(p => body.studentIds.includes(p.id)).map(p => ({ student_id: p.id, display_name: p.display_name, grade_level: p.grade_level })));
+            return json(200, { data: { enrolled: body.studentIds.length } });
+          case "GET /api/learning/standards": return json(200, { data: [{ id: "ls1", framework: "CCSS", code: "3.NF.A.1", subject: "Math", grade_level: "3", description: "Unit fractions" }] });
+          case "GET /api/learning/sources": return json(200, { data: [
+            { id: "ps1", title: "Letter to Mrs. Bixby", kind: "letter", archive: "Library of Congress", url: "https://www.loc.gov/item/mal0001/", rights: "No known restrictions", description: "A letter.", status: "approved" },
+            { id: "ps2", title: "Draft map of the town", kind: "map", archive: "National Archives", url: "https://www.archives.gov/x", rights: "Public domain", description: "A map.", status: "draft" }] });
+          case "POST /api/learning/sources": return json(201, { data: { id: "ps3", status: "draft" } });
+          case "POST /api/learning/lessons": crs.lesson = { ...body };
+            crs.lessons.push({ id: "l1", unit_id: body.unitId, seq: 1, title: body.title, objective: body.objective, status: body.status, approved: false, generatedBy: null,
+              standards: body.standardIds.length ? ["3.NF.A.1"] : [], sources: body.sources.length });
+            return json(201, { data: { id: "l1", status: body.status } });
+          case "GET /api/learning/lessons/l1": return json(200, { data: { id: "l1", courseId: "k1", course: "Math 3", unit: "Fractions", title: crs.lesson.title, objective: crs.lesson.objective,
+            content: crs.lesson.content, status: crs.lesson.status, approved: false, canManage: setUp, standards: [], sources: [], christieSkills: [], assignments: [], mastery: null } });
+          case "PATCH /api/learning/lessons/l1": Object.assign(crs.lesson, body); crs.lessons[0].status = body.status;
+            return json(200, { data: { id: "l1", status: body.status, approved: false } });
+        }
+        return json(404, { error: "not_found" });
+      });
     }
     if (pathname === "/api/cos/overview" && state.cosTest) {
       state.cosTest.requests.push({ role: state.role, method: req.method });
@@ -1696,6 +1821,17 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { libraryNotices.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { queued: 2, notified: 5, channel: "in_app", noticeType: "overdue_digest" } })); });
+      }
+      if (/^\/api\/integrations\/(connectors\/c1\/schedule|schedules\/pause-all)/.test(pathname) && req.method !== "GET") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { syncSent.push({ method: req.method, path: pathname, body: JSON.parse(raw || "{}") });
+          const own = pathname.endsWith("/approve") && syncSchedule?.updated_by === "Supt";
+          res.writeHead(own ? 409 : 200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(own ? { error: "approver_must_differ" } : { data: {} })); });
+      }
+      if (familyDocs && ((pathname === "/api/family/children/c1/history-contributions/fc1/documents" && req.method === "POST") || (pathname === "/api/history/document-policy" && req.method === "PUT"))) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { familyDocs.push({ path: req.url, type: req.headers["content-type"], raw });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: {} })); });
       }
       if (inquirySchools && pathname === "/api/schools") {
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
@@ -2016,6 +2152,37 @@ function startServer() {
             title: "Staff meeting", body: "Library, 3 PM.", author_name: "Pat Principal", class_teacher_name: null, created_at: new Date().toISOString(), read: false, read_count: null }] : [] }));
         });
       }
+      if (officerRules && ["/api/admin/sro-policy", "/api/schools"].includes(pathname)) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
+        if (req.method === "GET") return reply(200, { data: { allowedSchoolIds: officerRules.saved, allSchoolsAllowed: officerRules.saved === null, requireSuperintendentApproval: false, updatedAt: null } });
+        let raw = "";
+        req.on("data", d => { raw += d; });
+        return req.on("end", () => { officerRules.sent.push(JSON.parse(raw || "{}")); reply(200, { data: {} }); });
+      }
+      if (staffPlan && (pathname === "/api/schools" || /^\/api\/staff-(management|workspace)(\/|$)/.test(pathname))) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (req.method === "POST") {
+          let raw = "";
+          req.on("data", d => { raw += d; });
+          return req.on("end", () => {
+            staffPlan.sent.push([state.role, pathname, JSON.parse(raw || "{}")]);
+            if (pathname.endsWith("/shifts") && staffPlan.sent.length === 1) return reply(400, { error: "staff_member_not_active_in_school" });
+            if (pathname.endsWith("/cancel")) staffPlan.shift = "cancelled";
+            if (pathname.endsWith("/complete")) staffPlan.done = new Date().toISOString();
+            reply(200, { data: { id: "x1" } });
+          });
+        }
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
+        const at = h => new Date(Date.now() + h * 3600000).toISOString();
+        return reply(200, { data: pathname === "/api/staff-workspace"
+          ? { tasks: [], handoffs: [], announcements: [], checklists: [
+            { id: "dc1", title: "Lunchroom opening", domain: "meal_service", cadence: "daily", item_id: "di1", label: "Check the freezer log", position: 0, completed_at: staffPlan.done },
+            { id: "dc1", title: "Lunchroom opening", domain: "meal_service", cadence: "daily", item_id: "di2", label: "Unlock the serving line", position: 1, completed_at: at(-1) }] }
+          : { absences: [], coverage: [], staffing: [], people: state.role === "lunch_staff" ? [] : [
+            { user_id: "u-teacher", display_name: "Teacher S1", role: "teacher", school_id: "s1" }, { user_id: "u-far", display_name: "Far Away", role: "librarian", school_id: "s2" }],
+            shifts: [{ id: "sh1", staff_user_id: "u-lunch", display_name: "Lee Lunch", shift_date: at(24).slice(0, 10), starts_at: at(24), ends_at: at(25), department: "meal_service", assignment: "Serving line", status: staffPlan.shift }] } });
+      }
       if (app15 && pathname.startsWith("/api/substitute-coverage/shifts")) {
         const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
         if (req.method === "POST") {
@@ -2283,6 +2450,132 @@ test("LRN-04 curriculum units open from Courses for staff, not pupils", { skip: 
   assert.deepEqual(state.lrn04.requests, Object.entries(expected).flatMap(([role, paths]) => paths.map(path => ({ role, method: "GET", path }))),
     "each role follows the existing read-only entry; pupils never request staff curriculum data");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// Course setup (LRN-01): a teacher or principal makes a course, adds a unit and learners from their roster, writes a lesson,
+// edits it and suggests a primary source. A learner and a family see no setup forms and send nothing.
+test("course setup: teachers and principals make a course, learners and families can't", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
+  const chrome = await startChrome(t);
+  for (const role of ["teacher", "principal", "pupil", "parent"]) {
+    const { server, state, port } = await startServer();
+    t.after(() => { server.closeAllConnections?.(); server.close(); });
+    const setUp = ["teacher", "principal"].includes(role);
+    // The teacher's first course is saved but its answer is lost; learners and families look at a course that exists.
+    state.crs = { trail: [], sent: [], units: [], lessons: [], students: [], made: !setUp, loseCourse: role === "teacher" };
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+    const first = await page.mainText();
+    if (role === "parent") {
+      // Families have no Courses tab, so the route falls back to their home screen with no setup on it.
+      for (const s of ["New course", "Make course", "New unit", "Write a lesson", "Suggest a primary source"]) assert.ok(!first.includes(s), `parent sees ${s}`);
+      assert.deepEqual(state.crs.sent, [], "parent sends nothing");
+      assert.deepEqual(page.errors, [], "parent: browser errors");
+      continue;
+    }
+    assert.match(first, /courses/i, `${role}: ${JSON.stringify(page.errors)}`);
+    // Helpers that live in the page for this role's steps (hash navigation keeps them).
+    await page.eval(`(() => {
+      window.toasts = [];
+      const t = document.getElementById("toast");
+      new MutationObserver(() => toasts.push(t.textContent)).observe(t, { childList: true, characterData: true, subtree: true });
+      window.sec = label => document.querySelector('main section[aria-label="' + label + '"]');
+      window.waitFor = async (fn, what) => {
+        for (let i = 0; i < 150; i++) { const v = fn(); if (v) return v; await new Promise(r => setTimeout(r, 20)); }
+        throw Error("waited for " + what + ": " + (document.querySelector("main")?.innerText || "").slice(0, 400));
+      };
+      window.setField = (id, value) => { const el = document.getElementById(id); el.value = value; el.dispatchEvent(new Event("change")); };
+      window.btn = (root, text) => [...root.querySelectorAll("button")].find(b => b.textContent.trim() === text);
+    })()`);
+    const step = async js => {
+      const out = await page.eval(`(async () => { ${js} })().catch(e => "ERR " + e.message)`);
+      if (typeof out === "string" && out.startsWith("ERR ")) assert.fail(`${role}: ${out}`);
+      return out;
+    };
+    const checks = [];
+    if (!setUp) {
+      await step(`await waitFor(() => btn(document.querySelector("main"), "Open course"), "course list"); btn(document.querySelector("main"), "Open course").click();
+        await waitFor(() => sec("Math 3"), "course page");`);
+      const text = await page.mainText();
+      for (const s of ["New course", "Make course", "New unit", "Add a unit", "Learners in this course", "Write a lesson", "Suggest a primary source"]) assert.ok(!text.includes(s), `${role} sees ${s}`);
+      assert.equal(await page.eval(`["nc-title", "nu-title-k1", "cl-q-k1", "ps-title", "nl-title-u1"].some(id => document.getElementById(id))`), false, `${role}: no setup forms`);
+      assert.deepEqual(state.crs.sent, [], `${role} sends nothing`);
+      assert.ok(!state.crs.trail.some(x => /\/api\/(students|learning\/sources)$/.test(x.split(" ").pop())), `${role} reads no roster or sources`);
+      assert.deepEqual(page.errors, [], `${role}: browser errors`);
+      continue;
+    }
+    // New course: the form is open while there are no courses.
+    await step(`await waitFor(() => sec("New course")?.querySelector("details[open] form"), "new course form");`);
+    await axeScan(page, `${role}: new course form`, checks);
+    await step(`setField("nc-title", "Math 3"); setField("nc-subject", "Math"); setField("nc-grade", "3"); setField("nc-term", "Fall");
+      sec("New course").querySelector("form").requestSubmit();
+      await waitFor(() => sec("New unit") || btn(document.querySelector("main"), "Open course"), "after the new course");`);
+    assert.deepEqual(state.crs.sent.map(({ role: _r, csrf, ...b }) => [csrf, b]), [["crs-smoke", { method: "POST", path: "/api/learning/courses", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall" }]]);
+    if (role === "teacher") {
+      // The answer was lost: say so, show the list again (the course is there), and make no second course.
+      assert.ok((await page.eval("toasts")).includes("We couldn't confirm whether the course was saved. Check before trying again."));
+      await step(`btn(document.querySelector("main"), "Open course").click(); await waitFor(() => sec("New unit"), "course page");`);
+    }
+    assert.equal(state.crs.sent.length, 1, "one course write");
+    // Unit, then learners from the roster.
+    await step(`await waitFor(() => sec("New unit")?.querySelector("details[open] form"), "new unit form");`);
+    await axeScan(page, `${role}: course setup page`, checks);
+    await step(`setField("nu-title-k1", "Fractions"); sec("New unit").querySelector("form").requestSubmit();
+      await waitFor(() => sec("Unit 1: Fractions"), "unit card");
+      const box = sec("Learners in this course"); box.querySelector("form[role=search]").requestSubmit();
+      const pick = await waitFor(() => document.getElementById("cl-k1-st1"), "roster results"); pick.checked = true;
+      [...sec("Learners in this course").querySelectorAll("form")].at(-1).requestSubmit();
+      await waitFor(() => sec("Learners in this course")?.querySelector("ul")?.innerText.includes("Alice A"), "class list");`);
+    assert.ok(state.crs.trail.includes(`${role} GET /api/students`), "roster read from the student directory");
+    // The lesson form: only approved sources, questions asked only once a source is chosen.
+    await step(`const u = sec("Unit 1: Fractions"); u.querySelector("details summary").click();
+      await waitFor(() => document.getElementById("nl-title-u1"), "lesson form");`);
+    assert.deepEqual(await page.eval(`[...document.getElementById("nl-source-u1").options].map(o => o.textContent)`), ["No primary source", "Letter to Mrs. Bixby"]);
+    assert.equal(await page.eval(`document.getElementById("nl-prompts-u1").closest("div").hidden`), true);
+    await step(`setField("nl-title-u1", "Halves"); setField("nl-objective-u1", "Split a whole into halves"); setField("nl-content-u1", "Fold the strip.\\nName each part.");
+      setField("nl-standard-u1", "ls1"); setField("nl-source-u1", "ps1");`);
+    assert.equal(await page.eval(`document.getElementById("nl-prompts-u1").closest("div").hidden`), false);
+    await axeScan(page, `${role}: lesson form`, checks);
+    await step(`setField("nl-prompts-u1", "Who wrote it?\\n\\nWhy? "); document.getElementById("nl-title-u1").form.requestSubmit();
+      await waitFor(() => sec("Edit lesson"), "lesson page");`);
+    // Edit it and publish it.
+    await step(`sec("Edit lesson").querySelector("summary").click(); setField("el-content-l1", "Fold the strip in half."); setField("el-status-l1", "published");
+      sec("Edit lesson").querySelector("form").requestSubmit();
+      await waitFor(() => toasts.includes("Saved."), "saved");
+      await waitFor(() => sec("Edit lesson") && document.querySelector("main").innerText.includes("Published: learners"), "lesson page again");`);
+    await axeScan(page, `${role}: edit lesson`, checks);
+    // Suggest a primary source from the course list.
+    await step(`btn(document.querySelector("main"), "‹ Math 3").click(); await waitFor(() => sec("New unit"), "course page");
+      btn(document.querySelector("main"), "‹ Courses").click(); await waitFor(() => sec("Suggest a primary source"), "course list");
+      sec("Suggest a primary source").querySelector("summary").click();`);
+    await axeScan(page, `${role}: suggest a primary source`, checks);
+    await step(`setField("ps-title", "Map of Gettysburg"); setField("ps-archive", "Library of Congress"); setField("ps-url", "https://www.loc.gov/item/99448881/");
+      setField("ps-kind", "map"); setField("ps-rights", "No known restrictions"); setField("ps-description", "A battlefield map.");
+      sec("Suggest a primary source").querySelector("form").requestSubmit();
+      await waitFor(() => toasts.includes("Sent to a school leader for approval."), "source sent");`);
+    const writes = state.crs.sent.map(({ role: _r, csrf, ...b }) => (assert.equal(csrf, "crs-smoke"), b));
+    assert.deepEqual(writes.slice(1), [
+      { method: "POST", path: "/api/learning/courses/k1/units", title: "Fractions", summary: null },
+      { method: "POST", path: "/api/learning/courses/k1/enrollments", studentIds: ["st1"] },
+      { method: "POST", path: "/api/learning/lessons", courseId: "k1", unitId: "u1", title: "Halves", objective: "Split a whole into halves", content: "Fold the strip.\nName each part.",
+        status: "draft", standardIds: ["ls1"], sources: [{ sourceId: "ps1", prompts: ["Who wrote it?", "Why?"] }] },
+      { method: "PATCH", path: "/api/learning/lessons/l1", title: "Halves", objective: "Split a whole into halves", content: "Fold the strip in half.", status: "published" },
+      { method: "POST", path: "/api/learning/sources", title: "Map of Gettysburg", archive: "Library of Congress", url: "https://www.loc.gov/item/99448881/", kind: "map",
+        creator: null, date: null, rights: "No known restrictions", description: "A battlefield map.", excerpt: null }]);
+    // Learners' names stay on the screen that needs them, never in a toast.
+    const toasts = await page.eval("toasts");
+    assert.ok(toasts.includes("Added 1 learner."), JSON.stringify(toasts));
+    assert.ok(!toasts.some(x => /Alice|Ben/.test(x)), "no learner names in toasts");
+    // The course list with the source form open, at phone width with every display preference on.
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await page.eval('Object.assign(document.documentElement.dataset, { contrast: "more", text: "larger", spacing: "more", motion: "reduce" })');
+    await step(`(await waitFor(() => sec("Suggest a primary source")?.querySelector("details:not([open])"), "course list again")).open = true;`);
+    await axeScan(page, `${role}: course setup (390px, preferences)`, checks);
+    assert.equal(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), true, "no sideways scroll");
+    assert.deepEqual([...checks], []);
+    assert.deepEqual(page.errors, [], `${role}: browser errors`);
+  }
 });
 
 test("school calendar notices open by role with local dates, and stay separate from emergency alerts", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
@@ -2832,6 +3125,36 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await axeScan(page, "superintendent integrations preview", a11y);
       if (page.errors.length) failures.push(`superintendent integrations preview: ${page.errors[0].split("\n")[0]}`);
     } finally { page.close(); }
+  }
+  // SIS-02: one lead sets the timing, another approves, and anyone who manages data links can pause one or all.
+  {
+    const set = { id: "sy1", interval_minutes: 1440, incremental: false, full_sync_hours: 24, updated_by: "Supt", approved_by: null, enabled: false, next_run_at: null, paused_at: null };
+    const steps = [
+      [null, "Automatic import: off", "Set up automatic import: District SIS", null, { method: "PUT", path: "/api/integrations/connectors/c1/schedule", body: { intervalMinutes: 1440, incremental: false, fullSyncHours: 24 } }],
+      [set, "waiting for approval", "Approve automatic import: District SIS", "Someone else has to approve it", { method: "POST", path: "/api/integrations/connectors/c1/schedule/approve", body: {} }],
+      [{ ...set, enabled: true, approved_by: "IT", next_run_at: "2026-12-20T05:00:00Z" }, "Automatic import: on", "Pause automatic import: District SIS", null, { method: "POST", path: "/api/integrations/connectors/c1/schedule/pause", body: {} }],
+      [{ ...set, enabled: true, approved_by: "IT", paused_at: "2026-12-19T05:00:00Z" }, "Automatic import: paused", "Resume automatic import: District SIS", null, { method: "POST", path: "/api/integrations/connectors/c1/schedule/resume", body: {} }]];
+    for (const [schedule, words, press, says, want] of steps) {
+      syncSchedule = schedule; syncSent = [];
+      const page = await Page.open(chrome.port);
+      const until = async expr => { for (let i = 0; i < 60; i++) { if (await page.eval(expr)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+      try {
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/integrations` });
+        const button = `document.querySelector('main button[aria-label="${press}"]')`;
+        if (!(await until(`!!${button}`))) { failures.push(`automatic import: no "${press}"`); continue; }
+        if (!(await page.eval(`document.querySelector("main").textContent`)).includes(words)) failures.push(`automatic import: "${words}" is missing`);
+        const all = await page.eval(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Pause all automatic imports")`);
+        if (all !== Boolean(schedule?.enabled && !schedule.paused_at)) failures.push(`automatic import: pause all ${all ? "shows" : "is missing"} when ${words}`);
+        await page.eval(`${button}.closest("details").open = true`);
+        await axeScan(page, `superintendent: ${words}`, a11y);
+        await page.eval(`${button}.click()`);
+        for (let i = 0; i < 60 && !syncSent.length; i++) await new Promise(r => setTimeout(r, 100));
+        if (says && !(await until(`document.body.textContent.includes(${JSON.stringify(says)})`))) failures.push(`automatic import: "${says}" isn't said`);
+        if (JSON.stringify(syncSent) !== JSON.stringify([want])) failures.push(`automatic import: sent ${JSON.stringify(syncSent)}`);
+        if (page.errors.length) failures.push(`automatic import: ${page.errors[0].split("\n")[0]}`);
+      } finally { page.close(); }
+    }
+    syncSchedule = null;
   }
   // UI-03: on a phone the bar holds at most five one-line items, and every tab it
   // leaves out is on the More screen.
@@ -6250,6 +6573,37 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (page.errors.length) failures.push(`privacy page: ${page.errors[0].split("\n")[0]}`);
       page.close();
 
+      // TC-02: the superintendent turns documents on, the reviewer sees one before deciding, and a parent adds one.
+      familyDocs = [];
+      try {
+        const openAs = async (role, hash) => { state.role = role; page = await Page.open(chrome.port);
+          await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` }); await page.mainText(); };
+        await openAs("superintendent", "history");
+        if (!(await waitFor(`!!document.querySelector("#dp-on")`))) failures.push("superintendent: no document settings");
+        else {
+          await axeScan(page, "superintendent: history document settings", a11y);
+          await page.eval(`(() => { document.querySelector("#dp-size").value = "2"; [...document.querySelectorAll("main button")].find(b => b.textContent === "Save document settings").click(); })()`);
+          await waitFor(`(document.body.textContent || "").includes("Saved.")`);
+        }
+        page.close();
+        await openAs("principal", "history");
+        if (!(await waitFor(`!!document.querySelector('main ul[aria-label="Documents"] a')`))) failures.push("principal: a family memory's document doesn't show for review");
+        page.close();
+        await openAs("parent", "children");
+        if (!(await waitFor(`!!document.querySelector("#doc-fc1")`))) failures.push("parent: can't add a document to a family memory");
+        else {
+          await page.eval(`(() => { for (let d = document.querySelector("#doc-fc1"); d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true; })()`);
+          await axeScan(page, "parent: add a document to a family memory", a11y);
+          await page.eval(`(() => { const f = document.querySelector("#doc-fc1"), t = new DataTransfer(); t.items.add(new File(["Dear Alice"], "Letter 1.txt", { type: "text/plain" })); f.files = t.files;
+            f.closest("details").querySelector("button").click(); })()`);
+          await waitFor(`(document.body.textContent || "").includes("Document added.")`);
+        }
+        const want = [{ path: "/api/history/document-policy", type: "application/json", raw: JSON.stringify({ documentsEnabled: true, maxDocumentBytes: 2097152, maxDocumentsPerContribution: 5 }) },
+          { path: "/api/family/children/c1/history-contributions/fc1/documents?name=Letter%201.txt", type: "text/plain; charset=utf-8", raw: "Dear Alice" }];
+        if (JSON.stringify(familyDocs) !== JSON.stringify(want)) failures.push(`family documents: sent ${JSON.stringify(familyDocs)}`);
+        if (page.errors.length) failures.push(`family documents: ${page.errors[0].split("\n")[0]}`);
+      } finally { page.close(); familyDocs = null; }
+
       // The office writes down an inquiry for a family with no account (docs/ENROLLMENT.md); a superintendent picks the school.
       state.role = "superintendent"; page = await Page.open(chrome.port);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/enrollboard` });
@@ -7388,6 +7742,133 @@ test("a post to all staff is sent and read by staff without conversations", { sk
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
+// The superintendent limits which schools can have a school resource officer and who adds one; a principal gets no such
+// card. Passes axe.
+test("the superintendent sets the school officer rules", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); officerRules = null; mockSchool = "s1"; });
+  const chrome = await startChrome(t), a11y = [];
+  officerRules = { saved: ["s2"], sent: [] };
+  let page;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async role => {
+    state.role = role;
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+    await page.mainText();
+  };
+  const card = `document.querySelector('main section[aria-label="School resource officers"]')`;
+  const save = async n => { await page.eval(`${card}.querySelector("form").requestSubmit()`); for (let i = 0; i < 50 && officerRules.sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); return officerRules.sent[n - 1]; };
+  mockSchool = null; await open("superintendent");
+  assert.ok(await waitFor(`!!${card}?.querySelector("form")`), "superintendent: no officer rules");
+  assert.deepEqual(await page.eval(`["sro-every","sro-s1","sro-s2","sro-approve"].map(id => document.getElementById(id).checked)`), [false, false, true, false]);
+  await axeScan(page, "superintendent: officer rules", a11y);
+  await page.eval(`["sro-s1","sro-s2","sro-approve"].forEach(id => document.getElementById(id).click())`);
+  assert.deepEqual(await save(1), { allowedSchoolIds: ["s1"], requireSuperintendentApproval: true });
+  assert.ok(await waitFor(`document.body.innerText.includes("Officer rules saved.")`), "superintendent: not told it was saved");
+  await page.eval(`document.getElementById("sro-every").click()`);
+  assert.equal(await page.eval(`document.getElementById("sro-s1").offsetParent === null`), true, "superintendent: schools still shown when every school is allowed");
+  assert.deepEqual(await save(2), { allowedSchoolIds: null, requireSuperintendentApproval: true });
+  assert.deepEqual(page.errors, []);
+  mockSchool = "s1"; await open("principal");
+  assert.ok(await waitFor(`document.querySelector("main").innerText.includes("No emergency is active.")`), "principal: Safety didn't open");
+  assert.equal(await page.eval(`!!${card}`), false, "principal: offered the officer rules");
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// During reunification a principal sees who is still with the school, who left with whom, and who has no linked guardian;
+// before it starts there is no list, and a school officer is never offered one. Passes axe.
+test("a principal sees the reunification list once reunification starts", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); liveLockdown = false; liveStatus = "active"; sosCaps = false; });
+  const chrome = await startChrome(t), a11y = [];
+  liveLockdown = true; sosCaps = true;
+  let page;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async (role, status, ready) => {
+    state.role = role; liveStatus = status;
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+    await page.mainText();
+    assert.ok(await waitFor(`!!document.querySelector('main section[aria-label="${ready}"]')`), `${role} ${status}: Safety didn't open`);
+  };
+  const card = `document.querySelector('main section[aria-label="Reunification list"]')`;
+  await open("principal", "active", "Accountability");
+  assert.equal(await page.eval(`!!${card}`), false, "a list before reunification starts");
+  await open("sro", "reunification", "SRO incident workspace");
+  assert.equal(await page.eval(`!!${card}`), false, "a school officer is offered student names");
+  await open("principal", "reunification", "Reunification list");
+  const text = await page.eval(`${card}.innerText`);
+  for (const w of ["Alice A · grade 3", "To Pat Parent", "Ben A · grade 7", "Reported missing", "No parent or guardian is linked in EduOS.", "Not reported yet"]) assert.ok(text.includes(w), `"${w}" is missing: ${text}`);
+  assert.ok(text.indexOf("Ben A") < text.indexOf("Alice A"), "students still at the school come first");
+  await axeScan(page, "principal: reunification list", a11y);
+  await page.eval(`(f => { f.value = "cleo"; f.dispatchEvent(new Event("input")); })(${card}.querySelector("input"))`);
+  assert.equal(await page.eval(`[...${card}.querySelectorAll("li strong")].map(x => x.textContent).join()`), "Cleo C · grade 3");
+  assert.deepEqual(page.errors, []);
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// Leaders schedule and cancel shifts and add or stop daily checklists on Staffing; a district leader names the school first and
+// is offered only its staff. Lunch staff tick a checklist item and get none of the leader's controls. Passes axe.
+test("leaders set up shifts and daily checklists, and staff complete them", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); staffPlan = null; mockSchool = "s1"; });
+  const chrome = await startChrome(t), a11y = [];
+  let page;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async role => {
+    state.role = role; staffPlan = { shift: "scheduled", done: null, sent: [] };
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/staffing` });
+    await page.mainText();
+  };
+  const form = `document.querySelector('main section[aria-label="Schedule a shift"] form')`, lists = `document.querySelector('main section[aria-label="Daily checklists"]')`;
+  const cancel = `document.querySelector('button[aria-label="Cancel shift for Lee Lunch: Serving line"]')`;
+  const sent = async n => { for (let i = 0; i < 50 && staffPlan.sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); return staffPlan.sent[n - 1]; };
+
+  await open("principal");
+  assert.ok(await waitFor(`!!${form} && !!${lists}?.querySelector("form")`), "principal: no shift or checklist form");
+  await axeScan(page, "principal: shifts and daily checklists", a11y);
+  await page.eval(`(f => { f.querySelector("#shift-staff").value = "u-teacher"; f.querySelector("input[type=text]").value = "Morning library duty";
+    [...f.querySelectorAll("select")].at(-1).value = "library"; f.requestSubmit(); })(${form})`);
+  const [, path, body] = await sent(1);
+  assert.equal(path, "/api/staff-management/shifts");
+  assert.deepEqual([body.staffUserId, body.department, body.assignment, "schoolId" in body], ["u-teacher", "library", "Morning library duty", false]);
+  assert.equal(Date.parse(body.endsAt) - Date.parse(body.startsAt), 3600000);
+  assert.ok(await waitFor(`document.body.innerText.includes("That person isn't active staff at this school.")`), "principal: a refusal isn't said in words");
+  await page.eval(`(f => { f.querySelector("input[type=text]").value = "Bus lane check"; f.querySelector("textarea").value = "Cones out\\n\\n Radio on "; f.requestSubmit(); })(${lists}.querySelector("form"))`);
+  assert.deepEqual(await sent(2), ["principal", "/api/staff-workspace/checklists", { title: "Bus lane check", domain: "general", cadence: "daily", items: ["Cones out", "Radio on"] }]);
+  assert.ok(await waitFor(`document.body.innerText.includes("Daily checklist added.")`), "principal: the checklist wasn't added");
+  await waitFor(`!!document.querySelector('button[aria-label="Stop using Lunchroom opening"]')`);
+  await page.eval(`document.querySelector('button[aria-label="Stop using Lunchroom opening"]').click()`);
+  assert.deepEqual(await sent(3), ["principal", "/api/staff-workspace/checklists/dc1/retire", {}]);
+  assert.ok(await waitFor(`document.body.innerText.includes("Checklist stopped.") && !!${cancel}`), "principal: no way to cancel a shift");
+  await page.eval(`${cancel}.click()`);
+  assert.deepEqual(await sent(4), ["principal", "/api/staff-management/shifts/sh1/cancel", {}]);
+  assert.ok(await waitFor(`!!${form} && !${cancel}`), "principal: a cancelled shift can be cancelled again");
+  assert.deepEqual(page.errors, [], "principal");
+
+  mockSchool = null; await open("superintendent");
+  assert.ok(await waitFor(`!!${form}`), "superintendent: no shift form");
+  const offered = `[...${form}.querySelectorAll("#shift-staff option")].map(o => o.value).filter(Boolean).join()`;
+  assert.equal(await page.eval(offered), "", "superintendent: staff offered before a school is chosen");
+  await page.eval(`(s => { s.value = "s1"; s.dispatchEvent(new Event("change")); })(${form}.querySelector("#shift-school"))`);
+  assert.equal(await page.eval(offered), "u-teacher", "superintendent: not only that school's staff");
+  assert.equal(await page.eval(`!!${lists}.querySelector("form")`), false, "superintendent: offered a checklist with no school");
+  assert.deepEqual(page.errors, [], "superintendent");
+  mockSchool = "s1";
+
+  await open("lunch_staff");
+  assert.ok(await waitFor(`!!${lists}`), "lunch staff: no daily checklists");
+  assert.equal(await page.eval(`!!${form} || !!${cancel} || !!${lists}.querySelector("form") || ${lists}.innerText.includes("Stop using")`), false, "lunch staff: offered a leader's control");
+  await axeScan(page, "lunch staff: daily checklists", a11y);
+  await page.eval(`document.querySelector('button[aria-label="Complete Check the freezer log"]').click()`);
+  assert.deepEqual(await sent(1), ["lunch_staff", "/api/staff-workspace/checklists/di1/complete", {}]);
+  assert.ok(await waitFor(`!!${lists} && !${lists}.querySelector("button")`), "lunch staff: a done item still asks");
+  assert.deepEqual(page.errors, [], "lunch staff");
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
 // APP-15: after a shift ends the substitute marks it as done, and a leader then confirms it. Once sent it offers neither
 // person a button the server refuses. Passes axe.
 test("APP-15: a substitute marks a finished shift as done and a leader confirms it", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
@@ -7881,6 +8362,30 @@ test("OPS-11: a family is told when the fee or a waiver couldn't be read", { ski
   }
 });
 
+test("OPS-11: a leader changes a program's days, times and places", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "principal"; state.schedules = []; state.scheduleRefusal = "capacity_below_enrolled";
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+  const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`never true: ${js}`); };
+  const open = `document.querySelector('main button[aria-label="Change days and times: Homework club"]')`, form = `document.querySelector('form[aria-label="Days and times: Homework club"]')`;
+  await until(`!!${open}`);
+  await page.eval(`${open}.click()`);
+  assert.deepEqual(await page.eval(`[[...${form}.querySelectorAll("input[type=checkbox]")].map(i => i.checked), document.getElementById("ps-starts-pg1").value, document.getElementById("ps-ends-pg1").value, document.getElementById("ps-places-pg1").value]`),
+    [[true, false, true, false, false, false, false], "15:00", "16:30", "20"], "starts from the schedule as it is");
+  const a11y = []; await axeScan(page, "program schedule", a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  await page.eval(`(() => { const f = ${form}; f.querySelectorAll("input[type=checkbox]")[4].click(); document.getElementById("ps-ends-pg1").value = "17:00"; f.requestSubmit(); })()`);
+  await until(`document.body.innerText.includes("More children than that already have a place.")`);
+  state.scheduleRefusal = null;
+  await page.eval(`${form}.requestSubmit()`);
+  await until(`!${form}`);
+  const sent = { days: ["mon", "wed", "fri"], startsAt: "15:00", endsAt: "17:00", capacity: 20 };
+  assert.deepEqual(state.schedules, [sent, sent]);
+  assert.deepEqual(page.errors.filter(e => !/409/.test(String(e))), []);
+});
+
 test("OPS-11: a program pick-up names the adult, and refuses what the pass check refuses", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
   const { server, state, port } = await startServer();
   t.after(() => { server.closeAllConnections?.(); server.close(); });
@@ -7943,6 +8448,199 @@ test("PHOTO-01: a principal sets their school's photo rules, and can't lift the 
   await page.eval(`document.getElementById("spr-pickup").click()`); await new Promise(r => setTimeout(r, 500));
   assert.deepEqual(state.photo.puts, [["/api/student-photos/restrictions", { place: "pickup", on: true }]]);
   assert.deepEqual(page.errors, []);
+});
+
+test("HSP-01 and HSP-03: an owner and a school administrator change the name, and delete records only with the exact name, a reason and a last yes", { skip: !CHROME && !required && "Chrome not installed", timeout: 150000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  for (const [role, title, saved, id, learner, base] of [
+    ["homeschool", "Family details", ["PATCH", "/api/homeschool/family", { name: "Ortiz Home Academy", timeZone: "America/Chicago" }], "l2", "Theo", "homeschool"],
+    ["private_school", "School name and time zone", ["PATCH", "/api/private-school/school", { displayName: "Ortiz Home Academy", timeZone: "America/Chicago" }], "pl1", "Ava Lin", "private-school"]
+  ]) {
+    state.role = role; state.ownWrites = [];
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    const until = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); };
+    const writes = async n => { for (let i = 0; i < 100 && state.ownWrites.length < n; i++) await new Promise(r => setTimeout(r, 100)); assert.equal(state.ownWrites.length, n, role); };
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/` });
+    await until(`!!document.getElementById("del-who") && !!document.querySelector('section[aria-label="${title}"]')`);
+    const a11y = []; await axeScan(page, `${role}: name and records`, a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y));
+    await page.eval(`(() => { const n = document.getElementById("own-name"); n.value = "Ortiz Home Academy"; n.dataset.before = "1"; n.form.requestSubmit(); })()`);
+    await writes(1);
+    assert.deepEqual(state.ownWrites[0], saved, role);
+    // A wrong name, a short reason and Keep them send nothing.
+    const fill = async (name, why) => {
+      for (const [box, value] of [["del-who", id], ["del-name", name], ["del-why", why]]) await page.eval(`document.getElementById("${box}").value = ${JSON.stringify(value)}`);
+      await page.eval(`document.getElementById("del-who").form.requestSubmit()`);
+    };
+    await until(`document.getElementById("own-name")?.dataset.before === undefined && !!document.getElementById("del-who")`); // redrawn after saving
+    await fill("Someone Else", "Moved to a district school");
+    await until(`document.querySelector('section[aria-label="Delete a learner\\'s records"] [role="alert"]').textContent.includes("doesn't match")`);
+    for (const answer of ["Keep them", "Delete for good"]) {
+      await fill(learner, "Moved to a district school");
+      await until(`!!document.querySelector("dialog[open]")`);
+      assert.equal(state.ownWrites.length, 1, `${role}: sent before the last yes`);
+      await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "${answer}").click()`);
+      await until(`!document.querySelector("dialog[open]")`);
+    }
+    await writes(2);
+    assert.deepEqual(state.ownWrites[1], ["POST", `/api/${base}/learners/${id}/records-delete`, { confirmName: learner, reason: "Moved to a district school" }], role);
+    assert.deepEqual(page.errors, [], role);
+  }
+});
+
+test("a principal revokes an issued credential with a reason, and a short reason or Keep it sends nothing", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "principal"; state.revokes = [];
+  const cred = (id, title, revoked_at = null) => ({ id, title, kind: "course_completion", issued_at: "2026-12-01T12:00:00Z", revoked_at, display_name: "Alice A", student_id: "c1" });
+  state.credentials = [cred("cr1", "Completed Math"), cred("cr2", "Completed Art", "2026-12-01T13:00:00Z")];
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/approvals` });
+  const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`never true: ${js}`); };
+  const buttons = `[...document.querySelectorAll('main button[aria-label^="Revoke "]')]`;
+  const answer = async (text, reason) => {
+    await page.eval(`${buttons}[0].click()`);
+    await until(`!!document.querySelector("dialog[open] textarea")`);
+    if (text === "Keep it") await axeScan(page, "revoke a credential", a11y);
+    await page.eval(`document.querySelector("dialog[open] textarea").value = ${JSON.stringify(reason)}`);
+    await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === ${JSON.stringify(text)}).click()`);
+    await until(`!document.querySelector("dialog[open]")`);
+  };
+  const a11y = [];
+  await until(`${buttons}.length === 1`);
+  await axeScan(page, "issued credentials", a11y);
+  await answer("Keep it", "Issued to the wrong learner.");
+  await answer("Revoke", "Mistake");
+  await until(`document.body.innerText.includes("at least 10 characters.")`);
+  assert.deepEqual(state.revokes, [], "nothing sent yet");
+  await answer("Revoke", "Issued to the wrong learner.");
+  await until(`${buttons}.length === 0`);
+  assert.deepEqual(state.revokes, [["/api/learning/credentials/cr1/revoke", { reason: "Issued to the wrong learner." }]]);
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  assert.deepEqual(page.errors, []);
+});
+
+test("Christie: a teacher writes a practice skill, and a principal reads, approves and puts away", { skip: !CHROME && !required && "Chrome not installed", timeout: 150000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const skill = (id, title, school_id = "s1") => ({ id, title, subject: "Math", grade_level: "3", code: `G3.${id}`, sequence: 1, explanation: "Adding puts groups together.", source: null, status: "draft", school_id,
+    created_by_name: "Teacher S1", items: [{ seq: 1, prompt: "2 + 2 = ?", answer: "4", hints: ["Count on from 2."] }] });
+  const open = async (role, hash) => {
+    state.role = role; state.skillWrites = [];
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` });
+    return [page, async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); }];
+  };
+  const scan = async (page, label) => { const a11y = []; await axeScan(page, label, a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y)); };
+
+  state.skills = [skill("k1", "Adding")];
+  let [page, until] = await open("teacher", "copilot");
+  await until(`!!document.getElementById("cs-title") && document.querySelector('section[aria-label="Practice skills"]').innerText.includes("Waiting for approval")`);
+  await page.eval(`(() => {
+    const set = (id, v) => { document.getElementById(id).value = v; };
+    set("cs-title", "Halves"); set("cs-subject", "Math"); set("cs-grade", "3"); set("cs-code", "G3.HALF"); set("cs-order", "2"); set("cs-explain", "A half is one of two equal parts.");
+    [...document.querySelectorAll('form[aria-label="Write a practice skill"] button')].find(b => b.textContent === "Add a problem").click();
+    document.querySelectorAll('form[aria-label="Write a practice skill"] fieldset').forEach((f, i) => { const [q, h] = f.querySelectorAll("textarea"); q.value = "Half of " + (4 + i * 2) + "?"; f.querySelector("input").value = String(2 + i); h.value = i ? " " : "Share 4 into two groups.\\n\\nCount one group."; });
+  })()`);
+  await scan(page, "teacher: practice skills");
+  const submit = `document.querySelector('form[aria-label="Write a practice skill"]').requestSubmit()`;
+  await page.eval(submit);
+  // The second problem's hint is only a space, so nothing is sent and the cursor goes there.
+  await until(`document.body.innerText.includes("Problem 2 needs 1 to 6 hints")`);
+  assert.deepEqual(state.skillWrites, []);
+  await page.eval(`document.activeElement.value = "Share 6 into two groups."`);
+  await page.eval(submit);
+  for (let i = 0; i < 80 && !state.skillWrites.length; i++) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(state.skillWrites, [["/api/christie/skills", { title: "Halves", subject: "Math", gradeLevel: "3", code: "G3.HALF", sequence: 2, explanation: "A half is one of two equal parts.", source: null,
+    items: [{ prompt: "Half of 4?", answer: "2", hints: ["Share 4 into two groups.", "Count one group."] }, { prompt: "Half of 6?", answer: "3", hints: ["Share 6 into two groups."] }] }]]);
+  assert.deepEqual(page.errors, [], "teacher");
+
+  state.skills = [skill("k1", "Adding"), skill("k2", "Taking away"), skill("k3", "District counting", null)];
+  state.credentials = []; // answers the rest of the Approvals page
+  [page, until] = await open("principal", "approvals");
+  const card = `document.querySelector('section[aria-label="Practice skills for Christie"]')`, press = label => page.eval(`document.querySelector('main button[aria-label="${label}"]').click()`);
+  await until(`${card}?.innerText.includes("Taking away")`);
+  assert.equal(await page.eval(`!!document.querySelector('main button[aria-label="Approve District counting"]')`), false, "a district skill isn't the principal's to approve");
+  await page.eval(`${card}.querySelector("details").open = true`);
+  assert.match(await page.eval(`${card}.innerText`), /Answer: 4[\s\S]*Count on from 2/, "the leader reads the answers and hints first");
+  await scan(page, "principal: practice skills");
+  await press("Approve Adding");
+  await until(`${card}?.innerText.includes("Approved practice skills (1)")`);
+  await press("Put away Taking away");
+  await until(`!!document.querySelector("dialog[open]")`);
+  assert.equal(state.skillWrites.length, 1, "asks before putting one away");
+  await page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Put away").click()`);
+  await until(`!${card}?.innerText.includes("Taking away")`);
+  assert.deepEqual(state.skillWrites.map(w => w[0]), ["/api/christie/skills/k1/approve", "/api/christie/skills/k2/retire"]);
+  assert.deepEqual(page.errors, [], "principal");
+});
+
+test("library: a pupil and a librarian renew a loan that is on time, and a refusal says why", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const buttons = `[...document.querySelectorAll('main button[aria-label^="Renew "]')]`;
+  for (const role of ["pupil", "librarian"]) {
+    state.role = role; state.renewals = []; state.renewRefusal = "item_has_waiting_reservation";
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); };
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/library` });
+    await until(`(document.querySelector("main")?.innerText || "").includes("Wonder")`);
+    assert.deepEqual(await page.eval(`${buttons}.map(b => b.getAttribute("aria-label").split(",")[0])`), ["Renew Holes"], role);
+    await page.eval(`${buttons}[0].click()`);
+    await until(`document.body.innerText.includes("Someone is waiting for this book")`);
+    state.renewRefusal = null;
+    await until(`${buttons}[0]?.disabled === false`);
+    await page.eval(`${buttons}[0].click()`);
+    await until(`document.body.innerText.includes("Renewed. Now due")`);
+    assert.deepEqual(state.renewals, ["/api/library/loans/ln1/renew", "/api/library/loans/ln1/renew"], role);
+    assert.deepEqual(page.errors.filter(e => !/409/.test(String(e))), [], role);
+  }
+});
+
+test("a guardian cancels an early dismissal after confirming, and only one that is still open", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "parent";
+  const early = (id, status) => ({ id, status, dismissal_date: "2030-03-04", time: "13:30", reason: "Dentist", adult_name: "Pat Parent" });
+  state.earlyDismissals = [early("ed1", "approved"), early("ed2", "declined")];
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/pickup` });
+  await page.mainText();
+  const until = async js => { for (let i = 0; i < 50; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`never true: ${js}`); };
+  const buttons = `[...document.querySelectorAll('main button[aria-label^="Cancel early dismissal"]')]`;
+  const answer = text => page.eval(`[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === ${JSON.stringify(text)}).click()`);
+  await until(`${buttons}.length === 1`);
+  await page.eval(`${buttons}[0].click()`);
+  await until(`!!document.querySelector("dialog[open]")`);
+  await answer("Keep it");
+  assert.equal(state.earlyDismissals[0].status, "approved", "keeping it sends nothing");
+  await page.eval(`${buttons}[0].click()`);
+  await until(`!!document.querySelector("dialog[open]")`);
+  await answer("Cancel early dismissal");
+  await until(`${buttons}.length === 0 && !document.querySelector("dialog[open]")`);
+  assert.deepEqual(state.earlyDismissals.map(e => e.status), ["cancelled", "declined"]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("well-being: a check-in that couldn't be sent says so and puts 988 on the screen", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "pupil"; state.checkinFails = true;
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/checkin` });
+  const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`never true: ${js}`); };
+  await until(`!!document.getElementById("wb-note")`);
+  assert.equal(await page.eval(`!!document.querySelector('main a[href="tel:988"]')`), false);
+  await page.eval(`(() => { document.querySelectorAll('main [role="radio"]')[1].click(); document.getElementById("wb-note").value = "Bad week"; document.getElementById("wb-note").form.requestSubmit(); })()`);
+  await until(`!!document.querySelector('main a[href="tel:988"]') && document.querySelector("main").innerText.includes("nobody at school has seen this")`);
+  assert.equal(await page.eval(`document.getElementById("wb-note").value`), "Bad week", "the words stay, to send again");
+  const a11y = []; await axeScan(page, "check-in not sent", a11y); assert.equal(a11y.length, 0, JSON.stringify(a11y));
 });
 
 test("PHOTO-01: a guardian who withdrew a photo is told so and can show it again", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
@@ -8931,6 +9629,19 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
     assert.equal(await page.eval("document.activeElement.textContent"), "Show me how");
     await enter();
     await tab();
+    assert.equal(await page.eval("document.activeElement.id"), "guide-search");
+    if (mode === "reduce") await page.send("Network.emulateNetworkConditions", {
+      offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0
+    });
+    await page.send("Input.insertText", { text: "unlisted" });
+    assert.match(await page.eval("helpPanel.innerText"), /No matching guides/);
+    assert.doesNotMatch(await page.eval("helpPanel.innerText"), /Find accessibility settings/);
+    await axeScan(page, mode + " empty guide search", violations);
+    await page.eval('document.activeElement.select()');
+    await page.send("Input.insertText", { text: "  MOTION   size " });
+    assert.match(await page.eval("helpPanel.innerText"), /1 guide/);
+    await axeScan(page, mode + " guide search", violations);
+    await tab();
     assert.equal(await page.eval("document.activeElement.textContent"), "Find accessibility settings");
     if (mode === "missing") await page.eval('helpPanel.querySelector("button").remove()');
     await enter();
@@ -8989,6 +9700,18 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
       assert.equal(await page.eval('!!document.querySelector(".guide-controls")'), false);
       await axeScan(page, "left Account", violations);
     }
+    assert.deepEqual(page.errors, []);
+    page.close();
+  }
+  for (const [role, version] of [["parent", 1], ["teacher", 2], ["teacher", null]]) {
+    state.role = role;
+    state.helpGuideVersion = version;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Network.setBypassServiceWorker", { bypass: true });
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/me` });
+    assert.match(await page.mainText(), /Account/);
+    assert.equal(await page.eval('document.querySelector("#guide-search") === null'), true);
     assert.deepEqual(page.errors, []);
     page.close();
   }
