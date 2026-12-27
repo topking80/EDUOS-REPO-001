@@ -97,6 +97,11 @@ describe("LRN-09 to LRN-12 family reads against real PostgreSQL", { skip: !PG_UR
     } finally { await app.end(); }
   });
 
+  it("there is one family read: the earlier readiness-only route and function (db/411) are gone", async () => {
+    assert.equal((await client(server.base, s.pa)("GET", `/api/family/children/${ID.alice}/readiness`)).status, 404);
+    assert.equal((await admin.query("SELECT 1 FROM pg_proc WHERE proname='eduos_readiness_family_records'")).rowCount, 0);
+  });
+
   it("a guardian's read ends when the learner holds their own rights; an ended link ends everything", async () => {
     await admin.query("INSERT INTO student_rights_transitions(district_id,school_id,student_id,basis,effective_on,recorded_by) VALUES ($1,$2,$3,'age_18','2025-01-01',$4)", [ID.d1, ID.s1, ID.alice, P1]);
     assert.equal(await records("pa"), null);
@@ -104,6 +109,7 @@ describe("LRN-09 to LRN-12 family reads against real PostgreSQL", { skip: !PG_UR
     assert.ok(await records("pa"));
     // A custody restriction closes them where the district has it close the parent app (db/202).
     await admin.query("INSERT INTO student_custody_restrictions(district_id,school_id,student_id,restricted_user_id,kind,basis,set_by) VALUES ($1,$2,$3,$4,'court_order','Test order',$5)", [ID.d1, ID.s1, ID.alice, USERS.pa[0], P1]);
+    assert.deepEqual(await records("pa"), expected, "a restriction alone does not reach the parent app");
     await admin.query("INSERT INTO custody_scope_settings(district_id,parent_app,safety_alerts,updated_by) VALUES ($1,true,false,$2)", [ID.d1, SUPT]);
     const blocked = await progress("pa");
     assert.equal(blocked.body.data?.records ?? null, null, "a restricted guardian");
