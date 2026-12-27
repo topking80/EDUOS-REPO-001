@@ -56,6 +56,39 @@ Ubuntu installs its own security updates. Node, Flutter and the Android tools ch
   is an unbuffered type, which can't be mixed with registered modules.
 - **iDRAC:** update its firmware before use, and only ever connect its port to a private network.
 
+## Local AI model (SRV-03)
+
+A small coding model that runs on the server itself, with no internet: Qwen3.5-4B (Apache-2.0) on llama.cpp (MIT). Why this
+one, and what it can't do: [design](../../docs/SRV-04-OFFLINE-AGENT-DESIGN.md).
+
+1. With internet, on the server or another Ubuntu 24.04 machine (2.7 GB download, then a build):
+
+   ```sh
+   sudo apt install git curl cmake g++
+   eduos/deploy/coding-server/offline-model.sh prepare /path/to/payload
+   ```
+
+2. On the server, with or without internet. This refuses any model file but the approved one, and a payload that
+   doesn't match its checksum list:
+
+   ```sh
+   sudo eduos/deploy/coding-server/offline-model.sh install /path/to/payload
+   ```
+
+3. Start it, check it, stop it:
+
+   ```sh
+   sudo systemctl start edos-model
+   sudo python3 eduos/deploy/coding-server/offline-model-check.py
+   sudo systemctl stop edos-model
+   ```
+
+The check asks for one small made-up edit and prints a receipt with the speed. Exit 0 pass, 1 wrong answer, 3 no model.
+Keep the Dell's receipt: it is the evidence that decides whether this model stays the default.
+
+The model answers only on a socket file that administrators can open. It has no network, can't use more than 4 GB, and never
+starts by itself. The checksum list catches damage, not a payload someone swapped on purpose: prepare it yourself.
+
 ## Offline task queue (SRV-06)
 
 The local queue records approved roadmap task metadata and actual local test outcomes before any online handoff. It runs on Linux with Python 3, in a dedicated, private operator-owned directory outside the worktree. No Git, network, credentials, source uploads or synchronization are involved.

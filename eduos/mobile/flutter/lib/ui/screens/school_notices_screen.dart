@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_scope.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'school_notice_sender_card.dart';
 
 typedef _SchoolNotice = ({String title, DateTime start, DateTime end});
 
@@ -116,6 +117,12 @@ class SchoolNoticesScreen extends StatelessWidget {
             if (recent.isNotEmpty)
               _AgendaGroup(title: 'Recently ended', rows: recent),
             Text('Emergency alerts appear separately.', style: muted),
+            // SAFE-06: only a possible sender asks the server whether they may post.
+            if (const {'superintendent', 'principal'}.contains(me.role) &&
+                !app.readOnly) ...[
+              const SizedBox(height: 16),
+              SchoolNoticeSenderCard(onChanged: reload),
+            ],
           ],
         );
       },

@@ -36,7 +36,8 @@ can read, not a model or a score. When a learner's words match, in a
 check-in note OR in a Christie chat (question or answer box):
 
 - The learner sees the **988 Suicide & Crisis Lifeline** (call or text 988),
-  "call 911 if in immediate danger", and that a counselor has been told.
+  "call 911 if in immediate danger", and, only when the alert reached someone,
+  that a counselor (or, with no counselor, an adult) has been told.
 - The school's counselors get an immediate in-app notification. If the school
   has no counselor, its principal gets a generic notice with no content.
 - An **URGENT** item opens in the existing counseling queue
@@ -66,7 +67,7 @@ Closing a check-in completes it.
 
 ## Settings
 
-- `WELLBEING_RATE_LIMIT_PER_MIN` (default 20) for learner check-ins.
+- `WELLBEING_RATE_LIMIT_PER_MIN` (default 20) for learner check-ins, for each account.
 
 ## Limits, stated plainly
 
