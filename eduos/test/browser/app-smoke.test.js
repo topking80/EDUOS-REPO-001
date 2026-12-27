@@ -1538,6 +1538,11 @@ function startServer() {
           return reply(200, { data: { ...body.data, displayName: person, role: billing.role } });
         }
         if (pathname === `${prefix}/invoices` && req.method === "GET") return reply(200, { data: billing.invoices });
+        if (pathname === `${prefix}/receivables/aging`) {
+          const asOf = searchParams.get("asOf"), totals = { currentCents: 0, days31To60Cents: 12500, days61To90Cents: 0, over90Cents: 40000, totalCents: 52500, invoiceCount: 2 };
+          return reply(200, { data: asOf === "2026-01-31" ? { asOf, totals: {}, accounts: [], invoices: [], invoicesTruncated: false }
+            : { asOf, totals: { USD: totals }, accounts: [{ accountId: "pba1", accountName: "Lin family", totals: { USD: totals } }], invoices: [], invoicesTruncated: false } });
+        }
         if (pathname === `${prefix}/providers` && req.method === "GET") return reply(200, { data: billing.providers });
         if (pathname.startsWith(`${prefix}/`) && req.method === "POST") {
           let raw = "";
@@ -2502,6 +2507,15 @@ test("private-school billing supports three-person verification before issue or 
   for (const { path, body } of state.billing.writes.filter(w => w.path.endsWith("/verify"))) {
     assert.deepEqual(body, { reference: "DOC-321" }, path);
   }
+  // Unpaid balances load only when asked for, and each family's invoices are split by age.
+  const unpaid = `document.querySelector('[aria-label="Unpaid balances by account"]')`, showUnpaid = `document.getElementById("pb-aging-day").form.requestSubmit()`;
+  assert.equal(await page.eval(`!!${unpaid}`), false, "unpaid balances were read before anyone asked");
+  await page.eval(showUnpaid);
+  await wait(`!!${unpaid}`);
+  assert.match(await page.eval(`${unpaid}.closest("[role=status]").innerText`), /\$525\.00 unpaid on [^]* on 2 invoices\.[^]*Lin family[^]*\$125\.00[^]*\$400\.00/);
+  await axeScan(page, "private school: unpaid balances", a11y);
+  await page.eval(`document.getElementById("pb-aging-day").value = "2026-01-31"; ${showUnpaid}`);
+  await wait(`!${unpaid} && document.body.innerText.includes("Nothing was unpaid on")`);
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   assert.deepEqual(page.errors, []);
 });

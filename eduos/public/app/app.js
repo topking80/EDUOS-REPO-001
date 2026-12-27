@@ -1053,6 +1053,7 @@ async function psBilling(r, members, post) {
         lines: [{ kind: "tuition", description: nf.title.value.trim(), amountCents: toCents(nf.amount.value) }] }, "Draft invoice added."); } },
       h("div", {}, h("label", { for: "pb-i-acc" }, "Account"), nf.account), h("div", { class: "grow" }, h("label", { for: "pb-i-title" }, "Title"), nf.title),
       h("div", {}, h("label", { for: "pb-i-amt" }, "Tuition ($)"), nf.amount), h("div", {}, h("label", { for: "pb-i-due" }, "Due"), nf.due), h("button", { class: "btn", type: "submit" }, "Draft invoice")) : null,
+    h("h4", {}, "Unpaid balances"), psUnpaidBalances(day),
     h("h4", {}, "Payment providers"), providers.length ? h("ul", { class: "list small" }, providers.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, `${p.label} · ${p.provider} · ${p.status === "approved" ? (p.verified ? "verified" : "needs verification") : p.status}`),
       p.status === "approved" && !p.verified ? verifyButton(`providers/${p.id}`) : null,
       admin && p.status === "proposed" ? h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/providers/${p.id}/approve`, {}, "Approved.") }, "Approve") : null,
@@ -1064,6 +1065,30 @@ async function psBilling(r, members, post) {
       admin && !x.signedOffBy ? h("button", { class: "btn small", type: "button", onclick: () => post(`/api/private-school/billing/reconciliations/${x.id}/sign-off`, {}, "Signed off.") }, "Sign off") : null))) : h("p", { class: "muted" }, "No reconciliations yet."),
     h("button", { class: "btn small", type: "button", onclick: () => post("/api/private-school/billing/reconciliations", { from: `${day.slice(0, 8)}01`, to: day }, "Prepared. Someone else signs it off.") }, "Prepare this month so far"),
     h("p", { class: "small muted" }, "Aid, refunds, providers and reconciliations need a second person. EduOS keeps no card or bank details."));
+}
+// Unpaid invoices by age, for finance and school admins (GET .../billing/receivables/aging). Each read is
+// audited, so it loads when asked for.
+function psUnpaidBalances(day) {
+  const asOf = h("input", { id: "pb-aging-day", type: "date", required: true, value: day, max: day }), out = h("div", { class: "stack", role: "status" });
+  const draw = d => {
+    const t = d.totals.USD, share = x => h("tr", {}, h("th", { scope: "row" }, x.accountName), PAYABLES_BUCKETS.map(([k]) => h("td", {}, money(x.totals.USD[k]))), h("td", {}, money(x.totals.USD.totalCents)));
+    if (!t) return out.replaceChildren(empty(`Nothing was unpaid on ${fmtDay(d.asOf)}.`));
+    out.replaceChildren(h("p", {}, h("b", {}, money(t.totalCents)), ` unpaid on ${fmtDay(d.asOf)}, on ${t.invoiceCount} invoice${t.invoiceCount === 1 ? "" : "s"}.`),
+      h("div", { class: "tablewrap", role: "region", "aria-label": "Unpaid balances by account", tabindex: 0 },
+        h("table", {}, h("caption", { class: "sr" }, `Unpaid balances by account on ${fmtDay(d.asOf)}`),
+          h("thead", {}, h("tr", {}, ["Account", ...PAYABLES_BUCKETS.map(([, l]) => l), "Total"].map(x => h("th", { scope: "col" }, x)))),
+          h("tbody", {}, d.accounts.map(share)))),
+      h("p", { class: "small muted" }, "Days are counted from the due date, or from the day an invoice was issued if it has none."),
+      h("button", { class: "btn small", type: "button", onclick: async () => {
+        try { await downloadFile(`/api/private-school/billing/receivables/aging.csv?asOf=${encodeURIComponent(d.asOf)}`, `ar-aging-${d.asOf}.csv`); }
+        catch { toast("Couldn't download the file."); }
+      } }, "Download every unpaid invoice (CSV)"));
+  };
+  return h("div", { class: "stack" }, h("form", { class: "row wrap", onsubmit: async e => {
+    e.preventDefault();
+    try { draw((await api.get(`/api/private-school/billing/receivables/aging?asOf=${encodeURIComponent(asOf.value)}`)).data); }
+    catch (err) { psErr(err, "Couldn't load the unpaid balances. Try again."); }
+  } }, h("div", {}, h("label", { for: "pb-aging-day" }, "As of"), asOf), h("button", { class: "btn small", type: "submit" }, "Show unpaid balances")), out);
 }
 // ---- HSP-07 part 2: private school messages --------------------------------------
 Object.assign(PS_ERRORS, { not_an_allowed_contact: "You can only include this learner's guardians or the staff who work with them.", thread_closed: "That conversation is closed.",
