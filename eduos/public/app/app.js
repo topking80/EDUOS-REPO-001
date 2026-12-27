@@ -8100,7 +8100,7 @@ VIEWS.visitors = async () => {
   // The desk is told only to wait or what the office decided, never why.
   const waiting = v => v.officeCheck === "refused" ? h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, `The office said no. Decided by ${v.decidedBy}.`)))
     : h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, "Please wait for the office. They aren't signed in yet.")),
-      h("button", { class: "btn small", type: "button", "aria-label": `${v.visitorName} left`, onclick: () => send(`/api/visitors/${v.id}/sign-out`, {}, `${v.visitorName} is marked as left.`, "Couldn't mark them as left. Try again.") }, "They left"));
+      h("button", { class: "btn small", type: "button", "aria-label": `They left: ${v.visitorName}`, onclick: () => send(`/api/visitors/${v.id}/sign-out`, {}, `${v.visitorName} is marked as left.`, "Couldn't mark them as left. Try again.") }, "They left"));
   const visits = (list, none) => list.length ? h("ul", { class: "list" }, list.map(visit)) : empty(none);
   return [
     checks ? visitorChecksCard(checks, send) : null,
@@ -8143,8 +8143,8 @@ function visitorChecksCard(list, send) {
     h("p", { class: "small muted" }, `${VISITOR_TYPES[v.visitorType]} · ${VISIT_REASONS[v.reason]} · ${VISIT_IDS[v.idType]} · Came at ${v.earlierDay ? `${fmtDay(v.signedInAt)}, ` : ""}${fmtTime(v.signedInAt)}`),
     h("p", {}, `Close to ${v.matches.map(m => m.personName + (m.otherNames.length ? ` (also ${m.otherNames.join(", ")})` : "")).join("; ") || "an entry that was taken off the list"} on the no-entry list.`),
     v.officeCheck !== "waiting" ? h("p", { class: "small muted" }, `${v.officeCheck === "admitted" ? "Let in" : "Not let in"} by ${v.decidedBy}, ${fmtTime(v.decidedAt)}`) : v.signedOutAt ? h("p", { class: "small muted" }, "They left before anyone decided.")
-      : h("div", { class: "btns" }, h("button", { class: "btn", type: "button", "aria-label": `Let ${v.visitorName} in`, onclick: () => decide(v, true) }, "Let them in"),
-        h("button", { class: "btn danger", type: "button", "aria-label": `Don't let ${v.visitorName} in`, onclick: () => decide(v, false) }, "Don't let them in")));
+      : h("div", { class: "btns" }, h("button", { class: "btn", type: "button", "aria-label": `Let them in: ${v.visitorName}`, onclick: () => decide(v, true) }, "Let them in"),
+        h("button", { class: "btn danger", type: "button", "aria-label": `Don't let them in: ${v.visitorName}`, onclick: () => decide(v, false) }, "Don't let them in")));
   const decide = async (v, admit) => {
     if (await ask({ title: admit ? `Let ${v.visitorName} in?` : `Turn ${v.visitorName} away?`, text: "Your name is recorded with the decision. It can't be changed afterwards.", confirm: admit ? "Let them in" : "Don't let them in", danger: !admit }))
       send(`/api/visitors/${v.id}/decision`, { admit }, "The front desk can see your decision.", "Couldn't record that. Try again.");
@@ -8158,7 +8158,7 @@ function noEntryCard(list, send) {
   return h("section", { class: "card stack", "aria-label": "No-entry list" }, h("h2", {}, "No-entry list"),
     h("p", { class: "small muted" }, "Only you, your principals and your school officer can read this list. Don't add a student, and keep reasons in your own office records: EduOS doesn't store them."),
     list.length ? h("ul", { class: "list" }, list.map(e => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, e.personName), e.otherNames.length ? h("p", { class: "small" }, `Also ${e.otherNames.join(", ")}`) : null, h("p", { class: "small muted" }, `Added by ${e.addedBy}, ${fmtDay(e.addedAt)}`)),
-      h("button", { class: "btn small danger", type: "button", "aria-label": `Take ${e.personName} off the no-entry list`, onclick: async () => { if (await ask({ title: `Take ${e.personName} off the no-entry list?`, text: "The desk stops being told to wait for this name straight away.", confirm: "Take off", danger: true })) send(`/api/visitors/no-entry/${e.id}/remove`, {}, `${e.personName} is off the list.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody is on the list."),
+      h("button", { class: "btn small danger", type: "button", "aria-label": `Take off ${e.personName}`, onclick: async () => { if (await ask({ title: `Take ${e.personName} off the no-entry list?`, text: "The desk stops being told to wait for this name straight away.", confirm: "Take off", danger: true })) send(`/api/visitors/no-entry/${e.id}/remove`, {}, `${e.personName} is off the list.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody is on the list."),
     h("form", { class: "stack", onsubmit: e => { e.preventDefault(); const more = others.value.split(",").map(x => x.trim()).filter(Boolean); send("/api/visitors/no-entry", { personName: name.value.trim(), ...(more.length ? { otherNames: more } : {}) }, "Added to the no-entry list.", "Couldn't add them. Check the names and try again."); } },
       h("label", { for: "ne-name" }, "Person's full name"), name, h("label", { for: "ne-others" }, "Other names they use (optional)"), others, h("p", { class: "small muted", id: "ne-others-hint" }, "Up to five, separated by commas. Short names like Bob for Robert are already checked."),
       h("button", { class: "btn", type: "submit" }, "Add to the list")));
@@ -8169,7 +8169,7 @@ function visitorStaffCard(d, send) {
   const duty = h("select", { id: "vis-duty" }, Object.entries(VISITOR_DUTIES).map(([v, l]) => h("option", { value: v }, l)));
   return h("section", { class: "card stack", "aria-label": "Who works the desk" }, h("h2", {}, "Who works the desk"),
     h("p", { class: "small muted" }, "You and your vice principals can always use it. Add the staff who sign visitors in and out. A safety contact is warned about a possible match and can decide, as your school officer does."),
-    d.staff.length ? h("ul", { class: "list" }, d.staff.map(x => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, x.displayName), h("p", { class: "small muted" }, VISITOR_DUTIES[x.duty])), h("button", { class: "btn small danger", type: "button", "aria-label": `Take ${x.displayName} off: ${VISITOR_DUTIES[x.duty].toLowerCase()}`,
+    d.staff.length ? h("ul", { class: "list" }, d.staff.map(x => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, x.displayName), h("p", { class: "small muted" }, VISITOR_DUTIES[x.duty])), h("button", { class: "btn small danger", type: "button", "aria-label": `Take off ${x.displayName}: ${VISITOR_DUTIES[x.duty].toLowerCase()}`,
       onclick: async () => { if (await ask({ title: `Take ${x.displayName} off the visitor desk?`, text: x.duty === "desk" ? "They lose the visitor list straight away." : "They stop being warned about possible matches.", confirm: "Take off", danger: true })) send(`/api/visitors/staff/${x.id}/remove`, {}, `${x.displayName} is taken off.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody else works the desk yet."),
     d.eligible.length ? h("form", { class: "stack", onsubmit: e => { e.preventDefault(); send("/api/visitors/staff", { userId: pick.value, duty: duty.value }, `${pick.selectedOptions[0].textContent} is added.`, "Couldn't add them. Try again."); } },
       h("label", { for: "vis-staff" }, "Staff member"), pick, h("label", { for: "vis-duty" }, "What they do"), duty, h("button", { class: "btn", type: "submit" }, "Add")) : null);
