@@ -9431,6 +9431,19 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
     assert.equal(await page.eval("document.activeElement.textContent"), "Show me how");
     await enter();
     await tab();
+    assert.equal(await page.eval("document.activeElement.id"), "guide-search");
+    if (mode === "reduce") await page.send("Network.emulateNetworkConditions", {
+      offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0
+    });
+    await page.send("Input.insertText", { text: "unlisted" });
+    assert.match(await page.eval("helpPanel.innerText"), /No matching guides/);
+    assert.doesNotMatch(await page.eval("helpPanel.innerText"), /Find accessibility settings/);
+    await axeScan(page, mode + " empty guide search", violations);
+    await page.eval('document.activeElement.select()');
+    await page.send("Input.insertText", { text: "  MOTION   size " });
+    assert.match(await page.eval("helpPanel.innerText"), /1 guide/);
+    await axeScan(page, mode + " guide search", violations);
+    await tab();
     assert.equal(await page.eval("document.activeElement.textContent"), "Find accessibility settings");
     if (mode === "missing") await page.eval('helpPanel.querySelector("button").remove()');
     await enter();
@@ -9489,6 +9502,18 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
       assert.equal(await page.eval('!!document.querySelector(".guide-controls")'), false);
       await axeScan(page, "left Account", violations);
     }
+    assert.deepEqual(page.errors, []);
+    page.close();
+  }
+  for (const [role, version] of [["parent", 1], ["teacher", 2], ["teacher", null]]) {
+    state.role = role;
+    state.helpGuideVersion = version;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Network.setBypassServiceWorker", { bypass: true });
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/me` });
+    assert.match(await page.mainText(), /Account/);
+    assert.equal(await page.eval('document.querySelector("#guide-search") === null'), true);
     assert.deepEqual(page.errors, []);
     page.close();
   }
