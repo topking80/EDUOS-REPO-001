@@ -103,6 +103,7 @@ const jsLiteral = v => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, c => UNSA
 const confirmJs = (label, text) => `(() => { const i = document.querySelector(${jsLiteral(`input[aria-label="${label}"]`)}); i.value = ${jsLiteral(text)}; i.form.querySelector("button[type=submit]").click(); })()`;
 
 async function axeScan(page, label, out) {
+  assert.ok(AXE_SOURCE || process.env.EDUOS_REQUIRE_AXE !== "1", "EDUOS_REQUIRE_AXE=1 but axe-core was not found (set EDUOS_AXE_PATH)");
   if (!AXE_SOURCE) return;
   if (!(await page.eval("Boolean(window.axe)"))) await page.send("Runtime.evaluate", { expression: AXE_SOURCE });
   const found = await page.eval(`window.axe.run(document, { runOnly: { type: "tag", values: ${JSON.stringify(AXE_TAGS)} }, resultTypes: ["violations"] })
@@ -176,7 +177,12 @@ let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
 // APP-15: one finished shift, as src/substitute-coverage-routes.js answers it: { status, sent, refuse }.
 let app15 = null;
+// When set, the school has one unread post to staff; staffNews lists each request about announcements and conversations.
+let staffNews = null;
 let ops08 = false, ops08Sent = [], ops08Trail = [];
+// APP-14: when set, the access-review routes answer from arv14Staff (Maple's staff in each standing, one waiting proposal
+// at each school) and arv14Windows; arv14Conflict makes the next standing change answer 409 as if another leader got there first.
+let arv14 = false, arv14Sent = [], arv14Trail = [], arv14Conflict = false, arv14Lost = false, arv14Staff = [], arv14Windows = [];
 // SAFE-06 / pick-up: when set, the district has one safety lead (Vera Vice) and three principals or vice principals who could be one
 // (Pat Principal listed twice, as one is at two schools; Owen Oak's membership has just ended, so naming him is refused), and Maple
 // has today's pick-ups. saf01Sent lists every write, saf01Trail every leads or ledger request, as "role METHOD path?query".
@@ -298,7 +304,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
     ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
   ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [];
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
@@ -1023,6 +1029,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/students/c9/history-privacy": return { data: { student: { id: "c9", name: "Alice A" }, guardians: [{ id: "u1", name: "Parent A", restricted: false }, { id: "u2", name: "Parent Two", restricted: true }],
       restrictions: [{ id: "r1", person: "Parent Two", kind: "court_order", basis: "Order 2026-114", documentRef: null, setBy: "Principal S1", setAt: now, endsOn: null, liftedAt: null }],
       transition: null, grants: [], emergency: [{ id: "e1", person: "Counselor S1", role: "counselor", reason: "Student in crisis; safety plan needed", openedAt: now, expiresAt: now, closed: true, reviewed: false }] } };
+    case "/api/students/c9/guardians": return { data: [{ userId: "u1", name: "Parent A", relationship: "parent", status: linksEnded.length ? "disabled" : "active",
+      disabledAt: linksEnded.length ? now : null, disabledReason: linksEnded[0]?.reason || null }] };
     case "/api/students/c9/history-transfers": return { data: { signingReady: true, keyFingerprint: "TEST-FP", transfers: [
       { id: "tr1", receivingDistrict: "Lakeside Unified", basis: "enrollment_request", note: "Request dated Nov 20", includeFamily: true, familyDecision: "approved", status: "ready",
         requestedBy: "Principal S1", createdAt: now, readyAt: now, items: 4, downloads: 1 }] } };
@@ -1362,6 +1370,21 @@ function startServer() {
   const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://x");
+    // UI-EDOS-THEMES-01: the district's theme policy, refused for other roles the way the API refuses it.
+    const tt = state.themeTest;
+    if (tt && pathname === "/api/district/theme-policy") {
+      const json = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+      const district = ["superintendent", "it_admin"].includes(state.role);
+      if (req.method === "GET") { tt.policyReads.push(state.role); return district ? json(200, { data: tt.policy }) : json(403, { error: "district_administrator_required" }); }
+      let raw = ""; req.on("data", c => { raw += c; });
+      return req.on("end", () => {
+        const body = JSON.parse(raw || "{}");
+        tt.policyPuts.push({ role: state.role, body });
+        if (!district) return json(403, { error: "district_administrator_required" });
+        tt.policy = { allowed: body.allowed, forced: body.forced };
+        return json(200, { data: tt.policy });
+      });
+    }
     // SAFE-06: one of the school-notice cards' two reads fails (state.noticeFail names it).
     if (state.noticeFail && (pathname === "/api/school-safety-notices" || pathname === "/api/district-alerts")) {
       const failed = pathname === state.noticeFail;
@@ -1369,6 +1392,44 @@ function startServer() {
       return res.end(JSON.stringify(failed ? { error: "unavailable" } : pathname === "/api/district-alerts"
         ? { data: { alerts: [], canSend: false, peerSchools: [{ id: "s2", name: "Oak" }], schoolMessages: [], fixedMessages: [{ code: "weather", title: "Severe weather" }] } }
         : { data: { notices: [{ id: "n1", createdAt: "2026-12-01T15:00:00Z", message: "Your school received an administrative notice." }], sent: [] } }));
+    }
+    // OPS-11: one program's fee, or a failed read of it (state.feeCase).
+    const feeRead = state.feeCase && /^\/api\/programs\/pg1\/(fee|waivers)$/.exec(pathname)?.[1];
+    if (feeRead) {
+      const code = state.feeCase === `${feeRead} fails` ? 503 : state.feeCase === "unset" && feeRead === "fee" ? 404 : 200;
+      res.writeHead(code, { "content-type": "application/json" });
+      return res.end(JSON.stringify(code === 503 ? { error: "unavailable" } : code === 404 ? { error: "fee_not_set" } : feeRead === "fee" ? { data: { amountCents: 5000 } }
+        : { data: [{ studentId: "c1", name: "Alice A", waivedCents: 2000, owedCents: 3000 }, { studentId: "c9", name: "Not Mine", waivedCents: 100, owedCents: 4900 }] }));
+    }
+    // OPS-11 drop-off and pick-up: a program that meets every day, its roll, and the pass check (state.moveCase).
+    if (state.moveCase) {
+      const reply = (code, data) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(code < 400 ? { data } : { error: data })); };
+      if (pathname === "/api/programs") return reply(200, [{ id: "pg1", school_id: "s1", title: "Homework club", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], starts_at: "15:00", ends_at: "16:30", capacity: 20, enrolled: 2, status: "published" }]);
+      if (pathname === "/api/activities/pg1/roll") return reply(200, { date: "2026-12-01", learners: [{ studentId: "c1", name: "Alice A", status: "present" }, { studentId: "c2", name: "Ben B" }] });
+      if (pathname === "/api/activities/pg1/missing-alerts") return reply(200, { alerts: [] });
+      if (pathname === "/api/activities/pg1/movements") return reply(200, { date: "2026-12-01", movements: [] });
+      if (pathname === "/api/pickup/verify") {
+        if (state.moveCase === "forbidden") return reply(403, "forbidden");
+        const adult = { name: "Gran A", relationship: "Grandmother", kind: "authorized" };
+        return reply(200, state.moveCase === "blocked" ? { blocked: true, instructions: "Send the adult to the office.", adult, students: [] }
+          : { adult, students: [{ studentId: "c1", name: "Alice A", eligible: true, custodyOrder: true, flagDetail: "Fridays only" }, { studentId: "c2", name: "Ben B", eligible: true }] });
+      }
+    }
+    // HSP-03b school groups: one group where the person only reads and one they manage (state.psGroups).
+    if (state.psGroups && pathname.startsWith("/api/private-school/operators")) {
+      const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
+      if (pathname === "/api/private-school/operators") return reply([{ operator_id: "op1", role: "operator_owner", operator_name: "Northstar" }, { operator_id: "op2", role: "group_auditor", operator_name: "Audit Group" }]);
+      if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
+      return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
+    }
+    // PHOTO-01: the photo rules, and a guardian's withdrawal (state.photo).
+    if (state.photo && /student-photos|profile-photo/.test(pathname)) {
+      const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
+      if (req.method === "PUT") { let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.photo.puts.push([pathname, JSON.parse(body)]); reply({}); }); return; }
+      if (pathname === "/api/student-photos/settings") return reply({ enabled: true, storageReady: true, canEdit: state.role === "superintendent" });
+      if (pathname === "/api/student-photos/restrictions") return reply({ places: ["roll", "run", "pickup", "capture"], restrictions: [{ schoolId: null, place: "run" }, { schoolId: "s1", place: "roll" }] });
+      if (pathname.endsWith("/withdrawal")) return reply({ withdrawn: state.photo.withdrawn });
+      return reply({ approved: { assetId: "ph1", alt: "Alice" }, canDecide: false });
     }
     // APP-02: the family picker can still show a child whose per-view records no longer include them.
     if (state.childFilter && state.role === "parent" && req.method === "GET") {
@@ -1616,6 +1677,12 @@ function startServer() {
         return req.on("end", () => { libraryNotices.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { queued: 2, notified: 5, channel: "in_app", noticeType: "overdue_digest" } })); });
       }
+      if (pathname === "/api/students/c9/guardians/u1/disable" && req.method === "POST") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { linksEnded.push(JSON.parse(raw || "{}"));
+          res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: { status: "disabled", passesCancelled: 1 } })); });
+      }
       if ((pathname.startsWith("/api/facilities/parts") || /^\/api\/school-operations\/facilities\/[^/]+\/assign$/.test(pathname)) && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { const b = JSON.parse(raw || "{}"); partsSent.push({ path: pathname, ...b });
@@ -1753,6 +1820,60 @@ function startServer() {
           return reply(404, { error: "not_found" });
         });
       }
+      // APP-14: staff access reviews as src/access-review-routes.js answers each role (db/241's rules, kept small).
+      // arv14Sent lists every write, arv14Trail every request, as "role METHOD path?query".
+      if (arv14 && (pathname.startsWith("/api/access-reviews") || (pathname === "/api/schools" && ["superintendent", "it_admin"].includes(state.role)))) {
+        const role = state.role, district = ["superintendent", "it_admin"].includes(role), staff = arv14Staff;
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
+        arv14Trail.push(`${role} ${req.method} ${pathname}${searchParams.toString() ? `?${searchParams}` : ""}`);
+        if (role === "vice_principal") return reply(403, { error: "principal_only" });
+        // eduos_access_reviewer(): the principal reviews their school's staff, the district everyone (never oneself).
+        const mine = staff.filter(p => district || (p.school_id === "s1" && p.role !== "principal"));
+        if (req.method === "GET") {
+          if (!district && role !== "principal") return reply(403, { error: "access_review_forbidden" });
+          const school = searchParams.get("schoolId");
+          return reply(200, { data: { staff: mine.filter(p => !school || p.school_id === school), windows: arv14Windows } });
+        }
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => {
+          const body = JSON.parse(raw || "{}");
+          arv14Sent.push({ role, path: pathname, ...body });
+          if (pathname === "/api/access-reviews/windows") {
+            if (!district) return reply(403, { error: "district_opens_reviews" });
+            const marked = mine.filter(p => p.standing === "green" && !p.proposal_id && (!body.schoolId || p.school_id === body.schoolId));
+            marked.forEach(p => { p.standing = "yellow"; });
+            const w = { id: `w${arv14Windows.length + 1}`, school_id: body.schoolId ?? null, kind: body.kind, opened_by: "u1", opened_at: new Date().toISOString() };
+            arv14Windows.unshift(w);
+            return reply(201, { data: { ...w, markedYellow: marked.length } });
+          }
+          const set = pathname.match(/^\/api\/access-reviews\/memberships\/([^/]+)$/);
+          if (set) {
+            if (!district && role !== "principal") return reply(403, { error: "access_review_forbidden" });
+            const p = mine.find(x => x.membership_id === set[1]);
+            if (!p) return reply(404, { error: "membership_not_found" });
+            if (arv14Conflict || p.proposal_id) { arv14Conflict = false; return reply(409, { error: "access_review_pending" }); }
+            if (p.standing === "black") return reply(409, { error: "account_cancelled" });
+            if (!district && !["green", "yellow"].includes(p.standing)) return reply(409, { error: "district_decides_this_account" });
+            const proposed = !district && ["red", "black"].includes(body.standing);
+            if (proposed) Object.assign(p, { proposal_id: `p-${p.membership_id}`, proposed_standing: body.standing, proposed_by: "u1", proposed_at: new Date().toISOString() });
+            else p.standing = body.standing;
+            // arv14Lost: the change is saved, then the gateway times out, so the browser never sees the answer.
+            if (arv14Lost) { arv14Lost = false; return reply(504, { error: "gateway_timeout" }); }
+            return reply(201, { data: { id: "st1", membership_id: p.membership_id, standing: body.standing, state: proposed ? "proposed" : "in_effect" } });
+          }
+          const decide = pathname.match(/^\/api\/access-reviews\/standings\/([^/]+)\/decision$/);
+          if (decide) {
+            if (!district) return reply(403, { error: "district_signs_off" });
+            const p = mine.find(x => x.proposal_id === decide[1]);
+            if (!p) return reply(404, { error: "proposal_not_found" });
+            if (body.decision === "confirm") p.standing = p.proposed_standing;
+            Object.assign(p, { proposal_id: null, proposed_standing: null, proposed_by: null, proposed_at: null });
+            return reply(200, { data: { id: decide[1], standing: p.standing, state: body.decision === "confirm" ? "in_effect" : "declined" } });
+          }
+          reply(404, { error: "not_found" });
+        });
+      }
       // OPS-08: supply requests as the API answers each role (a vice principal without the right reads as a requester).
       // Writes are kept in ops08Sent; each read in ops08Trail.
       if (ops08 && (pathname.startsWith("/api/school-supplies") || (pathname === "/api/access-reviews" && state.role === "principal")
@@ -1856,6 +1977,15 @@ function startServer() {
           const rider = pathname.endsWith("/riders"), refused = rider && trn06Check === "require";
           res.writeHead(refused ? 409 : req.method === "POST" ? 201 : 200, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(refused ? { error: "eligibility_required" } : { data: rider ? { id: "ra1", warning: "no_current_eligibility" } : { id: "x16" } })); });
+      }
+      if (staffNews && pathname.startsWith("/api/comms/")) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => {
+          staffNews.push(`${state.role} ${req.method} ${pathname}${raw && raw !== "{}" ? ` ${raw}` : ""}`);
+          res.writeHead(req.method === "POST" ? 201 : 200, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: req.method === "POST" ? { id: "an1", recipients: 41 } : pathname === "/api/comms/announcements" ? [{ id: "an1", scope: "school",
+            title: "Staff meeting", body: "Library, 3 PM.", author_name: "Pat Principal", class_teacher_name: null, created_at: new Date().toISOString(), read: false, read_count: null }] : [] }));
+        });
       }
       if (app15 && pathname.startsWith("/api/substitute-coverage/shifts")) {
         const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
@@ -4060,7 +4190,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText();
       if (!(await waitFor(`(${card}?.innerText || "").includes("Games scheduled")`))) failures.push("athletic director: no participation report");
       const t = await page.eval(`${card}?.innerText || ""`);
-      for (const w of ["Students on active rosters", "41", "12", "This school"]) if (!t.includes(w)) failures.push(`athletic director participation: "${w}" is missing`);
+      for (const w of ["Students on today's rosters", "41", "12", "This school"]) if (!t.includes(w)) failures.push(`athletic director participation: "${w}" is missing`);
       if (t.includes("District total")) failures.push("athletic director: sees a district total");
       await axeScan(page, "athletic director: participation report", a11y);
       page.close();
@@ -6019,6 +6149,16 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const w of ["Restricted", "Order 2026-114", "Who looked", "Teacher S1 (teacher)", "Transfer to another district", "Download transfer file", "TEST-FP"]) if (!t.includes(w)) failures.push(`privacy page: ${w}`);
       for (const w of ["Legal hold", "Case 26-CV-0142", "nothing can be deleted"]) if (!t.includes(w)) failures.push(`privacy page (TC-08): ${w}`);
       await axeScan(page, "principal: records & privacy", a11y);
+      // db/182: the principal ends a guardian's app access, with a reason.
+      await page.eval(`document.querySelector('main button[aria-label="End access: Parent A"]')?.click()`);
+      if (!(await waitFor(`!!document.querySelector("dialog[open] textarea")`))) failures.push("privacy page: ending access doesn't ask why");
+      else {
+        await axeScan(page, "principal: end a guardian's access", a11y);
+        await page.eval(`(() => { const d = document.querySelector("dialog[open]"); d.querySelector("textarea").value = "Order received by the office"; d.querySelector("form").requestSubmit(); })()`);
+        if (!(await waitFor(`!!document.querySelector('main button[aria-label="Restore access: Parent A"]')`))) failures.push("privacy page: the ended link can't be restored");
+        if (linksEnded.length !== 1 || linksEnded[0].reason !== "Order received by the office") failures.push(`privacy page: sent ${JSON.stringify(linksEnded)}`);
+      }
+      linksEnded = [];
       if (page.errors.length) failures.push(`privacy page: ${page.errors[0].split("\n")[0]}`);
       page.close();
 
@@ -6879,14 +7019,25 @@ test("OPS-10 meal accounts respect role boundaries and show signed activity", { 
     const view = await page.eval(`(async () => {
       const original = window.fetch;
       window.calls = [];
-      let balanceCents = -325;
+      let balanceCents = -325, category = "reduced", since = "2026-09-01";
+      window.prices = [{ service: "lunch", category: "paid", priceCents: 325 }];
       window.fetch = async (path, init) => {
         if (path === "/api/csrf") return Response.json({ csrfToken: "smoke" });
         if (path === "/api/schools") return Response.json({ data: [{ id: "s1", name: "Maple" }] });
         if (!path.startsWith("/api/meal-service/")) return original(path, init);
         calls.push([path, init.body && JSON.parse(init.body)]);
         if (path.includes("account-learners?")) return Response.json({ data: [{ id: "c1", displayName: "Alice A" }] });
-        if (path.includes("/prices?")) return Response.json({ data: { current: [{ service: "lunch", category: "paid", priceCents: 325 }] } });
+        if (path.includes("/prices?")) return Response.json({ data: { current: prices } });
+        if (path.includes("/eligibility/")) {
+          if (init.method === "PUT") { category = JSON.parse(init.body).category; since = "2026-12-26"; }
+          return Response.json({ data: { studentId: "c1", category, recorded: true, startsOn: since, changed: true } });
+        }
+        if (path.includes("/prices/") && init.method === "PUT") {
+          const b = JSON.parse(init.body);
+          window.prices = [...prices.filter(p => p.service !== b.service || p.category !== b.category), b];
+          // The price is saved, but the answer is lost on the way back.
+          return Response.json({ error: "gateway_timeout" }, { status: 504 });
+        }
         if (init.method === "POST") {
           if (!init.headers["x-csrf-token"]) throw Error("Missing CSRF");
           balanceCents += JSON.parse(init.body).amountCents;
@@ -6917,6 +7068,9 @@ test("OPS-10 meal accounts respect role boundaries and show signed activity", { 
     assert.match(view, /Balance -\$3.25.*Meal charge · -\$3.25/s);
     assert.equal(view.includes("Record deposit"), ["lunch_staff", "superintendent"].includes(role));
     assert.equal(view.includes("Record correction"), role === "superintendent");
+    // The meal category (it can reveal a family's income) is for the district and the learner's principal only.
+    assert.equal(view.includes("Meal category: Reduced · since 2026-09-01"), ["principal", "superintendent"].includes(role), role + " category");
+    assert.equal(view.includes("Save category"), role === "superintendent", role + " category editor");
     const checks = [];
     await axeScan(page, role, checks);
     await focusScan(page, role, checks);
@@ -6941,9 +7095,44 @@ test("OPS-10 meal accounts respect role boundaries and show signed activity", { 
       assert.ok(updated.includes(correction ? "Balance -$5.75" : "Balance $7.00"));
     }
     const calls = await page.eval("calls");
-    assert.ok(calls.every(([path]) => !path.includes("eligibility")));
+    assert.deepEqual(calls.filter(([path]) => path.includes("eligibility")).map(([path]) => path),
+      // The superintendent's correction reloads the account panel, so the category is read again.
+      role === "principal" ? ["/api/meal-service/eligibility/c1"] : role === "superintendent" ? Array(2).fill("/api/meal-service/eligibility/c1") : [],
+      role + " category reads");
     assert.deepEqual(calls.filter(([, body]) => body), correction ? [["/api/meal-service/accounts/c1/corrections", { amountCents: -250, reason: "Receipt" }]]
       : role === "lunch_staff" ? [["/api/meal-service/accounts/c1/deposits", { amountCents: 1025, note: "Receipt" }]] : []);
+    if (correction) {
+      // The district changes the learner's category, then sets a price whose answer is lost.
+      const after = await page.eval(`(async () => {
+        const main = document.querySelector("main"), wait = async fn => {
+          for (let i = 0; i < 100; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 20)); }
+          throw Error(main.innerText);
+        };
+        const form = main.querySelector('form[aria-label="Change the meal category"]');
+        form.elements[0].value = "free";
+        form.requestSubmit();
+        await wait(() => main.innerText.includes("Meal category saved"));
+        const category = main.innerText;
+        [...main.querySelectorAll("button")].find(b => b.textContent.includes("School meal prices")).click();
+        await wait(() => main.querySelector('form[aria-label="Set a meal price"]'));
+        const price = main.querySelector('form[aria-label="Set a meal price"]');
+        price.elements[0].value = "lunch";
+        price.elements[1].value = "reduced";
+        price.elements[2].value = "1.50";
+        price.requestSubmit();
+        await wait(() => main.innerText.includes("couldn't confirm whether the price was saved"));
+        return [category, main.innerText];
+      })()`);
+      assert.ok(after[0].includes("Meal category: Free · since 2026-12-26"), after[0]);
+      assert.ok(!/Meal category saved.*(Free|Reduced|Paid)/.test(after[0].split("\n").find(l => l.includes("Meal category saved")) || ""), "the status names no category");
+      assert.ok(after[1].includes("lunch · reduced · $1.50"), "the price list was read again after the lost answer");
+      const writes = (await page.eval("calls")).filter(([, body]) => body).slice(1);
+      assert.deepEqual(writes, [["/api/meal-service/eligibility/c1", { category: "free" }],
+        ["/api/meal-service/prices/s1", { service: "lunch", category: "reduced", priceCents: 150 }]]);
+      const editor = [];
+      await axeScan(page, "superintendent price editor", editor);
+      assert.deepEqual([...editor], []);
+    }
     assert.deepEqual(page.errors, []);
     page.close();
   }
@@ -7048,6 +7237,44 @@ test("OPS-16: operations counts open for school and district leaders only, as th
     assert.equal(await page.eval(`!!document.querySelector('[aria-label="Operations counts"]')`), false, role);
     assert.equal(await asked(page), false, role);
   }
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// A principal posts to all staff; a nurse reads it under Messages and a coach and a school officer under Alerts. Staff who
+// can't hold a conversation are offered none, and the app asks the server for none. Passes axe.
+test("a post to all staff is sent and read by staff without conversations", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); staffNews = null; });
+  const chrome = await startChrome(t), a11y = [];
+  staffNews = [];
+  let page;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async (role, tab) => {
+    state.role = role;
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` });
+    await page.mainText();
+  };
+  for (const [role, tab] of [["nurse", "messages"], ["coach", "alerts"], ["sro", "alerts"]]) {
+    await open(role, tab);
+    const card = `document.querySelector('main section[aria-label="Announcements"]')`;
+    assert.ok(await waitFor(`!!${card}?.innerText.includes("Library, 3 PM.")`), `${role}: can't read the post`);
+    assert.equal(await page.eval(`/New message|Conversations/.test(document.querySelector("main").innerText)`), false, `${role}: offered a conversation`);
+    await axeScan(page, `${role}: announcements`, a11y);
+    await page.eval(`[...${card}.querySelectorAll("button")].find(b => b.textContent === "Mark read").click()`);
+    assert.ok(await waitFor(`document.body.innerText.includes("Marked as read")`), `${role}: can't mark it read`);
+    assert.deepEqual(page.errors, [], role);
+  }
+  assert.deepEqual([...new Set(staffNews)], ["nurse", "coach", "sro"].flatMap(r => [`${r} GET /api/comms/announcements`, `${r} POST /api/comms/announcements/an1/read`]));
+
+  staffNews = [];
+  await open("principal", "overview");
+  const form = `[...document.querySelectorAll("main form")].find(f => f.innerText.includes("Goes to all staff, families and students at your school"))`;
+  assert.ok(await waitFor(`!!${form}`), "principal: the form doesn't say who gets it");
+  await page.eval(`(f => { f.querySelector("input").value = "Staff meeting"; f.querySelector("textarea").value = "Library, 3 PM."; f.requestSubmit(); })(${form})`);
+  assert.ok(await waitFor(`document.body.innerText.includes("Posted to 41 people")`), "principal: not posted");
+  assert.deepEqual(staffNews.filter(x => x.includes("POST")),
+    [`principal POST /api/comms/announcements ${JSON.stringify({ scope: "school", title: "Staff meeting", body: "Library, 3 PM.", audience: ["staff", "parent", "pupil"] })}`]);
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
@@ -7220,6 +7447,179 @@ test("OPS-08: supply requests open by role and send only what the API takes", { 
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
+// APP-14: Staff access reviews on Staffing. The principal sees their school's staff with each standing in words, sets Good standing
+// or Up for review, and proposes Suspended or Cancelled only after a confirmation that names the person and says what happens and that
+// the district signs off. The superintendent and district IT filter by school, open a review, set any standing and confirm or decline
+// waiting proposals, a confirmation first for Suspended or Cancelled. Each body is exactly what the API takes; a refusal is plain words;
+// one click sends one write. A vice principal, a teacher, a nurse and a parent see no card and never call the routes. Passes axe.
+test("APP-14: staff access reviews open by role, ask before suspending or cancelling, and send only what the API takes", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); arv14 = false; arv14Lost = false; mockSchool = "s1"; });
+  const chrome = await startChrome(t);
+  const person = (membership_id, display_name, role, school_id, standing, extra = {}) => ({ membership_id, user_id: `u-${membership_id}`, display_name, role, school_id,
+    membership_status: ["red", "black"].includes(standing) ? "disabled" : "active", standing, proposal_id: null, proposed_standing: null, proposed_by: null, proposed_at: null, ...extra });
+  const now = new Date().toISOString();
+  arv14 = true; arv14Sent = []; arv14Trail = []; arv14Conflict = false;
+  arv14Windows = [{ id: "w0", school_id: null, kind: "term_start", opened_by: "u-sup", opened_at: now }];
+  arv14Staff = [person("m1", "Terry Teacher", "teacher", "s1", "green"), person("m2", "Nina Nurse", "nurse", "s1", "yellow"),
+    person("m3", "Sam Secretary", "school_secretary", "s1", "red"), person("m4", "Carl Counselor", "counselor", "s1", "black"),
+    person("m5", "Lee Librarian", "librarian", "s1", "yellow", { proposal_id: "p5", proposed_standing: "red", proposed_by: "u-m8", proposed_at: now }),
+    person("m6", "Owen Oak", "principal", "s2", "green"), person("m7", "Dana Driver", "driver", "s2", "green", { proposal_id: "p7", proposed_standing: "black", proposed_by: "u-m6", proposed_at: now })];
+  const a11y = [];
+  let page;
+  const card = `document.querySelector('main section[aria-label="Staff access reviews"]')`;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const settle = () => new Promise(r => setTimeout(r, 400));
+  const open = async (role, expect = true) => {
+    state.role = role; mockSchool = ["superintendent", "it_admin"].includes(role) ? null : "s1";
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${role === "parent" ? "children" : "staffing"}` });
+    await page.mainText();
+    return expect ? waitFor(`!!${card}?.querySelector("ul.list, p.empty")`) : false;
+  };
+  const text = () => page.eval(`${card}?.innerText || ""`);
+  const has = async (words, who) => { const s = await text(); for (const w of words) assert.ok(s.includes(w), `${who}: "${w}" is missing`); };
+  const lacks = async (words, who) => { const s = await text(); for (const w of words) assert.ok(!s.includes(w), `${who}: "${w}" is shown`); };
+  const options = id => page.eval(`[...document.getElementById(${jsLiteral(id)}).options].map(o => o.value + ":" + o.textContent)`);
+  const choose = (id, v) => page.eval(`{ const el = document.getElementById(${jsLiteral(id)}); el.value = ${jsLiteral(v)}; el.dispatchEvent(new Event("change")); }`);
+  // Focus leaves first, so focus on the heading afterwards shows the list was drawn again.
+  const submit = id => page.eval(`document.activeElement?.blur(); document.getElementById(${jsLiteral(id)}).form.querySelector("button[type=submit]").click()`);
+  const press = label => page.eval(`document.activeElement?.blur(); [...document.querySelectorAll("main button")].find(b => (b.getAttribute("aria-label") || b.textContent.trim()) === ${jsLiteral(label)}).click()`);
+  // A write redraws the list: wait for the write, then for focus to come back to the card's heading.
+  const wrote = async n => {
+    for (let i = 0; i < 50 && arv14Sent.length < n; i++) await new Promise(r => setTimeout(r, 100));
+    assert.equal(arv14Sent.length, n, "the write wasn't sent");
+    return waitFor(`document.activeElement === ${card}.querySelector("h2")`);
+  };
+  const sent = (i, want, what) => assert.deepEqual(arv14Sent[i], want, what);
+  const toastText = () => page.eval(`document.getElementById("toast").textContent`);
+  const question = () => page.eval(`${card}.querySelector('[role=group] p')?.innerText || ""`);
+
+  // The principal: their school's staff only, each standing in words, and only the changes a principal may make.
+  assert.ok(await open("principal"), "principal: no Staff access reviews card on Staffing");
+  await has(["Terry Teacher · teacher", "Good standing", "Nina Nurse · nurse", "Up for review", "Sam Secretary", "Suspended", "The district decides this account now.",
+    "Carl Counselor", "Cancelled", "A cancelled account can't be changed.", "Lee Librarian", "Waiting for the district to sign off: Suspended.", "Before the term starts · Whole district"], "principal");
+  await lacks(["Owen Oak", "Dana Driver", "Open a review", "Waiting for the district\n"], "principal");
+  assert.equal(await page.eval(`!!document.querySelector("#arv-kind, #arv-school, #arv-s-m3, #arv-s-m4, #arv-s-m5")`), false, "principal: offered a review window, the school filter, or a change the district decides");
+  assert.deepEqual(await options("arv-s-m1"), ["yellow:Up for review", "red:Suspended (the district signs off)", "black:Cancelled (the district signs off)"], "principal: options for an account in good standing");
+  await axeScan(page, "principal: staff access reviews", a11y);
+  await layoutScan(page, "principal: staff access reviews", a11y);
+  await choose("arv-s-m1", "yellow"); await submit("arv-s-m1");
+  assert.ok(await wrote(1), "principal: the list didn't redraw after saving");
+  sent(0, { role: "principal", path: "/api/access-reviews/memberships/m1", standing: "yellow" }, "up for review");
+  assert.equal(await toastText(), "Saved: Up for review.");
+  // Suspended asks first and names the person; going back sends nothing and returns focus.
+  await choose("arv-s-m2", "red"); await submit("arv-s-m2");
+  assert.ok(await waitFor(`document.activeElement?.textContent === "Send to the district"`), "principal: the confirmation didn't open with focus on its button");
+  const q = await question();
+  assert.ok(q.startsWith("Propose suspending Nina Nurse?") && q.includes("The district signs off first, and nothing changes until they do.") && q.includes("Nina Nurse will be signed out and won't be able to sign in"), `principal: the confirmation says ${q}`);
+  await axeScan(page, "principal: suspend confirmation", a11y);
+  await press("Go back");
+  assert.ok(await waitFor(`!!document.getElementById("arv-s-m2") && document.activeElement === document.getElementById("arv-s-m2").form.querySelector("button[type=submit]")`), "principal: Go back didn't restore the form and focus");
+  await settle();
+  assert.equal(arv14Sent.length, 1, "principal: Go back sent a write");
+  await choose("arv-s-m2", "black"); await submit("arv-s-m2");
+  assert.ok((await question()).includes("A cancelled account can't be restored."), "principal: the cancel confirmation doesn't say it's final");
+  await page.eval(`{ document.activeElement?.blur(); const b = [...document.querySelectorAll("main button")].find(b => b.textContent === "Send to the district"); b.click(); b.click(); }`);
+  assert.ok(await wrote(2), "principal: the list didn't redraw after proposing");
+  await settle();
+  assert.equal(arv14Sent.length, 2, "principal: a double click sent two proposals");
+  sent(1, { role: "principal", path: "/api/access-reviews/memberships/m2", standing: "black" }, "propose cancelled");
+  assert.equal(await toastText(), "Sent to the district to sign off.");
+  await has(["Waiting for the district to sign off: Cancelled."], "principal after proposing");
+  // Another leader got there first: a plain message, and the list is read again.
+  const reads = arv14Trail.length;
+  arv14Conflict = true;
+  await choose("arv-s-m1", "green"); await page.eval(`{ document.activeElement?.blur(); const b = document.getElementById("arv-s-m1").form.querySelector("button[type=submit]"); b.click(); b.click(); }`);
+  assert.ok(await wrote(3));
+  await settle();
+  assert.equal(arv14Sent.length, 3, "principal: a double submit sent two writes");
+  sent(2, { role: "principal", path: "/api/access-reviews/memberships/m1", standing: "green" }, "good standing, refused");
+  assert.equal(await toastText(), "A change for this account is already waiting for the district.");
+  assert.ok(arv14Trail.length > reads + 1, "principal: the list wasn't read again after a refusal");
+  // The change was saved but its answer was lost: the outcome is reported as unknown and the list shows the saved standing.
+  const readsBeforeLost = arv14Trail.length;
+  arv14Lost = true;
+  await choose("arv-s-m1", "green"); await submit("arv-s-m1");
+  assert.ok(await wrote(4));
+  await settle();
+  assert.match(await toastText(), /couldn't confirm whether that was saved/);
+  assert.ok(arv14Trail.length > readsBeforeLost + 1, "principal: the list wasn't read again after a lost answer");
+  assert.equal(await page.eval(`document.getElementById("arv-s-m1")?.closest("li")?.querySelector(".chip")?.textContent.trim()`), "Good standing", "principal: the saved standing shows");
+  assert.deepEqual(page.errors, [], "principal");
+
+  // The superintendent: the whole district, a school filter, review windows and sign-off.
+  assert.ok(await open("superintendent"), "superintendent: no Staff access reviews card on Staffing");
+  await has(["Waiting for the district", "Lee Librarian · librarian · Maple", "Now: Up for review · Proposed: Suspended", "Dana Driver · driver · Oak", "Proposed: Cancelled · by Owen Oak",
+    "Nina Nurse · nurse · Maple", "Owen Oak · principal · Oak", "Open a review"], "superintendent");
+  assert.deepEqual(await options("arv-s-m3"), ["green:Good standing", "yellow:Up for review", "black:Cancelled"], "superintendent: any standing for a suspended account");
+  await page.eval(`${card}.querySelector("details").open = true`);
+  await axeScan(page, "superintendent: staff access reviews", a11y);
+  await layoutScan(page, "superintendent: staff access reviews", a11y);
+  await choose("arv-school", "s2");
+  assert.ok(await waitFor(`!${card}.innerText.includes("Nina Nurse")`), "superintendent: the school filter didn't narrow the list");
+  assert.ok(arv14Trail.includes("superintendent GET /api/access-reviews?schoolId=s2"), "superintendent: the filter wasn't sent");
+  await has(["Owen Oak", "Dana Driver"], "superintendent, Oak only");
+  await choose("arv-school", ""); assert.ok(await waitFor(`${card}.innerText.includes("Nina Nurse")`));
+  await choose("arv-kind", "mid_year"); await choose("arv-scope", "s1"); await submit("arv-kind");
+  assert.ok(await wrote(5));
+  sent(4, { role: "superintendent", path: "/api/access-reviews/windows", kind: "mid_year", schoolId: "s1" }, "a review for one school");
+  // At Maple only Avery (m1, restored to good standing by the lost-answer step) is in good standing; Owen Oak is
+  // the one at Oak (Dana Driver's proposal keeps her out).
+  assert.equal(await toastText(), "Review opened. 1 account is now up for review.");
+  await page.eval(`${card}.querySelector("details").open = true`);
+  await choose("arv-kind", "requested"); await choose("arv-scope", ""); await submit("arv-kind");
+  assert.ok(await wrote(6));
+  sent(5, { role: "superintendent", path: "/api/access-reviews/windows", kind: "requested" }, "a review for the whole district, no school sent");
+  assert.equal(await toastText(), "Review opened. 1 account is now up for review.");
+  await has(["On request · Whole district", "Mid-year · Maple"], "superintendent: recent reviews");
+  await press("Decline Suspended for Lee Librarian");
+  assert.ok(await wrote(7));
+  sent(6, { role: "superintendent", path: "/api/access-reviews/standings/p5/decision", decision: "decline" }, "decline");
+  assert.equal(await toastText(), "Declined. The standing stays as it was.");
+  await press("Confirm Cancelled for Dana Driver");
+  assert.ok(await waitFor(`document.activeElement?.textContent === "Cancel account"`), "superintendent: confirming a cancellation didn't ask first");
+  const q2 = await question();
+  assert.ok(q2.startsWith("Cancel Dana Driver's account?") && q2.includes("A cancelled account can't be restored.") && !q2.includes("signs off first"), `superintendent: the confirmation says ${q2}`);
+  await axeScan(page, "superintendent: cancel confirmation", a11y);
+  await settle();
+  assert.equal(arv14Sent.length, 7, "superintendent: Confirm sent before the confirmation");
+  await press("Cancel account");
+  assert.ok(await wrote(8));
+  sent(7, { role: "superintendent", path: "/api/access-reviews/standings/p7/decision", decision: "confirm" }, "confirm");
+  assert.equal(await toastText(), "Confirmed: Cancelled.");
+  assert.deepEqual(await page.eval(`[...${card}.querySelectorAll('button[aria-label^="Confirm "]')].map(b => b.getAttribute("aria-label"))`), ["Confirm Cancelled for Nina Nurse"],
+    "superintendent: decided proposals still wait, or the principal's proposal is missing");
+  await choose("arv-s-m6", "red"); await submit("arv-s-m6");
+  const q3 = await question();
+  assert.ok(q3.startsWith("Suspend Owen Oak?") && q3.includes("until the district restores the account"), `superintendent: the confirmation says ${q3}`);
+  await press("Suspend");
+  assert.ok(await wrote(9));
+  sent(8, { role: "superintendent", path: "/api/access-reviews/memberships/m6", standing: "red" }, "suspend directly");
+  assert.equal(await toastText(), "Saved: Suspended.");
+  assert.deepEqual(page.errors, [], "superintendent");
+
+  // District IT: the same tools.
+  assert.ok(await open("it_admin"), "it_admin: no Staff access reviews card on Staffing");
+  await has(["Waiting for the district", "Open a review", "Terry Teacher"], "it_admin");
+  assert.equal(await page.eval(`!!document.querySelector("#arv-school, #arv-kind")`), true, "it_admin: no school filter or review window");
+  await axeScan(page, "it_admin: staff access reviews", a11y);
+  await choose("arv-s-m3", "green"); await submit("arv-s-m3");
+  assert.ok(await wrote(10));
+  sent(9, { role: "it_admin", path: "/api/access-reviews/memberships/m3", standing: "green" }, "restore good standing");
+  assert.deepEqual(page.errors, [], "it_admin");
+
+  // Negative: a vice principal (acting as principal), a teacher, a nurse and a parent see no card and never call the routes.
+  for (const role of ["vice_principal", "teacher", "nurse", "parent"]) {
+    await open(role, false); await settle();
+    assert.equal(await page.eval(`!!${card}`), false, `${role}: sees the Staff access reviews card`);
+    assert.deepEqual(arv14Trail.filter(x => x.startsWith(`${role} `)), [], `${role}: called the access-review routes`);
+    assert.deepEqual(page.errors, [], role);
+  }
+  assert.equal(arv14Sent.length, 10, "writes");
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
 // SAFE-06 / pick-up: on Safety, the superintendent names a principal or vice principal as a district safety lead (each person once,
 // a refusal in plain words) and removes one after a plain confirmation. On Pick-up, Today's releases shows the principal their own
 // school's totals and events (a vice principal too, acting as the principal), and the superintendent the school they pick (read
@@ -7348,6 +7748,106 @@ test("SAFE-06: a failed read leaves the rest of Safety usable", { skip: !CHROME 
     assert.ok(!text.includes("Send a notice to other schools"), `${fail}: offered a send with data missing`);
     assert.deepEqual(page.errors.filter(e => !/503/.test(String(e))), [], fail);
   }
+});
+
+test("OPS-11: a family is told when the fee or a waiver couldn't be read", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "parent";
+  for (const [feeCase, shows, hides] of [
+    ["ok", ["Fee: $50.00", "Alice A: $20.00 waived, $30.00 to pay"], ["Not Mine", "Couldn't check"]],
+    ["waivers fails", ["Fee: $50.00", "amount to pay isn't confirmed"], ["to pay\n"]],
+    ["fee fails", ["Couldn't check the fee."], ["Fee: $"]],
+    ["unset", ["Homework club"], ["Fee: $", "Couldn't check"]],
+  ]) {
+    state.feeCase = feeCase;
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+    await page.mainText(); await new Promise(r => setTimeout(r, 800));
+    const text = await page.eval(`document.querySelector('section[aria-label="Before and after school"]').innerText + "\\n"`);
+    for (const s of shows) assert.ok(text.includes(s), `${feeCase}: missing ${s}: ${text}`);
+    for (const s of hides) assert.ok(!text.includes(s), `${feeCase}: shows ${s}: ${text}`);
+  }
+});
+
+test("OPS-11: a program pick-up names the adult, and refuses what the pass check refuses", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "principal";
+  for (const [moveCase, shows, release] of [
+    ["ok", ["Gran A", "Custody order for Alice A: Fridays only", "I checked the custody order", "matches Gran A"], true],
+    ["blocked", ["DO NOT RELEASE", "Send the adult to the office."], false],
+    ["forbidden", ["Ask the office to release."], false],
+  ]) {
+    state.moveCase = moveCase;
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/activities` });
+    await page.mainText(); await new Promise(r => setTimeout(r, 800));
+    await page.eval(`document.querySelector('[aria-label$="roll: Homework club"]').click()`);
+    await new Promise(r => setTimeout(r, 500));
+    await page.eval(`(() => { const f = document.querySelector('form[aria-label="Pick-up: Homework club"]'); f.querySelector("input").value = "ABCD1234"; f.requestSubmit(); })()`);
+    await new Promise(r => setTimeout(r, 500));
+    const text = await page.eval(`document.querySelector('form[aria-label="Pick-up: Homework club"]').innerText`);
+    for (const s of shows) assert.ok(text.includes(s), `${moveCase}: missing ${s}: ${text}`);
+    // Ben B has no present mark on the roll, so is never offered.
+    assert.ok(!text.includes("Ben B"), `${moveCase}: offers a child who isn't here`);
+    assert.equal(text.includes("\nRelease"), release, `${moveCase}: release button: ${text}`);
+    assert.deepEqual(page.errors.filter(e => !/403/.test(String(e))), [], moveCase);
+  }
+});
+
+test("HSP-03b: a school administrator sees their school groups and removes the school only after a second press", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "private_school";
+  state.psGroups = { removed: [] };
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html` });
+  await page.mainText(); await new Promise(r => setTimeout(r, 800));
+  const card = () => page.eval(`document.querySelector('section[aria-label="School groups"]').innerText`);
+  const text = await card();
+  for (const s of ["Northstar · Owner", "Audit Group · Auditor", "Remove this school from Northstar"]) assert.ok(text.includes(s), `missing ${s}: ${text}`);
+  assert.ok(!text.includes("school from Audit Group"), "an auditor is offered a change");
+  const press = () => page.eval(`[...document.querySelectorAll('section[aria-label="School groups"] button')].find(b => /remove/i.test(b.textContent)).click()`);
+  await press(); await new Promise(r => setTimeout(r, 200));
+  assert.equal(state.psGroups.removed.length, 0, "one press removed the school");
+  await press(); await new Promise(r => setTimeout(r, 500));
+  assert.deepEqual(state.psGroups.removed, ["/api/private-school/operators/op1/schools/ps1"]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("PHOTO-01: a principal sets their school's photo rules, and can't lift the district's", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "principal";
+  state.photo = { puts: [], withdrawn: false };
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/history` });
+  await page.mainText(); await new Promise(r => setTimeout(r, 1200));
+  const boxes = await page.eval(`[...document.querySelectorAll('section[aria-label="Student photo rules"] input')].map(i => [i.id, i.checked, i.disabled])`);
+  assert.deepEqual(boxes, [["spr-roll", true, false], ["spr-run", true, true], ["spr-pickup", false, false], ["spr-capture", false, false]]);
+  await page.eval(`document.getElementById("spr-pickup").click()`); await new Promise(r => setTimeout(r, 500));
+  assert.deepEqual(state.photo.puts, [["/api/student-photos/restrictions", { place: "pickup", on: true }]]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("PHOTO-01: a guardian who withdrew a photo is told so and can show it again", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "parent";
+  state.photo = { puts: [], withdrawn: true };
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/children` });
+  assert.match(await page.mainText(), /./); await new Promise(r => setTimeout(r, 1200));
+  const press = await page.eval(`(() => { const b = [...document.querySelectorAll("button")].find(x => /photo to staff again/.test(x.textContent)); b?.click(); return Boolean(b); })()`);
+  assert.ok(press, "no restore button");
+  await new Promise(r => setTimeout(r, 500));
+  assert.equal(state.photo.puts[0]?.[1].withdrawn, false);
 });
 
 // LIB-01: the library services with no screen until now. The principal reads the insights and suggestions, approves, declines
@@ -8383,4 +8883,55 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
     page.close();
   }
   assert.deepEqual([...violations], []);
+});
+
+// UI-EDOS-THEMES-01: the superintendent and District IT set which built-in themes the district allows on Account;
+// no other role sees the card or asks for the policy.
+test("UI-EDOS-THEMES-01 district theme editor", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const NAMES = { gold: "EdOS Gold", classic: "EdOS Classic", midnight: "EdOS Midnight", slate: "EdOS Slate" };
+  const tt = state.themeTest = { policy: { allowed: ["gold", "classic", "midnight"], forced: null }, policyPuts: [], policyReads: [] };
+  const chrome = await startChrome(t);
+  const a11y = [];
+  const open = async (role, hash, ready) => {
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` });
+    await page.mainText();
+    for (let i = 0; i < 100 && !(await page.eval(ready)); i++) await new Promise(r => setTimeout(r, 100));
+    assert.ok(await page.eval(ready), `${role} ${hash}: ${ready}`);
+    return page;
+  };
+  const until = async (page, js) => { for (let i = 0; i < 50 && !(await page.eval(js)); i++) await new Promise(r => setTimeout(r, 100)); return page.eval(js); };
+
+  let page = await open("superintendent", "me", '!!document.querySelector("#dtp-forced")');
+  assert.deepEqual(await page.eval('[...document.querySelectorAll("input[id^=dtp-allow-]")].map(i => [i.value, i.checked, i.labels[0].textContent.trim()])'),
+    Object.keys(NAMES).map(id => [id, id !== "slate", NAMES[id]]));
+  assert.equal(await page.eval('document.querySelector("#dtp-forced").value'), "");
+  assert.equal(await page.eval('document.querySelector("#dtp-forced option").textContent'), "None");
+  await axeScan(page, "superintendent: district themes", a11y);
+  // At least one theme must stay allowed, and the theme for everyone must be one of the allowed ones.
+  await page.eval('document.querySelectorAll("input[id^=dtp-allow-]").forEach(i => { i.checked = false; }); document.querySelector("#dtp-forced").form.requestSubmit()');
+  assert.ok(await until(page, '/at least one theme/.test(document.getElementById("toast").textContent)'), "needs one allowed theme");
+  await page.eval('document.querySelector("#dtp-allow-gold").checked = true; const s = document.querySelector("#dtp-forced"); s.value = "slate"; s.form.requestSubmit()');
+  assert.ok(await until(page, '/Allow the theme you chose for everyone/.test(document.getElementById("toast").textContent)'), "forced theme must be allowed");
+  assert.equal(tt.policyPuts.length, 0);
+  await page.eval(`(() => { document.querySelectorAll("input[id^=dtp-allow-]").forEach(i => { i.checked = true; }); const s = document.querySelector("#dtp-forced"); s.value = "slate"; s.form.requestSubmit(); })()`);
+  assert.ok(await until(page, '/People see the change/.test(document.getElementById("toast").textContent)'), "saved");
+  assert.deepEqual(tt.policyPuts, [{ role: "superintendent", body: { allowed: ["gold", "classic", "midnight", "slate"], forced: "slate" } }]);
+  assert.deepEqual(page.errors, []);
+  page.close();
+
+  // District IT sees the editor too; other roles never see it and never ask for the policy.
+  page = await open("it_admin", "me", '!!document.querySelector("#dtp-forced")');
+  page.close();
+  for (const role of ["principal", "teacher", "parent", "pupil"]) {
+    page = await open(role, "me", '/Account/.test(document.getElementById("main").innerText)');
+    assert.equal(await page.eval('!!document.querySelector("[aria-label=\'District themes\'], #dtp-forced")'), false, role);
+    assert.deepEqual(page.errors, [], role);
+    page.close();
+  }
+  assert.deepEqual([...new Set(tt.policyReads)].sort(), ["it_admin", "superintendent"]);
+  assert.deepEqual([...a11y], []);
 });

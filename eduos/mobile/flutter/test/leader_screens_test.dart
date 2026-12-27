@@ -287,7 +287,7 @@ void main() {
     await tester.tap(find.text('Post'));
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.posts('/api/comms/announcements').single.body),
-        {'scope': 'school', 'title': 'Picture day', 'body': 'Friday, wear a smile.', 'audience': ['teacher', 'parent', 'pupil', 'driver']});
+        {'scope': 'school', 'title': 'Picture day', 'body': 'Friday, wear a smile.', 'audience': ['staff', 'parent', 'pupil']});
     expect(find.text('Posted to 380 people'), findsOneWidget);
   });
 }

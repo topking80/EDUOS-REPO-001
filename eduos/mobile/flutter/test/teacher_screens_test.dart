@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:eduos_mobile_branding/app/app_controller.dart';
 import 'package:eduos_mobile_branding/app/app_scope.dart';
+import 'package:eduos_mobile_branding/ui/screens/courses_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/shared_materials_screen.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/format.dart';
@@ -536,6 +537,8 @@ void main() {
       }, role: 'superintendent');
       await launch(tester, fake);
       await openTab(tester, 'Staffing');
+      // The district's Staffing tab is taller than the test screen (access reviews, APP-14).
+      await tester.scrollUntilVisible(find.textContaining('Maple Elementary · instruction'), 300, scrollable: find.byType(Scrollable).first);
       expect(find.textContaining('Maple Elementary · instruction'), findsOneWidget, reason: 'district view says which school');
       await tester.enterText(find.widgetWithText(TextField, 'Role needed (e.g. Substitute teacher)'), 'Substitute teacher');
       expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Create coverage request')).onPressed, isNull, reason: 'no school chosen yet');
@@ -897,6 +900,201 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Browse shared materials'), findsNothing);
     expect(fake.sent('GET', '/api/materials'), isEmpty);
+  });
+
+  group('APP-03 TEACH-02 shared materials writes', () {
+    const unitId = 'ffffffff-0000-4000-8000-000000000091';
+    const lessonId = 'ffffffff-0000-4000-8000-000000000092';
+    const lessonMat = 'ffffffff-0000-4000-8000-000000000093';
+    const unitMat = 'ffffffff-0000-4000-8000-000000000094';
+    const copiedLesson = 'ffffffff-0000-4000-8000-000000000095';
+    Map<String, Object?> courseDetail({bool canManage = true}) => {'data': {
+      'id': course, 'title': 'Grade 4 Math', 'subject': 'Math', 'gradeLevel': '4', 'term': 'Fall', 'teacher': 'Ms. Rivera',
+      'canManage': canManage, 'grade': {}, 'mastery': {}, 'standards': [], 'assignments': [],
+      'units': [{'id': unitId, 'seq': 1, 'title': 'Fractions', 'summary': null,
+        'lessons': [{'id': lessonId, 'title': 'Fraction models', 'standards': [], 'sources': 0, 'approved': true}]}],
+    }};
+    Map<String, Object?> lessonDetail(String id, {bool canManage = true}) => {'data': {
+      'id': id, 'course': 'Grade 4 Math', 'unit': 'Fractions', 'title': 'Fraction models', 'objective': 'Compare parts', 'content': 'Draw equal parts.',
+      'standards': [], 'sources': [], 'christieSkills': [], 'assignments': [], 'mastery': {}, 'canManage': canManage,
+    }};
+    Map<String, Object?> body(http.Request r) => jsonDecode(r.body) as Map<String, Object?>;
+
+    testWidgets('a teacher shares a unit and a lesson from Courses; matching words are confirmed before the retry', (tester) async {
+      final fake = FakeServer({
+        'GET /api/learning/courses/$course': (_) => courseDetail(),
+        'GET /api/learning/lessons/$lessonId': (_) => lessonDetail(lessonId),
+        'POST /api/materials': (r) => body(r)['sourceId'] == unitId && body(r)['confirmNotStudents'] == false
+            ? http.Response(jsonEncode({'error': 'may_mention_students', 'words': ['Lincoln']}), 409)
+            : {'data': {'id': unitMat, 'version': 1}},
+      });
+      await launch(tester, fake);
+      await openTab(tester, 'Courses');
+      await tester.tap(find.text('Open course'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Share with colleagues'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('see this unit and its lessons'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'A note for colleagues (optional)'), '  Worked well  ');
+      await tester.tap(find.widgetWithText(FilledButton, 'Share'));
+      await tester.pumpAndSettle();
+      expect(find.text('Does this mention a student?'), findsOneWidget);
+      expect(find.textContaining('match students in the district: Lincoln.'), findsOneWidget);
+      await tester.tap(find.text('Edit first'));
+      await tester.pumpAndSettle();
+      expect(fake.sent('POST', '/api/materials'), hasLength(1));
+      expect(find.text('Shared with colleagues.'), findsNothing);
+
+      await tester.tap(find.text('Share with colleagues'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'A note for colleagues (optional)'), 'Worked well');
+      await tester.tap(find.widgetWithText(FilledButton, 'Share'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('They aren\'t students: share'));
+      await tester.pumpAndSettle();
+      expect(find.text('Shared with colleagues.'), findsOneWidget);
+      final shares = fake.sent('POST', '/api/materials').map(body).toList();
+      expect(shares, [
+        {'kind': 'unit', 'sourceId': unitId, 'summary': 'Worked well', 'confirmNotStudents': false},
+        {'kind': 'unit', 'sourceId': unitId, 'summary': 'Worked well', 'confirmNotStudents': false},
+        {'kind': 'unit', 'sourceId': unitId, 'summary': 'Worked well', 'confirmNotStudents': true},
+      ]);
+
+      await tester.tap(find.text('Fraction models'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Share with colleagues'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('see this lesson and can copy it'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Share'));
+      await tester.pumpAndSettle();
+      expect(body(fake.sent('POST', '/api/materials').last), {'kind': 'lesson', 'sourceId': lessonId, 'summary': null, 'confirmNotStudents': false});
+      expect(find.text('Shared with colleagues.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a share whose answer never arrives says it may have been saved', (tester) async {
+      final fake = FakeServer({
+        'GET /api/learning/lessons/$lessonId': (_) => lessonDetail(lessonId),
+        'POST /api/materials': (_) => http.Response('{"error":"unavailable"}', 503),
+      });
+      final app = await launch(tester, fake);
+      await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: LessonScreen(lessonId: lessonId))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Share with colleagues'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Share'));
+      await tester.pumpAndSettle();
+      expect(find.text('We couldn\'t confirm whether it was shared. Check Shared materials before trying again.'), findsOneWidget);
+      expect(fake.sent('POST', '/api/materials'), hasLength(1));
+    });
+
+    testWidgets('only a teacher who manages the course is offered Share with colleagues, never a pupil', (tester) async {
+      final manager = FakeServer({'GET /api/learning/lessons/$lessonId': (_) => lessonDetail(lessonId)});
+      final app0 = await launch(tester, manager);
+      await tester.pumpWidget(AppScope(controller: app0, child: const MaterialApp(home: LessonScreen(lessonId: lessonId))));
+      await tester.pumpAndSettle();
+      expect(find.text('Share with colleagues'), findsOneWidget);
+
+      final pupil = FakeServer({'GET /api/learning/lessons/$lessonId': (_) => lessonDetail(lessonId)}, role: 'pupil');
+      final app = await launch(tester, pupil);
+      await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: LessonScreen(lessonId: lessonId))));
+      await tester.pumpAndSettle();
+      expect(find.text('Draw equal parts.'), findsOneWidget);
+      expect(find.text('Share with colleagues'), findsNothing);
+
+      final teacher = FakeServer({
+        'GET /api/learning/courses/$course': (_) => courseDetail(canManage: false),
+        'GET /api/learning/lessons/$lessonId': (_) => lessonDetail(lessonId, canManage: false),
+      });
+      final app2 = await launch(tester, teacher);
+      await tester.pumpWidget(AppScope(controller: app2, child: const MaterialApp(home: CourseScreen(courseId: course, title: 'Grade 4 Math'))));
+      await tester.pumpAndSettle();
+      expect(find.text('Unit 1: Fractions'), findsOneWidget);
+      expect(find.text('Share with colleagues'), findsNothing);
+      await tester.tap(find.text('Fraction models'));
+      await tester.pumpAndSettle();
+      expect(find.text('Share with colleagues'), findsNothing);
+      expect([...pupil.requests, ...teacher.requests].where((r) => r.method != 'GET' && r.url.path.startsWith('/api/materials')), isEmpty);
+    });
+
+    testWidgets('a teacher copies a shared lesson into a unit, stops sharing their own unit, and an unconfirmed copy says so', (tester) async {
+      final lesson = <String, Object?>{'id': lessonMat, 'kind': 'lesson', 'title': 'Fraction models', 'subject': 'Math', 'grade_level': '4',
+        'status': 'shared', 'version': 1, 'author': 'Teacher Example', 'school': 'Example School', 'mine': false, 'copies': 2};
+      final unit = <String, Object?>{...lesson, 'id': unitMat, 'kind': 'unit', 'title': 'My fraction unit', 'mine': true, 'copies': 0};
+      final fake = FakeServer({
+        'GET /api/network/colleagues': (_) => {'data': {'colleagues': [], 'schools': []}},
+        'GET /api/network/groups': (_) => {'data': []},
+        'GET /api/materials': (r) => {'data': [r.url.queryParameters['kind'] == 'unit' ? unit : lesson]},
+        'GET /api/learning/courses/$course': (_) => courseDetail(),
+        'GET /api/learning/lessons/$copiedLesson': (_) => lessonDetail(copiedLesson),
+        'POST /api/materials/$lessonMat/copy': (_) => {'data': {'kind': 'lesson', 'id': copiedLesson, 'lessonIds': [copiedLesson]}},
+        'POST /api/materials/$unitMat/copy': (_) => http.Response('{"error":"unavailable"}', 503),
+        'POST /api/materials/$unitMat/withdraw': (_) => {'data': {'withdrawn': true}},
+        'GET /api/coaching/plans': (_) => {'data': []},
+        'GET /api/coaching/library': (_) => {'data': []},
+      });
+      await launch(tester, fake);
+      await openTab(tester, 'School day');
+      await tester.tap(find.text('Colleagues'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Browse shared materials'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Teacher Example, Example School · Version 1 · copied 2×'), findsOneWidget);
+      expect(find.text('Stop sharing'), findsNothing); // not mine
+      await tester.tap(find.text('Copy to my course'));
+      await tester.pumpAndSettle();
+      expect(find.text('Copy “Fraction models”'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Copy'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose a unit (or add one to the course first).'), findsOneWidget);
+      expect(fake.sent('POST', '/api/materials/$lessonMat/copy'), isEmpty);
+      await tester.tap(find.text('Into unit'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unit 1: Fractions').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Copy'));
+      await tester.pumpAndSettle();
+      expect(body(fake.sent('POST', '/api/materials/$lessonMat/copy').single), {'courseId': course, 'unitId': unitId});
+      expect(find.text('Copied into your course as a draft.'), findsOneWidget);
+      expect(find.text('Draw equal parts.'), findsOneWidget); // opened the new draft lesson
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Units').last);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('You, Example School'), findsOneWidget);
+      await tester.tap(find.text('Copy to my course'));
+      await tester.pumpAndSettle();
+      expect(find.text('Into unit'), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Copy'));
+      await tester.pumpAndSettle();
+      expect(body(fake.sent('POST', '/api/materials/$unitMat/copy').single), {'courseId': course}); // never a unitId for a unit
+      expect(find.text('We couldn\'t confirm whether it was copied. Check your course before trying again.'), findsOneWidget);
+
+      final listed = fake.sent('GET', '/api/materials').length;
+      await tester.tap(find.text('Stop sharing'));
+      await tester.pumpAndSettle();
+      expect(find.text('Colleagues won\'t see it any more. Copies they already made stay theirs.'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(fake.sent('POST', '/api/materials/$unitMat/withdraw'), isEmpty);
+      await tester.tap(find.text('Stop sharing'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Stop sharing')));
+      await tester.pumpAndSettle();
+      expect(fake.sent('POST', '/api/materials/$unitMat/withdraw'), hasLength(1));
+      expect(find.text('No longer shared.'), findsOneWidget);
+      expect(fake.sent('GET', '/api/materials').length, greaterThan(listed));
+
+      // Coaching kinds are copied into plans from the coaching library (POST /api/coaching/library/:id/copy).
+      await tester.tap(find.text('Open the coaching library'));
+      await tester.pumpAndSettle();
+      expect(find.text('Coaching library'), findsOneWidget);
+      expect(fake.sent('GET', '/api/coaching/library'), hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('classes: first attendance after arrival uses the verified handoff endpoint', (tester) async {

@@ -7,7 +7,7 @@ description: Verify EduOS through its Node/Express API, PostgreSQL with forced R
 
 ## Launch
 
-From the repository root, with PostgreSQL 17 at the configured local test URL and `eduos/node_modules` installed:
+From the repository root, with PostgreSQL 16 (15 or later works) at the configured local test URL and `eduos/node_modules` installed:
 
 ```sh
 node .cursor/skills/verify-eduos/control-eduos.mjs launch --pg-url 'postgres://postgres@127.0.0.1:55432/postgres'
@@ -49,7 +49,7 @@ node .cursor/skills/verify-eduos/control-eduos.mjs cleanup --dry-run
 node .cursor/skills/verify-eduos/control-eduos.mjs cleanup
 ```
 
-Cleanup signals only PIDs recorded in run state, verifies they exit, then drops only that run's database and two roles. It never kills by process name and never removes evidence. If cleanup fails, retain state and inspect recorded PIDs/DB names before retrying.
+Cleanup signals only PIDs recorded in run state, verifies they exit, then drops only that run's database and two roles. It never kills by process name and never removes evidence. A PID can belong to another program after the machine restarts, so run the dry run first and check them. If cleanup fails, retain state and inspect recorded PIDs/DB names before retrying.
 
 ## Helpers
 

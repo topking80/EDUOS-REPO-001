@@ -6,7 +6,7 @@
 //   GET  /api/students/:id/profile-photo          the approved photo, and the pending one for those who may see it
 //   POST /api/students/:id/profile-photo/decision a linked guardian approves or rejects the pending photo
 //   GET/PUT /api/students/:id/profile-photo/withdrawal a linked guardian withdraws or restores the photo (takes effect when no emergency is active)
-//   GET /api/users/:id/profile-photo, POST .../decision, POST .../withdraw   an adult's own photo (slice 7a, db/406)
+//   GET /api/users/:id/profile-photo, POST .../decision, POST .../withdraw   an adult's own photo (slice 7a, db/407)
 //   (upload: POST /api/students/:id/profile-photo, in history-media-routes.js, through the same scan and re-encode;
 //    show:   GET /api/history/photos/:assetId)
 //
@@ -125,7 +125,7 @@ export function registerStudentPhotoRoutes(app, providers = historyMedia()) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  // PHOTO-01 slice 7a (db/406): an adult's own photo. You confirm and withdraw it yourself; the database refuses any other id.
+  // PHOTO-01 slice 7a (db/407): an adult's own photo. You confirm and withdraw it yourself; the database refuses any other id.
   app.get("/api/users/:id/profile-photo", requireSession, limiter, async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_user_id" });
     try {

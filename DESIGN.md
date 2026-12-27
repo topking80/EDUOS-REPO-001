@@ -85,7 +85,7 @@ The working tokens (Gold is the default; Classic, Midnight and Slate provide par
   UI", Roboto, sans-serif`) at **16px / 1.45**. Headings are small and
   weight-led: `h1` 19px, `h2` 17px, `h3` 16px; secondary text 13px. Large
   numbers (stats, rings, pick-up codes) carry the size instead.
-- **Text size floor: 11px.** Nothing in the web app (`eduos/public/app/app.css`) is set below 11px, and 11px is only for short labels (badges, chart legends). Anything a person has to read to act is 13px or more. The floor matches Apple's smallest iOS text (11pt). `design-md.test.js` fails if a smaller size is added. Pages outside the app (`public/assets`, the vision page, the legacy page) still have 9 and 10px text; they are not covered yet.
+- **Text size floor: 11px.** Nothing in the web app (`eduos/public/app/app.css`) is set below 11px, and 11px is only for short labels (badges, chart legends). Anything a person has to read to act is 13px or more. The phone tab bar is the one exception: its labels are 12px and semibold, so that five fit beside their icons on a 360px screen. The floor matches Apple's smallest iOS text (11pt). `design-md.test.js` fails if a smaller size is added. Pages outside the app (`public/assets`, the vision page, the legacy page) still have 9 and 10px text; they are not covered yet.
 - Schools may pick a family from the brand model (system, rounded, serif,
   slab, or "extra readable" Verdana); nothing else.
 - The signed-out page uses **Atkinson Hyperlegible** (Braille Institute,
@@ -184,7 +184,8 @@ that flashes. The mascot animates only when motion isn't reduced.
 - No React or other front-end framework: the web app is plain JavaScript
   (`AGENTS.md`). No third-party CSS frameworks, icon fonts or font hosts.
 - No `localStorage` in the web app, no camera (`getUserMedia`), no GPS
-  tracking of drivers (the PR template's governance rules).
+  tracking of students, and none of drivers off duty or in the background. The
+  one exception is the bus itself during an active run (TRN-GPS, `AGENTS.md`).
 - No dark patterns: no pre-ticked consent, no hidden opt-outs, no countdowns
   that pressure a family.
 

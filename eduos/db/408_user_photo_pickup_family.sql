@@ -16,7 +16,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION eduos_user_photo_at_pickup(uuid) FROM PUBLIC;
 
--- The reader (db/406) with the pickup crew added.
+-- The reader (db/407) with the pickup crew added.
 CREATE OR REPLACE FUNCTION eduos_user_photo_reader(p_user uuid, p_school uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT p_user = eduos_ctx_user()

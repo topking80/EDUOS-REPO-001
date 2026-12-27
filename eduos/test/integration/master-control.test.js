@@ -79,7 +79,7 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
       MC_OIDC_ISSUER: idp.issuer, MC_OIDC_CLIENT_ID: "eduos-it", MC_OIDC_CLIENT_SECRET: "it-secret", MC_OIDC_REDIRECT_URI: "http://localhost/mc/auth/callback",
       MC_IDP_SECRET_TX: "it-secret", MC_IDP_SECRET_D1: "it-secret", MC_POLICY_SIGNING_SECRET: crypto.randomBytes(24).toString("hex"),
       MC_METRICS_TOKEN: crypto.randomBytes(24).toString("hex"),
-      MC_RATE_LIMIT_PER_MINUTE: "600" }; // on a fast machine this suite passes the default 300 a minute
+      MC_RATE_LIMIT_PER_MINUTE: "600", MC_LOGIN_RATE_LIMIT_PER_15M: "1000", MC_CHANGE_RATE_LIMIT_PER_MINUTE: "600" }; // on a fast machine this suite passes the defaults
     const m = await run(["src/master-control/migrate.js"], { ...env, MC_MIGRATE_DATABASE_URL: db.ownerUrl, MC_APP_ROLE: mcRole });
     assert.equal(m.code, 0, m.out);
     const b = await run(["src/master-control/bootstrap.js", "--subject", "op", "--name", "Platform Operator", "--approval", "board-2026-01"], env);
@@ -951,6 +951,32 @@ describe("FED-03 Master Control against real PostgreSQL", { skip }, () => {
     assert.equal((await signIn("lee", { via: "tx-idp", invite: inv.code, claims })).status, 403);
     const row = ok(await as("tea")("GET", `/invitations?nodeId=${ids.tx}`)).find(i => i.id === inv.id);
     assert.equal(row.state, "expired");
+  });
+  it("one account's changes are limited without holding up another's, and sign-in attempts are limited by address", async () => {
+    const audited = async () => (await admin.query("SELECT count(*)::int AS n FROM master_control.audit_log")).rows[0].n;
+    const extra = await startMc({ MC_CHANGE_RATE_LIMIT_PER_MINUTE: "2", MC_LOGIN_RATE_LIMIT_PER_15M: "3", MC_TRUSTED_PROXY_IPS: "loopback" });
+    try {
+      const attempt = who => as(who, extra.base)("POST", "/policy-settings", { policyId: "no-such-policy", nodeId: ids.d1, value: true, reason: "limit" });
+      for (let i = 0; i < 2; i++) assert.notEqual((await attempt("sup1")).status, 429, "within the limit");
+      const before = await audited(), over = await attempt("sup1");
+      assert.deepEqual([over.status, over.body], [429, { error: "too_many_changes" }]);
+      // The limit is the account's, not the route's, and refuses before anything is decided or written.
+      assert.equal((await as("sup1", extra.base)("POST", "/operators/no-such/disable", { reason: "limit" })).status, 429);
+      assert.equal(await audited(), before);
+      assert.equal((await as("sup1", extra.base)("GET", "/me")).status, 200, "reading still works");
+      assert.notEqual((await attempt("tea")).status, 429, "another account at the same address");
+
+      const login = (ip, path = "login") => fetch(`${extra.base}/mc/auth/${path}`, { redirect: "manual", headers: { "x-forwarded-for": ip } }).then(r => r.status);
+      assert.deepEqual([await login("203.0.113.5"), await login("203.0.113.5", "callback"), await login("203.0.113.5"), await login("203.0.113.5"), await login("203.0.113.5", "callback")],
+        [302, 400, 302, 429, 429], "the start and the return count together");
+      assert.equal(await login("203.0.113.6"), 302, "another address behind the same proxy");
+    } finally { await extra.stop(); }
+    // Without the proxy setting, a caller can't pick a new address to get a new limit.
+    const direct = await startMc({ MC_LOGIN_RATE_LIMIT_PER_15M: "1" });
+    try {
+      const login = ip => fetch(`${direct.base}/mc/auth/login`, { redirect: "manual", headers: { "x-forwarded-for": ip } }).then(r => r.status);
+      assert.deepEqual([await login("203.0.113.7"), await login("203.0.113.8")], [302, 429]);
+    } finally { await direct.stop(); }
   });
   it("nobody delegates authority to themselves", async () => {
     const me = (await as("sup1")("GET", "/me")).body.data;

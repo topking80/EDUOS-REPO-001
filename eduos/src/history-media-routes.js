@@ -40,7 +40,7 @@ const TARGETS = {
   capsule: { begin: "eduos_capsule_photo_begin", set: "eduos_capsule_photo_set" },
   // PHOTO-01: a student's profile photo (db/280). Not a history photo: no checksum job, its own storage prefix.
   profile: { begin: "eduos_student_photo_begin", set: "eduos_student_photo_set", prefix: "profile", label: "profile_photo" },
-  // PHOTO-01 slice 7a: an adult's own profile photo (db/406). The begin function returns the person under studentId, as the student's does.
+  // PHOTO-01 slice 7a: an adult's own profile photo (db/407). The begin function returns the person under studentId, as the student's does.
   adult: { begin: "eduos_user_photo_begin", set: "eduos_user_photo_set", prefix: "profile-adult", label: "adult_profile_photo" }
 };
 

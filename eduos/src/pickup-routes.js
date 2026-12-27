@@ -291,7 +291,7 @@ export function registerPickupRoutes(app) {
         const f = found[0];
         const photos = await photosOf(client, students.map(x => x.studentId));
         for (const x of students) x.photo = photos.get(x.studentId) ?? null;
-        // PHOTO-01 slice 7b: the adult's own photo, only when this pass was verified for an approved guardian (db/407). Display only.
+        // PHOTO-01 slice 7b: the adult's own photo, only when this pass was verified for an approved guardian (db/408). Display only.
         const adultPhoto = await one(client, `SELECT asset_id,alt_text FROM eduos_pickup_adult_photo($1)`, [f.adult_id]);
         await audit(client, req, "verify", "pickup_tag", f.tag_id, students.map(s => s.eligible ? "ok" : s.reason).join(","), students.some(s => s.eligible) ? "success" : "failure");
         return { tagId: f.tag_id, pass: f.tag_state, adult: { name: f.adult_name, relationship: f.relationship, kind: f.adult_kind, status: f.adult_status, photo: adultPhoto ? { assetId: adultPhoto.asset_id, alt: adultPhoto.alt_text } : null },

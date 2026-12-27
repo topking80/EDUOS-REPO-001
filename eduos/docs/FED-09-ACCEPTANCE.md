@@ -23,7 +23,7 @@ All paths are under `/mc/api`. Writes use the session's CSRF token. The API allo
 | POST `/districts/:districtId/service-entitlements` | `serviceKey`, `effectiveFrom`, optional `effectiveTo` |
 | GET `/districts/:districtId/service-entitlements` | Lists the district's entitlement history |
 | POST `/service-entitlements/:id/revoke` | `reason` |
-| POST `/cost-allocations` | `serviceKey`, `periodStart`, `periodEnd`, `totalCents`, optional `currency` (USD), `basis`, and `studentCounts` for `per_student` |
+| POST `/cost-allocations` | `serviceKey`, `periodStart`, `periodEnd`, `totalCents`, `basis` (`equal` or `per_student`), optional `currency` (USD), and `studentCounts` for `per_student` |
 | POST `/cost-allocations/:id/approve` | Empty body or empty object |
 | POST `/cost-allocations/:id/void` | `reason` |
 | GET `/cost-allocations/:id` | Allocation with its district lines |

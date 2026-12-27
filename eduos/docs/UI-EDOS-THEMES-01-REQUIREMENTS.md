@@ -9,6 +9,7 @@ Requirements baseline for implementation. This document does not claim that them
 - Slice 3 (database enforcement): implemented in PR #553. A trigger (`db/283`) mirrors the API policy on direct writes to a saved theme, so the runtime role cannot store a disallowed or non-forced theme.
 - Slice 4 (district policy editor API): implemented in PR #554. Superintendent and IT admin can read and update their own district's allowlist and optional forced theme; database authorization checks active membership, and the runtime role has no direct `districts` update grant.
 - Web selection/rendering, Flutter selection/rendering, and platform-specific release verification remain future slices.
+- District policy editor screen (web): #1079 adds a District themes card on Account for the superintendent and IT admin, over the slice 4 API: which built-in themes are allowed (at least one) and an optional theme for everyone. Web and Flutter pickers merged separately (#1077, #1082).
 
 ## Problem
 EduOS already generates shared CSS and Flutter design tokens from `design-tokens/eduos-tokens.json`, but its current palette is not a selectable multi-theme system and the web and Flutter primary/accent values differ. Users need a consistent visual system across supported clients while schools and districts retain control over approved branding.

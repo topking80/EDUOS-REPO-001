@@ -8,11 +8,18 @@ export function isOwnerOnly(expr) {
   const ids = String(expr ?? "").toLowerCase().match(/[a-z_][a-z0-9_]*/g) || [];
   return ids.length > 0 && ids.every(id => OWNER_ONLY.has(id));
 }
-/** A policy expression is broad when, string literals aside, it only names district, school, role or owner checks. */
+// A column that ties a row to one person, or to the holder of a token.
+const PERSON = /(^|_)(student|learner|user|guardian|author|recipient|token)(_|$)/;
+/**
+ * A policy expression is broad when, string literals aside, it names no person and calls no function beyond the
+ * district, school, role and owner checks. Another column (status, archived_at) picks rows, not people, so it narrows nothing.
+ * shortcut: naming a person's column counts however it is compared (student_id IS NOT NULL passes); move to a parsed
+ * expression tree if a policy ever does that.
+ */
 export function isBroad(expr) {
   if (expr == null) return true; // no USING clause: every row
-  const ids = String(expr).replace(/'(?:[^']|'')*'/g, " ").toLowerCase().match(/[a-z_][a-z0-9_]*/g) || [];
-  return ids.every(id => KEYWORDS.has(id));
+  const ids = [...String(expr).replace(/'(?:[^']|'')*'/g, " ").toLowerCase().matchAll(/([a-z_][a-z0-9_]*)(\s*\()?/g)];
+  return ids.every(([, id, call]) => KEYWORDS.has(id) || (!call && !PERSON.test(id) && id !== "select"));
 }
 
 

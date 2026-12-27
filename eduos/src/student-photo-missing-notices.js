@@ -1,4 +1,4 @@
-// PHOTO-01 slice 5: a weekly neutral in-app notice to a school's leaders when a student has no photo (db/326); slice 7c adds one to each adult with none (db/408).
+// PHOTO-01 slice 5: a weekly neutral in-app notice to a school's leaders when a student has no photo (db/326); slice 7c adds one to each adult with none (db/409).
 // Same shape as the SAFE-08 reminders. The notice names no student and does not mention photos.
 import { pool } from "./db.js";
 import { config } from "./config.js";
@@ -30,7 +30,7 @@ export async function runStudentPhotoMissingNotices({ db = pool, limit = 200 } =
   return out;
 }
 
-// PHOTO-01 slice 7c (db/408): the same neutral notice to each adult with no photo, once a week.
+// PHOTO-01 slice 7c (db/409): the same neutral notice to each adult with no photo, once a week.
 export async function runUserPhotoMissingNotices({ db = pool, limit = 200 } = {}) {
   const out = { sent: 0, skipped: 0, errors: 0 };
   const due = (await db.query("SELECT * FROM eduos_user_photo_missing_due($1)", [limit])).rows;

@@ -411,7 +411,7 @@ export function registerTransportRoutes(app) {
             [activeRiders.map(k => k.run_id), activeRiders.map(k => k.id)]);
           for (const [key, events] of groupTransportEvents(eventRows)) eventsByRider.set(key, events);
         }
-        // PHOTO-01 slice 7b: the assigned driver's approved photo while the run is in progress, only where the database lets this reader see it (db/407).
+        // PHOTO-01 slice 7b: the assigned driver's approved photo while the run is in progress, only where the database lets this reader see it (db/408).
         const driverIds = [...new Set(kids.map(k => k.driver_user_id).filter(Boolean))];
         const driverPhotos = new Map(driverIds.length ? (await rows(client, `SELECT user_id,asset_id,alt_text FROM eduos_user_photos_for($1::uuid[])`, [driverIds]))
           .map(p => [p.user_id, { assetId: p.asset_id, alt: p.alt_text }]) : []);

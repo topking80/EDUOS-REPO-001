@@ -11,7 +11,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     flow_events: ["read"], webhooks: ["read", "manage"],
     apps: ["read", "manage", "report", "decide", "launch"], district: ["read", "manage"],
     branding: ["read", "manage"],
-    transport: ["read", "manage"], christie: ["review", "author", "approve"], comms: ["read", "announce", "message", "moderate"],
+    transport: ["read", "manage"], christie: ["review", "author", "approve"], comms: ["read", "announcements", "announce", "message", "moderate"],
     safety: ["read", "initiate", "lead"], pickup: ["read", "verify", "manage"],
     learning: ["read", "teach", "grade", "approve", "credential"], edal: ["verify", "checkpoint", "proof"],
     // 32.7.0: only a superintendent authorizes a DECN failover.
@@ -51,7 +51,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     flow_events: ["read", "create"],
     apps: ["read", "request", "report", "share", "launch"],
     branding: ["read", "manage"], // own school only (enforced again by RLS)
-    transport: ["read", "manage"], christie: ["review", "author", "approve"], comms: ["read", "announce", "message", "moderate"],
+    transport: ["read", "manage"], christie: ["review", "author", "approve"], comms: ["read", "announcements", "announce", "message", "moderate"],
     safety: ["read", "initiate", "lead"], pickup: ["read", "verify", "manage"],
     learning: ["read", "teach", "grade", "approve", "credential"], edal: ["verify", "checkpoint", "proof"],
     eden: ["node"],
@@ -66,7 +66,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     cases: ["read", "create", "update"],
     flow_events: ["read", "create"],
     apps: ["read", "launch", "request"], branding: ["read"],
-    transport: ["read"], christie: ["review", "author"], comms: ["read", "announce", "message"],
+    transport: ["read"], christie: ["review", "author"], comms: ["read", "announcements", "announce", "message"],
     safety: ["read", "initiate", "rollcall"], pickup: ["read", "verify"],
     learning: ["read", "teach", "grade"], edal: ["proof"],
     activities: ["read", "manage", "join"]
@@ -78,7 +78,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     wallet: ["hold"], // 37.6.0: export and share their own child's credentials (Wallet)
     attendance: ["read", "acknowledge"], cases: ["read"],
     flow_events: ["read"], apps: ["launch"], branding: ["read"],
-    transport: ["read"], comms: ["read", "message"],
+    transport: ["read"], comms: ["read", "announcements", "message"],
     wellbeing: ["consent"], // 37.6.0: read the notice, opt a child in or out
     safety: ["read"], pickup: ["read", "request"],
     learning: ["read"], edal: ["proof"], activities: ["read"],
@@ -91,7 +91,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     wallet: ["hold"], // 37.6.0: export and share their own credentials (Wallet)
     attendance: ["read"], cases: [],
     flow_events: ["read"], apps: ["launch"], branding: ["read"],
-    christie: ["tutor"], comms: ["read"], transport: ["read"], safety: ["read"],
+    christie: ["tutor"], comms: ["read", "announcements"], transport: ["read"], safety: ["read"],
     learning: ["read", "learn"], edal: ["proof"], activities: ["read", "join"]
   },
   // 32.4.0: school bus driver. Sees only the riders of routes assigned to them
@@ -100,7 +100,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
   // driver tracking are forbidden; the only location is the bus's position during the driver's own active run (TRN-GPS).
   driver: {
     schools: ["read"], branding: ["read"], flow_events: ["read"],
-    transport: ["read", "checkin"], comms: ["read", "message"], safety: ["read"]
+    transport: ["read", "checkin"], comms: ["read", "announcements", "message"], safety: ["read"]
   },
   // 35.3.0: School Resource Officer. Read-only incident visibility and
   // explicit SRO status updates; no student-record, attendance, discipline
@@ -108,10 +108,12 @@ export const ROLE_PERMISSIONS = Object.freeze({
   // name/grade/number learner lookup come only from being named on the
   // school's dismissal crew by its principal (db/227), never from the role.
   sro: {
-    schools: ["read"], branding: ["read"], safety: ["read", "sro_update"]
+    schools: ["read"], branding: ["read"], safety: ["read", "sro_update"], comms: ["announcements"]
   },
   // 36.0.0: dedicated school librarian; library-only access.
-  librarian: { schools: ["read"], branding: ["read"], safety: ["read"], library: ["read", "circulate", "manage"] },
+  librarian: { schools: ["read"], branding: ["read"], comms: ["announcements"], safety: ["read"], library: ["read", "circulate", "manage"] },
+  // comms:announcements on the roles from sro to school_secretary reads the school's announcements to staff (db/406);
+  // conversations stay with families, teachers, leaders and drivers (comms:read and comms:message).
   // 36.4.0 specialized school operations roles.
   // The registry lists only what the routes actually let a role do (2026-11-16
   // audit). Vice principals had cases, pickup, safety:initiate and
@@ -124,20 +126,20 @@ export const ROLE_PERMISSIONS = Object.freeze({
   // authorityRole, db/121), except assigning roles. This entry is what the role
   // alone would allow, kept for reference and for sessions created before it.
   vice_principal: { schools:["read"], students:["read"], attendance:["read","create"], safety:["read","initiate","lead"], transport:["read"], branding:["read"] },
-  counselor: { schools:["read"], wellbeing:["queue"], safety:["read"] }, // 37.6.0: own school's check-ins and crisis alerts
-  nurse: { schools:["read"], safety:["read"], health_office:["read","create","update"] },
-  maintenance: { schools:["read"], safety:["read"], facilities:["read","create","update"] },
-  lunch_staff: { schools:["read"], safety:["read"], meal_service:["read","create","update"] },
+  counselor: { schools:["read"], comms:["announcements"], wellbeing:["queue"], safety:["read"] }, // 37.6.0: own school's check-ins and crisis alerts
+  nurse: { schools:["read"], comms:["announcements"], safety:["read"], health_office:["read","create","update"] },
+  maintenance: { schools:["read"], comms:["announcements"], safety:["read"], facilities:["read","create","update"] },
+  lunch_staff: { schools:["read"], comms:["announcements"], safety:["read"], meal_service:["read","create","update"] },
   // COACH-01: a coach profile at a school where the person coaches or advises
   // a team but doesn't teach. It reaches only the teams they're assigned to
   // (activity_staff, db/060 + db/105); it is created and disabled by those
   // assignments, never managed by hand.
   // SAFE-01: every adult at a school sees a live alert there and reports their
   // room (safety:read); starting and leading alerts stay with teachers and administrators.
-  coach: { schools:["read"], branding:["read"], safety:["read"] },
+  coach: { schools:["read"], comms:["announcements"], branding:["read"], safety:["read"] },
   // TC-13 (db/140): the school office. The role alone grants no finance access;
   // the superintendent designates a secretary as a donation finance reviewer.
-  school_secretary: { schools:["read"], branding:["read"], safety:["read"] },
+  school_secretary: { schools:["read"], comms:["announcements"], branding:["read"], safety:["read"] },
   // OPS-11 slice 5a (db/259): closed by default, like the chief of staff; nothing is opened until slice 5b.
   volunteer: {},
   // ATH-14 part C (db/340): an athletic trainer or medical examiner at one school.

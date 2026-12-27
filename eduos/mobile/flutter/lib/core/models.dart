@@ -775,9 +775,10 @@ class LessonRef {
 }
 
 class CourseUnit {
-  const CourseUnit({required this.seq, required this.title, this.summary, required this.lessons});
+  const CourseUnit({this.id = '', required this.seq, required this.title, this.summary, required this.lessons});
   factory CourseUnit.fromJson(Json j) => CourseUnit(
-      seq: integer(j['seq']), title: str(j['title']), summary: strOrNull(j['summary']), lessons: objs(j['lessons']).map(LessonRef.fromJson).toList());
+      id: str(j['id']), seq: integer(j['seq']), title: str(j['title']), summary: strOrNull(j['summary']), lessons: objs(j['lessons']).map(LessonRef.fromJson).toList());
+  final String id;
   final int seq;
   final String title;
   final String? summary;
@@ -865,7 +866,8 @@ class PrimarySource {
 
 class LessonDetail {
   const LessonDetail({required this.id, required this.course, required this.unit, required this.title, required this.objective,
-      required this.content, required this.standards, required this.sources, required this.skills, required this.assignments, required this.mastery});
+      required this.content, required this.standards, required this.sources, required this.skills, required this.assignments, required this.mastery,
+      this.canManage = false});
   factory LessonDetail.fromJson(Json j) => LessonDetail(
         id: str(j['id']),
         course: str(j['course']),
@@ -878,8 +880,11 @@ class LessonDetail {
         skills: [for (final k in objs(j['christieSkills'])) (id: str(k['id']), title: str(k['title']))],
         assignments: objs(j['assignments']).map(AssignmentRef.fromJson).toList(),
         mastery: {for (final e in obj(j['mastery']).entries) if (e.value is Map) e.key: (level: str(obj(e.value)['level']), mastery: (number(obj(e.value)['mastery']) ?? 0).round())},
+        canManage: boolean(j['canManage']),
       );
   final String id, course, unit, title, objective, content;
+  /// Staff who manage the course (they may share it with colleagues, TEACH-02).
+  final bool canManage;
   final List<StandardProgress> standards;
   final List<PrimarySource> sources;
   final List<({String id, String title})> skills;

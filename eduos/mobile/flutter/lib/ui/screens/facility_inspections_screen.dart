@@ -211,7 +211,7 @@ class _FacilityInspectionsScreenState extends State<FacilityInspectionsScreen> {
     return [
       if (lead)
         SectionCard(title: 'Add a maintenance schedule', children: [
-          const Text('Repeating facilities jobs. When one is due, create its work order.'),
+          const Text('Repeating facilities jobs. When one is due, its work order opens within the hour, or now with Create due work orders.'),
           TextField(controller: _job, maxLength: 300, decoration: const InputDecoration(labelText: 'Job, like Change HVAC filters')),
           DropdownButtonFormField<String>(
             initialValue: _kind,

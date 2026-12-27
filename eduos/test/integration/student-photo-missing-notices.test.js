@@ -56,7 +56,7 @@ describe("PHOTO-01 missing-photo notices", { skip, concurrency: false }, () => {
     await assert.rejects(pool.query("DELETE FROM user_photo_missing_notices"), e => e.code === "42501");
   });
 
-  // slice 7c (db/408): an adult with no photo gets one neutral notice a week, once their district has photos on.
+  // slice 7c (db/409): an adult with no photo gets one neutral notice a week, once their district has photos on.
   const adultHeard = async () => (await admin.query("SELECT DISTINCT recipient_user_id AS u FROM notification_outbox WHERE ref_type='user_photo_missing' AND channel='in_app' ORDER BY 1")).rows.map(r => r.u);
   it("tells each adult with no photo once a week, in neutral words; nobody in a district that has photos off; no student", async () => {
     await admin.query("DELETE FROM user_photo_missing_notices");
