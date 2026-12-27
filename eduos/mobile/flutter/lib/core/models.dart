@@ -312,7 +312,7 @@ class Message {
 
 class ThreadDetail {
   const ThreadDetail({required this.id, required this.subject, required this.kind, this.studentName,
-      required this.participants, required this.messages, required this.status, this.lockReason});
+      required this.participants, required this.messages, required this.status, this.lockReason, this.discoverable = false, this.description});
   factory ThreadDetail.fromJson(Json j) => ThreadDetail(
         id: str(j['id']),
         subject: str(j['subject']),
@@ -322,9 +322,13 @@ class ThreadDetail {
         messages: objs(j['messages']).map(Message.fromJson).toList(),
         status: str(j['status']),
         lockReason: strOrNull(j['lock_reason']),
+        discoverable: j['discoverable'] == true,
+        description: strOrNull(j['description']),
       );
   final String id, subject, kind, status;
-  final String? studentName, lockReason;
+  final String? studentName, lockReason, description;
+  /// An open network group colleagues can find and join (TEACH-01).
+  final bool discoverable;
   final Map<String, String> participants;
   final List<Message> messages;
 }

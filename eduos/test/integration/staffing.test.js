@@ -111,4 +111,55 @@ describe("staffing against real PostgreSQL", { skip }, () => {
     assert.ok((await as("p1")("GET", "/api/staff-management")).body.data.coverage.some(x => x.id === r.body.data.id));
     assert.ok(!(await as("p2")("GET", "/api/staff-management")).body.data.coverage.some(x => x.id === r.body.data.id));
   });
+
+  const shift = (extra = {}) => ({ staffUserId: USERS.t1[0], shiftDate: day(3).slice(0, 10), startsAt: day(3, 8), endsAt: day(3, 9), department: "library", assignment: "Morning library duty", ...extra });
+
+  it("leaders get the staff they can give a shift to, and nobody else gets that list", async () => {
+    const people = (await as("vp1")("GET", "/api/staff-management")).body.data.people;
+    assert.deepEqual(people.find(x => x.user_id === USERS.t1[0])?.role, "teacher");
+    assert.ok(!people.some(x => [USERS.p2[0], USERS.pa[0], USERS.pu[0]].includes(x.user_id)), "no other school's staff, no family and no learner");
+    assert.ok((await as("supt1")("GET", "/api/staff-management")).body.data.people.some(x => x.user_id === USERS.p2[0] && x.school_id === ID.s2), "the district sees each school's staff");
+    assert.deepEqual((await as("t1")("GET", "/api/staff-management")).body.data.people, []);
+  });
+
+  it("a shift goes to school staff only, and only a leader of that school cancels it", async () => {
+    assert.equal((await as("t1")("POST", "/api/staff-management/shifts", shift())).status, 403);
+    for (const who of ["pa", "pu"]) {
+      const r = await as("p1")("POST", "/api/staff-management/shifts", shift({ staffUserId: USERS[who][0] }));
+      assert.equal(r.status, 400, who); assert.equal(r.body.error, "staff_member_not_active_in_school", who);
+    }
+    assert.equal((await as("p1")("POST", "/api/staff-management/shifts", shift({ staffUserId: "nobody" }))).status, 400);
+
+    const made = await as("p1")("POST", "/api/staff-management/shifts", shift());
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const cancel = `/api/staff-management/shifts/${made.body.data.id}/cancel`;
+    assert.equal((await as("t1")("POST", cancel, {})).status, 403, "the teacher can't cancel their own shift");
+    assert.equal((await as("p2")("POST", cancel, {})).status, 404, "nor another school's principal");
+    assert.equal((await as("supt2")("POST", cancel, {})).status, 404, "nor another district");
+    const done = await as("vp1")("POST", cancel, {});
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal((await as("t1")("GET", "/api/staff-management")).body.data.shifts.find(x => x.id === made.body.data.id)?.status, "cancelled", "the teacher sees it was cancelled");
+    assert.equal((await as("p1")("POST", cancel, {})).status, 404, "a cancelled shift stays cancelled");
+    assert.equal((await as("p1")("POST", "/api/staff-management/shifts/nope/cancel", {})).status, 404);
+  });
+
+  it("a leader adds a daily checklist, staff complete it, and only a leader of that school stops it", async () => {
+    const list = { title: "Morning library check", domain: "library", items: ["Unlock the media cart", "Turn on the printers"] };
+    assert.equal((await as("t1")("POST", "/api/staff-workspace/checklists", list)).status, 403);
+    const made = await as("p1")("POST", "/api/staff-workspace/checklists", list);
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const id = made.body.data.id, seen = async who => (await as(who)("GET", "/api/staff-workspace")).body.data.checklists.filter(x => x.id === id);
+    assert.deepEqual((await seen("t1")).map(x => x.label), list.items);
+    assert.equal((await seen("p2")).length, 0, "another school never sees it");
+    assert.equal((await as("t1")("POST", `/api/staff-workspace/checklists/${(await seen("t1"))[0].item_id}/complete`, {})).status, 200);
+
+    const retire = `/api/staff-workspace/checklists/${id}/retire`;
+    assert.equal((await as("t1")("POST", retire, {})).status, 403);
+    assert.equal((await as("p2")("POST", retire, {})).status, 404);
+    assert.equal((await as("supt2")("POST", retire, {})).status, 404);
+    assert.equal((await as("p1")("POST", "/api/staff-workspace/checklists/nope/retire", {})).status, 404);
+    assert.equal((await as("p1")("POST", retire, {})).status, 200);
+    assert.equal((await seen("t1")).length, 0, "it leaves everyone's list");
+    assert.equal((await as("p1")("POST", retire, {})).status, 404, "already stopped");
+  });
 });

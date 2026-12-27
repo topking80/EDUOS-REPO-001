@@ -10,6 +10,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'class_share_screen.dart';
+import 'co_written_drafts_screen.dart' show CoWriteLessonButton;
 import 'course_coverage_card.dart';
 import 'course_setup.dart';
 import 'course_groups_screen.dart';
@@ -213,6 +214,7 @@ class LessonScreen extends StatelessWidget {
                   onPressed: () => shareMaterial(context, kind: 'lesson', id: l.id, title: l.title),
                 ),
               ),
+            if (l.canManage && l.id == lessonId) CoWriteLessonButton(lessonId: l.id),
             if (l.canManage && canSetUpCourses(context)) LessonSetupActions(lesson: l, onChanged: reload),
           ]),
           if (l.mastery.isNotEmpty)

@@ -53,6 +53,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('pickup', 'Pick-up', Icons.directions_car, native: true),
     RoleTab('schedule', 'Schedule', Icons.calendar_today_outlined, native: true), // phase 4, first under More
     RoleTab('forms', 'Forms', Icons.assignment_outlined, native: true), // phase 7: permission slips
+    RoleTab('activities', 'Clubs & Sports', Icons.emoji_events_outlined, native: true), // APP-02
     RoleTab('library', 'Library books', Icons.menu_book, native: true),
     RoleTab('meals', 'Meal accounts', Icons.restaurant, native: true),
     RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true),
@@ -110,6 +111,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('library', 'Library', Icons.menu_book, native: true),
     RoleTab('pickup', 'Pick-up', Icons.directions_car, native: true),
     RoleTab('apps', 'Apps', Icons.apps, native: true), // APP-04: first under More, so Pick-up stays in the bar
+    RoleTab('courses', 'Courses', Icons.school_outlined, native: true), // APP-04: the school's courses and course setup
     RoleTab('transport', 'Transport', Icons.directions_bus, native: true),
     RoleTab('activities', 'Clubs & Sports', Icons.emoji_events_outlined, native: true), // APP-04
     RoleTab('budgets', 'Budgets', Icons.balance_outlined, native: true),

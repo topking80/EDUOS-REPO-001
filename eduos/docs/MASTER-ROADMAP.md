@@ -49,14 +49,14 @@ work as one pull request per row, with dependencies and acceptance tests.
 
 | ID | Scope | Status | Evidence on `main` | Acceptance criteria |
 |---|---|---|---|---|
-| AUD-01 | Full repository inventory | **Verified** (this document) | See "Inventory" below | Inventory counts match `main` at the baseline commit |
+| AUD-01 | Full repository inventory | **Verified** (27 December 2026, `2ce8071e`) | See "Inventory" below | Inventory counts match `main` at the dated commit |
 | AUD-02 | Open-PR reconciliation | **Verified** (targeted refresh through #1147, 27 December 2026) | At `159743ba` (#1143), no PR from #991 through #1147 was closed unmerged; open at that point: #1139–#1141 (MSW-18–20), #1144 (LIVE-01), #1145 (APP-04), #1146 (rate limits, no roadmap ID) and #1147 (SRV-03), and every other one was merged. See the [backlog count](MASTER-ROADMAP-PR-BACKLOG.md#how-many-prs-are-left). Open trackers #378 (OBS integration) and #179 (federation roadmap) are issues, not PRs. | Every open PR is merged, closed, or split into single-ID PRs |
-| AUD-03 | Main branch integrity | **Verified**, with a finding (6 December 2026) | Ancestry audit of `main` at `b8983db` (#411): all **380** PRs merged into `main` (#1–#411) have their merge commit on `main`'s history (`git merge-base --is-ancestor`); none is missing. #152 was stacked under #153 and merged by it (same commit `d8e05de`). Of `main`'s 385 first-parent commits, **6** are not PR merges, all before the `Bot1` ruleset was created (24 November, 14:31 UTC): the initial commit and upload (11 November) and four single-file docs commits by the owner (14–23 November); none since. **Finding:** **18** PRs were squash-merged rather than merged (#43, #51, #64, #66, #75, #80, #81, #83, #87–#89, #102, #103, #105, #107, #162, #163, #382; the latest on 4 December), against "merge, never rebase"; the repository still allows squash and rebase merging (owner setting). CI: post-merge `ci` run `47594494653` on `9db29ae` (#409, after #408) passed every job (iOS simulator skipped by change detection). `main` is protected; active `Bot1` blocks deletion and non-fast-forward updates. | All work correctly based on main |
+| AUD-03 | Main branch integrity | **Verified**, with a finding (27 December 2026) | Ancestry audit of `main` at `f937b1ea` (#1170): all **1,127** PRs merged into `main` have their merge commit on `main`'s history; none is missing. Ten more merged into side branches: four of those are on `main`; of the other six, #177 and #178 have their heads on `main`, #49's change and #84's added files are on `main`, and #53 and #54 went into branches whose PR #52 closed unmerged, so their SMS and Firebase code as written never landed (`main` has SMS in `src/notify-twilio.js` and push in `src/push.js`; not compared line by line). Of `main`'s 1,132 first-parent commits, **6** are direct commits, all before the `Bot1` ruleset was created (24 November); none since. **Finding:** **25** PRs were squash-merged rather than merged (#43, #51, #64, #66, #75, #80, #81, #83, #87–#89, #102, #103, #105, #107, #162, #163, #382, #512, #645, #681, #682, #684, #686, #687; the latest on 19 December), against "merge, never rebase"; the repository still allows squash and rebase merging (owner setting). CI: push run [52101960503](https://github.com/topking80/EDUOS-REPO-001/actions/runs/52101960503) on `f7102023` passed (iOS simulator skipped by change detection); runs on the newest commits were still queued. `main` is protected: `Bot1` blocks deletion and non-fast-forward updates and requires a PR and ten status checks, with no required approving review. | All work correctly based on main |
 | AUD-04 | Migration audit | **Verified**, with findings | `eduos/db/`, `src/migrate.js`, `test/migration-numbering.test.js`, `test/migration-grants.test.js`, `test/integration/migration-duplicate-order.test.js` | No new numbering duplicates; no new migration names `eduos_app`; fresh migrate applies all migrations |
 | AUD-05 | Runtime grants audit | **Verified**, with findings | `eduos/db/runtime_grants.template.sql`, `test/integration/upgrade-path.test.js` | Every table the API touches is reachable only through the template; nothing extra |
 | AUD-06 | Security and RLS audit | **Verified**, with findings | `test/integration/rls-coverage.test.js`, catalog check below | Every district-data table has ENABLE + FORCE RLS or a reviewed, documented exception |
 | AUD-07 | CI alignment | **Verified**, with findings | `.github/workflows/*.yml` | Unit, integration, browser/axe, Flutter, Roku and CodeQL run on every PR to `main` |
-| AUD-08 | Release alignment | **Verified**, with findings | `eduos/package.json`, `eduos/README.md`, `eduos/RELEASE-NOTES-37.7.4.md`, `eduos/mobile/flutter/pubspec.yaml`, `eduos/docs/UPGRADING-37.7.4.md`, `eduos/CHANGELOG.md` (package and Flutter versions remain 37.7.4 at `ab11062`; CHANGELOG added in #386; upgrade-guide migration inventory refreshed through 228 in #409; `test/release-upgrade-guide.test.js` keeps that inventory and the Flutter version in step with `db/` and the package from #412) | One version across package, README, release notes and app builds |
+| AUD-08 | Release alignment | **Verified** (27 December 2026) | At `f0b88fa1` (#1188) the package and lockfile, `eduos/README.md`, `RELEASE-NOTES-37.7.4.md`, the app title and service-worker cache, and Flutter (`37.7.4+370704`; iOS and Android take it from `pubspec.yaml`) all name **37.7.4**, and `UPGRADING-37.7.4.md` lists all 402 migrations (`product-consistency.test.js` and `release-upgrade-guide.test.js` pass). The Roku channel (`clients/roku/src/manifest`, `package.json` and lockfile) named 37.8.0; it now names 37.7.4 and `release-upgrade-guide.test.js` checks it (finding 19, the owner's choice) | One version across package, README, release notes and app builds |
 
 Exit gate: no unresolved critical security findings, broken migrations, or unverified production blockers.
 
@@ -65,16 +65,18 @@ Exit gate: no unresolved critical security findings, broken migrations, or unver
 | Area | Count / location |
 |---|---|
 | API server | `eduos/src/server.js` (Express 5, Node 24); Master Control server `eduos/src/master-control/server.js` |
-| Route modules mounted in `server.js` | **92** (`*-routes.js` plus `integrations/routes.js`, `ai/routes.js`) |
-| Web app | `eduos/public/app/` (plain JavaScript), browser smoke with axe `eduos/test/browser/app-smoke.test.js` |
-| Flutter | one project, `eduos/mobile/flutter/` (Android, iOS, Windows); **19** test files in `test/` |
+| Route modules mounted in `server.js` | **163** (`*-routes.js` plus `integrations/routes.js`, `ai/routes.js`); every route file under `src/` is imported and used |
+| Web app | `eduos/public/app/` (plain JavaScript), browser smoke with axe `eduos/test/browser/app-smoke.test.js` (6 browser test files) |
+| Flutter | one project, `eduos/mobile/flutter/` (Android, iOS, Windows); **117** test files in `test/` |
 | Roku | `eduos/clients/roku/` |
 | Edge | `eduos/edge-platform/eduos/` (Python agents, Python `unittest`) |
-| Tools | `eduos/tools/graphify-snapshot/`, `eduos/tools/speech-benchmark/`; `eduos/platform/edge-runtime-reference/` is marked `DEPRECATED.md` |
-| Migrations | **197** files `eduos/db/NNN_name.sql`, numbered 001–205, plus `db/master-control/`, `db/upgrade/`, `db/init/` |
-| Unit tests | **221** files `eduos/test/*.test.js` (1,113 tests, all passing at baseline) |
-| Integration tests | **137** files `eduos/test/integration/*.test.js` |
-| Workflows | 6: `ci.yml`, `codeql.yml`, `android-apk.yml`, `windows-msix.yml`, `dependency-update-validation.yml`, `speech-benchmark.yml` |
+| Tools | `eduos/tools/graphify-snapshot/`, `eduos/tools/software-inspector/`, `eduos/tools/speech-benchmark/`; `eduos/platform/edge-runtime-reference/` is marked `DEPRECATED.md` |
+| Migrations | **401** files `eduos/db/NNN_name.sql`, numbered 001–410 (083 and 086 are used twice), plus `db/master-control/`, `db/upgrade/`, `db/init/` |
+| Unit tests | **391** files `eduos/test/*.test.js` (1,962 tests, all passing) |
+| Integration tests | **307** files `eduos/test/integration/*.test.js` |
+| Workflows | 8: `ci.yml`, `codeql.yml`, `android-apk.yml`, `windows-msix.yml`, `coding-server-iso.yml`, `dependency-update-validation.yml`, `nces-acquisition.yml`, `speech-benchmark.yml` |
+
+Recounted on 27 December 2026 at `2ce8071e` (#1191).
 
 At the 2 December inventory point (`92c1f2bb`): **206** numbered migration files through `214_push_devices.sql`; **225** unit test files; **146** integration test files; **21** Flutter test files. At the 4 December feature inventory (`54ab569`, after #357–#373): **217** numbered migration files through `225_classroom_media_guardian_consent.sql`. At the 5 December reconciliation (`10dffc2`, after #390, #395 and #396): **220** numbered migration files through `228_meal_service_records.sql` (migrations 226, 227 and 228 added). At the 6 December full inventory (`ab11062`, after #406): **220** numbered migration files through `228_meal_service_records.sql` (none added since 5 December); **99** route modules imported in `server.js`; **232** unit test files (`npm test`: 1,180 pass, 0 fail, locally and in CI); **153** integration test files (978 tests: 978 pass locally on PostgreSQL 16 at #406's head; 977 pass / 1 fail in main CI, see AUD-03); **24** Flutter test files; the same 6 workflows; package and Flutter 37.7.4.
 
@@ -161,6 +163,7 @@ grants applied) followed by catalog queries as the runtime role; the rest are fr
     "Released on main (pending production rollout)."
 17. Resolved in #338: Flutter `eduos/mobile/flutter/pubspec.yaml` is **37.7.4+370704**.
 18. Resolved: `eduos/CHANGELOG.md` was added in #386 and records merged-but-unreleased changes under Unreleased. `eduos/docs/UPGRADING-37.7.4.md` now lists 220 numbered migration files through `228_meal_service_records.sql` (6 December refresh), including 226–228.
+19. Resolved: the Roku channel was versioned 37.8.0 and everything else 37.7.4. It is 37.7.4, and `test/release-upgrade-guide.test.js` reads the Roku files.
 
 ### Prioritized next repair PRs
 
@@ -508,7 +511,7 @@ State athletic associations retain appropriate independent governance and decisi
 | LRN-08 | Intervention tracking | **Verified** (documented gaps), [acceptance check](MASTER-ROADMAP-ACCEPTANCE.md). Built (progress monitoring #621, screens #756) | [LRN-08 acceptance and API contract](LRN-08-ACCEPTANCE.md). Web Student support plans and Flutter `support_plan_measures.dart` on the student support screen. |
 | LRN-09 | Reading proficiency programs | Partial (#637, screens #751) | [LRN-09 acceptance and API contract](LRN-09-ACCEPTANCE.md). Web Curriculum tab and Student support, Flutter `reading_programs_screen.dart`. Family reads, improvement plans and notifications remain. |
 | LRN-10 | Career and technical education | Partial (#625, #628, screens #759) | [LRN-10 acceptance and API contract](LRN-10-ACCEPTANCE.md). Web Curriculum tab and Student support view, Flutter `cte_programs_screen.dart`. A learner's own history and family reads remain. |
-| LRN-11 | College and career readiness | Partial (#638, screens #752) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web Student support view and Flutter `readiness_screen.dart`. Family reads remain. |
+| LRN-11 | College and career readiness | Partial (#638, screens #752) | [LRN-11 acceptance and API contract](LRN-11-ACCEPTANCE.md). Web Student support view and Flutter `readiness_screen.dart`. Family read API (`db/411`); family screens remain. |
 | LRN-12 | Workforce credentialing | Partial (#639, screens #755) | [LRN-12 acceptance and API contract](LRN-12-ACCEPTANCE.md). Web Student support view and Flutter `workforce_credentials_screen.dart`. A learner's own list and family reads remain. |
 | LRN-13 | Continuing education | **Verified** (documented gaps), [acceptance check](MASTER-ROADMAP-ACCEPTANCE.md). Built (#640, screens #740) | [LRN-13 acceptance and API contract](LRN-13-ACCEPTANCE.md). Web Staffing tab and Flutter `continuing_education_screen.dart`. |
 | LRN-14 | Approved AI teaching assistants | Planned / Missing (unverified) | — |
