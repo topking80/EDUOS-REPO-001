@@ -8794,6 +8794,7 @@ VIEWS.safety = async () => {
       out.push(await rollCallCard(i));
       if (i.status === "reunification") out.push(h("button", { class: "btn school block", type: "button", onclick: () => go("pickup") }, icon("car"), "Pick-up line: release to approved adults"));
     } else if (role === "principal" || role === "vice_principal" || role === "superintendent") {
+      if (i.status === "reunification") out.push(await reunificationListCard(i));
       out.push(await roomBoardCard(i));
       out.push(await boardCards(i));
       out.push(await busRunsCard(i));
@@ -8814,6 +8815,38 @@ VIEWS.safety = async () => {
   }
   return out;
 };
+// Who is still with the school and who left with whom, for school leads once reunification starts
+// (GET /api/safety/incidents/:id/reunification-manifest). Releasing stays at the pick-up line.
+const REUNIFY_STATUS = { present: ["present", "Present"], extra: ["present", "In another room"], released: ["present", "Marked released in roll call"], injured: ["absent", "Injured"], missing: ["absent", "Reported missing"] };
+async function reunificationListCard(i) {
+  const card = h("section", { class: "card", "aria-label": "Reunification list" });
+  const find = h("input", { type: "search", id: `reunify-find-${i.id}`, maxlength: 100, autocomplete: "off" });
+  const body = h("div", { class: "stack" });
+  let d = null;
+  const draw = () => {
+    if (!d) return body.replaceChildren(empty("The reunification list couldn't be loaded. Try Refresh."));
+    const q = find.value.trim().toLowerCase(), hit = d.learners.filter(x => x.name.toLowerCase().includes(q));
+    const here = hit.filter(x => !x.releasedAt), gone = hit.filter(x => x.releasedAt);
+    const who = x => `${x.name}${x.grade ? ` · grade ${x.grade}` : ""}`;
+    body.replaceChildren(
+      h("div", { class: "stats" }, stat(d.summary.awaitingGuardianRelease, "still with the school", true), stat(d.summary.released, "released"),
+        stat(d.summary.missing, "missing", true), stat(d.summary.injured, "injured", true), stat(d.summary.awaitingRollcall, "not in a roll call yet", true)),
+      h("h3", {}, "Still with the school"),
+      here.length ? h("ul", { class: "list" }, here.map(x => h("li", { class: "row wrap" },
+        h("div", { class: "grow" }, h("strong", {}, who(x)), x.eligibleGuardians ? null : h("p", { class: "small" }, "No parent or guardian is linked in EduOS. Check the school's own records.")),
+        chip(...(REUNIFY_STATUS[x.rollcallStatus] || ["expected", "Not reported yet"]))))) : empty(q ? "No match." : "Every student has been released."),
+      h("h3", {}, "Released"),
+      gone.length ? h("ul", { class: "list" }, gone.map(x => h("li", { class: "row wrap" }, h("strong", { class: "grow" }, who(x)),
+        h("span", { class: "small muted" }, `${x.releasedTo ? `To ${x.releasedTo}` : "At the pick-up line"} · ${fmtTime(x.releasedAt)}`)))) : empty(q ? "No match." : "No one has been released yet."));
+  };
+  const load = async () => { d = (await safe(api.get(`/api/safety/incidents/${i.id}/reunification-manifest`)))?.data || null; draw(); };
+  find.addEventListener("input", draw);
+  card.append(h("div", { class: "row wrap" }, h("h2", { class: "grow" }, "Reunification list"), h("button", { class: "btn small", type: "button", onclick: load }, "Refresh")),
+    h("p", { class: "small muted" }, "From teachers' roll calls and releases at the pick-up line. Up to 1,000 students, by name."),
+    h("label", { for: find.id }, "Find a student"), find, body);
+  await load();
+  return card;
+}
 // TRN-09: riders accounted for on each bus run in progress, counts only, for safety leads
 // (GET /api/safety/incidents/:id/transport-accountability). No names, stops, times or location.
 async function busRunsCard(i) {
