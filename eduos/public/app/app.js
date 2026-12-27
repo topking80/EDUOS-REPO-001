@@ -8132,7 +8132,7 @@ function visitorStaffCard(d, send) {
   const pick = h("select", { id: "vis-staff" }, d.eligible.map(x => h("option", { value: x.userId }, x.displayName)));
   return h("section", { class: "card stack", "aria-label": "Who works the desk" }, h("h2", {}, "Who works the desk"),
     h("p", { class: "small muted" }, "You and your vice principals can always use it. Add the staff who sign visitors in and out."),
-    d.staff.length ? h("ul", { class: "list" }, d.staff.map(x => h("li", { class: "row wrap" }, h("b", { class: "grow" }, x.displayName), h("button", { class: "btn small danger", type: "button", "aria-label": `Take ${x.displayName} off the visitor desk`,
+    d.staff.length ? h("ul", { class: "list" }, d.staff.map(x => h("li", { class: "row wrap" }, h("b", { class: "grow" }, x.displayName), h("button", { class: "btn small danger", type: "button", "aria-label": `Take off ${x.displayName}`,
       onclick: async () => { if (await ask({ title: `Take ${x.displayName} off the visitor desk?`, text: "They lose the visitor list straight away.", confirm: "Take off", danger: true })) send(`/api/visitors/staff/${x.id}/remove`, {}, `${x.displayName} is off the desk.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody else works the desk yet."),
     d.eligible.length ? h("form", { class: "stack", onsubmit: e => { e.preventDefault(); send("/api/visitors/staff", { userId: pick.value }, `${pick.selectedOptions[0].textContent} works the desk now.`, "Couldn't add them. Try again."); } },
       h("label", { for: "vis-staff" }, "Staff member"), pick, h("button", { class: "btn", type: "submit" }, "Add to the desk")) : null);
