@@ -414,10 +414,12 @@ as the web app.
 
 - **Tabs:** `lib/app/role_tabs.dart` follows `ROLE_TABS` in the web app, with a few tabs that only one of the two apps has.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
-- **Teacher shared materials (APP-03):** `shared_materials_screen.dart`, from School day → Colleagues.
-  Teachers browse, search and preview district-shared lessons and units, copy one into a course, and stop
-  sharing their own, through the existing `/api/materials` endpoints. Sharing a lesson or unit starts from the
-  phone's Courses screens (`shareMaterial()`, with the student-name check); "Co-write from" a lesson or shared material remains on the web.
+- **Shared materials (APP-03, APP-04):** `shared_materials_screen.dart`, from a teacher's School day → Colleagues
+  and a principal's Colleagues tab (`teacher_connections_screen.dart` with `colleaguesOnly`).
+  Teachers and principals browse, search and preview district-shared lessons and units, copy one into a course,
+  co-write from one (`startDraft()`), and stop sharing their own, through the existing `/api/materials` endpoints.
+  Sharing a lesson or unit starts from the phone's Courses screens (`shareMaterial()`, with the student-name check);
+  "Co-write from" a lesson remains on the web.
 - **Teacher Clubs & Sports (APP-03):** `teacher_clubs_sports_screen.dart`, the teacher's Clubs & Sports tab. The
   school's clubs and teams and upcoming events; for a team the teacher coaches (`/api/sports/my-roles`), eligibility,
   permission slips (send and close), event attendance, physicals and the MaxPreps and Hudl page links. Roster and
@@ -428,8 +430,8 @@ as the web app.
   Versions card to make, change and delete a group's instructions and due date (`VersionFormScreen`). A version's own
   quiz questions and new assignments are made on the web. Learner and family screens read no group or version; never
   queued.
-- **Teacher co-written drafts (APP-03, TEACH-03):** `co_written_drafts_screen.dart`, from School day → Colleagues.
-  Teachers start, edit, save (merged with colleagues' changes, or shown beside them on a clash), invite to, leave, copy
+- **Co-written drafts (APP-03, APP-04, TEACH-03):** `co_written_drafts_screen.dart`, from the same two places.
+  Teachers and principals start, edit, save (merged with colleagues' changes, or shown beside them on a clash), invite to, leave, copy
   and publish drafts through the existing `/api/drafts` routes. An error answer's JSON is on `ApiException.body`.
 - **Principal Rooms & devices (APP-04):** `rooms_devices_screen.dart`, the principal's and vice principal's tab. Asks
   district IT for a classroom device and edits, places and retires it (`/api/devices`), keeps rooms (`/api/rooms`) and

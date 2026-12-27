@@ -171,6 +171,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'devices' when role == 'principal' || role == 'vice_principal' => const RoomsDevicesScreen(), // APP-04
       'integrations' when role == 'it_admin' || role == 'superintendent' => const DataLinksScreen(),
       'messages' => const MessagesScreen(),
+      'network' when role == 'principal' => const TeacherConnectionsScreen(colleaguesOnly: true), // APP-04
       'alerts' => const AlertsScreen(),
       'school-notices' => const SchoolNoticesScreen(),
       // Time Capsules and student history (TC-01..TC-11).

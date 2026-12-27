@@ -120,6 +120,7 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'devices' when role == 'principal' || role == 'vice_principal' => RoomsDevicesScreen, // APP-04
       'integrations' when role == 'it_admin' || role == 'superintendent' => DataLinksScreen,
       'messages' => MessagesScreen,
+      'network' when role == 'principal' || role == 'vice_principal' => TeacherConnectionsScreen, // APP-04
       'alerts' => AlertsScreen,
       'school-notices' => SchoolNoticesScreen,
       'capsules' => TimeCapsulesScreen,
