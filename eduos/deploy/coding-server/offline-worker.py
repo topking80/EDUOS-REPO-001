@@ -136,10 +136,10 @@ def failures(text):
     return "\n".join(lines)[:900] or "the test did not finish"
 
 
-def run_proof(repo, test, report):
+def run_tests(repo, tests, report):
     home = repo.parent / "home"
     home.mkdir(exist_ok=True)
-    with subprocess.Popen(["node", "--test", "--test-reporter=tap", test.removeprefix("eduos/")], cwd=repo / "eduos",
+    with subprocess.Popen(["node", "--test", "--test-reporter=tap", *(test.removeprefix("eduos/") for test in tests)], cwd=repo / "eduos",
                           env={"PATH": GIT_ENV["PATH"], "HOME": str(home)}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, errors="replace", start_new_session=True) as process:
         try:
@@ -161,6 +161,27 @@ def run_unit(repo, report):
         raise Unavailable("the unit test runner gave no receipt; see the report") from None
 
 
+def failed(output):
+    """Failed test names, and the test files they are in."""
+    names = set(re.findall(r"^\s*not ok \d+ - (.+?)\s*$", output, re.M))
+    return names, sorted(set(re.findall(r"^\s*location: '.*/(eduos/test/[A-Za-z0-9_.-]+\.test\.js):\d+:\d+'", output, re.M)))
+
+
+def blame(repo, job, output, report):
+    """Failures the change caused. A slow machine can miss a test's time limit, or a test may have failed all along."""
+    names, files = failed(output)
+    if not files:
+        raise ValueError(failures(output))
+    passed, alone = run_tests(repo, files, report)
+    if not passed:
+        git(repo, "checkout", "-q", "--detach", job["base"])
+        before = failed(run_tests(repo, files, report)[1])[0]
+        git(repo, "checkout", "-q", job["branch"])
+        if not failed(alone)[0] or failed(alone)[0] - before:
+            raise ValueError(failures(alone))
+    return "unit tests that failed, but not because of this change: " + "; ".join(sorted(names))[:600]
+
+
 def ask_model(socket_path, messages, temperature):
     spec = importlib.util.spec_from_file_location("model_check", HERE / "offline-model-check.py")
     client = importlib.util.module_from_spec(spec)
@@ -180,7 +201,7 @@ def attempt(state, job, socket_path, report):
     repo = state / "repo"
     git(repo, "checkout", "-q", "-b", job["branch"], job["base"])
     sources = {file: (repo / file).read_text(encoding="utf-8") for file in job["files"]}
-    if run_proof(repo, job["test"], report)[0]:
+    if run_tests(repo, [job["test"]], report)[0]:
         return {"outcome": "needs_help", "tries": 0, "reason": "the job's test already passes, so it would prove nothing"}
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "\n\n".join(
         [f"File {file}:\n```\n{text}```" for file, text in sources.items()] + [f"Task: {job['instruction']}"])}]
@@ -193,20 +214,22 @@ def attempt(state, job, socket_path, report):
         try:
             for file, text in edited(sources, message).items():
                 (repo / file).write_text(text, encoding="utf-8")
-            passed, output = run_proof(repo, job["test"], report)
+            passed, output = run_tests(repo, [job["test"]], report)
             if not passed:
                 raise ValueError(failures(output))
             git(repo, "add", "--", *job["files"])
             git(repo, "commit", "-q", "-m", f"{job['task']}: {job['instruction'].strip().splitlines()[0][:60]}\n\n"
                 "Written by the offline coding agent. Not reviewed.")
             unit, output = run_unit(repo, report)
-            if unit == "fail":
-                raise ValueError(failures(output))
             if unit == "unavailable":
                 raise Unavailable("the unit tests could not run; see the report")
+            note = {}
+            if unit == "fail":
+                # Not a pass either: the queue keeps such a job incomplete.
+                unit, note = "unavailable", {"note": blame(repo, job, output, report)}
             commit = git(repo, "rev-parse", "HEAD").strip()
             git(repo, "bundle", "create", "-q", str(state / "out" / "change.bundle"), job["branch"], f"^{job['base']}")
-            return {"outcome": "ready_for_review", "tries": number, "commit": commit, "checks": {"proof": "pass", "unit": unit}}
+            return {"outcome": "ready_for_review", "tries": number, "commit": commit, "checks": {"proof": "pass", "unit": unit}, **note}
         except ValueError as error:
             reason = str(error)
         git(repo, "reset", "-q", "--hard", job["base"])
@@ -290,7 +313,7 @@ def received(path, limit):
 def accept(args, job, result, bundle):
     """Bring in the commit only if it is one commit on the approved base that changes only the named files."""
     repo, commit, checks = args.repository, result["commit"], result["checks"]
-    if not re.fullmatch(r"[0-9a-f]{40}", str(commit)) or checks not in ({"proof": "pass", "unit": "pass"}, {"proof": "pass", "unit": "skip"}):
+    if not re.fullmatch(r"[0-9a-f]{40}", str(commit)) or checks not in [{"proof": "pass", "unit": unit} for unit in ("pass", "skip", "unavailable")]:
         raise Unavailable("the worker's result is not valid")
     git(repo, "-c", "fetch.fsckObjects=true", "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(bundle), f"refs/heads/{job['branch']}")
     if git(repo, "rev-list", "--parents", "-n", "1", commit).split() != [commit, job["base"]]:
@@ -323,6 +346,8 @@ def collect(args, job):
         bundle.write_bytes(received(out / "change.bundle", 16 * 1024 * 1024))
         accept(args, job, result, bundle)
         receipt.update(commit=result["commit"], checks=result["checks"])
+        if "note" in result:
+            receipt["note"] = str(result["note"])[:1000]
         queue(args, "record", job["task"], result["commit"], "--evidence", str(report),
               *(f"--check={name}={value}" for name, value in result["checks"].items()))
         return {**receipt, "outcome": "ready_for_review"}

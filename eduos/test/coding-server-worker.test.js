@@ -111,6 +111,22 @@ test("a change that breaks another test is not kept", async t => {
   assert.equal(f.branch(), "");
 });
 
+test("a unit test the change didn't break doesn't sink the job, and is never recorded as a pass", async t => {
+  const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "srv04-m-")), "seen");
+  t.after(() => fs.rmSync(path.dirname(marker), { recursive: true, force: true }));
+  const f = await setup(t, [GOOD], { files: {
+    "eduos/test/broken.test.js": 'import test from "node:test"; test("always fails", () => { throw new Error("x"); });',
+    "eduos/test/unsteady.test.js": `import test from "node:test"; import fs from "node:fs"; test("fails once", () => { if (!fs.existsSync(${JSON.stringify(marker)})) { fs.writeFileSync(${JSON.stringify(marker)}, ""); throw new Error("x"); } });` } });
+  const { code, receipt, err } = await f.run();
+  assert.equal(code, 0, err + JSON.stringify(receipt));
+  assert.equal(receipt.tries, 1);
+  assert.deepEqual(receipt.checks, { proof: "pass", unit: "unavailable" });
+  assert.match(receipt.note, /always fails/);
+  assert.match(receipt.note, /fails once/);
+  assert.equal(f.queue().state, "incomplete");
+  assert.equal(f.branch(), receipt.commit);
+});
+
 test("off-limits jobs are refused before anything starts", async t => {
   const src = "export const a = 1;\n";
   const f = await setup(t, [GOOD], { files: { "eduos/src/auth.js": src, "eduos/src/health-office.js": src, "eduos/db/001_a.sql": "select 1;", ".github/workflows/ci.yml": "on: push\n",

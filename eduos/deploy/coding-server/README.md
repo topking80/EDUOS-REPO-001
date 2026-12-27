@@ -136,6 +136,9 @@ It waits, then prints a receipt:
 - **Limits:** one job at a time, 2 GB of memory besides the model's 4 GB, and 4 hours.
 - **Skipped tests:** the queue marks a job `incomplete` when any unit test was skipped, such as the one that needs `butane`.
   The branch is still there to review.
+- **Unit tests that fail anyway:** the worker reruns a failed unit test file alone, then on the approved commit. If the change
+  didn't cause the failure, such as a time limit a slow machine misses, the change is kept with `unit: unavailable` and a note
+  naming the tests. The queue marks the job `incomplete`, so run those tests elsewhere before relying on it.
 - **Trust:** the job's code runs in the same sandbox that writes the test report, so a report is evidence, not proof. What
   `run` does check itself is that the commit sits on the approved base and changes only the named files.
 
