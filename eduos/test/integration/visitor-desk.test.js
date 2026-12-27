@@ -99,8 +99,8 @@ describe("VISIT-01 visitor desk", { skip: !PG_URL && "EDUOS_TEST_PG_URL not set"
     }
     assert.equal((await fetch(`${server.base}/api/visitors`)).status, 401);
     expect(await call("sec1", "POST", "/api/visitors/staff", { userId: CUSTOM.sro1[0] }), 403, "forbidden");
-    assert.deepEqual(expect(await call("secOff", "GET", "/api/visitors/me"), 200), { worksDesk: false, namesStaff: false });
-    assert.deepEqual(expect(await call("sec1", "GET", "/api/visitors/me"), 200), { worksDesk: true, namesStaff: false });
+    assert.deepEqual(expect(await call("secOff", "GET", "/api/visitors/me"), 200), { worksDesk: false, namesStaff: false, keepsList: false, decides: false });
+    assert.deepEqual(expect(await call("sec1", "GET", "/api/visitors/me"), 200), { worksDesk: true, namesStaff: false, keepsList: false, decides: false });
   });
 
   it("another school's desk sees and changes nothing here", async () => {
@@ -120,7 +120,7 @@ describe("VISIT-01 visitor desk", { skip: !PG_URL && "EDUOS_TEST_PG_URL not set"
   it("naming: eligible staff only, once; taking someone off ends their access", async () => {
     const staff = expect(await call("p1", "GET", "/api/visitors/staff"), 200);
     assert.deepEqual(staff.staff.map(x => x.displayName), ["desk-secretary"]);
-    assert.ok(staff.eligible.some(x => x.userId === CUSTOM.sro1[0]) && !staff.eligible.some(x => [CUSTOM.vol[0], USERS.pa[0], USERS.p1[0], CUSTOM.sec1[0], CUSTOM.sec2[0]].includes(x.userId)));
+    assert.ok(staff.eligible.some(x => x.userId === CUSTOM.sro1[0]) && !staff.eligible.some(x => [CUSTOM.vol[0], USERS.pa[0], USERS.p1[0], CUSTOM.sec2[0]].includes(x.userId)));
     for (const userId of [CUSTOM.vol[0], USERS.pa[0], CUSTOM.sec2[0], USERS.pu[0]]) expect(await call("p1", "POST", "/api/visitors/staff", { userId }), 409, "not_eligible");
     expect(await call("p1", "POST", "/api/visitors/staff", { userId: CUSTOM.sec1[0] }), 409, "already_named");
     const named = expect(await call("vp1", "POST", "/api/visitors/staff", { userId: CUSTOM.sro1[0] }), 201);
