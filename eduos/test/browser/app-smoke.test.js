@@ -9964,7 +9964,7 @@ test("VISIT-01: the desk signs a visitor in and out, the principal names who wor
   assert.ok(await locked.page.eval(`Boolean(document.querySelector('#tabs a[href="#/visitors"]'))`), "a named nurse has the tab");
 
   const unnamed = await open("school_secretary", false);
-  await unnamed.until(`document.querySelector("main").innerText.includes("Your principal chooses who works the visitor desk.")`);
+  await unnamed.until(`document.querySelector("main")?.innerText.includes("Your principal chooses who works the visitor desk.")`);
   const outsider = await open("teacher", false);
   await outsider.until(`Boolean(document.querySelector('#tabs a'))`);
   assert.equal(await outsider.page.eval(`Boolean(document.querySelector('#tabs a[href="#/visitors"]'))`), false);
