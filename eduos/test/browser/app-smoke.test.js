@@ -1424,6 +1424,13 @@ function startServer() {
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
     }
+    // Issued credentials and revoking one (state.credentials; state.revokes: what was sent).
+    if (state.credentials && /^\/api\/learning\/(approvals|credentials)/.test(pathname)) {
+      const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
+      if (req.method === "POST") { let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.revokes.push([pathname, JSON.parse(body)]);
+        state.credentials.find(c => pathname.includes(`/${c.id}/`)).revoked_at = "2026-12-02T12:00:00Z"; reply({ revoked: true }); }); return; }
+      return reply(pathname === "/api/learning/approvals" ? { sources: [], lessons: [] } : state.credentials);
+    }
     // PHOTO-01: the photo rules, and a guardian's withdrawal (state.photo).
     if (state.photo && /student-photos|profile-photo/.test(pathname)) {
       const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
@@ -7865,6 +7872,38 @@ test("PHOTO-01: a principal sets their school's photo rules, and can't lift the 
   assert.deepEqual(boxes, [["spr-roll", true, false], ["spr-run", true, true], ["spr-pickup", false, false], ["spr-capture", false, false]]);
   await page.eval(`document.getElementById("spr-pickup").click()`); await new Promise(r => setTimeout(r, 500));
   assert.deepEqual(state.photo.puts, [["/api/student-photos/restrictions", { place: "pickup", on: true }]]);
+  assert.deepEqual(page.errors, []);
+});
+
+test("a principal revokes an issued credential with a reason, and a short reason or Keep it sends nothing", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  state.role = "principal"; state.revokes = [];
+  const cred = (id, title, revoked_at = null) => ({ id, title, kind: "course_completion", issued_at: "2026-12-01T12:00:00Z", revoked_at, display_name: "Alice A", student_id: "c1" });
+  state.credentials = [cred("cr1", "Completed Math"), cred("cr2", "Completed Art", "2026-12-01T13:00:00Z")];
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/approvals` });
+  const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`never true: ${js}`); };
+  const buttons = `[...document.querySelectorAll('main button[aria-label^="Revoke "]')]`;
+  const answer = async (text, reason) => {
+    await page.eval(`${buttons}[0].click()`);
+    await until(`!!document.querySelector("dialog[open] textarea")`);
+    if (text === "Keep it") await axeScan(page, "revoke a credential", a11y);
+    await page.eval(`(() => { const d = document.querySelector("dialog[open]"); d.querySelector("textarea").value = ${JSON.stringify(reason)}; [...d.querySelectorAll("button")].find(b => b.textContent === ${JSON.stringify(text)}).click(); })()`);
+    await until(`!document.querySelector("dialog[open]")`);
+  };
+  const a11y = [];
+  await until(`${buttons}.length === 1`);
+  await axeScan(page, "issued credentials", a11y);
+  await answer("Keep it", "Issued to the wrong learner.");
+  await answer("Revoke", "Mistake");
+  await until(`document.body.innerText.includes("at least 10 characters.")`);
+  assert.deepEqual(state.revokes, [], "nothing sent yet");
+  await answer("Revoke", "Issued to the wrong learner.");
+  await until(`${buttons}.length === 0`);
+  assert.deepEqual(state.revokes, [["/api/learning/credentials/cr1/revoke", { reason: "Issued to the wrong learner." }]]);
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
   assert.deepEqual(page.errors, []);
 });
 

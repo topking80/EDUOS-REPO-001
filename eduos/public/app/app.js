@@ -10682,15 +10682,33 @@ VIEWS.rubric = async () => {
       h("button", { class: "btn primary block", type: "submit" }, "Save rubric grade"))];
 };
 
+// Credentials the school issued. Revoking keeps the record and its reason on the ledger; a wallet check then answers "revoked".
+const CREDENTIAL_KIND = { course_completion: "Course completed", standard_mastery: "Standard mastered", award: "Award" };
+function issuedCredentialsCard(list) {
+  const revoke = async c => {
+    const reason = await ask({ title: `Revoke “${c.title}”?`, text: `${c.display_name} and anyone checking a shared copy will see it as revoked. This can't be undone.`, label: "Reason (at least 10 characters, kept on the record)", confirm: "Revoke", cancel: "Keep it", danger: true, maxlength: 300 });
+    if (!reason) return;
+    if (reason.length < 10) return toast("Give a reason of at least 10 characters.");
+    try { await api.post(`/api/learning/credentials/${c.id}/revoke`, { reason }); toast("Credential revoked"); go("approvals", { push: false }); }
+    catch (e) { toast(e.status === 404 ? "This credential was already revoked." : "Couldn't revoke it. Try again."); }
+  };
+  return h("section", { class: "card", "aria-label": "Issued credentials" }, h("h2", {}, "Issued credentials"),
+    h("p", { class: "small muted" }, "The 100 most recent. Issue one from a course's gradebook."),
+    !list ? h("p", { class: "notice" }, "Credentials couldn't be loaded. Open Approvals again to retry.")
+      : list.length ? h("ul", { class: "list" }, list.map(c => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("h3", {}, c.title),
+        h("p", { class: "small muted" }, `${c.display_name} · ${CREDENTIAL_KIND[c.kind] || c.kind} · ${fmtDay(c.issued_at)}`)),
+        c.revoked_at ? chip("absent", "Revoked") : h("button", { class: "btn small", type: "button", "aria-label": `Revoke ${c.title} for ${c.display_name}`, onclick: () => revoke(c) }, "Revoke")))) : empty("No credentials issued yet."));
+}
 VIEWS.approvals = async () => {
-  const r = (await api.get("/api/learning/approvals")).data;
+  const [r, credentials] = await Promise.all([api.get("/api/learning/approvals").then(x => x.data), safe(api.get("/api/learning/credentials"))]);
   return [back("overview", "School"), h("h2", {}, "Approvals"),
     h("section", { class: "card", "aria-label": "Lessons for Christie" }, h("h2", {}, "Lessons for Christie"), h("p", { class: "small muted" }, "Christie only uses a lesson's text for hints after you approve it."),
       r.lessons.length ? h("ul", { class: "list" }, r.lessons.map(l => h("li", {}, h("h3", {}, l.title), h("p", { class: "small muted" }, `${l.course} · ${l.teacher}`), h("p", { class: "small" }, l.objective),
         h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => openView("lesson", { lessonId: l.id }) }, "Read"),
           h("button", { class: "btn primary", type: "button", "aria-label": `Approve ${l.title}`, onclick: async () => { await api.post(`/api/learning/lessons/${l.id}/approve`); toast("Approved"); go("approvals", { push: false }); } }, "Approve"))))) : empty("No lessons waiting.")),
     h("section", { class: "card", "aria-label": "Primary sources" }, h("h2", {}, "Primary sources"), h("p", { class: "small muted" }, "Only public-domain items from the Library of Congress or the National Archives can be added."),
-      r.sources.length ? r.sources.map(s => [sourceCard(s), h("button", { class: "btn primary block", type: "button", onclick: async () => { await api.post(`/api/learning/sources/${s.id}/approve`); toast("Approved"); go("approvals", { push: false }); } }, `Approve “${s.title.slice(0, 40)}”`)]) : empty("No sources waiting."))];
+      r.sources.length ? r.sources.map(s => [sourceCard(s), h("button", { class: "btn primary block", type: "button", onclick: async () => { await api.post(`/api/learning/sources/${s.id}/approve`); toast("Approved"); go("approvals", { push: false }); } }, `Approve “${s.title.slice(0, 40)}”`)]) : empty("No sources waiting.")),
+    issuedCredentialsCard(credentials?.data)];
 };
 
 VIEWS.edal = async () => {
