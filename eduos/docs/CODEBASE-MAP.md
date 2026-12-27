@@ -380,6 +380,7 @@ installs on a phone from `/app/`.
   school's no-entry list; a trigger compares every visitor's name with it and holds a possible match for a person to decide.
   `417_visitor_emergency_roster.sql` is who is on site during an alert: `visitorRosterCard()` on Safety, counted on the board.
   `418_visitor_badges_warnings.sql` adds badge numbers and the volunteer and custody warnings.
+  `419_visitor_id_images.sql` keeps ID images: private files under `visitors/`, opened only by the people the principal names.
 - **Today's releases (pick-up accountability):** `pickupReleasesCard()` is the Today's releases view on Pick-up for the
   principal and a vice principal, who acts as the principal (their own school), and the superintendent (a school they
   pick, read on Show): the day's totals and events from `GET /api/pickup/accountability`. It names learners and adults,
