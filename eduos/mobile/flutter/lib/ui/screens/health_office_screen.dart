@@ -355,6 +355,12 @@ class _CarePlansScreenState extends State<CarePlansScreen> {
                 ]),
               ]),
             FilledButton.icon(onPressed: () => _edit(), icon: const Icon(Icons.add), label: const Text('New care plan')),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => HealthReadsScreen(studentId: widget.studentId, student: widget.student))),
+              child: const Text('Who read these records'),
+            ),
           ]),
         ),
       );
@@ -695,4 +701,27 @@ class FamilyEmergencyAccess extends StatelessWidget {
       },
     );
   }
+}
+
+/// Who read a learner's health records (GET /api/health/students/:id/reads), newest first.
+class HealthReadsScreen extends StatelessWidget {
+  const HealthReadsScreen({super.key, required this.studentId, required this.student});
+  final String studentId, student;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('Who read records · $student')),
+        body: Loader<List<Json>>(
+          load: () async => objs((await AppScope.read(context).api.get('/api/health/students/$studentId/reads'))['data']),
+          builder: (context, reads, _) => ListView(padding: const EdgeInsets.all(16), children: [
+            if (reads.isEmpty) const EmptyState('Nobody has opened them yet.'),
+            for (final r in reads)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('${str(r['user'])} (${hoWords(str(r['role']))})'),
+                subtitle: Text('${hoWords(str(r['recordType']).replaceFirst('rtp_', 'return_to_play_'))} · ${fmtDay(date(r['readAt']))} ${fmtTime(date(r['readAt']))}'),
+              ),
+          ]),
+        ),
+      );
 }
