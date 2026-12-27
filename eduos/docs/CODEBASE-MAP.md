@@ -415,8 +415,9 @@ as the web app.
 - **Tabs:** `lib/app/role_tabs.dart` follows `ROLE_TABS` in the web app, with a few tabs that only one of the two apps has.
   `phase7_reliability_test.dart` checks that every role tab has a native screen.
 - **Teacher shared materials (APP-03):** `shared_materials_screen.dart`, from School day → Colleagues.
-  Teachers browse, search and preview district-shared lessons and units through the existing read-only
-  `/api/materials` endpoints; sharing, copying and withdrawal remain on the web.
+  Teachers browse, search and preview district-shared lessons and units, copy one into a course, and stop
+  sharing their own, through the existing `/api/materials` endpoints. Sharing a lesson or unit starts from the
+  phone's Courses screens (`shareMaterial()`, with the student-name check); co-writing remains on the web.
 - **Course groups and versions (LRN-06 slice 3):** `course_groups_screen.dart`. On the course screen
   (`courses_screen.dart`), its managers get a Groups card: the course's teacher makes, renames and archives groups and
   ticks each learner (`GroupMembersScreen`); a principal reads them. On the assignment screen its managers get a
