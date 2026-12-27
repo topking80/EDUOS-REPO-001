@@ -200,6 +200,33 @@ renderer must map these tokens to reviewed original artwork and enforce Rule
 preemption and MSW-51 public-playback gates remain separate and unchanged.
 No gameplay or public playback is enabled.
 
+### MSW-21 · Look up a prop
+
+The [printable prop reference](mascot-props.json) pairs existing IDs with
+allowed effects and spoken descriptions. Beat numbers refer only to the
+[original scene](../mascot-preview-fixture.json). The test reads only the two
+fixed local worksheets and checks their exact SHA-256 digests. No catalog
+value is used as a file path.
+
+- `none` means empty hands for one performer. At beat 1 A is still surprised.
+- `paper-star` appears with B at 2, stays through A's recovery at 3 and
+  clears at 4. See the separate [drawing sheet](mascot-star.svg).
+- `confetti` appears around A at 5 and clears at 6. See the separate
+  [drawing sheet](mascot-confetti.svg) and [activity](mascot-confetti.md).
+
+From the checkout root, check the reference and inspect one still locally.
+Use 1, 3 or 5 for the examples and 4 or 6 to check the resets.
+
+```sh
+node --test eduos/test/mascot-props.test.js
+node eduos/scripts/verify-mascot-preview.js --frame 3 < eduos/scripts/mascot-preview-fixture.json
+```
+
+The [credit receipt](../../docs/MSW-06-FRAME-CREDIT.md) applies only to
+the exact generated frame. Worksheet hashes identify bytes only. They
+do not establish authorship or clear rights.
+All entries await human review. No playback or publication is authorized.
+
 ### One Star Late (MSW-04)
 
 In this [editable fictional scene](../mascot-one-star-late.json), A is a curious

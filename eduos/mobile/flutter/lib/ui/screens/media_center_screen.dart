@@ -1,5 +1,6 @@
 // APP-09: the librarian's media center on the phone: who is checked in today.
 // Read only, like the web's room roll; the server audits every read.
+// APP-04: a school leader's Roll for one room (Rooms & devices) reuses it.
 
 import 'package:flutter/material.dart';
 
@@ -9,7 +10,10 @@ import '../../core/format.dart';
 import '../widgets.dart';
 
 class MediaCenterScreen extends StatelessWidget {
-  const MediaCenterScreen({super.key});
+  const MediaCenterScreen({super.key, this.roomId});
+
+  /// One room's roll instead of every media center's.
+  final String? roomId;
 
   static String _at(dynamic iso) {
     final t = DateTime.tryParse(str(iso))?.toLocal();
@@ -22,8 +26,8 @@ class MediaCenterScreen extends StatelessWidget {
   Widget build(BuildContext context) => Loader<List<Json>>(
         load: () async {
           final api = AppScope.read(context).api;
-          final rooms = objs((await api.get('/api/rooms?kind=media_center'))['data']);
-          return [for (final r in rooms) obj((await api.get('/api/rooms/${Uri.encodeComponent(str(r['id']))}/roll'))['data'])];
+          final ids = roomId != null ? [roomId!] : [for (final r in objs((await api.get('/api/rooms?kind=media_center'))['data'])) str(r['id'])];
+          return [for (final id in ids) obj((await api.get('/api/rooms/${Uri.encodeComponent(id)}/roll'))['data'])];
         },
         builder: (context, rolls, reload) => ListView(padding: const EdgeInsets.all(16), children: [
           if (rolls.isEmpty)

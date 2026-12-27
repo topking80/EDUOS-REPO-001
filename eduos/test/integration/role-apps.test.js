@@ -299,6 +299,28 @@ describe("EduOS 32.4.0 role apps against real PostgreSQL", { skip }, () => {
     assert.ok((await audits("christie_session")).some(a => a.action === "flag"));
   });
 
+  it("christie: a school leader puts a skill away; its code is free again, and nobody else can", async () => {
+    const body = { subject: "Math", gradeLevel: "3", code: "G3.SUB", title: "Taking away", explanation: "Subtraction takes a part away.", items: [{ prompt: "5 - 2 = ?", answer: "3", hints: ["Count back from 5."] }] };
+    const made = await as("t1")("POST", "/api/christie/skills", body); assert.equal(made.status, 201);
+    const id = made.body.data.id, retire = (n, sid = id) => as(n)("POST", `/api/christie/skills/${sid}/retire`);
+    const waiting = async n => (await as(n)("GET", "/api/learning/approvals")).body.data.skills.map(k => k.id);
+    assert.ok((await waiting("p1")).includes(id)); assert.ok((await waiting("supt1")).includes(id)); assert.ok(!(await waiting("p2")).includes(id), "another school's leader isn't asked");
+    for (const n of ["t1", "pa", "pu"]) assert.equal((await retire(n)).status, 403, n);
+    assert.equal((await retire("p2")).status, 404, "another school's principal");
+    assert.equal((await retire("p1", "not-a-uuid")).status, 400);
+    assert.equal((await as("t1")("POST", "/api/christie/skills", body)).status, 409, "the code is taken while it stands");
+    assert.equal((await as("p1")("POST", `/api/christie/skills/${id}/approve`)).status, 200);
+    assert.ok(!(await waiting("p1")).includes(id));
+    const has = async () => (await as("pu")("GET", "/api/christie/path")).body.data.skills.some(k => k.id === id);
+    assert.equal(await has(), true);
+    assert.equal((await retire("p1")).status, 200);
+    assert.equal(await has(), false);
+    assert.equal((await as("pu")("POST", "/api/christie/sessions", { skillId: id })).status, 404);
+    assert.equal((await retire("p1")).status, 404, "once");
+    assert.ok((await audits("christie_skill")).some(a => a.action === "retire"));
+    assert.equal((await as("t1")("POST", "/api/christie/skills", body)).status, 201, "written again under the same code");
+  });
+
   it("comms: announcements reach the right audience; families read their class only", async () => {
     assert.equal((await as("p1")("POST", "/api/comms/announcements", { scope: "school", title: "Picture day", body: "Thursday.", audience: ["parent", "pupil", "teacher"] })).status, 201);
     assert.equal((await as("t1")("POST", "/api/comms/announcements", { scope: "school", title: "x", body: "y" })).status, 403, "teachers post to their class");

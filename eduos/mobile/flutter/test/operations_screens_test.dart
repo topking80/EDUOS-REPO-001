@@ -481,6 +481,25 @@ void main() {
     expect(find.text('Checked out: Holes'), findsOneWidget);
   });
 
+  testWidgets('librarian renews a loan from the desk; an overdue one gets no button', (tester) async {
+    final fake = FakeServer({
+      'GET /api/library/inventory': (_) => {'data': []},
+      'GET /api/library/loans': (_) => {'data': [
+        {'id': 'l1', 'item_id': 'i1', 'title': 'Holes', 'barcode': '3900001', 'due_at': now, 'returned_at': null, 'overdue': false},
+        {'id': 'l2', 'item_id': 'i2', 'title': 'Hatchet', 'barcode': '3900002', 'due_at': now, 'returned_at': null, 'overdue': true},
+      ]},
+      'GET /api/library/summary': (_) => {'data': {'totals': {}}},
+      'POST /api/library/loans/l1/renew': (_) => {'data': {'id': 'l1', 'due_at': '2030-03-04T12:00:00Z', 'renewal_count': 1}},
+    }, role: 'librarian');
+    await launch(tester, fake);
+    final button = find.byTooltip('Renew Holes');
+    await tester.ensureVisible(button);
+    expect(find.byIcon(Icons.autorenew), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '/api/library/loans/l1/renew'), hasLength(1));
+  });
+
   testWidgets('SRO: limited workspace during an incident records their status', (tester) async {
     final fake = FakeServer({
       'GET /api/safety/incidents/$incident/sro-status': (_) => {'data': {'updates': [

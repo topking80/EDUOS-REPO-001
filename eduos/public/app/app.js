@@ -372,6 +372,36 @@ async function accessCard(path, remove) {
         h("span", {}, h("button", { class: "link", type: "button", "aria-label": `Remove ${x.adultName}'s access to ${x.learnerName}`, onclick: e => remove(x, e.target.parentNode, e.target) }, "Remove")))))]
       : h("p", { class: "muted" }, "Nobody has been given access to a learner yet."));
 }
+// The time zone picker. Unset stays on "Choose a time zone": never let the list's first entry or this device's zone stand in for a choice.
+function zoneSelect(id, current) {
+  const known = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
+  const zones = current && !known.includes(current) ? [current, ...known] : known;
+  return zones.length ? h("select", { id, required: true }, h("option", { value: "", selected: !current }, "Choose a time zone"), zones.map(z => h("option", { value: z, selected: z === current }, z.replace(/_/g, " "))))
+    : h("input", { id, type: "text", required: true, value: current });
+}
+// A family's or private school's own name and time zone (its owner or administrator only).
+function nameAndZoneCard({ title, name, timeZone, save }) {
+  const n = h("input", { id: "own-name", required: true, minlength: 2, maxlength: 120, value: name }), z = zoneSelect("own-zone", timeZone || "");
+  return h("section", { class: "card", "aria-label": title }, h("form", { class: "stack", onsubmit: e => { e.preventDefault(); save(n.value.trim(), z.value); } }, h("h3", {}, title),
+    h("label", { for: n.id }, "Name"), n, h("label", { for: z.id }, "Time zone"), z, h("button", { class: "btn", type: "submit" }, "Save")));
+}
+// Deletes one learner's records for good (db/203): the full name typed again, a reason, then a last question. `send` posts it.
+function deleteRecordsCard(learners, holder, send) {
+  if (!learners.length) return null;
+  const who = h("select", { id: "del-who", required: true }, h("option", { value: "" }, "Choose a learner"), learners.map(l => h("option", { value: l.id }, l.displayName)));
+  const name = h("input", { id: "del-name", required: true, maxlength: 120, autocomplete: "off" }), why = h("input", { id: "del-why", required: true, minlength: 10, maxlength: 1000 });
+  const problem = h("p", { class: "small", role: "alert" });
+  return h("section", { class: "card", "aria-label": "Delete a learner's records" }, h("h3", {}, "Delete a learner's records"),
+    h("p", { class: "small muted" }, `Deletes everything ${holder} keeps about the learner. It can't be undone, so export or transfer anything you need first.`),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault(); problem.textContent = "";
+      const l = learners.find(x => x.id === who.value), reason = why.value.trim();
+      if (!l || name.value.trim() !== l.displayName.trim()) { problem.textContent = "The name doesn't match. Type it exactly as it's shown in the list."; return name.focus(); }
+      if (reason.length < 10) { problem.textContent = "Give a reason of at least 10 characters."; return why.focus(); }
+      if (await ask({ title: `Delete all of ${l.displayName}'s records?`, text: "They're deleted for good. Nobody can bring them back.", confirm: "Delete for good", cancel: "Keep them", danger: true })) send(l, { confirmName: name.value.trim(), reason });
+    } }, h("label", { for: who.id }, "Learner"), who, h("label", { for: name.id }, "Type the learner's full name"), name,
+      h("label", { for: why.id }, "Reason (at least 10 characters, kept in the activity log)"), why, problem, h("button", { class: "btn danger", type: "submit" }, "Delete records")));
+}
 async function switchContextTo(c, message) {
   const r = await api.post("/api/session/context", { kind: c.kind, membershipId: c.membershipId });
   api.csrf = r.csrfToken; toast(message); state.tab = null; location.hash = ""; await boot();
@@ -791,6 +821,10 @@ async function renderHomeschool() {
     owner ? h("section", { class: "card", "aria-label": "Add a learner" }, h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
         try { await api.post("/api/homeschool/learners", { displayName: ln.name.value.trim(), gradeBand: ln.grade.value }); toast("Learner added."); reload(); } catch (err) { hsErr(err, "Couldn't add the learner."); } } },
       h("h3", {}, "Add a learner"), h("label", { for: "hs-l-name" }, "Name"), ln.name, h("label", { for: "hs-l-grade" }, "Grade"), ln.grade, h("button", { class: "btn", type: "submit" }, "Add learner"))) : null,
+    owner ? nameAndZoneCard({ title: "Family details", name: d.family.name, timeZone: d.family.timeZone, save: async (name, timeZone) => {
+      try { await api.patch("/api/homeschool/family", { name, timeZone }); toast("Saved."); reload(); } catch (err) { hsErr(err, "Couldn't save it. Check the name and time zone."); } } }) : null,
+    owner ? deleteRecordsCard((await safe(api.get("/api/homeschool/learners")))?.data || learners, "this family", async (l, body) => {
+      try { await api.post(`/api/homeschool/learners/${l.id}/records-delete`, body); toast(`${l.displayName}'s records are deleted.`); reload(); } catch (err) { hsErr(err, "Couldn't delete the records. Nothing was deleted."); } }) : null,
     await activityCard("/api/homeschool", state.me?.userId),
     h("p", { class: "small muted" }, "This family workspace is private to its members. Records you keep here are labeled as family records; EduOS doesn't certify them or file anything with any agency."));
 }
@@ -1344,6 +1378,10 @@ async function renderPrivateSchool() {
           document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(href), 10000); toast("Exported."); } catch (e) { psErr(e, "Couldn't export."); } } }, "Export the school's records"),
         sch.closureRequestedAt ? h("span", { class: "small muted" }, "Closure requested") : h("span", {}, h("button", { class: "btn small", type: "button", onclick: e => reasonForm(e.target.parentNode, "Why close the school?",
           reason => post("/api/private-school/closure", { reason }, "Closure requested. The platform will confirm with you.")) }, "Ask to close the school")))) : null,
+    admin ? nameAndZoneCard({ title: "School name and time zone", name: sch.displayName, timeZone: sch.timeZone, save: async (displayName, timeZone) => {
+      try { await api.patch("/api/private-school/school", { displayName, timeZone }); toast("Saved."); reload(); } catch (err) { psErr(err, "Couldn't save it. Check the name and time zone."); } } }) : null,
+    ["school_admin", "registrar"].includes(r) ? deleteRecordsCard(learnerList, "this school", async (l, body) => {
+      try { await api.post(`/api/private-school/learners/${l.id}/records-delete`, body); toast(`${l.displayName}'s records are deleted.`); reload(); } catch (err) { psErr(err, "Couldn't delete the records. Nothing was deleted."); } }) : null,
     groups,
     activity,
     h("p", { class: "small muted" }, "This school's records are separate from any district's. EduOS doesn't accredit schools or file anything with any agency."));
@@ -2187,6 +2225,7 @@ VIEWS.staffing = async () => {
   const supplyCard = await supplyRequestsCard();
   // LIB-01: a teacher has no Library tab, so their library requests sit beside their supply requests.
   const libraryCard = state.me?.role === "teacher" ? await libraryRequestsCard(null) : null;
+  const dailyChecklists = await dailyChecklistsCard();
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
   const reason = h("select", {}, ...[["personal","Personal"],["professional_development","Professional development"],["other","Other"]].map(([v,l]) => h("option", { value:v }, l)));
@@ -2211,7 +2250,8 @@ VIEWS.staffing = async () => {
       h("p",{class:"small muted"},`${staffDistrict() && schoolName(c.school_id) ? `${schoolName(c.school_id)} · ` : ""}${c.department.replaceAll("_"," ")} · ${fmtDay(c.starts_at)} · ${fmtTime(c.starts_at)}–${fmtTime(c.ends_at)}`), actions);
   });
   const shiftItems = d.shifts.map(x => h("li",{class:"item"},h("div",{class:"row"},h("strong",{class:"grow"},x.display_name||"Staff member"),chip(x.status)),
-    h("p",{class:"small muted"},`${fmtDay(x.shift_date)} · ${fmtTime(x.starts_at)}–${fmtTime(x.ends_at)} · ${x.department.replaceAll("_"," ")}`),h("p",{},x.assignment)));
+    h("p",{class:"small muted"},`${fmtDay(x.shift_date)} · ${fmtTime(x.starts_at)}–${fmtTime(x.ends_at)} · ${x.department.replaceAll("_"," ")}`),h("p",{},x.assignment),
+    staffLead() && ["scheduled","confirmed"].includes(x.status) ? h("button",{class:"btn danger small",type:"button","aria-label":`Cancel shift for ${x.display_name||"staff member"}: ${x.assignment}`,onclick:()=>cancelShift(x.id)},"Cancel shift") : null));
   return [
     h("section", { class:"card hero" }, h("p", {class:"small muted"}, "STAFF OPERATIONS"), h("h2", {}, "Staffing workspace"), h("p", {class:"muted"}, "Manage absence requests, substitute coverage and scheduled shifts.")),
     h("div", { class:"stats" }, stat(d.absences.length,"absence requests"), stat(pendingAbsences.length,"awaiting review",true), stat(d.coverage.length,"coverage requests"), stat(d.shifts.length,"upcoming shifts")),
@@ -2223,6 +2263,8 @@ VIEWS.staffing = async () => {
       coverageItems.length ? h("ul", {class:"list"}, coverageItems) : empty("No coverage requests.")),
     h("section", {class:"card"}, h("h2", {}, "Upcoming shifts"),
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
+    ...(staffLead() ? [shiftForm(date, d.people || [])] : []),
+    dailyChecklists,
     supplyCard,
     libraryCard,
     reviewPanel,
@@ -3722,6 +3764,63 @@ async function decideCoverage(id, decision) {
   try { await api.post(`/api/staff-management/coverage/${id}/decision`, {decision}); toast(`Coverage ${decision}.`); go("staffing",{push:false}); }
   catch { toast("Could not update coverage request."); }
 }
+async function cancelShift(id) {
+  try { await api.post(`/api/staff-management/shifts/${id}/cancel`, {}); toast("Shift cancelled."); go("staffing",{push:false}); }
+  catch (err) { toast(err.body?.error === "shift_not_found" ? "That shift was already cancelled or finished." : "Could not cancel the shift."); }
+}
+const SHIFT_DEPARTMENTS = [["instruction","Instruction"],["library","Library"],["meal_service","Lunchroom"],["transport","Transport"],["facilities","Facilities"],["health_office","Health office"],["counseling","Counseling"],["administration","Administration"],["other","Other"]];
+function shiftForm(date, people) {
+  const day = staffField("Shift date","date",{required:true,value:date,min:date});
+  const from = staffField("Start time","time",{required:true,value:"08:00"});
+  const to = staffField("End time","time",{required:true,value:"09:00"});
+  const what = staffField("Assignment","text",{required:true,maxlength:240,placeholder:"e.g. Morning library duty"});
+  const dept = h("select",{},...SHIFT_DEPARTMENTS.map(([v,l])=>h("option",{value:v},l)));
+  const who = h("select",{id:"shift-staff",required:true});
+  const school = staffDistrict() ? staffSchoolPicker("shift-school") : null;
+  const fill = () => who.replaceChildren(h("option",{value:""},school && !school.sel.value ? "Choose a school first" : "Choose a staff member"),
+    ...people.filter(p => !school || p.school_id === school.sel.value).map(p => h("option",{value:p.user_id},`${p.display_name || "Staff member"} · ${p.role.replaceAll("_"," ")}`)));
+  school?.sel.addEventListener("change", fill); fill();
+  return h("section",{class:"card","aria-label":"Schedule a shift"},h("h2",{},"Schedule a shift"),h("form",{class:"stack",onsubmit:async e=>{
+    e.preventDefault();
+    if(to.input.value<=from.input.value)return toast("End time must be after start time.");
+    try { await api.post("/api/staff-management/shifts",{staffUserId:who.value,shiftDate:day.input.value,startsAt:staffDateTime(day.input.value,from.input.value),endsAt:staffDateTime(day.input.value,to.input.value),department:dept.value,assignment:what.input.value.trim(),...(school?.body()||{})}); toast("Shift scheduled."); go("staffing",{push:false}); }
+    catch (err) { toast({ school_required: "Choose a school first.", staff_member_not_active_in_school: "That person isn't active staff at this school." }[err.body?.error] || "Could not schedule the shift."); }
+  }},school?.node,h("label",{for:"shift-staff"},h("span",{},"Staff member"),who),day.node,from.node,to.node,h("label",{},h("span",{},"Department"),dept),what.node,
+    h("p",{class:"small muted"},"The staff member sees it on Staffing. EduOS doesn't send them a notice."),h("button",{class:"btn primary",type:"submit"},"Schedule shift")));
+}
+// The checklists staff tick off each day. Teachers tick theirs on School day, so only leaders and other staff see them here.
+async function dailyChecklistsCard() {
+  if (state.me?.role === "teacher") return null;
+  const ws = await safe(api.get("/api/staff-workspace"));
+  if (!ws) return null;
+  const byList = new Map();
+  for (const x of ws.data?.checklists || []) byList.set(x.id, [...(byList.get(x.id) || []), x]);
+  const lists = [...byList.values()];
+  const send = async (path, done, failed) => {
+    try { await api.post(path, {}); toast(done); go("staffing",{push:false}); }
+    catch { toast(failed); }
+  };
+  const title = staffField("Checklist name","text",{required:true,maxlength:180,placeholder:"e.g. Morning library check"});
+  const items = staffField("Items, one on each line","textarea",{required:true,rows:4});
+  const area = h("select",{},...[["general","All staff"],...SHIFT_DEPARTMENTS.slice(1,7)].map(([v,l])=>h("option",{value:v},l)));
+  return h("section",{class:"card","aria-label":"Daily checklists"},h("h2",{},"Daily checklists"),
+    lists.length ? lists.map(rows => [
+      h("div",{class:"row wrap"},h("h3",{class:"grow"},rows[0].title),
+        staffLead() ? h("button",{class:"btn small",type:"button","aria-label":`Stop using ${rows[0].title}`,onclick:()=>send(`/api/staff-workspace/checklists/${rows[0].id}/retire`,"Checklist stopped.","Could not stop the checklist.")},"Stop using") : null),
+      h("ul",{class:"list"},rows.map(x => h("li",{class:"row wrap"},h("p",{class:"grow"},x.label),
+        x.completed_at ? chip("present","Done") : h("button",{class:"btn small",type:"button","aria-label":`Complete ${x.label}`,onclick:()=>send(`/api/staff-workspace/checklists/${x.item_id}/complete`,"Checklist item completed.","Could not complete that checklist item.")},"Complete"))))
+    ]) : empty("No daily checklists."),
+    // A district-level membership has no school, and a checklist belongs to one.
+    staffLead() && state.me?.schoolId ? h("form",{class:"stack",onsubmit:async e=>{
+      e.preventDefault();
+      const lines = items.input.value.split("\n").map(x => x.trim()).filter(Boolean);
+      if (!lines.length) return toast("Add at least one item.");
+      if (lines.length > 50 || lines.some(x => x.length > 240)) return toast("Use up to 50 items of up to 240 characters each.");
+      try { await api.post("/api/staff-workspace/checklists",{title:title.input.value.trim(),domain:area.value,cadence:"daily",items:lines}); toast("Daily checklist added."); go("staffing",{push:false}); }
+      catch { toast("Could not add the checklist."); }
+    }},h("h3",{},"Add a daily checklist"),title.node,h("label",{},h("span",{},"Area"),area),items.node,
+      h("p",{class:"small muted"},"Everyone on staff at your school can see it, and it starts fresh each day. Don't name students."),h("button",{class:"btn primary",type:"submit"},"Add checklist")) : null);
+}
 function coverageRequestForm(date) {
   const day = staffField("Coverage date","date",{required:true,value:date});
   const from = staffField("Start time","time",{required:true,value:"08:00"});
@@ -4451,7 +4550,8 @@ async function leadTripsCard() {
 // the school's leads approve. The server checks grade, school and capacity.
 const PROGRAM_DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
 const PROGRAM_STATUS = { requested: ["expected", "Waiting for the school"], active: ["present", "Enrolled"], declined: ["absent", "Declined"], withdrawn: ["none", "Withdrawn"] };
-const PROGRAM_ERRORS = { invalid_program: "Check the days, times, grades and number of places.", program_full: "The program is full.", enrollment_exists: "That child already has a request or a place.",
+const PROGRAM_ERRORS = { invalid_program: "Check the days, times, grades and number of places.", invalid_program_schedule: "Check the days, times and number of places. It must end after it starts.",
+  capacity_below_enrolled: "More children than that already have a place.", program_full: "The program is full.", enrollment_exists: "That child already has a request or a place.",
   enrollment_already_decided: "This was already answered.", grade_eligibility_not_met: "This program isn't open to that grade.", student_not_found_in_school: "That child doesn't attend this school." };
 const programWhen = p => `${(p.days || []).map(d => (PROGRAM_DAYS.find(x => x[0] === d)?.[1] || d).slice(0, 3)).join(", ")} · ${p.starts_at} to ${p.ends_at}`;
 const programFail = e => toast(PROGRAM_ERRORS[e?.body?.error] || "Couldn't save that. Please try again.");
@@ -4536,6 +4636,26 @@ async function familyProgramsCard() {
       })))) : empty("No before- or after-school programs right now."));
 }
 
+const programDays = chosen => {
+  const boxes = PROGRAM_DAYS.map(([value, label]) => [value, h("input", { type: "checkbox", checked: chosen.includes(value) }), label]);
+  return { value: () => boxes.filter(([, input]) => input.checked).map(([value]) => value),
+    node: h("fieldset", { class: "stack" }, h("legend", {}, "Days"), ...boxes.map(([, input, label]) => h("label", { class: "row" }, input, h("span", {}, label)))) };
+};
+function programScheduleForm(p, box) {
+  const field = (key, label, attrs) => { const input = h("input", { id: `ps-${key}-${p.id}`, required: true, ...attrs }); return [input, h("label", { for: input.id }, label)]; };
+  const [starts, startsLabel] = field("starts", "Starts at", { type: "time", value: p.starts_at }), [ends, endsLabel] = field("ends", "Ends at", { type: "time", value: p.ends_at });
+  const [places, placesLabel] = field("places", "Places", { type: "number", min: Math.max(1, p.enrolled), max: 1000, value: String(p.capacity) }), days = programDays(p.days || []);
+  box.replaceChildren(h("form", { class: "stack", "aria-label": `Days and times: ${p.title}`, onsubmit: async e => {
+    e.preventDefault();
+    if (!days.value().length) return toast("Choose at least one day.");
+    try { await api.patch(`/api/programs/${p.id}/schedule`, { days: days.value(), startsAt: starts.value, endsAt: ends.value, capacity: Number(places.value) }); toast("Saved."); go("activities", { push: false }); }
+    catch (err) { programFail(err); }
+  } }, h("p", { class: "small muted" }, "Families see the change on Activities, but aren't sent a notice. Send an announcement if a day or time changes."),
+    days.node, startsLabel, starts, endsLabel, ends, placesLabel, places,
+    h("div", { class: "row wrap" }, h("button", { class: "btn primary", type: "submit" }, "Save"), h("button", { class: "btn", type: "button", onclick: () => box.replaceChildren() }, "Cancel"))));
+  starts.focus();
+}
+
 async function leadProgramsCard() {
   const programs = actList((await safe(api.get("/api/programs"), { data: [] }))?.data);
   const panel = async (p, box) => {
@@ -4555,13 +4675,14 @@ async function leadProgramsCard() {
   const [low, lowLabel] = field("program-low", "Lowest grade, 0 is kindergarten (optional)", { type: "number", min: 0, max: 12 });
   const [high, highLabel] = field("program-high", "Highest grade (optional)", { type: "number", min: 0, max: 12 });
   const [note, noteLabel] = field("program-note", "What families should know (optional)", { rows: 3, maxlength: 4000 });
-  const days = PROGRAM_DAYS.map(([value, label]) => [value, h("input", { type: "checkbox" }), label]);
+  const days = programDays([]);
   return h("section", { class: "card stack", "aria-label": "Before and after school" }, h("h3", {}, "Before and after school"),
     programs.length ? h("ul", { class: "list" }, programs.map(p => {
       const box = h("div", { class: "stack" });
       return h("li", { class: "stack" },
         h("div", {}, h("b", {}, p.title), h("p", { class: "small muted" }, `${programWhen(p)} · ${p.enrolled} of ${p.capacity} places taken`)),
         h("div", { class: "row wrap" }, h("button", { class: "btn small", type: "button", "aria-label": `Enrollments: ${p.title}`, onclick: () => panel(p, box) }, "Enrollments"),
+          h("button", { class: "btn small", type: "button", "aria-label": `Change days and times: ${p.title}`, onclick: () => programScheduleForm(p, box) }, "Days and times"),
           state.me.schoolId ? volunteersButton(p, box) : null,
           feeButton(p, box, async () => (await programEnrollments(p)).filter(e => ["requested", "active"].includes(e.status)).map(e => ({ id: e.student_id, name: e.display_name }))),
           meetsToday(p) ? rollButton(p, box) : null),
@@ -4569,14 +4690,13 @@ async function leadProgramsCard() {
     })) : empty("No programs yet."),
     state.me.schoolId ? h("form", { class: "stack", "aria-label": "Start a program", onsubmit: e => {
       e.preventDefault();
-      const chosen = days.filter(([, input]) => input.checked).map(([value]) => value);
+      const chosen = days.value();
       if (!chosen.length) return toast("Choose at least one day.");
       programSend("/api/programs", { title: title.value, days: chosen, startsAt: starts.value, endsAt: ends.value, capacity: Number(places.value), publish: true,
         ...(low.value === "" ? {} : { gradeMin: Number(low.value) }), ...(high.value === "" ? {} : { gradeMax: Number(high.value) }),
         ...(note.value.trim() ? { description: note.value.trim() } : {}) }, "Program started. Families can ask for places.");
     } }, h("h4", {}, "Start a program"), titleLabel, title,
-      h("fieldset", { class: "stack" }, h("legend", {}, "Days"), ...days.map(([, input, label]) => h("label", { class: "row" }, input, h("span", {}, label)))),
-      startsLabel, starts, endsLabel, ends, placesLabel, places, lowLabel, low, highLabel, high, noteLabel, note,
+      days.node, startsLabel, starts, endsLabel, ends, placesLabel, places, lowLabel, low, highLabel, high, noteLabel, note,
       h("button", { class: "btn primary", type: "submit" }, "Start program")) : null);
 }
 
@@ -5354,8 +5474,68 @@ VIEWS.roster = async () => {
         flagged ? chip("absent", "Needs you") : null));
     })) : empty("No learners on your roster."))];
 };
+// Christie practice skills: a teacher writes one, a school leader approves it. Christie practices only approved ones.
+const skillContent = k => h("details", {}, h("summary", {}, `Read it: ${k.items.length} ${k.items.length === 1 ? "problem" : "problems"}`),
+  h("p", {}, k.explanation), k.source ? h("p", { class: "small muted" }, `Source: ${k.source}`) : null,
+  h("ol", {}, k.items.map(i => h("li", {}, h("p", {}, h("b", {}, i.prompt), ` Answer: ${i.answer}`), h("ul", { class: "small" }, i.hints.map(x => h("li", {}, x)))))));
+const skillMeta = k => [k.subject, ELIG_GRADES.find(g => g[0] === k.grade_level)?.[1] || `Grade ${k.grade_level}`, k.code, k.school_id ? null : "whole district", k.created_by_name].filter(Boolean).join(" · ");
+const SKILL_ERRORS = { skill_code_taken: "Another skill already uses that code. Pick a different one.", invalid_skill: "Check every field. Each problem needs a question, an answer and 1 to 6 hints.", school_required: "Pick a school first." };
+function skillForm() {
+  const field = (id, label, tag, attrs) => { const input = h(tag, { id, ...attrs }); return [input, h("label", { for: id }, label)]; };
+  const [title, titleL] = field("cs-title", "What the learner practices", "input", { required: true, maxlength: 120 });
+  const [subject, subjectL] = field("cs-subject", "Subject", "input", { required: true, maxlength: 40 });
+  const grade = h("select", { id: "cs-grade" }, ELIG_GRADES.map(([v, t]) => h("option", { value: v }, t)));
+  const [code, codeL] = field("cs-code", "Short code, like G3.ADD (letters, numbers, dots and dashes)", "input", { required: true, maxlength: 40, pattern: "[A-Za-z0-9._\\-]+" });
+  const [order, orderL] = field("cs-order", "Place in the subject's path (1 comes first)", "input", { type: "number", required: true, min: 1, max: 1000, value: 1 });
+  const [explain, explainL] = field("cs-explain", "Explanation, in words a learner can follow", "textarea", { required: true, maxlength: 4000, rows: 4 });
+  const [source, sourceL] = field("cs-source", "Where it comes from (optional)", "input", { maxlength: 300 });
+  const list = h("div", { class: "stack" }), problems = [];
+  const number = () => problems.forEach((p, i) => { p.legend.textContent = `Problem ${i + 1}`; p.remove.setAttribute("aria-label", `Remove problem ${i + 1}`); p.remove.hidden = problems.length === 1; });
+  const add = focus => {
+    if (problems.length >= 50) return toast("A skill can have up to 50 problems.");
+    const key = Math.random().toString(36).slice(2, 8);
+    const [q, qL] = field(`cs-q-${key}`, "Question", "textarea", { required: true, maxlength: 500, rows: 2 }), [a, aL] = field(`cs-a-${key}`, "Answer (learners never see it)", "input", { required: true, maxlength: 120 });
+    const [hints, hintsL] = field(`cs-h-${key}`, "Hints, one on each line, the gentlest first (1 to 6)", "textarea", { required: true, rows: 3 });
+    const p = { q, a, hints, legend: h("legend", {}), remove: h("button", { class: "btn small", type: "button", onclick: () => { problems.splice(problems.indexOf(p), 1); p.node.remove(); number(); problems.at(-1).q.focus(); } }, "Remove") };
+    p.node = h("fieldset", { class: "stack" }, p.legend, qL, q, aL, a, hintsL, hints, p.remove);
+    problems.push(p); list.append(p.node); number(); if (focus) q.focus();
+  };
+  add(false);
+  return h("form", { class: "stack", "aria-label": "Write a practice skill", onsubmit: async e => {
+    e.preventDefault();
+    const items = problems.map(p => ({ prompt: p.q.value.trim(), answer: p.a.value.trim(), hints: p.hints.value.split("\n").map(x => x.trim()).filter(Boolean) }));
+    const bad = items.findIndex(i => i.hints.length < 1 || i.hints.length > 6 || i.hints.some(x => x.length > 500));
+    if (bad >= 0) { toast(`Problem ${bad + 1} needs 1 to 6 hints, each up to 500 characters.`); return problems[bad].hints.focus(); }
+    try {
+      await api.post("/api/christie/skills", { title: title.value.trim(), subject: subject.value.trim(), gradeLevel: grade.value, code: code.value.trim(), sequence: Number(order.value),
+        explanation: explain.value.trim(), source: source.value.trim() || null, items });
+      toast("Sent for approval. Learners see it once a school leader approves it."); go("copilot", { push: false });
+    } catch (err) { toast(SKILL_ERRORS[err.body?.error] || "Couldn't save it. Your words are still here, so try again."); }
+  } }, h("h3", {}, "Write a practice skill"), titleL, title, subjectL, subject, h("label", { for: grade.id }, "Grade"), grade, codeL, code, orderL, order, explainL, explain, sourceL, source, list,
+    h("div", { class: "row wrap" }, h("button", { class: "btn", type: "button", onclick: () => add(true) }, "Add a problem"), h("button", { class: "btn primary", type: "submit" }, "Send for approval")));
+}
+const teacherSkillsCard = skills => h("section", { class: "card stack", "aria-label": "Practice skills" }, h("h2", {}, "Practice skills"),
+  h("p", { class: "small muted" }, "What learners practice with Christie. A school leader approves each one first. To change one, ask them to put it away, then write it again."),
+  !skills ? h("p", { class: "notice" }, "Practice skills couldn't be loaded. Open Christie again to retry.")
+    : skills.length ? h("ul", { class: "list" }, skills.map(k => h("li", {}, h("div", { class: "row" }, h("h3", { class: "grow" }, k.title), chip(k.status === "approved" ? "present" : "expected", k.status === "approved" ? "Approved" : "Waiting for approval")),
+      h("p", { class: "small muted" }, skillMeta(k)), skillContent(k)))) : empty("No practice skills yet."),
+  skillForm());
+// School leaders: read a draft whole before approving it; put away a draft that needs changes or a skill learners shouldn't start any more.
+function leaderSkillsCard(skills) {
+  const mine = k => state.me.role === "superintendent" || k.school_id === state.me.schoolId;
+  const act = async (k, action, done) => { try { await api.post(`/api/christie/skills/${k.id}/${action}`); toast(done); } catch (e) { toast(e.status === 404 ? "Someone already changed this one." : "Couldn't save that. Try again."); } go("approvals", { push: false }); };
+  const item = k => h("li", {}, h("h3", {}, k.title), h("p", { class: "small muted" }, skillMeta(k)), skillContent(k), mine(k) ? h("div", { class: "btns" },
+    k.status === "draft" ? h("button", { class: "btn primary", type: "button", "aria-label": `Approve ${k.title}`, onclick: () => act(k, "approve", "Approved. Learners can practice it now.") }, "Approve") : null,
+    h("button", { class: "btn", type: "button", "aria-label": `Put away ${k.title}`, onclick: async () => {
+      if (await ask({ title: `Put away “${k.title}”?`, text: k.status === "draft" ? "It won't be used. The teacher can write it again." : "Learners can't start it any more. Practice they've already done stays on their record.", confirm: "Put away", cancel: "Keep it" })) act(k, "retire", "Put away");
+    } }, "Put away")) : null);
+  const drafts = (skills || []).filter(k => k.status === "draft"), approved = (skills || []).filter(k => k.status === "approved");
+  return h("section", { class: "card", "aria-label": "Practice skills for Christie" }, h("h2", {}, "Practice skills for Christie"), h("p", { class: "small muted" }, "Learners practice only what you approve. Read the problems, answers and hints first."),
+    !skills ? h("p", { class: "notice" }, "Practice skills couldn't be loaded. Open Approvals again to retry.") : drafts.length ? h("ul", { class: "list" }, drafts.map(item)) : empty("No practice skills waiting."),
+    approved.length ? h("details", {}, h("summary", {}, `Approved practice skills (${approved.length})`), h("ul", { class: "list" }, approved.map(item))) : null);
+}
 VIEWS.copilot = async () => {
-  const [c, review] = await Promise.all([api.get("/api/christie/copilot"), api.get("/api/christie/review")]);
+  const [c, review, skills] = await Promise.all([api.get("/api/christie/copilot"), api.get("/api/christie/review"), safe(api.get("/api/christie/skills"))]);
   const d = c.data;
   return [
     h("section", { class: "card hero", "aria-label": "Christie copilot" }, h("h2", {}, "Christie copilot"),
@@ -5366,7 +5546,8 @@ VIEWS.copilot = async () => {
       review.data.length ? h("ul", { class: "list" }, review.data.map(x => h("li", {}, h("div", { class: "row" },
         h("div", { class: "grow" }, h("h3", {}, `${x.student_name} · ${x.skill_title}`), h("p", { class: "small muted" }, `${x.solved} solved · ${x.hints} hints · ${ago(x.last_activity_at)}`)),
         x.needs_adult && !x.reviewed_at ? chip("absent", "Asked for an adult") : x.reviewed_at ? chip("present", "Reviewed") : null),
-        h("button", { class: "btn", type: "button", onclick: () => openSession(x.id) }, "Read conversation")))) : empty("No sessions yet."))
+        h("button", { class: "btn", type: "button", onclick: () => openSession(x.id) }, "Read conversation")))) : empty("No sessions yet.")),
+    teacherSkillsCard(skills?.data)
   ];
 };
 async function openSession(id) {
@@ -5386,6 +5567,7 @@ async function familyContributionsCard(k) {
   const body = h("textarea", { maxlength: 12000, rows: 3, placeholder: "Share a memory or milestone (optional)" });
   const localDateTime = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const occurredAt = h("input", { type: "datetime-local", required: true, value: localDateTime() });
+  const policy = (await safe(api.get("/api/history/media-policy")))?.data;
   const refresh = async () => {
     const result = await safe(api.get(`/api/family/children/${k.id}/history-contributions`), { data: null });
     if (!result?.data) {
@@ -5398,8 +5580,9 @@ async function familyContributionsCard(k) {
       item.body ? h("p", {}, item.body) : null,
       h("p", { class: "small muted" }, `Memory date: ${fmtDay(item.occurred_at)} · Submitted ${fmtTime(item.created_at)}`),
       item.review_note ? h("p", { class: "small muted" }, `School note: ${item.review_note}`) : null,
-      photoStrip(item.photos),
+      photoStrip(item.photos), documentLinks(item.documents),
       item.status === "submitted" ? photoAdder(item.id, `/api/family/children/${k.id}/history-contributions/${item.id}/photos`, refresh) : null,
+      item.status === "submitted" && policy?.documentsEnabled && policy.documentStorageReady ? documentAdder(item.id, `/api/family/children/${k.id}/history-contributions/${item.id}/documents`, refresh) : null,
       item.status === "submitted" ? h("button", { class: "btn danger small", type: "button", onclick: async () => {
         if (!await ask({ title: "Withdraw this family memory?", text: "This removes the pending submission from the school review queue.", confirm: "Withdraw", danger: true })) return;
         try {
@@ -5593,7 +5776,7 @@ VIEWS.portfolio = async () => {
   const card = item => h("li", { class: "card" },
     h("div", { class: "row" }, h("strong", { class: "grow" }, item.title), h("span", { class: "chip" }, PORTFOLIO_TYPE[item.entryType] || item.entryType)),
     h("p", { class: "small muted" }, `${fmtDay(item.occurredAt)} · ${PORTFOLIO_KIND[item.kind] || item.kind}${item.authorName ? ` · ${item.authorName}` : ""}${item.transferredFrom ? ` · from ${item.transferredFrom}` : ""}`),
-    item.body ? h("p", {}, item.body) : null, photoStrip(item.photos));
+    item.body ? h("p", {}, item.body) : null, photoStrip(item.photos), documentLinks(item.documents));
   const add = items => {
     for (const item of items) {
       let ul = sections.get(item.schoolYear);
@@ -6061,7 +6244,7 @@ VIEWS.history = async () => {
       h("div", { class: "row" }, h("strong", {}, item.title), chip("submitted")),
       h("p", { class: "small muted" }, `${item.student_name} · from ${item.guardian_name} · ${fmtDay(item.occurred_at)} · submitted ${fmtTime(item.created_at)}`),
       item.body ? h("p", {}, item.body) : h("p", { class: "small muted" }, "No additional memory text."),
-      photoStrip(item.photos),
+      photoStrip(item.photos), documentLinks(item.documents),
       h("label", {}, h("span", {}, "Review note (optional)"), note),
       h("div", { class: "btns" },
         h("button", { class: "btn primary", type: "button", onclick: () => decide("approve") }, "Approve"),
@@ -6218,7 +6401,7 @@ VIEWS.overview = async () => {
   const [home, bus, review, reports, news, approvals, ledger] = await Promise.all([api.get("/api/home"), safe(api.get("/api/transport/today")), safe(api.get("/api/christie/review")), safe(api.get("/api/comms/reports")), safe(api.get("/api/comms/announcements")),
     safe(api.get("/api/learning/approvals")), safe(api.get("/api/edal/verify"))]);
   const [node, hosted] = state.me.role === "principal" ? await Promise.all([safe(api.get("/api/node/status")).then(r => r?.data), safe(api.get("/api/node/hosting")).then(r => r?.data)]) : [null, null];
-  const pending = (approvals?.data?.lessons?.length || 0) + (approvals?.data?.sources?.length || 0);
+  const pending = (approvals?.data?.lessons?.length || 0) + (approvals?.data?.sources?.length || 0) + (approvals?.data?.skills?.length || 0);
   const d = home.data, role = state.me.role;
   const routes = bus?.data?.routes || [];
   const onBoard = routes.reduce((n, r) => n + (r.counts?.onBoard || 0), 0), riders = routes.reduce((n, r) => n + (r.counts?.riders || 0), 0);
@@ -6242,7 +6425,7 @@ VIEWS.overview = async () => {
       h("li", { class: "row" }, h("span", { class: "grow" }, "Reported messages to review"), chip(openReports ? "absent" : "present", String(openReports))),
       role === "principal" ? h("li", { class: "row" }, h("span", { class: "grow" }, "Pending guardian invitations"), chip(d.pending_invitations ? "expected" : "present", String(d.pending_invitations || 0))) : null)),
     hosted?.hosted ? null : h("section", { class: "card", "aria-label": "Learning" }, h("h2", {}, "Learning"), h("ul", { class: "list" },
-      h("li", { class: "row" }, h("span", { class: "grow" }, "Lessons and sources waiting for approval"), chip(pending ? "expected" : "present", String(pending))),
+      h("li", { class: "row" }, h("span", { class: "grow" }, "Lessons, sources and practice skills waiting for approval"), chip(pending ? "expected" : "present", String(pending))),
       ledger ? h("li", { class: "row" }, h("span", { class: "grow" }, `Records ledger: ${ledger.data.entries} records`), chip(ledger.data.ok ? "present" : "absent", ledger.data.ok ? "Verified" : "Problem")) : null),
       h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => go("approvals") }, icon("check"), "Approvals"),
         h("button", { class: "btn", type: "button", onclick: () => go("edal") }, icon("ledger"), "Records ledger"),
@@ -7334,7 +7517,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
   const path = `${purchaseBase}/${encodeURIComponent(id)}`;
   const [r, quote, order] = await Promise.all([purchaseRead(path), purchaseRead(`${path}/quote`), purchaseRead(`${path}/purchase-order`)]);
   if (!r) return h("section", { class: "card", id: "purchase-detail", tabindex: -1 }, h("p", { class: "notice" }, "This request couldn't be found."));
-  const invoices = order ? await purchaseRead(`${path}/invoices`) : null;
+  const [invoices, received] = order ? await Promise.all([purchaseRead(`${path}/invoices`), purchaseRead(`${path}/receipts`)]) : [null, null];
   const mine = r.requestedBy === me.userId, status = r.controlStatus;
   const controlPath = `/api/finance/controls/${encodeURIComponent(r.financialControlId)}`;
 
@@ -7442,6 +7625,37 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
       }));
   };
 
+  // FIN-05: what arrived for each order line. A mistake is taken back with a reason, never edited.
+  const receivingCard = () => {
+    if (!received?.receipts || !order.lineItems?.length) return null;
+    const byLine = p => received.receipts.filter(x => x.position === p).reduce((n, x) => n + x.quantity, 0);
+    const standing = x => received.receipts.filter(y => y.reversalOf === x.id).reduce((n, y) => n + y.quantity, x.quantity);
+    const nameOf = p => order.lineItems.find(l => l.position === p)?.description || `Line ${p}`;
+    const send = async (to, body, done) => {
+      try { await api.post(`${path}/receipts${to}`, body); await refresh(done); }
+      catch (ex) { toast(ex?.body?.error === "purchasing_conflict" ? "That's more than is left on the order. Reload to see what has arrived." : purchaseErr(ex, "Couldn't save that. Reload to see what has arrived.")); }
+    };
+    return h("section", { class: "card", "aria-label": "Goods received" }, h("h4", {}, "Goods received"),
+      h("p", {}, `${money(received.receivedCents, received.currency)} of ${money(received.totalCents, received.currency)} has arrived`),
+      h("ul", { class: "list" }, order.lineItems.map(l => {
+        const got = byLine(l.position), left = l.quantity - got, key = cmKey();
+        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${l.description} · ${got} of ${l.quantity} received`),
+          left > 0 ? h("button", { class: "btn small", type: "button", "aria-label": `Record delivery: ${l.description}`, onclick: async () => {
+            const n = await ask({ title: `Record a delivery of ${l.description}`, text: `${left} still to come. Count what arrived before you record it.`, label: "How many arrived?", value: String(left), maxlength: 7, confirm: "Record delivery" });
+            if (n === null) return;
+            if (!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > left) return toast(`Enter a whole number from 1 to ${left}.`);
+            await send("", { position: l.position, quantity: Number(n), idempotencyKey: key }, "Delivery recorded.");
+          } }, "Record delivery") : chip("present", "All received"));
+      })),
+      received.receipts.length ? [h("h5", {}, "Deliveries"), h("ul", { class: "list" }, received.receipts.map(x => {
+        const left = x.reversalOf ? 0 : standing(x), key = cmKey(), slot = h("div", { class: "btns" });
+        if (left > 0) slot.append(h("button", { class: "btn small", type: "button", "aria-label": `Take back ${left} ${nameOf(x.position)}`, onclick: e => reasonForm(slot, "Why take this back?",
+          why => send(`/${encodeURIComponent(x.id)}/reversal`, { quantity: left, reason: why, idempotencyKey: key }, "Delivery taken back."), 500, e.currentTarget) }, "Take back"));
+        return h("li", { class: "stack" }, h("span", {}, `${nameOf(x.position)} · ${x.reversalOf ? `${-x.quantity} taken back: ${x.reason}` : `${x.quantity} received`} · ${fmtDay(x.recordedAt)}`), left > 0 ? slot : null);
+      }))] : null);
+  };
+  const MATCH = { matched: ["present", "Goods received"], partly_received: ["expected", "Only part received"], not_received: ["absent", "Nothing received for it"] };
+
   // FIN-13 vendor payment: the recorder can't approve it, and neither the
   // recorder nor the approver can reconcile it. Anyone in scope marks it paid.
   const invoicePayment = i => {
@@ -7459,7 +7673,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
       if (recorded) return h("p", { class: "small" }, "You recorded this invoice, so another school or district leader must approve its payment.");
       const slot = h("div", { class: "btns" },
         h("button", { class: "btn primary small", type: "button", "aria-label": `Approve payment for ${label}`, onclick: async () => {
-          if (await ask({ title: "Approve this payment?", text: `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)}. An approval can't be undone. It doesn't pay the vendor.`, confirm: "Approve payment" }))
+          if (await ask({ title: "Approve this payment?", text: `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)}. ${{ partly_received: "Only part of these goods is recorded as received. ", not_received: "No goods are recorded as received for it. " }[i.matchStatus] || ""}An approval can't be undone. It doesn't pay the vendor.`, confirm: "Approve payment" }))
             await send("decision", { approve: true }, "Payment approved.");
         } }, "Approve payment"),
         h("button", { class: "btn small", type: "button", "aria-label": `Reject payment for ${label}`, onclick: e => reasonForm(slot, "Why reject this payment?",
@@ -7493,7 +7707,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
       invoices.invoices.length ? [
         h("p", { class: "notice" }, "These buttons only record decisions in EduOS. They don't pay the vendor, move money or contact a bank or payment provider. Pay through the district's finance system first, then record it here."),
         h("ul", { class: "list" }, invoices.invoices.map(i => h("li", { class: "stack" },
-          h("div", { class: "row wrap" }, h("span", { class: "grow" }, `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)} · received ${fmtDay(i.receivedAt)}`), purchaseChip(i.controlStatus)),
+          h("div", { class: "row wrap" }, h("span", { class: "grow" }, `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)} · received ${fmtDay(i.receivedAt)}`), MATCH[i.matchStatus] ? chip(...MATCH[i.matchStatus]) : null, purchaseChip(i.controlStatus)),
           invoicePayment(i))))]
         : empty("No invoices recorded yet."),
       invoices.remainingCents > 0 ? form("Record invoice", [
@@ -7512,7 +7726,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
     h("h3", {}, r.title), h("p", {}, purchaseChip(status)),
     h("p", {}, `${r.vendorName || "No vendor"} · ${money(r.amountCents, r.currency)} · asked by ${whoAsked(r).toLowerCase()} on ${fmtDay(r.createdAt)}`),
     h("p", {}, h("b", {}, "Why: "), r.justification),
-    decision(), quoteCard(), budgetCard(), orderCard(), invoiceCard());
+    decision(), quoteCard(), budgetCard(), orderCard(), receivingCard(), invoiceCard());
 }
 
 // TRN-01 (4.1): a principal (a vice principal acts as one) or the superintendent creates a route, renames it,
@@ -8254,7 +8468,7 @@ async function previewMaterial(id) {
 }
 async function copyMaterial(m, endpoint = `/api/materials/${m.id}/copy`) {
   const courses = ((await api.get("/api/learning/courses")).data.courses || []);
-  if (!courses.length) return toast("Make a course first, then copy into it.");
+  if (!courses.length) { toast("Make a course first, then copy into it."); return openView("courses", { newCourse: true }); }
   const target = await dialogForm(`Copy “${m.title}”`, () => {
     const course = h("select", { id: "cm-course", required: true }, courses.map(c => h("option", { value: c.id }, `${c.title} · Grade ${c.grade_level}`)));
     const unit = h("select", { id: "cm-unit" });
@@ -8537,6 +8751,30 @@ function districtAlertSendCard() {
 }
 // SAFE-06: the superintendent names principals and vice principals as district safety leads, who can then send and
 // clear district alerts (src/district-alert-routes.js). The server lists leads only to the superintendent, so only they get the card.
+// Which schools may have a school resource officer, and who may add one (GET and PUT /api/admin/sro-policy).
+async function officerPolicyCard() {
+  if (state.me.role !== "superintendent") return null;
+  const card = h("section", { class: "card", "aria-label": "School resource officers" }), title = h("h2", {}, "School resource officers");
+  const [p, list] = await Promise.all([safe(api.get("/api/admin/sro-policy")), safe(api.get("/api/schools"))]);
+  if (typeof p?.data?.allSchoolsAllowed !== "boolean" || !list?.data) { card.append(title, h("p", { role: "alert" }, "Couldn't load the officer rules. Try again later.")); return card; }
+  const allowed = p.data.allSchoolsAllowed ? null : p.data.allowedSchoolIds;
+  const check = (id, label, on) => { const box = h("input", { type: "checkbox", class: "check", id, checked: on }); return { box, node: h("label", { class: "check", for: id }, box, h("span", {}, label)) }; };
+  const every = check("sro-every", "Every school can have an officer", allowed === null);
+  const only = check("sro-approve", "Only I can add an officer's account", p.data.requireSuperintendentApproval);
+  const schools = list.data.filter(x => x.status !== "inactive").map(x => ({ id: x.id, ...check(`sro-${x.id}`, x.name, allowed === null || allowed.includes(x.id)) }));
+  const picks = h("fieldset", { class: "caps" }, h("legend", {}, "Schools that can have an officer"), schools.map(x => x.node));
+  const show = () => { picks.hidden = every.box.checked; };
+  every.box.addEventListener("change", show); show();
+  card.append(title, h("p", { class: "small muted" }, "This limits who can be given an officer's account and where. Officers who already have an account keep it."),
+    h("form", { class: "stack", onsubmit: async e => {
+      e.preventDefault();
+      try {
+        await api.put("/api/admin/sro-policy", { allowedSchoolIds: every.box.checked ? null : schools.filter(x => x.box.checked).map(x => x.id), requireSuperintendentApproval: only.box.checked });
+        toast("Officer rules saved.");
+      } catch { toast("Couldn't save the officer rules. Try again."); }
+    } }, h("fieldset", { class: "caps" }, h("legend", {}, "District rules"), every.node, only.node), picks, h("button", { class: "btn primary", type: "submit" }, "Save officer rules")));
+  return card;
+}
 async function safetyLeadsCard() {
   if (state.me.role !== "superintendent") return null;
   const card = h("section", { class: "card", "aria-label": "Safety leads" });
@@ -8620,7 +8858,7 @@ async function schoolNoticesCards() {
 
 VIEWS.safety = async () => {
   const list = liveIncidents();
-  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), await safetyLeadsCard(), await schoolNoticesCards(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
+  if (!list.length) return [h("h2", {}, "Safety"), districtAlertBanner(), districtAlertSendCard(), await safetyLeadsCard(), await officerPolicyCard(), await schoolNoticesCards(), weatherPromptCard(), empty("No emergency is active. The school will alert you here if one starts.")];
   const role = state.me.role, out = [];
   for (const i of list) {
     out.push(sosBanner(i));
@@ -8636,6 +8874,7 @@ VIEWS.safety = async () => {
       out.push(await rollCallCard(i));
       if (i.status === "reunification") out.push(h("button", { class: "btn school block", type: "button", onclick: () => go("pickup") }, icon("car"), "Pick-up line: release to approved adults"));
     } else if (role === "principal" || role === "vice_principal" || role === "superintendent") {
+      if (i.status === "reunification") out.push(await reunificationListCard(i));
       out.push(await roomBoardCard(i));
       out.push(await boardCards(i));
       out.push(await busRunsCard(i));
@@ -8656,6 +8895,38 @@ VIEWS.safety = async () => {
   }
   return out;
 };
+// Who is still with the school and who left with whom, for school leads once reunification starts
+// (GET /api/safety/incidents/:id/reunification-manifest). Releasing stays at the pick-up line.
+const REUNIFY_STATUS = { present: ["present", "Present"], extra: ["present", "In another room"], released: ["present", "Marked released in roll call"], injured: ["absent", "Injured"], missing: ["absent", "Reported missing"] };
+async function reunificationListCard(i) {
+  const card = h("section", { class: "card", "aria-label": "Reunification list" });
+  const find = h("input", { type: "search", id: `reunify-find-${i.id}`, maxlength: 100, autocomplete: "off" });
+  const body = h("div", { class: "stack" });
+  let d = null;
+  const draw = () => {
+    if (!d) return body.replaceChildren(empty("The reunification list couldn't be loaded. Try Refresh."));
+    const q = find.value.trim().toLowerCase(), hit = d.learners.filter(x => x.name.toLowerCase().includes(q));
+    const here = hit.filter(x => !x.releasedAt), gone = hit.filter(x => x.releasedAt);
+    const who = x => `${x.name}${x.grade ? ` · grade ${x.grade}` : ""}`;
+    body.replaceChildren(
+      h("div", { class: "stats" }, stat(d.summary.awaitingGuardianRelease, "still with the school", true), stat(d.summary.released, "released"),
+        stat(d.summary.missing, "missing", true), stat(d.summary.injured, "injured", true), stat(d.summary.awaitingRollcall, "not in a roll call yet", true)),
+      h("h3", {}, "Still with the school"),
+      here.length ? h("ul", { class: "list" }, here.map(x => h("li", { class: "row wrap" },
+        h("div", { class: "grow" }, h("strong", {}, who(x)), x.eligibleGuardians ? null : h("p", { class: "small" }, "No parent or guardian is linked in EduOS. Check the school's own records.")),
+        chip(...(REUNIFY_STATUS[x.rollcallStatus] || ["expected", "Not reported yet"]))))) : empty(q ? "No match." : "Every student has been released."),
+      h("h3", {}, "Released"),
+      gone.length ? h("ul", { class: "list" }, gone.map(x => h("li", { class: "row wrap" }, h("strong", { class: "grow" }, who(x)),
+        h("span", { class: "small muted" }, `${x.releasedTo ? `To ${x.releasedTo}` : "At the pick-up line"} · ${fmtTime(x.releasedAt)}`)))) : empty(q ? "No match." : "No one has been released yet."));
+  };
+  const load = async () => { d = (await safe(api.get(`/api/safety/incidents/${i.id}/reunification-manifest`)))?.data || null; draw(); };
+  find.addEventListener("input", draw);
+  card.append(h("div", { class: "row wrap" }, h("h2", { class: "grow" }, "Reunification list"), h("button", { class: "btn small", type: "button", onclick: load }, "Refresh")),
+    h("p", { class: "small muted" }, "From teachers' roll calls and releases at the pick-up line. Up to 1,000 students, by name."),
+    h("label", { for: find.id }, "Find a student"), find, body);
+  await load();
+  return card;
+}
 // TRN-09: riders accounted for on each bus run in progress, counts only, for safety leads
 // (GET /api/safety/incidents/:id/transport-accountability). No names, stops, times or location.
 async function busRunsCard(i) {
@@ -9199,7 +9470,12 @@ async function familyPickup() {
       approved.length ? h("form", { onsubmit: async (e) => { e.preventDefault(); try { await api.post("/api/pickup/early-dismissals", { studentId: k.id, adultId: who.value, date: date.value, time: time.value, reason: why.value }); toast("Early dismissal requested"); go("pickup", { push: false }); } catch { toast("Couldn't request. Check the date (today to 60 days ahead)."); } } },
         h("h3", {}, "Early dismissal"), h("label", { for: who.id }, "Who will collect"), who, h("div", { class: "row" }, h("div", { class: "grow" }, h("label", { for: date.id }, "Date"), date), h("div", { class: "grow" }, h("label", { for: time.id }, "Time"), time)),
         h("label", { for: why.id }, "Reason"), why, h("button", { class: "btn", type: "submit" }, "Request early dismissal"),
-        k.earlyDismissals.length ? h("ul", { class: "list" }, k.earlyDismissals.map(e => h("li", { class: "row" }, h("span", { class: "grow" }, `${fmtDay(e.dismissal_date)} ${e.time} · ${e.adult_name} · ${e.reason}`), chip(e.status === "approved" ? "present" : e.status === "requested" ? "expected" : "absent", e.status)))) : null) : null,
+        k.earlyDismissals.length ? h("ul", { class: "list" }, k.earlyDismissals.map(e => h("li", { class: "row" }, h("span", { class: "grow" }, `${fmtDay(e.dismissal_date)} ${e.time} · ${e.adult_name} · ${e.reason}`), chip(e.status === "approved" ? "present" : e.status === "requested" ? "expected" : "absent", e.status),
+          ["requested", "approved"].includes(e.status) ? h("button", { class: "btn small", type: "button", "aria-label": `Cancel early dismissal on ${fmtDay(e.dismissal_date)} at ${e.time}`, onclick: async () => {
+            if (!await ask({ title: "Cancel this early dismissal?", text: `The school is told that ${k.display_name} isn't leaving early on ${fmtDay(e.dismissal_date)} at ${e.time}.`, confirm: "Cancel early dismissal", cancel: "Keep it", danger: true })) return;
+            try { await api.post(`/api/pickup/early-dismissals/${e.id}/cancel`); toast("Early dismissal cancelled"); go("pickup", { push: false }); }
+            catch (err) { toast(err.status === 404 ? "This early dismissal can't be cancelled any more." : "Couldn't cancel. Call the school if it's urgent."); }
+          } }, "Cancel") : null))) : null) : null,
       k.log.length ? h("div", {}, h("h3", {}, "Recent pick-ups"), h("ol", { class: "timeline" }, k.log.map(l => h("li", {}, h("time", { datetime: l.at }, `${fmtDay(l.at)} ${fmtTime(l.at)}`), h("span", {}, `${l.adult_name} (${l.relationship})`))))) : null));
   }
   out.push(h("p", { class: "notice" }, "Staff check the pass and a photo ID. EduOS stores no photos, ID numbers or face data."));
@@ -9481,6 +9757,9 @@ VIEWS.courses = async () => {
   const r = (await api.get("/api/learning/courses")).data;
   if (STAFF_ROLES.includes(role)) {
     const finder = role === "teacher" ? await stateStandardFinder() : null, questions = ["teacher", "principal"].includes(role) ? await questionBankCard() : null;
+    // "Make a course first" elsewhere opens the New course form here.
+    const setUp = COURSE_SETUP_ROLES.includes(role), newCourse = Boolean(state.newCourse);
+    state.newCourse = false;
     return [h("div", { class: "row" }, h("h2", { class: "grow" }, "My courses"), role === "teacher" ? h("button", { class: "btn", type: "button", onclick: () => go("roster") }, icon("people"), "My roster") : null),
       role === "teacher" ? h("section", { class: "card", "aria-label": "Lesson Studio" },
         h("h3", {}, "Lesson Studio"),
@@ -9491,7 +9770,8 @@ VIEWS.courses = async () => {
         h("div", { class: "btns" }, c.to_review ? chip("expected", `${c.to_review} quiz${c.to_review > 1 ? "zes" : ""} to review`) : null, c.to_grade ? chip("expected", `${c.to_grade} to grade`) : null),
         h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: () => openView("course", { courseId: c.id }) }, "Open course"),
           h("button", { class: "btn", type: "button", onclick: () => openView("gradebook", { courseId: c.id }) }, "Gradebook"),
-          h("button", { class: "btn", type: "button", onclick: () => openView("curriculum", { courseId: c.id }) }, "Curriculum")))) : h("section", { class: "card" }, empty("No courses yet.")),
+          h("button", { class: "btn", type: "button", onclick: () => openView("curriculum", { courseId: c.id }) }, "Curriculum")))) : h("section", { class: "card" }, empty(setUp ? "No courses yet. Make your first one below." : "No courses yet.")),
+      setUp ? [newCourseCard(newCourse || !r.courses.length), suggestSourceCard()] : null,
       ...(finder ? [h("section", { class: "card", "aria-label": "Resources by state standard" }, finder)] : []), ...(questions ? [questions] : [])];
   }
   return [h("h2", {}, "My courses"),
@@ -9843,13 +10123,8 @@ async function districtPlaceCard() {
   if (!["superintendent", "it_admin"].includes(state.me.role)) return null;
   const r = (await safe(api.get("/api/admin/district-place")))?.data;
   if (!r) return null;
-  // Unset stays on "Choose a time zone": never let the list's first entry or this device's zone stand in for a choice.
-  const known = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
-  const zones = r.timeZone && !known.includes(r.timeZone) ? [r.timeZone, ...known] : known;
-  const current = r.timeZone || "";
   const where = h("input", { id: "dp-loc", type: "text", required: true, maxlength: 160, value: r.location || "", placeholder: "City, region, country", autocomplete: "address-level2" });
-  const zone = zones.length ? h("select", { id: "dp-tz", required: true }, h("option", { value: "", selected: !current }, "Choose a time zone"), zones.map(z => h("option", { value: z, selected: z === current }, z.replace(/_/g, " "))))
-    : h("input", { id: "dp-tz", type: "text", required: true, value: current });
+  const zone = zoneSelect("dp-tz", r.timeZone || "");
   const follow = h("input", { type: "checkbox", class: "check", id: "dp-follow", checked: true });
   const clock = r.clock || {};
   return h("section", { class: "card", "aria-label": "District location and time zone" }, h("h3", {}, "District location and time zone"),
@@ -10175,6 +10450,7 @@ VIEWS.course = async () => {
         openToolTab(`/api/apps/${pick ? pick.value : pickers[0].id}/deep-link`, { assignmentId: a.id }, e => TOOL_ERRORS[e] || "Couldn't open the tool.") },
         pickers.length === 1 ? `Add from ${pickers[0].name}` : "Add from tool")) : null);
   };
+  const setUp = c.canManage && COURSE_SETUP_ROLES.includes(state.me.role);
   const out = [back(state.me.role === "parent" ? "progress" : "courses", state.me.role === "parent" ? "Grades & progress" : "Courses"),
     h("section", { class: "card hero", "aria-label": c.title }, h("p", { class: "small muted" }, `${c.subject} · Grade ${c.gradeLevel} · ${c.term} · ${c.teacher}`), h("h2", {}, c.title),
       c.learner ? h("p", { class: "muted" }, `Grade so far: ${gradeText(c.grade)} · ${c.mastery.mastered} of ${c.mastery.total} standards mastered`) : null)];
@@ -10186,7 +10462,9 @@ VIEWS.course = async () => {
     c.canManage && ["teacher", "principal"].includes(state.me.role) && u.lessons.length ? h("button", { class: "btn small", type: "button", "aria-label": `Share with colleagues: unit ${u.seq}, ${u.title}`, onclick: () => shareMaterial("unit", u.id, u.title) }, icon("people"), "Share with colleagues") : null,
     h("ul", { class: "list" }, u.lessons.map(l => h("li", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, l.title), h("p", { class: "small muted" }, `${l.standards.join(", ")}${l.sources ? ` · ${l.sources} primary source${l.sources > 1 ? "s" : ""}` : ""}`)),
       c.canManage ? chip(l.approved ? "present" : "expected", l.approved ? "Approved" : "Needs approval") : null,
-      h("button", { class: "btn", type: "button", "aria-label": `Open lesson: ${l.title}`, onclick: () => openView("lesson", { lessonId: l.id }) }, "Open"))))));
+      h("button", { class: "btn", type: "button", "aria-label": `Open lesson: ${l.title}`, onclick: () => openView("lesson", { lessonId: l.id }) }, "Open")))),
+    setUp ? newLessonDetails(c, u) : null));
+  if (setUp) out.push(newUnitCard(c), courseLearnersCard(c));
   // LTI-03: which tools get this course's class list (teacher chooses; everyone in the course can see).
   if (sharing && (sharing.shared?.length || sharing.candidates?.length)) {
     const on = new Set((sharing.shared || []).map(x => x.appId));
@@ -10268,11 +10546,12 @@ VIEWS.lesson = async () => {
       h("div", { class: "btns" }, l.standards.map(s => h("span", { class: "chip" }, s.code))),
       readAloud(`${l.title}. Goal: ${l.objective}. ${l.content}`, `lesson ${l.title}`),
       h("div", { class: "lesson-text" }, l.content.split(/\n+/).map(p => h("p", {}, p))),
-      l.canManage ? h("p", { class: "small muted" }, l.approved ? "Approved: Christie may use this lesson's text for hints." : "Waiting for a school leader to approve it for Christie.") : null,
+      l.canManage ? h("p", { class: "small muted" }, `${l.status === "draft" ? "Draft: only staff see it." : "Published: learners in the course and their families see it."} ${l.approved ? "Approved: Christie may use this lesson's text for hints." : "Waiting for a school leader to approve it for Christie."}`) : null,
       l.adaptedFrom ? h("p", { class: "small muted" }, l.adaptedFrom.withdrawn ? "Adapted from a colleague's shared lesson (no longer shared)." : `Adapted from “${l.adaptedFrom.title}” by ${l.adaptedFrom.author}, ${l.adaptedFrom.school}.`) : null,
       l.canManage && ["teacher", "principal"].includes(state.me.role) ? h("div", { class: "btns" },
         h("button", { class: "btn", type: "button", onclick: () => shareMaterial("lesson", l.id, l.title) }, icon("people"), "Share with colleagues"),
         h("button", { class: "btn", type: "button", onclick: () => startDraft({ from: "lesson", sourceId: l.id }) }, icon("chat"), "Co-write with colleagues")) : null),
+    l.canManage && COURSE_SETUP_ROLES.includes(state.me.role) ? editLessonCard(l) : null,
     l.mastery ? h("section", { class: "card", "aria-label": "My mastery" }, h("h2", {}, "My mastery here"), h("ul", { class: "list" }, l.standards.map(s => h("li", { class: "row" },
       h("span", { class: "grow" }, s.code), l.mastery[s.id] ? levelChip(l.mastery[s.id].level, ` ${l.mastery[s.id].mastery}%`) : levelChip("not_started"))))) : null,
     l.sources.length ? [h("h2", {}, "Primary sources"), ...l.sources.map(s => sourceCard(s))] : null,
@@ -10282,6 +10561,174 @@ VIEWS.lesson = async () => {
     l.assignments.length ? h("section", { class: "card", "aria-label": "Work for this lesson" }, h("h2", {}, "Work for this lesson"), h("ul", { class: "list" }, l.assignments.map(a => h("li", { class: "row" },
       h("span", { class: "grow" }, a.title), h("button", { class: "btn", type: "button", "aria-label": `${a.kind === "quiz" ? "Open quiz" : "Details"}: ${a.title}`, onclick: () => openView("quiz", { assignmentId: a.id }) }, a.kind === "quiz" ? "Open quiz" : "Details"))))) : null];
 };
+
+// ---- Course setup: a teacher or principal makes a course, adds learners, units, lessons and primary sources ----
+// Only the routes in src/learning-routes.js; the server and row security decide who may write. A lesson a school
+// leader hasn't approved is in their queue (Approvals); changing its title, goal or text puts it back there (db/014).
+const COURSE_SETUP_ROLES = ["teacher", "principal"];
+const COURSE_SETUP_ERRORS = {
+  invalid_course: "Fill in the title, subject, grade (up to 4 characters) and term.",
+  invalid_unit: "Give the unit a title of up to 120 characters.",
+  invalid_lesson: "Fill in the title, goal and lesson text. Give a chosen source 1 to 6 questions.",
+  invalid_lesson_update: "Fill in the title, goal and lesson text.",
+  unit_not_in_course: "That unit isn't in this course any more. Open the course again to see its units.",
+  unknown_standard: "That standard isn't in the list any more. Choose another.",
+  source_not_approved: "That primary source isn't approved yet. Choose an approved one.",
+  invalid_student_ids: "Choose 1 to 60 learners at a time.",
+  student_not_at_school: "A learner you chose isn't at this course's school.",
+  invalid_source: "Link a real item at loc.gov or archives.gov (starting https://), and fill in its rights and description.",
+  not_your_course: "Only the course's teacher or a school leader can change it.",
+  leo_draft_needs_approval: "A school leader approves this Leo draft before it can be published."
+};
+// A field with its label and, when given, a hint the field is described by.
+function setupLabel(el, text, hint) {
+  if (hint) el.setAttribute("aria-describedby", `${el.id}-hint`);
+  return h("div", {}, h("label", { for: el.id }, text), el, hint ? h("p", { class: "small muted", id: `${el.id}-hint` }, hint) : null);
+}
+// One write at a time. No answer, or a gateway's 5xx, can come after the server saved it: say the outcome is unknown and
+// show where things stand, so nobody makes a second course or lesson by trying again. A 409 reloads too.
+async function courseSetupWrite(form, noun, call, done, reload) {
+  const btn = form.querySelector("button[type=submit]");
+  if (btn?.disabled) return;
+  if (btn) btn.disabled = true;
+  let r;
+  try { r = await call(); }
+  catch (e) {
+    const lost = !(e instanceof ApiError) || e.status >= 500;
+    toast(lost ? `We couldn't confirm whether the ${noun} was saved. Check before trying again.`
+      : COURSE_SETUP_ERRORS[e.body?.error] || writeFailedText(e) || `Couldn't save the ${noun}.`);
+    if (lost || e.status === 409) await reload();
+    return;
+  } finally { if (btn?.isConnected) btn.disabled = false; }
+  done(r);
+}
+function newCourseCard(open) {
+  const f = { title: h("input", { id: "nc-title", required: true, maxlength: 120 }), subject: h("input", { id: "nc-subject", required: true, maxlength: 40 }),
+    grade: h("input", { id: "nc-grade", required: true, maxlength: 4 }), term: h("input", { id: "nc-term", required: true, maxlength: 40, value: "Year" }) };
+  const form = h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+    courseSetupWrite(form, "course", () => api.post("/api/learning/courses", { title: f.title.value.trim(), subject: f.subject.value.trim(), gradeLevel: f.grade.value.trim(), term: f.term.value.trim() }),
+      r => { toast("Course made. Add a unit and your learners."); openView("course", { courseId: r.data.id }); }, () => go("courses", { push: false })); } },
+    setupLabel(f.title, "Course title", "For example, Math 3"), setupLabel(f.subject, "Subject"), setupLabel(f.grade, "Grade", "For example, K or 3"),
+    setupLabel(f.term, "Term", "For example, Fall or Year"), h("button", { class: "btn primary", type: "submit" }, "Make course"));
+  return h("section", { class: "card", "aria-label": "New course" }, h("h2", {}, "New course"),
+    h("p", { class: "small muted" }, "The course is at your school, with you as its teacher."),
+    h("details", { open }, h("summary", { class: "tap" }, "Make a course"), form));
+}
+function suggestSourceCard() {
+  const f = { title: h("input", { id: "ps-title", required: true, maxlength: 200 }),
+    archive: h("select", { id: "ps-archive" }, ["Library of Congress", "National Archives"].map(a => h("option", { value: a }, a))),
+    url: h("input", { id: "ps-url", type: "url", required: true, maxlength: 280, placeholder: "https://www.loc.gov/item/…" }),
+    kind: h("select", { id: "ps-kind" }, Object.entries({ document: "Document", photograph: "Photograph", telegram: "Telegram", letter: "Letter", map: "Map", speech: "Speech", other: "Other" }).map(([v, t]) => h("option", { value: v }, t))),
+    creator: h("input", { id: "ps-creator", maxlength: 200 }), date: h("input", { id: "ps-date", maxlength: 60 }),
+    rights: h("input", { id: "ps-rights", required: true, maxlength: 300 }), description: h("textarea", { id: "ps-description", required: true, maxlength: 1000, rows: 3 }),
+    excerpt: h("textarea", { id: "ps-excerpt", maxlength: 6000, rows: 3 }) };
+  const opt = el => el.value.trim() || null;
+  const form = h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+    courseSetupWrite(form, "primary source", () => api.post("/api/learning/sources", { title: f.title.value.trim(), archive: f.archive.value, url: f.url.value.trim(), kind: f.kind.value,
+      creator: opt(f.creator), date: opt(f.date), rights: f.rights.value.trim(), description: f.description.value.trim(), excerpt: opt(f.excerpt) }),
+      () => { toast("Sent to a school leader for approval."); go("courses", { push: false }); }, () => go("courses", { push: false })); } },
+    setupLabel(f.title, "Title"), setupLabel(f.archive, "Archive"), setupLabel(f.url, "Link to the item", "At loc.gov or archives.gov"), setupLabel(f.kind, "Kind"),
+    setupLabel(f.creator, "Made by (optional)"), setupLabel(f.date, "Date (optional)", "As the archive gives it, for example 1863"),
+    setupLabel(f.rights, "Rights", "As the archive states them, for example No known restrictions"), setupLabel(f.description, "Description"),
+    setupLabel(f.excerpt, "Excerpt for learners (optional)"), h("button", { class: "btn", type: "submit" }, "Send for approval"));
+  return h("section", { class: "card", "aria-label": "Suggest a primary source" }, h("h2", {}, "Suggest a primary source"),
+    h("p", { class: "small muted" }, "An item from the Library of Congress or the National Archives. A school leader approves it before it can be added to a lesson."),
+    h("details", {}, h("summary", { class: "tap" }, "Suggest a source"), form));
+}
+function newUnitCard(c) {
+  const title = h("input", { id: `nu-title-${c.id}`, required: true, maxlength: 120 }), summary = h("textarea", { id: `nu-summary-${c.id}`, maxlength: 1000, rows: 2 });
+  const reload = () => go("course", { push: false });
+  const form = h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+    courseSetupWrite(form, "unit", () => api.post(`/api/learning/courses/${c.id}/units`, { title: title.value.trim(), summary: summary.value.trim() || null }),
+      () => { toast("Unit added. Write its first lesson."); reload(); }, reload); } },
+    setupLabel(title, "Unit title"), setupLabel(summary, "Summary (optional)"), h("button", { class: "btn", type: "submit" }, "Add unit"));
+  return h("section", { class: "card", "aria-label": "New unit" }, h("h2", {}, "New unit"),
+    c.units.length ? null : h("p", { class: "small muted" }, "Lessons are written inside units. Add the first unit, then write its lessons."),
+    h("details", { open: !c.units.length }, h("summary", { class: "tap" }, "Add a unit"), form));
+}
+// The standards and approved sources are read only when the form is opened.
+function newLessonDetails(c, u) {
+  const box = h("div", { class: "stack" });
+  let built = false;
+  return h("details", { ontoggle: async e => { if (!e.target.open || built) return; built = true; box.replaceChildren(await lessonForm(c, u)); } },
+    h("summary", { class: "tap" }, `Write a lesson for unit ${u.seq}`), box);
+}
+async function lessonForm(c, u) {
+  const [std, src] = await Promise.all([safe(api.get("/api/learning/standards")), safe(api.get("/api/learning/sources"))]);
+  const standards = Array.isArray(std?.data) ? std.data : [], sources = (Array.isArray(src?.data) ? src.data : []).filter(s => s.status === "approved");
+  const id = k => `nl-${k}-${u.id}`;
+  const f = { title: h("input", { id: id("title"), required: true, maxlength: 120 }), objective: h("input", { id: id("objective"), required: true, maxlength: 300 }),
+    content: h("textarea", { id: id("content"), required: true, maxlength: 8000, rows: 8 }),
+    standard: h("select", { id: id("standard") }, h("option", { value: "" }, "No standard"), standards.map(s => h("option", { value: s.id }, `${s.code} · ${s.subject} grade ${s.grade_level}`))),
+    source: h("select", { id: id("source") }, h("option", { value: "" }, "No primary source"), sources.map(s => h("option", { value: s.id }, s.title))),
+    prompts: h("textarea", { id: id("prompts"), maxlength: 1900, rows: 3 }),
+    status: h("select", { id: id("status") }, h("option", { value: "draft" }, "Draft: only staff see it"), h("option", { value: "published" }, "Published: learners and families see it")) };
+  const promptsLabel = setupLabel(f.prompts, "Questions about the source, one per line", "1 to 6 questions");
+  const sync = () => { promptsLabel.hidden = !f.source.value; f.prompts.required = Boolean(f.source.value); };
+  f.source.addEventListener("change", sync); sync();
+  const form = h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+    const prompts = f.prompts.value.split("\n").map(p => p.trim()).filter(Boolean);
+    if (f.source.value && (!prompts.length || prompts.length > 6)) return toast("Give the source 1 to 6 questions, one per line.");
+    const body = { courseId: c.id, unitId: u.id, title: f.title.value.trim(), objective: f.objective.value.trim(), content: f.content.value.trim(), status: f.status.value,
+      standardIds: f.standard.value ? [f.standard.value] : [], sources: f.source.value ? [{ sourceId: f.source.value, prompts }] : [] };
+    courseSetupWrite(form, "lesson", () => api.post("/api/learning/lessons", body),
+      r => { toast(body.status === "draft" ? "Lesson saved as a draft." : "Lesson published."); openView("lesson", { lessonId: r.data.id }); }, () => go("course", { push: false })); } },
+    setupLabel(f.title, "Lesson title"), setupLabel(f.objective, "Goal", "What learners will be able to do"), setupLabel(f.content, "Lesson text"),
+    setupLabel(f.standard, "Standard (optional)"), setupLabel(f.source, "Primary source (optional)", sources.length ? null : "No approved sources yet."), promptsLabel,
+    setupLabel(f.status, "Who sees it"), h("p", { class: "small muted" }, "A school leader approves lessons before Christie uses them."),
+    h("button", { class: "btn primary", type: "submit" }, "Save lesson"));
+  return form;
+}
+function editLessonCard(l) {
+  const id = k => `el-${k}-${l.id}`;
+  const f = { title: h("input", { id: id("title"), required: true, maxlength: 120, value: l.title }), objective: h("input", { id: id("objective"), required: true, maxlength: 300, value: l.objective }),
+    content: h("textarea", { id: id("content"), required: true, maxlength: 8000, rows: 8 }),
+    status: h("select", { id: id("status") }, h("option", { value: "draft", selected: l.status === "draft" }, "Draft: only staff see it"),
+      h("option", { value: "published", selected: l.status === "published" }, "Published: learners and families see it")) };
+  f.content.value = l.content;
+  const reload = () => go("lesson", { push: false });
+  const form = h("form", { class: "stack", onsubmit: e => { e.preventDefault();
+    const body = { title: f.title.value.trim(), objective: f.objective.value.trim(), content: f.content.value.trim(), status: f.status.value };
+    const reworded = body.title !== l.title || body.objective !== l.objective || body.content !== l.content;
+    courseSetupWrite(form, "lesson", () => api.patch(`/api/learning/lessons/${l.id}`, body),
+      () => { toast(l.approved && reworded ? "Saved. It goes back to a school leader for approval." : "Saved."); reload(); }, reload); } },
+    setupLabel(f.title, "Lesson title"), setupLabel(f.objective, "Goal"), setupLabel(f.content, "Lesson text"), setupLabel(f.status, "Who sees it"),
+    h("p", { class: "small muted" }, "Changing the title, goal or text sends the lesson back to a school leader for approval."),
+    h("button", { class: "btn primary", type: "submit" }, "Save changes"));
+  return h("section", { class: "card", "aria-label": "Edit lesson" }, h("h2", {}, "Edit lesson"), h("details", {}, h("summary", { class: "tap" }, "Change this lesson"), form));
+}
+function courseLearnersCard(c) {
+  const enrolled = new Set((c.students || []).map(s => s.student_id));
+  const reload = () => go("course", { push: false });
+  const q = h("input", { id: `cl-q-${c.id}`, type: "search", maxlength: 100, autocomplete: "off" });
+  const found = h("div", { class: "stack" });
+  const find = async e => { e.preventDefault();
+    const term = q.value.trim();
+    const r = await safe(api.get(`/api/students?limit=50${term ? `&q=${encodeURIComponent(term)}` : ""}`));
+    if (!r) return found.replaceChildren(h("p", { class: "small", role: "status" }, "Couldn't load learners. Try again."));
+    const list = (Array.isArray(r.data) ? r.data : []).filter(s => !enrolled.has(s.id));
+    if (!list.length) return found.replaceChildren(h("p", { class: "empty", role: "status" }, state.me.role === "teacher"
+      ? "No one else on your class roster matches. Your principal adds learners to your roster." : "No one else at your school matches."));
+    const boxes = list.map(s => h("input", { type: "checkbox", class: "check", id: `cl-${c.id}-${s.id}`, value: s.id }));
+    const add = h("form", { class: "stack", onsubmit: ev => { ev.preventDefault();
+      const studentIds = boxes.filter(b => b.checked).map(b => b.value);
+      if (!studentIds.length) return toast("Choose at least one learner.");
+      courseSetupWrite(add, "class list", () => api.post(`/api/learning/courses/${c.id}/enrollments`, { studentIds }),
+        res => { const n = res.data.enrolled; toast(`Added ${n} learner${n === 1 ? "" : "s"}.`); reload(); }, reload); } },
+      h("fieldset", { class: "caps" }, h("legend", {}, "Learners to add"),
+        list.map((s, i) => h("label", { class: "check", for: boxes[i].id }, boxes[i], h("span", {}, s.display_name, s.grade_level ? h("span", { class: "muted small" }, ` · grade ${s.grade_level}`) : null)))),
+      r.page?.nextOffset != null ? h("p", { class: "small muted" }, "Showing the first 50. Search by name or student number to find others.") : null,
+      h("button", { class: "btn", type: "submit" }, "Add to course"));
+    found.replaceChildren(add);
+  };
+  return h("section", { class: "card", "aria-label": "Learners in this course" }, h("h2", {}, "Learners in this course"),
+    c.students?.length ? h("ul", { class: "list" }, c.students.map(s => h("li", {}, s.display_name, s.grade_level ? h("span", { class: "muted small" }, ` · grade ${s.grade_level}`) : null)))
+      : empty("No learners yet. Find them below."),
+    h("details", { open: !c.students?.length }, h("summary", { class: "tap" }, "Add learners"),
+      h("form", { class: "row wrap", role: "search", onsubmit: find },
+        h("label", { for: q.id, class: "stack small grow" }, state.me.role === "teacher" ? "Name or student number (your class roster)" : "Name or student number", q),
+        h("button", { class: "btn", type: "submit" }, "Find learners")), found));
+}
 
 VIEWS.quiz = async () => {
   if (!state.assignmentId) return VIEWS.courses();
@@ -10707,15 +11154,33 @@ VIEWS.rubric = async () => {
       h("button", { class: "btn primary block", type: "submit" }, "Save rubric grade"))];
 };
 
+// Credentials the school issued. Revoking keeps the record and its reason on the ledger; a wallet check then answers "revoked".
+const CREDENTIAL_KIND = { course_completion: "Course completed", standard_mastery: "Standard mastered", award: "Award" };
+function issuedCredentialsCard(list) {
+  const revoke = async c => {
+    const reason = await ask({ title: `Revoke “${c.title}”?`, text: `${c.display_name} and anyone checking a shared copy will see it as revoked. This can't be undone.`, label: "Reason (at least 10 characters, kept on the record)", confirm: "Revoke", cancel: "Keep it", danger: true, maxlength: 300 });
+    if (!reason) return;
+    if (reason.length < 10) return toast("Give a reason of at least 10 characters.");
+    try { await api.post(`/api/learning/credentials/${c.id}/revoke`, { reason }); toast("Credential revoked"); go("approvals", { push: false }); }
+    catch (e) { toast(e.status === 404 ? "This credential was already revoked." : "Couldn't revoke it. Try again."); }
+  };
+  return h("section", { class: "card", "aria-label": "Issued credentials" }, h("h2", {}, "Issued credentials"),
+    h("p", { class: "small muted" }, "The 100 most recent. Issue one from a course's gradebook."),
+    !list ? h("p", { class: "notice" }, "Credentials couldn't be loaded. Open Approvals again to retry.")
+      : list.length ? h("ul", { class: "list" }, list.map(c => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("h3", {}, c.title),
+        h("p", { class: "small muted" }, `${c.display_name} · ${CREDENTIAL_KIND[c.kind] || c.kind} · ${fmtDay(c.issued_at)}`)),
+        c.revoked_at ? chip("absent", "Revoked") : h("button", { class: "btn small", type: "button", "aria-label": `Revoke ${c.title} for ${c.display_name}`, onclick: () => revoke(c) }, "Revoke")))) : empty("No credentials issued yet."));
+}
 VIEWS.approvals = async () => {
-  const r = (await api.get("/api/learning/approvals")).data;
+  const [r, credentials, skills] = await Promise.all([api.get("/api/learning/approvals").then(x => x.data), safe(api.get("/api/learning/credentials")), safe(api.get("/api/christie/skills"))]);
   return [back("overview", "School"), h("h2", {}, "Approvals"),
     h("section", { class: "card", "aria-label": "Lessons for Christie" }, h("h2", {}, "Lessons for Christie"), h("p", { class: "small muted" }, "Christie only uses a lesson's text for hints after you approve it."),
       r.lessons.length ? h("ul", { class: "list" }, r.lessons.map(l => h("li", {}, h("h3", {}, l.title), h("p", { class: "small muted" }, `${l.course} · ${l.teacher}`), h("p", { class: "small" }, l.objective),
         h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => openView("lesson", { lessonId: l.id }) }, "Read"),
           h("button", { class: "btn primary", type: "button", "aria-label": `Approve ${l.title}`, onclick: async () => { await api.post(`/api/learning/lessons/${l.id}/approve`); toast("Approved"); go("approvals", { push: false }); } }, "Approve"))))) : empty("No lessons waiting.")),
     h("section", { class: "card", "aria-label": "Primary sources" }, h("h2", {}, "Primary sources"), h("p", { class: "small muted" }, "Only public-domain items from the Library of Congress or the National Archives can be added."),
-      r.sources.length ? r.sources.map(s => [sourceCard(s), h("button", { class: "btn primary block", type: "button", onclick: async () => { await api.post(`/api/learning/sources/${s.id}/approve`); toast("Approved"); go("approvals", { push: false }); } }, `Approve “${s.title.slice(0, 40)}”`)]) : empty("No sources waiting."))];
+      r.sources.length ? r.sources.map(s => [sourceCard(s), h("button", { class: "btn primary block", type: "button", onclick: async () => { await api.post(`/api/learning/sources/${s.id}/approve`); toast("Approved"); go("approvals", { push: false }); } }, `Approve “${s.title.slice(0, 40)}”`)]) : empty("No sources waiting.")),
+    leaderSkillsCard(skills?.data), issuedCredentialsCard(credentials?.data)];
 };
 
 VIEWS.edal = async () => {
@@ -13101,6 +13566,35 @@ async function associationNoticesCard({ mine = false } = {}) {
         h("li", {}, `${SANCTION_CHANGE[x.change] || x.change}, version ${x.version}, ${fullDay(x.receivedAt)}${x.note ? `: ${x.note}` : ""}`))),
       noticeAppeals(n)))));
 }
+// SIS-02: automatic imports of one connector (docs/SIS-SCHEDULED-SYNC.md). One district lead sets the timing, another approves it.
+const SYNC_EVERY = { 60: "Every hour", 360: "Every 6 hours", 720: "Every 12 hours", 1440: "Every day", 10080: "Every week" };
+const syncEvery = m => SYNC_EVERY[m] || `Every ${m} minutes`;
+function syncScheduleCard(c, answer, reload) {
+  if (!answer) return h("p", { class: "small muted" }, "Couldn't load the automatic import settings.");
+  const s = answer.data, url = `/api/integrations/connectors/${c.id}/schedule`;
+  const send = async (request, done) => {
+    try { await request(); toast(done); reload(); }
+    catch (e) { toast({ approver_must_differ: "Someone else has to approve it: you set the timing last.", schedule_requires_current_preview: "Press Preview first, so you see what it would import.",
+      connector_approval_stale: "The data link changed. Set the timing again.", schedule_not_approved_or_connector_stale: "The data link changed. Set the timing again." }[e.body?.error] || "Couldn't save it. Try again."); }
+  };
+  const every = h("select", { id: `sch-${c.id}` }, [...new Set([...Object.keys(SYNC_EVERY).map(Number), ...(s ? [s.interval_minutes] : [])])].sort((a, b) => a - b)
+    .map(m => h("option", { value: m, selected: m === (s?.interval_minutes ?? 1440) }, syncEvery(m))));
+  const changes = h("input", { id: `sch-inc-${c.id}`, type: "checkbox", checked: Boolean(s?.incremental) });
+  const button = (label, onclick, primary) => h("button", { class: `btn small${primary ? " primary" : ""}`, type: "button", "aria-label": `${label}: ${c.name}`, onclick }, label);
+  return h("details", {}, h("summary", {}, `Automatic import: ${!s ? "off" : s.paused_at ? "paused" : s.enabled ? "on" : "waiting for approval"}`), h("div", { class: "stack" },
+    h("p", { class: "small muted" }, !s ? "Imports run only when someone presses Import."
+      : s.paused_at ? `${syncEvery(s.interval_minutes)}, paused ${fmtDay(s.paused_at)}.`
+      : s.enabled ? `${syncEvery(s.interval_minutes)}, approved by ${s.approved_by}.${s.next_run_at ? ` Next: ${fmtDay(s.next_run_at)} ${fmtTime(s.next_run_at)}.` : ""}`
+      : `${syncEvery(s.interval_minutes)}, set by ${s.updated_by}. Another district lead checks the preview and approves it.`),
+    h("div", { class: "row wrap" },
+      s && !s.enabled ? button("Approve automatic import", () => send(() => api.post(`${url}/approve`, {}), "Approved. The first import starts now."), true) : null,
+      s?.enabled && !s.paused_at ? button("Pause automatic import", () => send(() => api.post(`${url}/pause`, {}), "Paused.")) : null,
+      s?.paused_at ? button("Resume automatic import", () => send(() => api.post(`${url}/resume`, {}), "Resumed. An import starts now."), true) : null),
+    h("label", { for: every.id }, "How often"), every,
+    ["oneroster", "edfi"].includes(c.kind) ? h("label", { class: "check" }, changes, ` Read only what changed, with a full read every ${s?.full_sync_hours ?? 24} hours`) : null,
+    button(s ? "Change timing" : "Set up automatic import", () => send(() => api.put(url, { intervalMinutes: Number(every.value), incremental: changes.checked, fullSyncHours: s?.full_sync_hours ?? 24 }),
+      "Saved. Another district lead has to approve it."))));
+}
 VIEWS.integrations = async () => {
   const r = await api.get("/api/integrations/connectors");
   const { enabled, connectors = [], schools = [], teachers = [] } = r.data;
@@ -13131,6 +13625,10 @@ VIEWS.integrations = async () => {
     state.me.role === "superintendent" && !state.me.schoolId ? await districtSportsSlipCard() : null];
   if (!enabled) return [...out, h("p", { class: "notice" }, "Data links are off on this server. District IT turns them on by setting INTEGRATIONS_KEY.")];
   const results = new Map(); // connector id -> last preview/apply result (this page view)
+  // Canvas has no automatic import yet (src/integrations/routes.js).
+  const timed = connectors.filter(c => c.status === "active" && c.kind !== "canvas");
+  await Promise.all(timed.map(async c => { c.schedule = await safe(api.get(`/api/integrations/connectors/${c.id}/schedule`)) || null; }));
+  const running = timed.some(c => c.schedule?.data?.enabled && !c.schedule.data.paused_at);
   const resultCard = (c, res) => {
     const k = res.counts, map = new Map((res.externalSchools || []).map(x => [x.externalId, x]));
     const selects = [...map.values()].map(x => {
@@ -13232,9 +13730,13 @@ VIEWS.integrations = async () => {
             reload();
           } catch { toast("Could not turn it off."); }
         } }, "Turn off") : null),
-      slot);
+      c.schedule !== undefined ? syncScheduleCard(c, c.schedule, reload) : null, slot);
   };
   out.push(h("section", { class: "card", "aria-label": "Connectors" }, h("h2", {}, "Connectors"),
+    running ? h("button", { class: "btn small", type: "button", onclick: async () => {
+      if (!await ask({ title: "Pause all automatic imports?", text: "Nothing imports by itself until someone resumes each data link. An import that is already saving finishes.", confirm: "Pause all" })) return;
+      try { await api.post("/api/integrations/schedules/pause-all", {}); toast("All automatic imports are paused."); reload(); } catch { toast("Couldn't pause them. Try again."); }
+    } }, "Pause all automatic imports") : null,
     connectors.length ? h("ul", { class: "list" }, connectors.map(card)) : empty("No data links yet.")));
   const kind = h("select", { id: "dl-kind" }, Object.entries(CONNECTOR_KIND).map(([v, t]) => h("option", { value: v }, t)));
   const field = (id, label, attrs = {}) => ({ label: h("label", { for: id }, label), el: h("input", { id, required: true, ...attrs }) });
@@ -14065,7 +14567,8 @@ VIEWS.checkin = async () => {
       if (!mood) return toast("Pick how you're feeling.");
       try { const r = (await api.post("/api/wellbeing/checkins", { mood, needs: needs.map(l => l.querySelector("input")).filter(i => i.checked).map(i => i.value), note: note.value || null })).data;
         out.replaceChildren(...(r.crisis ? [wbCrisisCard(r.response)] : [h("p", { class: "notice" }, r.message)])); note.value = ""; }
-      catch { toast("Couldn't send. You can always talk to a counselor in person."); } } },
+      // Nothing reached the school, so 988 has to be on the screen.
+      catch { out.replaceChildren(h("p", { class: "notice" }, "Couldn't send, so nobody at school has seen this. Please talk to an adult at school."), wbCrisisCard(s.crisis)); } } },
     h("p", {}, "How are you feeling today?"), moods, h("p", {}, "Anything on your mind?"), ...needs,
     h("label", { for: "wb-note" }, "Anything you want a counselor to know (optional)"), note,
     h("button", { class: "btn primary", type: "submit" }, "Send to a counselor")), out,
@@ -14504,6 +15007,14 @@ async function libraryInsightCard() {
         "Check the shelf first, then decide whether to replace it or buy more."))]
       : h("p", { class: "notice" }, "Suggestions couldn't be loaded. Reload Library to try again."));
 }
+// Renews one loan; the server adds the days and refuses past the school's limit or when someone is waiting.
+const LIB_RENEW_ERRORS = { renewal_limit_reached: "This book has been renewed as many times as the school allows.", item_has_waiting_reservation: "Someone is waiting for this book, so it can't be renewed.",
+  overdue_loan_requires_librarian: "This book is overdue. Ask the school library.", loan_not_renewable: "This book has already been returned." };
+const libraryRenewButton = l => l.overdue || l.returned_at ? null : h("button", { class: "btn small", type: "button", "aria-label": `Renew ${l.title}, due ${fmtDay(l.due_at)}`, onclick: async e => {
+  const b = e.currentTarget; b.disabled = true;
+  try { const { data } = await api.post(`/api/library/loans/${l.id}/renew`); toast(`Renewed. Now due ${fmtDay(data.due_at)}.`); go("library", { push: false }); }
+  catch (err) { b.disabled = false; toast(LIB_RENEW_ERRORS[err.body?.error] || "Couldn't renew. Try again."); }
+} }, "Renew");
 VIEWS.library = async () => {
   if (state.me.role === "parent" || state.me.role === "pupil") {
     const endpoint = state.me.role === "parent" ? "/api/library/family-loans" : "/api/library/my-loans";
@@ -14511,8 +15022,8 @@ VIEWS.library = async () => {
     const loans = state.me.role === "parent" ? forChild(result?.data || [], "student_id") : result?.data || [];
     return [h("h2", {}, state.me.role === "parent" ? "Family library books" : "My library books"),
       h("p", { class: "muted" }, "View current loans, due dates, returns and overdue items. Renewals are subject to school library rules."),
-      loans.length ? h("section", { class: "card" }, h("ul", { class: "list" }, loans.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"), h("span", { class: "muted small" }, `${l.student_name ? `${l.student_name} · ` : ""}Due ${fmtDay(l.due_at)}`)), chip(l.overdue ? "absent" : l.returned_at ? "expected" : "present", l.returned_at ? "Returned" : l.overdue ? "Overdue" : "Checked out"))))) : empty(state.me.role === "parent" && state.childId != null ? "No library loans to display for the selected child." : "No library loans to display."),
-      h("p", { class: "muted small" }, "For renewals, returns or questions, contact your school library."), ...await familyReadingCards()];
+      loans.length ? h("section", { class: "card" }, h("ul", { class: "list" }, loans.map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"), h("span", { class: "muted small" }, `${l.student_name ? `${l.student_name} · ` : ""}Due ${fmtDay(l.due_at)}`)), chip(l.overdue ? "absent" : l.returned_at ? "expected" : "present", l.returned_at ? "Returned" : l.overdue ? "Overdue" : "Checked out"), state.me.role === "pupil" ? libraryRenewButton(l) : null)))) : empty(state.me.role === "parent" && state.childId != null ? "No library loans to display for the selected child." : "No library loans to display."),
+      h("p", { class: "muted small" }, state.me.role === "pupil" ? "For overdue books, returns or questions, contact your school library." : "For renewals, returns or questions, contact your school library."), ...await familyReadingCards()];
   }
   const canCirculate = ["principal", "superintendent", "it_admin", "librarian"].includes(state.me.role);
   const [inv, loans, summary, policy] = await Promise.all([
@@ -14539,7 +15050,7 @@ VIEWS.library = async () => {
     const loanDays = policy?.data?.loan_days;
     due.value=localDay(Number.isInteger(loanDays) ? loanDays : 14);
   }
-  out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out")))):empty("No active loans.")));
+  out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out"),canCirculate?libraryRenewButton(l):null))):empty("No active loans.")));
   out.push(...await libraryHoldCards(canCirculate, inventory, refresh), ...await libraryReadingCards(inventory));
   const schools = await libSchools();
   out.push(...(await Promise.all([libraryInsightCard(), libraryRequestsCard(schools), LIB_MANAGERS.includes(state.me.role) ? libraryImportCard(schools) : null, libraryPolicyCard(schools)])).filter(Boolean));
@@ -15603,8 +16114,23 @@ function guidePanel(allowed) {
     openPreview();
   } }, accessibilityGuide.title);
   const preview = h("div", { class: "stack", hidden: true, tabindex: "-1", role: "group", "aria-label": "Preview steps" });
+  const { title, steps } = accessibilityGuide;
+  const index = [title, ...steps.map(step => step.text)].join(" ").toLowerCase();
+  const count = h("p", { class: "small", role: "status" }, "1 guide");
+  const result = h("div", {}, start,
+    h("p", { class: "small muted" }, `${steps.length} steps · Preview before starting`));
+  const search = h("input", { id: "guide-search", type: "search", maxlength: 80, autocomplete: "off",
+    placeholder: "Try text size or motion", oninput: () => {
+      if (!search.isConnected) return;
+      if (!allowed()) return state.discardGuide?.();
+      closePreview();
+      const words = search.value.trim().toLowerCase().split(/\s+/);
+      result.hidden = !words.every(word => index.includes(word));
+      count.textContent = result.hidden ? "No matching guides. Try another word or clear the search." : "1 guide";
+    } });
   const menu = h("div", { hidden: true }, display,
-    h("details", {}, h("summary", { class: "btn" }, "Show me how"), start), preview, settings);
+    h("details", {}, h("summary", { class: "btn" }, "Show me how"),
+      h("label", { for: "guide-search" }, "Search guides and steps"), search, count, result), preview, settings);
   const help = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => {
     menu.hidden = !menu.hidden;
     help.setAttribute("aria-expanded", String(!menu.hidden));
@@ -16245,7 +16771,7 @@ async function copyLibraryItem(l) {
     return;
   }
   const courses = (await api.get("/api/learning/courses")).data.courses || [];
-  if (!courses.length) return toast("Make a course first, then copy into it.");
+  if (!courses.length) { toast("Make a course first, then copy into it."); return openView("courses", { newCourse: true }); }
   const v = await dialogForm(`Copy “${l.title}”`, () => {
     const unit = h("select", { id: "cl-u" });
     const fill = async id => { const d = (await safe(api.get(`/api/learning/courses/${id}`)))?.data; unit.replaceChildren(...(d?.units || []).map(u => h("option", { value: u.id }, u.title))); };
@@ -16606,6 +17132,37 @@ function photoStrip(photos) {
     h("img", { src: `/api/history/photos/${p.id}`, alt: p.alt, loading: "lazy", decoding: "async", width: p.width || undefined, height: p.height || undefined, style: "max-width:100%;height:auto;border-radius:8px" }),
     p.caption ? h("figcaption", { class: "small muted" }, p.caption) : null)));
 }
+// TC-02: a family memory's plain-text documents. Always a download, never shown in the page.
+function documentLinks(documents) {
+  if (!documents?.length) return null;
+  return h("ul", { class: "list small", "aria-label": "Documents" }, documents.map(d => h("li", {}, h("a", { href: d.href, onclick: async e => { e.preventDefault();
+    try { await downloadFile(d.href, d.fileName); } catch { toast("Couldn't download the document."); } } }, `Download ${d.fileName}`))));
+}
+function documentAdder(contributionId, path, after) {
+  const file = h("input", { id: `doc-${contributionId}`, type: "file", accept: ".txt,text/plain" });
+  return h("details", { class: "card" }, h("summary", {}, "Add a document"),
+    h("p", { class: "small muted" }, "Plain text (.txt) only. EduOS checks it for malware before the school can open it. Don't include other students."),
+    h("label", { for: file.id }, "Document"), file,
+    h("button", { class: "btn small", type: "button", onclick: async e => {
+      const f = file.files?.[0];
+      if (!f) return toast("Choose a document.");
+      e.target.disabled = true;
+      try {
+        if (!api.csrf) api.csrf = (await api.get("/api/csrf")).csrfToken;
+        const r = await fetch(`${path}?name=${encodeURIComponent(f.name)}`, { method: "POST", credentials: "same-origin", body: f,
+          headers: { "content-type": "text/plain; charset=utf-8", "x-csrf-token": api.csrf, "idempotency-key": crypto.randomUUID().replace(/-/g, "") } });
+        if (!r.ok) {
+          const why = { invalid_document_name: "Use a .txt file whose name has only letters, numbers, spaces, dots and dashes.", unsupported_document_type: "Use a plain text (.txt) file up to 5 MB.",
+            invalid_utf8_text: "That file isn't plain text EduOS can read. Save it as UTF-8 text.", unsupported_text_control: "That file has hidden characters EduOS doesn't accept.",
+            document_too_large: "That document is too large.", too_many_documents: "This memory has as many documents as it can.", student_storage_full: "This student's history is full.",
+            documents_not_enabled: "Documents aren't turned on for this district.", contribution_not_editable: "The school has already reviewed this memory.",
+            document_failed_security_scan: "This file didn't pass the security check.", security_scan_unavailable: "The security check isn't available right now. Try again later." };
+          return toast(why[(await r.json().catch(() => ({}))).error] || "Couldn't add the document.");
+        }
+        toast("Document added."); await after();
+      } catch { toast("Couldn't add the document."); } finally { e.target.disabled = false; }
+    } }, "Upload document"));
+}
 const PHOTO_WHY = { no_pending_photo: "There is no photo waiting.", not_allowed: "You can't decide this photo." };
 // PHOTO-01: a guardian with custody rights approves or rejects the photo the school added.
 async function studentPhotoApprovalCard(k) {
@@ -16721,18 +17278,29 @@ async function mediaPolicyCard() {
   const d = (await safe(api.get("/api/history/media-policy")))?.data;
   if (!d?.canEdit) return null;
   const mb = v => Math.round(v / 1048576);
+  const docs = h("input", { id: "dp-on", type: "checkbox", checked: d.documentsEnabled, disabled: !d.documentStorageReady || undefined });
+  const docSize = h("input", { id: "dp-size", type: "number", min: 1, max: 5, value: Math.max(1, mb(d.maxDocumentBytes)), style: "width:6em" });
+  const docPer = h("input", { id: "dp-per", type: "number", min: 1, max: 10, value: d.maxDocumentsPerContribution, style: "width:6em" });
+  const documentCard = h("section", { class: "card", "aria-label": "Documents in family memories" }, h("h3", {}, "Documents in family memories"),
+    h("p", { class: "small muted" }, d.documentStorageReady ? "Families can add plain text (.txt) files to a memory they send. The school reviews them with it."
+      : "District IT needs to connect private storage and the ClamAV malware scanner before documents can be turned on."),
+    h("label", { class: "check" }, docs, " Allow documents on family memories"),
+    h("div", { class: "row wrap" }, h("div", {}, h("label", { for: "dp-size" }, "Largest document (MB)"), docSize), h("div", {}, h("label", { for: "dp-per" }, "Documents per memory"), docPer)),
+    h("button", { class: "btn small", type: "button", onclick: async () => {
+      try { await api.put("/api/history/document-policy", { documentsEnabled: docs.checked, maxDocumentBytes: Number(docSize.value) * 1048576, maxDocumentsPerContribution: Number(docPer.value) }); toast("Saved."); }
+      catch { toast("Couldn't save it. Check the numbers."); } } }, "Save document settings"));
   const on = h("input", { id: "mp-on", type: "checkbox", checked: d.imagesEnabled, disabled: !d.storageReady || undefined });
   const size = h("input", { id: "mp-size", type: "number", min: 1, max: 20, value: mb(d.maxImageBytes), style: "width:6em" });
   const per = h("input", { id: "mp-per", type: "number", min: 1, max: 20, value: d.maxPerEntry, style: "width:6em" });
   const total = h("input", { id: "mp-total", type: "number", min: 1, max: 5120, value: mb(d.maxBytesPerStudent), style: "width:7em" });
-  return h("section", { class: "card", "aria-label": "Photos in student history" }, h("h3", {}, "Photos in student history"),
+  return [h("section", { class: "card", "aria-label": "Photos in student history" }, h("h3", {}, "Photos in student history"),
     !d.storageReady ? h("p", { class: "small muted" }, "District IT needs to connect private photo storage (S3-compatible) and the ClamAV malware scanner before photos can be turned on.") : null,
     h("label", { class: "check" }, on, " Allow photos on history items"),
     h("div", { class: "row wrap" }, h("div", {}, h("label", { for: "mp-size" }, "Largest photo (MB)"), size), h("div", {}, h("label", { for: "mp-per" }, "Photos per item"), per),
       h("div", {}, h("label", { for: "mp-total" }, "Per student in total (MB)"), total)),
     h("button", { class: "btn small", type: "button", onclick: async () => {
       try { await api.put("/api/history/media-policy", { imagesEnabled: on.checked, maxImageBytes: Number(size.value) * 1048576, maxPerEntry: Number(per.value), maxBytesPerStudent: Number(total.value) * 1048576 }); toast("Saved."); }
-      catch { toast("Couldn't save it. Check the numbers."); } } }, "Save"));
+      catch { toast("Couldn't save it. Check the numbers."); } } }, "Save")), documentCard];
 }
 // ---- TC-05: download a copy of a student's history -------------------------
 function historyDownloadCard(studentId, role) {

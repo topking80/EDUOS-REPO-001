@@ -48,7 +48,7 @@ function parseLicense(b) {
 }
 
 export function registerStateRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const only = roles => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
   const run = (fn, ok = 200) => async (req, res, next) => {
     try { const out = await withTenantTransaction(req.actor, c => fn(c, req)); res.setHeader("Cache-Control", "no-store"); res.status(ok).json({ data: out }); }
@@ -78,7 +78,7 @@ export function registerStateRoutes(app) {
       sections: Object.entries(CATEGORIES).map(([key, label]) => ({ key, label, entries: entries.filter(e => e.category === key) })) };
   }));
 
-  app.put("/api/district/state", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.put("/api/district/state", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const code = req.body?.stateCode;
     if (!validStateCode(code)) throw new HttpError(400, "invalid_state");
     await c.query(`INSERT INTO district_state_settings(district_id,state_code,updated_by) VALUES($1,$2,$3)
@@ -87,7 +87,7 @@ export function registerStateRoutes(app) {
     return { stateCode: code };
   }));
 
-  app.post("/api/states/:code/entries", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.post("/api/states/:code/entries", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const code = String(req.params.code || "").toUpperCase(), b = req.body || {};
     if (!validStateCode(code) || !validCategory(b.category) || !cleanText(b.title, 160) || !https(b.url) || (b.description != null && b.description !== "" && !cleanText(b.description, 1000))
         || (b.sourceUrl != null && b.sourceUrl !== "" && !https(b.sourceUrl)) || !validDate(b.verifiedOn) || b.verifiedOn > await districtToday(c, req.actor.districtId))
@@ -98,7 +98,7 @@ export function registerStateRoutes(app) {
     return e;
   }, 201));
 
-  app.post("/api/state-entries/:id/retire", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.post("/api/state-entries/:id/retire", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const e = await one(c, `UPDATE district_state_entries SET retired_at=now(),retired_by=$2 WHERE id=$1 AND retired_at IS NULL RETURNING id`, [req.params.id, req.actor.userId]);
     if (!e) throw new HttpError(404, "entry_not_found");
@@ -111,7 +111,7 @@ export function registerStateRoutes(app) {
     (await rows(c, `SELECT l.*,l.expires_on - eduos_district_today(l.district_id) AS days_left,v.display_name AS verified_by_name FROM educator_licenses l LEFT JOIN users v ON v.id=l.verified_by
        WHERE l.user_id=$1 AND l.retired_at IS NULL ORDER BY l.expires_on NULLS LAST`, [req.actor.userId])).map(licenseOut)));
 
-  app.post("/api/licenses", limiter, requireSession, requireCsrf, only(EDUCATORS), run(async (c, req) => {
+  app.post("/api/licenses", requireSession, limiter, requireCsrf, only(EDUCATORS), run(async (c, req) => {
     const v = parseLicense(req.body || {});
     if (!v) throw new HttpError(400, "invalid_license");
     const l = await one(c, `INSERT INTO educator_licenses(district_id,user_id,state_code,license_number,license_type,endorsements,issued_on,expires_on)
@@ -120,7 +120,7 @@ export function registerStateRoutes(app) {
     return licenseOut(l);
   }, 201));
 
-  app.put("/api/licenses/:id", limiter, requireSession, requireCsrf, only(EDUCATORS), run(async (c, req) => {
+  app.put("/api/licenses/:id", requireSession, limiter, requireCsrf, only(EDUCATORS), run(async (c, req) => {
     const v = parseLicense(req.body || {});
     if (!validId(req.params.id) || !v) throw new HttpError(400, "invalid_license");
     const l = await one(c, `UPDATE educator_licenses SET state_code=$3,license_number=$4,license_type=$5,endorsements=$6,issued_on=$7,expires_on=$8
@@ -130,7 +130,7 @@ export function registerStateRoutes(app) {
     return licenseOut(l);
   }));
 
-  app.post("/api/licenses/:id/retire", limiter, requireSession, requireCsrf, only(EDUCATORS), run(async (c, req) => {
+  app.post("/api/licenses/:id/retire", requireSession, limiter, requireCsrf, only(EDUCATORS), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const l = await one(c, `UPDATE educator_licenses SET retired_at=now() WHERE id=$1 AND user_id=$2 AND retired_at IS NULL RETURNING id`, [req.params.id, req.actor.userId]);
     if (!l) throw new HttpError(404, "license_not_found");
@@ -162,7 +162,7 @@ export function registerStateRoutes(app) {
     } catch (e) { sendError(res, next, e); }
   });
 
-  app.post("/api/licenses/:id/verify", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.post("/api/licenses/:id/verify", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const { decision, note = null } = req.body || {};
     if (!validId(req.params.id) || !["verified", "not_verified"].includes(decision) || (note !== null && note !== "" && !cleanText(note, 500))) throw new HttpError(400, "invalid_verification");
     const l = await one(c, `UPDATE educator_licenses SET status=$2,verified_by=$3,verified_at=now(),verify_note=$4 WHERE id=$1 AND retired_at IS NULL RETURNING *, expires_on - eduos_district_today(district_id) AS days_left`,

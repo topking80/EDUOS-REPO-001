@@ -178,8 +178,8 @@ export function registerReadingProficiencyRoutes(app) {
   app.post(results, requireSession, requireCsrf, writeLimiter, wrap(async (client, req, body) => {
     const student = await getStudent(client, body.student_id);
     const program = await getProgram(client, req.params.id);
-    const { valid } = await one(client, `SELECT $1::date <= current_date
-      AND ($2::text IS NULL OR $2 = eduos_school_year($1)) AS valid`, [body.administered_on, body.school_year ?? null]);
+    const { valid } = await one(client, `SELECT $1::date <= eduos_school_today($3)
+      AND ($2::text IS NULL OR $2 = eduos_school_year($1)) AS valid`, [body.administered_on, body.school_year ?? null, student.school_id]);
     if (!valid) throw new HttpError(400, "invalid_reading_date_or_school_year");
     if (program.status !== "published") throw new HttpError(409, "reading_program_not_published");
     return one(client, `INSERT INTO reading_screening_results

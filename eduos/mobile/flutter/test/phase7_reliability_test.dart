@@ -13,12 +13,15 @@ import 'package:eduos_mobile_branding/ui/screens/alerts_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/arrival_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/health_office_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/it_admin_screens.dart';
+import 'package:eduos_mobile_branding/ui/screens/principal_apps_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/rooms_devices_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_help_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_progress_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_schedule_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_work_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/children_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/clubs_sports_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/family_clubs_sports_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/coach_teams_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/class_register_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/courses_screen.dart';
@@ -65,7 +68,9 @@ import 'operations_screens_test.dart' show FakeServer, launch, openTab, now;
 Type expectedScreen(String role, String tab) => switch (tab) {
       'volunteering' => VolunteeringScreen,
       'children' => ChildrenScreen,
+      'activities' when role == 'parent' => FamilyClubsSportsScreen,
       'activities' when role == 'teacher' => TeacherClubsSportsScreen,
+      'activities' when role == 'principal' => TeacherClubsSportsScreen, // APP-04
       'activities' => ClubsSportsScreen,
       'teams' => CoachTeamsScreen,
       'travel' when role == 'athletic_trainer' => TravelCardsScreen,
@@ -115,9 +120,12 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'purchasing' => PurchasingScreen,
       'nodes' => NodesScreen,
       'apps' when role == 'it_admin' || role == 'superintendent' => ItAppsScreen,
+      'apps' when role == 'principal' => PrincipalAppsScreen,
       'devices' when role == 'it_admin' => ClassroomDevicesScreen,
+      'devices' when role == 'principal' || role == 'vice_principal' => RoomsDevicesScreen, // APP-04
       'integrations' when role == 'it_admin' || role == 'superintendent' => DataLinksScreen,
       'messages' => MessagesScreen,
+      'network' when role == 'principal' || role == 'vice_principal' => TeacherConnectionsScreen, // APP-04
       'alerts' => AlertsScreen,
       'school-notices' => SchoolNoticesScreen,
       'capsules' => TimeCapsulesScreen,

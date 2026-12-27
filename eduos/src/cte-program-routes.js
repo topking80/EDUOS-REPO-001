@@ -244,7 +244,7 @@ export function registerCteProgramRoutes(app) {
   app.post(programParticipants, ...write, participant(async (client, req, body) => {
     const student = await getStudent(client, body.student_id);
     const program = await getProgram(client, req.params.id);
-    const { valid } = await one(client, "SELECT $1::date <= current_date AS valid", [body.started_on]);
+    const { valid } = await one(client, "SELECT $1::date <= eduos_school_today($2) AS valid", [body.started_on, student.school_id]);
     if (!valid) throw new HttpError(400, "invalid_cte_participation_date");
     if (program.status !== "published") throw new HttpError(409, "cte_program_not_published");
     return one(client, `INSERT INTO cte_program_participants AS p

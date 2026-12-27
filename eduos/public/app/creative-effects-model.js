@@ -6,8 +6,10 @@ const validFrame = frame => Array.isArray(frame) && frame.length === 64 &&
   Array.from(frame).every(color => typeof color === "string" && Object.hasOwn(palette,color));
 export const validEffect = frames => Array.isArray(frames) && frames.length === frameCount &&
   Array.from(frames).every(validFrame);
-export function createEffect(preset = "Blank") {
-  if (!["Blank","Star bloom"].includes(preset)) return null;
+export const ringColors = Object.freeze(["Gold","Teal","Violet"]);
+export const ringSpreads = Object.freeze(["Tight","Wide"]);
+export function createEffect(preset = "Blank", ink, spread) {
+  if (!["Blank","Star bloom","Sparkle ring"].includes(preset)) return null;
   const frames = Array.from({length:frameCount}, () => Array(64).fill("Transparent"));
   if (preset === "Star bloom") {
     const stars = [[[3,3,"Gold"]],
@@ -15,6 +17,19 @@ export function createEffect(preset = "Blank") {
       [[3,3,"White"],[3,1,"Teal"],[3,2,"Gold"],[3,4,"Gold"],[3,5,"Teal"],[1,3,"Teal"],[2,3,"Gold"],[4,3,"Gold"],[5,3,"Teal"]],
       [[3,1,"Teal"],[3,5,"Teal"],[1,3,"Teal"],[5,3,"Teal"]]];
     stars.forEach((pixels,i) => pixels.forEach(([x,y,color]) => {frames[i][y*frameSize+x]=color;}));
+  }
+  if (preset === "Sparkle ring") {
+    if (!ringColors.includes(ink) || !ringSpreads.includes(spread)) return null;
+    // Mirror paired sparks across the half-pixel center. Tight holds the middle beat.
+    const offsets = spread === "Wide" ? [0,1,2,3] : [0,1,1,2];
+    offsets.forEach((offset,i) => {
+      for (const edge of [3-offset,4+offset]) {
+        for (const mid of [3,4]) {
+          frames[i][edge*frameSize+mid] = ink;
+          frames[i][mid*frameSize+edge] = ink;
+        }
+      }
+    });
   }
   return frames;
 }

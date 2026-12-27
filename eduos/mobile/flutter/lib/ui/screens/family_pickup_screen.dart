@@ -255,6 +255,26 @@ class _EarlyDismissalFormState extends State<_EarlyDismissalForm> {
     }
   }
 
+  Future<void> _cancel(EarlyDismissal e) async {
+    final ok = await confirm(context,
+        title: 'Cancel this early dismissal?',
+        text: 'The school is told that ${widget.child.name} isn\'t leaving early on ${fmtDay(e.day)} at ${e.time}.',
+        action: 'Cancel early dismissal',
+        danger: true);
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await AppScope.read(context).api.post('/api/pickup/early-dismissals/${e.id}/cancel');
+      if (!mounted) return;
+      toast(context, 'Early dismissal cancelled');
+      await widget.reload();
+    } on ApiException catch (err) {
+      if (mounted) toast(context, err.status == 404 ? 'This early dismissal can\'t be cancelled any more.' : 'Couldn\'t cancel. Call the school if it\'s urgent.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
@@ -296,7 +316,15 @@ class _EarlyDismissalFormState extends State<_EarlyDismissalForm> {
           contentPadding: EdgeInsets.zero,
           title: Text('${fmtDay(e.day)} ${e.time} · ${e.adultName}'),
           subtitle: Text(e.reason),
-          trailing: StatusChip(e.status, tone: e.status == 'approved' ? ChipTone.good : e.status == 'requested' ? ChipTone.waiting : ChipTone.bad),
+          trailing: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            StatusChip(e.status, tone: e.status == 'approved' ? ChipTone.good : e.status == 'requested' ? ChipTone.waiting : ChipTone.bad),
+            if (e.canCancel)
+              IconButton(
+                tooltip: 'Cancel early dismissal on ${fmtDay(e.day)} at ${e.time}',
+                icon: const Icon(Icons.event_busy_outlined),
+                onPressed: _busy ? null : () => _cancel(e),
+              ),
+          ]),
         ),
     ]);
   }
