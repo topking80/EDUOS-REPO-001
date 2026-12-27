@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'bus_run_accountability_card.dart';
+import 'reunification_list_card.dart';
 import 'roll_call_card.dart';
 import 'room_status_card.dart';
 import 'safety_board.dart';
@@ -68,6 +69,7 @@ class SafetyScreen extends StatelessWidget {
           // TRN-08: releases resume at reunification; the school's named crew helps at the pick-up line.
           if (i.reunification && const {'sro', 'counselor', 'school_secretary'}.contains(role)) _CrewPickupButton(key: ValueKey('crew-${i.id}')),
           if (app.canLeadSafety && role != 'teacher' && role != 'sro') ...[
+            if (i.reunification) ReunificationListCard(key: ValueKey('reunification-list-${i.id}'), incidentId: i.id),
             SafetyBoardCards(key: ValueKey('board-${i.id}-${i.status}'), incident: i, onOpenPickup: onOpenPickup),
             if (role == 'principal' || role == 'superintendent') SroStatusCard(key: ValueKey('sro-lead-${i.id}'), incident: i, officer: false),
             BusRunAccountabilityCard(key: ValueKey('bus-runs-${i.id}'), incidentId: i.id),

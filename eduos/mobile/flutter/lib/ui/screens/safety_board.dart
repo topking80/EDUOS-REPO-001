@@ -569,7 +569,7 @@ class _SroAssignmentCardState extends State<SroAssignmentCard> {
             for (final e in timeline)
               Text([name(e), _said(e), if (strOrNull(e['note']) != null) str(e['note']), fmtTime(date(e['at']))].join(' · ')),
             // The API lets only the principal assign; a vice principal reads.
-            if (AppScope.read(context).me?.role != 'principal')
+            if (AppScope.read(context).me?.membershipRole != 'principal')
               const SizedBox.shrink()
             else if (officers.isEmpty)
               const EmptyState('No school officer has an account at this school.')

@@ -5,7 +5,8 @@
 // a room and end it, read a room's roll, and set shelter areas. Only district
 // IT approves devices or makes device keys, so neither is here. The server
 // decides every write; a vice principal sees timetables read-only, as on the
-// web. Door QR posters are printed, so they are made on the web.
+// web. A door QR poster is shown on the phone once, to screenshot and print:
+// the phone has no print step.
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
@@ -15,7 +16,6 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'it_admin_screens.dart' show deviceCapText, deviceKindCaps, deviceKindText;
 import 'media_center_screen.dart';
-import 'web_fallback_screen.dart';
 
 const _views = {'all': 'All devices', 'rooms': 'Rooms', 'paired': 'Paired now', 'shelter': 'Shelter areas'};
 const _status = {
@@ -258,8 +258,27 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
     await _post('/api/rooms/${_enc(r['id'])}/archive', 'Archived.', 'Couldn\'t archive it.');
   }
 
+  // The server shows a door QR once and keeps only its fingerprint, so the poster opens straight after it's made.
+  Future<void> _doorQr(Json r) async {
+    final name = str(r['name']);
+    if (r['doorQr'] == true &&
+        !await confirm(context, title: 'New door QR for $name?', text: 'The old poster stops working. Print the new one.', action: 'Make a new one', danger: true)) {
+      return;
+    }
+    if (!mounted) return;
+    Json? poster;
+    await _write(() async => obj((await AppScope.read(context).api.post('/api/rooms/${_enc(r['id'])}/door-qr', const {})).json?['data']), (d) {
+      poster = d;
+      return 'Door QR made.';
+    }, 'Couldn\'t make it.');
+    final made = poster;
+    if (made == null || !mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _DoorPosterPage(room: name, data: made)));
+  }
+
   Widget _room(Json r) {
     final name = str(r['name']);
+    final doorLabel = r['doorQr'] == true ? 'New door QR' : 'Door QR';
     final devices = objs(r['devices']);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ListTile(
@@ -284,6 +303,7 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
           )),
           child: Text('Roll', semanticsLabel: 'Roll: $name'),
         ),
+        OutlinedButton(onPressed: _busy ? null : () => _doorQr(r), child: Text(doorLabel, semanticsLabel: '$doorLabel: $name')),
         OutlinedButton(onPressed: _busy ? null : () => _open(_RoomForm(room: r)), child: Text('Edit', semanticsLabel: 'Edit room: $name')),
         OutlinedButton(onPressed: _busy ? null : () => _archive(r), child: Text('Archive', semanticsLabel: 'Archive room: $name')),
       ]),
@@ -298,14 +318,6 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
         if (rooms.isEmpty) const EmptyState('No rooms yet. Add one below.'),
         for (final r in rooms) _room(r),
         FilledButton.icon(icon: const Icon(Icons.add), label: const Text('Add a room'), onPressed: _busy ? null : () => _open(const _RoomForm())),
-      ]),
-      SectionCard(title: 'Door QR posters', children: [
-        const Text('A door QR is shown once and printed, so it is made on the web. Making a new one stops the old poster working.'),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(icon: const Icon(Icons.open_in_new), label: const Text('Open Rooms & devices on the web'), onPressed: () => openWebApp(context, path: '/app/#/devices')),
-        ),
       ]),
     ];
   }
@@ -402,6 +414,27 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
             'shelter' => _shelterView(data),
             _ => _devicesView(data),
           },
+        ]),
+      );
+}
+
+/// A door QR poster, shown once. The web prints it; a phone can't, so it says to screenshot it now.
+class _DoorPosterPage extends StatelessWidget {
+  const _DoorPosterPage({required this.room, required this.data});
+  final String room;
+  final Json data;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('Door QR: $room')),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          Semantics(header: true, child: Text('Scan in: $room', style: Theme.of(context).textTheme.headlineSmall, textAlign: TextAlign.center)),
+          const SizedBox(height: 12),
+          Center(child: QrMatrix([for (final x in (data['qr'] is List ? data['qr'] as List : const [])) '$x'], semanticLabel: 'QR code to scan into $room', size: 280)),
+          const SizedBox(height: 12),
+          const Text('Students and staff scan this with the EduOS app or the phone camera.', textAlign: TextAlign.center),
+          if (data['note'] != null) Notice(str(data['note'])),
+          const Notice('EduOS can\'t print from a phone. Take a screenshot now and print it. To print from a computer instead, make a new door QR on the web: this one then stops working.'),
         ]),
       );
 }

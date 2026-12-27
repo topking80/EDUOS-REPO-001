@@ -717,7 +717,9 @@ export function registerLearningRoutes(app) {
   app.get("/api/learning/approvals", ...read, roleIn(...LEADS), wrap(async client => ({
     sources: (await rows(client, `SELECT * FROM primary_sources WHERE status='draft' ORDER BY curated_at`)).map(sourceView),
     lessons: await rows(client, `SELECT l.id,l.title,l.objective,c.title AS course,u.display_name AS teacher FROM lessons l JOIN courses c ON c.id=l.course_id JOIN users u ON u.id=c.teacher_user_id
-        WHERE l.approved_at IS NULL AND eduos_is_school_lead(c.school_id) ORDER BY l.created_at`)
+        WHERE l.approved_at IS NULL AND eduos_is_school_lead(c.school_id) ORDER BY l.created_at`),
+    // Christie practice skills this leader can approve; GET /api/christie/skills has their content.
+    skills: await rows(client, `SELECT id,title FROM christie_skills WHERE status='draft' AND (eduos_is_school_lead(school_id) OR (school_id IS NULL AND eduos_ctx_role()='superintendent')) ORDER BY created_at`)
   })));
 
   // ---------- learner / family: grades and progress ----------
@@ -766,7 +768,7 @@ export function registerLearningRoutes(app) {
     // once enough people have given; the district can turn it off (db/137).
     const fn = (await one(client, "SELECT eduos_preservation_fund_grade_card_footnote() AS r")).r;
     const fundFootnote = fn?.shown ? { fundName: fn.fundName, givenCents: Number(fn.givenCents), spentCents: Number(fn.spentCents) } : null;
-    // LRN-09 to LRN-12 (db/413): the learner's own screenings, career programs, milestones and industry credentials.
+    // LRN-09 to LRN-12 (db/414): the learner's own screenings, career programs, milestones and industry credentials.
     // Null for staff, who read them in Student support, and for a guardian whose child now holds their own rights.
     const records = (await one(client, "SELECT eduos_family_learning_records($1) AS r", [learner.id])).r;
     for (const m of records?.readiness || []) m.label = milestonesByCode[m.code].label;

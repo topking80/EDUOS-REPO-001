@@ -129,4 +129,4 @@ Slices 1–6 are on `main` (students; driver on the active run, `db/313`; pickup
 
 **Slice 7c built (`db/409`):** the weekly neutral notice to an adult with no photo. Slice 7 is complete for a user's own photo (feature A). **Not built:** feature B (a photo of a listed pickup adult who has no account), which needs its own consent step.
 
-**Two districts (`db/412`, owner decision of 27 December 2026):** an adult who works in two districts keeps one approved photo in each, confirms and withdraws them separately, and is reminded for each district that has photos on. Neither district sees the other's.
+**Two districts (`db/413`, owner decision of 27 December 2026):** an adult who works in two districts keeps one approved photo in each, confirms and withdraws them separately, and is reminded for each district that has photos on. Neither district sees the other's.
