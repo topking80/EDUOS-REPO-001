@@ -64,7 +64,7 @@ void main() {
     expect(tabsFor('superintendent').any((t) => t.id == 'activities'), isFalse, reason: 'not this piece');
   });
 
-  testWidgets('a principal gets every activity\'s tools, coaches, volunteers, athletic directors and the web link for ticketing', (tester) async {
+  testWidgets('a principal gets every activity\'s tools, coaches, volunteers, athletic directors and ticketing', (tester) async {
     final fake = FakeServer(leadSchool(), role: 'principal');
     await launch(tester, fake);
     await openClubs(tester);
@@ -78,7 +78,7 @@ void main() {
     expect(find.bySemanticsLabel('Advisors: Chess Club'), findsOneWidget);
     expect(find.bySemanticsLabel('Eligibility: Varsity Soccer'), findsNothing, reason: 'eligibility is the coach\'s and the athletic director\'s only');
     expect(find.text('Scheduling & officials'), findsOneWidget);
-    expect(find.text('Ticketing & revenue on the web'), findsOneWidget);
+    expect(find.text('Ticketing & revenue'), findsOneWidget);
     expect(find.text('Trips and programs'), findsOneWidget);
     expect(find.text('Volunteers'), findsOneWidget);
     expect(find.text('Pat Lee'), findsOneWidget);
@@ -229,7 +229,7 @@ void main() {
     expect(find.byType(AthleticDirectorsCard), findsNothing);
     expect(find.bySemanticsLabel('Coaches: Varsity Soccer'), findsNothing);
     expect(find.bySemanticsLabel('Permission slips: Chess Club'), findsNothing);
-    expect(find.text('Ticketing & revenue on the web'), findsNothing);
+    expect(find.text('Ticketing & revenue'), findsNothing);
     for (final path in ['/api/volunteers', '/api/users', '/api/schools/s1/athletic-directors', '/api/activities/$team/staff', '/api/activities/$club/staff']) {
       expect(fake.sent('GET', path), isEmpty, reason: path);
     }

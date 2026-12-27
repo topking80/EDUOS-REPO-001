@@ -1,7 +1,7 @@
 -- LRN-09 to LRN-12: a learner and their linked guardians read the learner's own reading screenings, career
 -- programs, readiness milestones and industry credentials (owner decision, 27 December 2026).
 -- The tables stay staff-only under row security. This function is the one way in for a family, and it returns
--- only what a family needs: no voided record, no staff name, no withdrawal or void reason, no other learner.
+-- only what a family needs: a screening's band but not its score, no voided record, no staff name, no withdrawal or void reason, no other learner.
 -- A guardian's read ends when the learner holds their own rights (db/118), and a custody restriction that
 -- closes the parent app (db/202) closes this too. Roles are tested with eduos_ctx_role(), never with a helper
 -- that trusts the table owner. NULL means the caller may not see this learner's records.
@@ -9,7 +9,7 @@ CREATE FUNCTION eduos_family_learning_records(p_student uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT jsonb_build_object(
     'reading', (SELECT coalesce(jsonb_agg(jsonb_build_object('program', p.name, 'screener', p.screener_name, 'window', r.screening_window,
-        'schoolYear', r.school_year, 'on', r.administered_on, 'score', r.score::text, 'band', b.label) ORDER BY r.administered_on DESC, r.id), '[]')
+        'schoolYear', r.school_year, 'on', r.administered_on, 'band', b.label) ORDER BY r.administered_on DESC, r.id), '[]')
       FROM reading_screening_results r
       JOIN reading_proficiency_programs p ON (p.district_id, p.id) = (r.district_id, r.program_id)
       JOIN reading_proficiency_bands b ON (b.district_id, b.program_id, b.id) = (r.district_id, r.program_id, r.band_id)

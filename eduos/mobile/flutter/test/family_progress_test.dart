@@ -42,7 +42,7 @@ Future<FakeServer> pumpFamily(WidgetTester tester, List<Map<String, Object?>> ki
     'GET /api/learning/progress': (r) => switch (r.url.queryParameters['studentId']) {
           null => {'data': {'children': kids}},
           'k1' => progressFor('Biology', 'A-', feedback: 'Strong thesis.', records: {
-              'reading': [{'on': '2025-09-10', 'band': 'At benchmark', 'score': '72.5', 'window': 'fall', 'program': 'Early reading', 'screener': 'Synthetic screener', 'schoolYear': '2025-2026'}],
+              'reading': [{'on': '2025-09-10', 'band': 'At benchmark', 'window': 'fall', 'program': 'Early reading', 'screener': 'Synthetic screener', 'schoolYear': '2025-2026'}],
               'careerPrograms': [{'title': 'Welding', 'status': 'active', 'cluster': 'advanced_manufacturing', 'startedOn': '2025-09-01', 'coursesCompleted': 1}],
               'readiness': [],
               'industryCredentials': [{'on': '2025-11-03', 'label': 'CPR, First Aid and AED', 'expiresOn': '2027-11-03', 'schoolYear': '2025-2026'}],
@@ -87,7 +87,7 @@ void main() {
     expect(find.text('Biology'), findsOneWidget);
     expect(find.text('Current grade: A- · 91.5%'), findsOneWidget);
     expect(find.text('Teacher: Strong thesis.'), findsOneWidget);
-    expect(find.text('At benchmark: 72.5'), findsOneWidget);
+    expect(find.text('At benchmark'), findsOneWidget);
     expect(find.text('Early reading · Synthetic screener · Fall 2025-2026 · 10 Sep 2025'), findsOneWidget);
     expect(find.text('Advanced manufacturing · Active · started 1 Sep 2025 · 1 course completed'), findsOneWidget);
     expect(find.text('earned 3 Nov 2025 · expires 3 Nov 2027'), findsOneWidget);

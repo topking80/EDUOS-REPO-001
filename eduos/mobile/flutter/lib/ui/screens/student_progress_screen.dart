@@ -112,7 +112,7 @@ class StudentProgressScreen extends StatelessWidget {
     const windows = {'fall': 'Fall', 'winter': 'Winter', 'spring': 'Spring'};
     const statuses = {'active': 'Active', 'completed': 'Completed', 'withdrawn': 'Withdrawn'};
     final parts = [
-      ...group('Reading screenings', 'A screening is one short test on one day. It isn\'t a grade.', objs(r['reading']), (x) => '${str(x['band'])}: ${_pts(x['score'])}',
+      ...group('Reading screenings', 'A screening is one short test on one day. It isn\'t a grade.', objs(r['reading']), (x) => str(x['band']),
           (x) => [str(x['program']), str(x['screener']), '${windows[x['window']]} ${str(x['schoolYear'])}', fmtDate(x['on'])]),
       ...group('Career and technical programs', null, objs(r['careerPrograms']), (x) => str(x['title']),
           (x) => [cteClusters[x['cluster']], statuses[x['status']], 'started ${fmtDate(x['startedOn'])}', '${integer(x['coursesCompleted'])} ${integer(x['coursesCompleted']) == 1 ? 'course' : 'courses'} completed']),

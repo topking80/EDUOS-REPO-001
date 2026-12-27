@@ -850,7 +850,7 @@ GRANT EXECUTE ON FUNCTION eduos_safety_room_reporter(uuid), eduos_safety_room_vi
 
 -- SAFE-01b (db/120): vice principals start and lead safety alerts.
 GRANT EXECUTE ON FUNCTION eduos_sro_status_event(uuid,uuid,text,text) TO eduos_app;
--- db/411: an assigned officer reads and answers their own assignment.
+-- db/412: an assigned officer reads and answers their own assignment.
 GRANT EXECUTE ON FUNCTION eduos_sro_own_assignment(uuid,uuid,text,text,boolean) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_safety_incident_staff(uuid), eduos_safety_incident_lead(uuid) TO eduos_app;
 
@@ -1946,6 +1946,7 @@ GRANT INSERT (district_id, school_id, student_id, milestone_id, completed_on, re
   ON student_readiness_records TO eduos_app;
 GRANT UPDATE (voided_by, void_reason) ON student_readiness_records TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_readiness_milestone_guard(), eduos_readiness_record_guard() TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_readiness_family_records(uuid) TO eduos_app;
 
 -- LRN-12 workforce credential catalog and factual attainments (db/316).
 GRANT SELECT ON workforce_credentials, student_credential_attainments TO eduos_app;

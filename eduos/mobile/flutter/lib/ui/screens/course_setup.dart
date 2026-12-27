@@ -6,16 +6,19 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'courses_screen.dart';
 
-/// Course setup on the phone: a teacher makes a course, adds learners from their
-/// roster, adds units, writes and edits lessons and curates primary sources,
+/// Course setup on the phone: a teacher or a principal makes a course, adds learners
+/// (a teacher from their roster, a principal from the school's student directory, as
+/// on the web), adds units, writes and edits lessons and curates primary sources,
 /// through the existing /api/learning routes. A school leader approves lessons
 /// and sources as before. Never queued: teaching writes need the server's answer.
 
-/// Whether this person sets up courses on the phone: a teacher at a school in a district, not a TV.
+/// Whether this person sets up courses on the phone: a teacher or a principal at a school in a
+/// district, not a TV. A vice principal signs in as a principal (src/auth.js); the server's
+/// learning:teach and eduos_can_manage_course decide which courses each may change.
 bool canSetUpCourses(BuildContext context) {
   final app = AppScope.of(context);
   final me = app.me;
-  return me != null && me.inDistrict && me.role == 'teacher' && me.schoolId != null && !app.isTv;
+  return me != null && me.inDistrict && (me.role == 'teacher' || me.role == 'principal') && me.schoolId != null && !app.isTv;
 }
 
 /// A write whose answer never arrived (offline, timeout or a server error) may have been saved.
@@ -25,7 +28,7 @@ String _id(String id) => Uri.encodeComponent(id);
 
 const _changed = 'Someone changed this at the same time. Check it, then try again.';
 const _fallback = 'Couldn\'t save. Check the values.';
-const _notYours = 'You can change only a course you teach.';
+const _notYours = 'Only the course\'s teacher or a school leader can change it.';
 
 /// One field of a setup form: a text box, or a list to choose from when [options] is set.
 class _Field {
@@ -305,8 +308,9 @@ class WriteLessonButton extends StatelessWidget {
       );
 }
 
-/// Learners from the teacher's roster who aren't in the course yet (GET /api/rosters,
-/// POST /api/learning/courses/:id/enrollments). Names show here only.
+/// Learners who aren't in the course yet, then POST /api/learning/courses/:id/enrollments. A teacher
+/// picks from their roster (GET /api/rosters); a principal searches the school's student directory
+/// (GET /api/students), as the web does. Names show here only.
 class _AddLearnersScreen extends StatefulWidget {
   const _AddLearnersScreen({required this.course});
   final CourseDetail course;
@@ -315,18 +319,50 @@ class _AddLearnersScreen extends StatefulWidget {
   State<_AddLearnersScreen> createState() => _AddLearnersScreenState();
 }
 
+typedef _Learner = ({String id, String name, String? grade});
+
 class _AddLearnersScreenState extends State<_AddLearnersScreen> {
   static const _max = 60; // the API takes up to 60 learners a time
   final Set<String> _picked = {};
+  final _query = TextEditingController();
+  String _term = '';
   bool _busy = false;
 
-  Future<(List<Json>, bool)> _load() async {
-    final page = await AppScope.read(context).api.get('/api/rosters?limit=1000');
+  bool get _directory => AppScope.read(context).me?.role != 'teacher';
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  Future<(List<_Learner>, bool)> _load() async {
+    final api = AppScope.read(context).api;
     final enrolled = {for (final s in widget.course.students) str(s['student_id'])};
-    final byId = <String, Json>{
-      for (final r in objs(page['data'])) if (!enrolled.contains(str(r['student_id']))) str(r['student_id']): r,
-    };
+    final byId = <String, _Learner>{};
+    final Json page;
+    if (_directory) {
+      page = await api.get('/api/students?limit=50${_term.isEmpty ? '' : '&q=${Uri.encodeQueryComponent(_term)}'}');
+      for (final s in objs(page['data'])) {
+        byId[str(s['id'])] = (id: str(s['id']), name: str(s['display_name']), grade: strOrNull(s['grade_level']));
+      }
+    } else {
+      page = await api.get('/api/rosters?limit=1000');
+      for (final r in objs(page['data'])) {
+        byId[str(r['student_id'])] = (id: str(r['student_id']), name: str(r['student_name']), grade: null);
+      }
+    }
+    byId.removeWhere((id, _) => enrolled.contains(id));
     return (byId.values.toList(), obj(page['page'])['nextOffset'] != null);
+  }
+
+  Future<void> _find(Future<void> Function() reload) async {
+    if (_busy) return;
+    setState(() {
+      _term = _query.text.trim();
+      _picked.clear(); // a new search shows other learners; nobody hidden stays chosen
+    });
+    await reload();
   }
 
   Future<void> _add() async {
@@ -355,25 +391,47 @@ class _AddLearnersScreenState extends State<_AddLearnersScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Add learners')),
-        body: Loader<(List<Json>, bool)>(
+        body: Loader<(List<_Learner>, bool)>(
           load: _load,
           builder: (context, d, reload) {
             final (learners, more) = d;
+            final directory = _directory;
             return ListView(padding: const EdgeInsets.all(16), children: [
               SectionCard(title: widget.course.title, children: [
-                const Text('Learners on your roster who aren\'t in this course yet.'),
-                if (more) const Notice('Your roster is long, so only its first 1,000 learners are listed.'),
+                Text(directory ? 'Learners at your school who aren\'t in this course yet.' : 'Learners on your roster who aren\'t in this course yet.'),
+                if (directory) ...[
+                  TextField(
+                    controller: _query,
+                    enabled: !_busy,
+                    maxLength: 100,
+                    textInputAction: TextInputAction.search,
+                    decoration: const InputDecoration(labelText: 'Find a learner by name or student number', counterText: ''),
+                    onSubmitted: (_) => _find(reload),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(icon: const Icon(Icons.search), label: const Text('Find'), onPressed: _busy ? null : () => _find(reload)),
+                  ),
+                ],
+                if (more)
+                  Notice(directory
+                      ? 'Showing the first 50. Search by name or student number to find others.'
+                      : 'Your roster is long, so only its first 1,000 learners are listed.'),
                 if (_picked.length >= _max) const Notice('You can add up to 60 learners at a time.'),
-                if (learners.isEmpty) const EmptyState('Everyone on your roster is in this course. Learners join your roster through the school office.'),
+                if (learners.isEmpty)
+                  EmptyState(directory
+                      ? 'No one else at your school matches. Try another name or number.'
+                      : 'Everyone on your roster is in this course. Learners join your roster through the school office.'),
                 for (final r in learners)
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     controlAffinity: ListTileControlAffinity.leading,
-                    value: _picked.contains(str(r['student_id'])),
-                    title: Text(str(r['student_name'])),
-                    onChanged: _busy || (!_picked.contains(str(r['student_id'])) && _picked.length >= _max)
+                    value: _picked.contains(r.id),
+                    title: Text(r.name),
+                    subtitle: r.grade == null ? null : Text('Grade ${r.grade}'),
+                    onChanged: _busy || (!_picked.contains(r.id) && _picked.length >= _max)
                         ? null
-                        : (v) => setState(() => v == true ? _picked.add(str(r['student_id'])) : _picked.remove(str(r['student_id']))),
+                        : (v) => setState(() => v == true ? _picked.add(r.id) : _picked.remove(r.id)),
                   ),
               ]),
               FilledButton(

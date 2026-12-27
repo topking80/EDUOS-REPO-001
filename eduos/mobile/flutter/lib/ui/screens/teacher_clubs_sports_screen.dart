@@ -8,7 +8,8 @@
 // same tab with what the web shows a school leader: every activity's slips,
 // attendance, physicals, team pages and coaches; field trips and programs,
 // volunteers, the athletics entries and the school's athletic directors.
-// Ticketing & revenue and the MaxPreps and Hudl connectors stay on the web.
+// Ticketing & revenue opens its own screen (lead_ticketing_screen.dart); the
+// MaxPreps and Hudl connectors stay on the web.
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -30,13 +31,13 @@ import 'competition_placements_screen.dart';
 import 'contests_screen.dart';
 import 'cross_district_games_screen.dart';
 import 'lead_clubs_sports.dart';
+import 'lead_ticketing_screen.dart';
 import 'officials_screen.dart';
 import 'participation_report_screen.dart';
 import 'rulebooks_screen.dart';
 import 'state_associations_screen.dart';
 import 'team_registrations_screen.dart';
 import 'trip_program_approvals_screen.dart';
-import 'web_fallback_screen.dart';
 
 const _eligibility = {
   'eligible': ('present', 'Eligible'),
@@ -172,10 +173,10 @@ class TeacherClubsSportsScreen extends StatelessWidget {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: OutlinedButton.icon(
-                    // Settings, revenue, refunds, gate check-in, ticket types and livestreams: a large desk screen.
-                    onPressed: () => openWebApp(context, path: '/app/#/commerce'),
-                    icon: const Icon(Icons.open_in_new),
-                    label: const Text('Ticketing & revenue on the web'),
+                    // Revenue, gate check-in and ticket types; refunds and livestreams stay on the web.
+                    onPressed: () => LeadTicketingScreen.open(context),
+                    icon: const Icon(Icons.confirmation_number_outlined),
+                    label: const Text('Ticketing & revenue'),
                   ),
                 )
               else

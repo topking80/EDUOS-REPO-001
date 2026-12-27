@@ -1,6 +1,6 @@
 {
   "name": "eduos-roku",
-  "version": "37.8.0",
+  "version": "37.7.4",
   "private": true,
   "description": "EduOS Roku channel (SceneGraph): read-only family view signed in with a code.",
   "license": "UNLICENSED",
