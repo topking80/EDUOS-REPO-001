@@ -304,7 +304,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
     ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
   ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null, familyDocs = null, syncSchedule = null, syncSent = [];
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null, syncSchedule = null, syncSent = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
