@@ -420,6 +420,7 @@ as the web app.
   co-write from one (`startDraft()`), and stop sharing their own, through the existing `/api/materials` endpoints.
   Sharing a lesson or unit starts from the phone's Courses screens (`shareMaterial()`, with the student-name check);
   "Co-write from" a lesson remains on the web.
+- **Family Clubs & Sports (APP-02):** `family_clubs_sports_screen.dart` lists published activities and upcoming events for the active school, read-only.
 - **Teacher Clubs & Sports (APP-03):** `teacher_clubs_sports_screen.dart`, the teacher's Clubs & Sports tab. The
   school's clubs and teams and upcoming events; for a team the teacher coaches (`/api/sports/my-roles`), eligibility,
   permission slips (send and close), event attendance, physicals and the MaxPreps and Hudl page links. Roster and
