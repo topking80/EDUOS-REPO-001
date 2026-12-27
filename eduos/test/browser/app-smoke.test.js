@@ -10086,7 +10086,7 @@ test("VISIT-01: badges, an expired volunteer and a warning on the principal's de
   await lead.until(`${card("On site now")}?.innerText.includes("Badge 7")`);
   assert.deepEqual(state.visitors.sent, [["/api/visitors/settings", { badge: "printed" }]]);
   await axeScan(lead.page, "visitor warnings and badges", a11y);
-  await lead.page.eval(`${card("On site now")}.querySelector('[aria-label="Print a badge for Otto Lapsed"]').click()`);
+  await lead.page.eval(`${card("On site now")}.querySelector('[aria-label="Print badge for Otto Lapsed"]').click()`);
   await lead.until(`document.querySelector("dialog[open] .print-qr")?.innerText.includes("Otto Lapsed")`);
   await axeScan(lead.page, "visitor badge", a11y);
   const desk = await open("school_secretary");
