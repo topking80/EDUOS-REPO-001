@@ -8361,6 +8361,7 @@ test("Christie: a teacher writes a practice skill, and a principal reads, approv
   assert.deepEqual(page.errors, [], "teacher");
 
   state.skills = [skill("k1", "Adding"), skill("k2", "Taking away"), skill("k3", "District counting", null)];
+  state.credentials = []; // answers the rest of the Approvals page
   [page, until] = await open("principal", "approvals");
   const card = `document.querySelector('section[aria-label="Practice skills for Christie"]')`, press = label => page.eval(`document.querySelector('main button[aria-label="${label}"]').click()`);
   await until(`${card}?.innerText.includes("Taking away")`);
