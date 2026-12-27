@@ -34,7 +34,7 @@ const DEVICE_SELECT = `SELECT d.*,s.name AS school_name,r.name AS room_name,rq.d
   JOIN users rq ON rq.id=d.requested_by LEFT JOIN users dc ON dc.id=d.decided_by`;
 
 export function registerDeviceRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const only = roles => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
   const run = (fn, ok = 200) => async (req, res, next) => {
     try { const out = await withTenantTransaction(req.actor, c => fn(c, req)); res.setHeader("Cache-Control", "no-store"); res.status(ok).json({ data: out }); }
@@ -73,7 +73,7 @@ export function registerDeviceRoutes(app) {
     && (b.kind == null || ["classroom", "media_center"].includes(b.kind))
     ? [b.name.trim(), orNull(b.building), b.capacity == null || b.capacity === "" ? null : +b.capacity, b.kind || "classroom"] : null;
 
-  app.post("/api/rooms", limiter, requireSession, requireCsrf, only(MANAGERS), run(async (c, req) => {
+  app.post("/api/rooms", requireSession, limiter, requireCsrf, only(MANAGERS), run(async (c, req) => {
     const v = parseRoom(req.body || {});
     if (!v) throw new HttpError(400, "invalid_room");
     const r = await one(c, `INSERT INTO classroom_rooms(district_id,school_id,name,building,capacity,kind,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
@@ -82,7 +82,7 @@ export function registerDeviceRoutes(app) {
     return r;
   }, 201));
 
-  app.put("/api/rooms/:id", limiter, requireSession, requireCsrf, only(MANAGERS), run(async (c, req) => {
+  app.put("/api/rooms/:id", requireSession, limiter, requireCsrf, only(MANAGERS), run(async (c, req) => {
     const v = parseRoom(req.body || {});
     if (!validId(req.params.id) || !v) throw new HttpError(400, "invalid_room");
     const r = await one(c, `UPDATE classroom_rooms SET name=$2,building=$3,capacity=$4,kind=$5 WHERE id=$1 AND archived_at IS NULL RETURNING id`, [req.params.id, ...v]);
@@ -91,7 +91,7 @@ export function registerDeviceRoutes(app) {
     return r;
   }));
 
-  app.post("/api/rooms/:id/archive", limiter, requireSession, requireCsrf, only(MANAGERS), run(async (c, req) => {
+  app.post("/api/rooms/:id/archive", requireSession, limiter, requireCsrf, only(MANAGERS), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const moved = await rows(c, `UPDATE classroom_devices SET room_id=NULL WHERE room_id=$1 RETURNING id`, [req.params.id]);
     for (const d of moved) await event(c, req, d.id, "removed", "room archived");
@@ -109,7 +109,7 @@ export function registerDeviceRoutes(app) {
         ORDER BY (d.status='pending') DESC,s.name,d.name LIMIT 2000`, [status, school])).map(deviceOut);
   }));
 
-  app.post("/api/devices", limiter, requireSession, requireCsrf, only(MANAGERS), run(async (c, req) => {
+  app.post("/api/devices", requireSession, limiter, requireCsrf, only(MANAGERS), run(async (c, req) => {
     const v = parseDevice(req.body || {});
     if (!v) throw new HttpError(400, "invalid_device");
     const it = req.actor.role === "it_admin";
@@ -122,7 +122,7 @@ export function registerDeviceRoutes(app) {
     return deviceOut(await getDevice(c, d.id));
   }, 201));
 
-  app.put("/api/devices/:id", limiter, requireSession, requireCsrf, only(MANAGERS), run(async (c, req) => {
+  app.put("/api/devices/:id", requireSession, limiter, requireCsrf, only(MANAGERS), run(async (c, req) => {
     const v = parseDevice(req.body || {});
     if (!v) throw new HttpError(400, "invalid_device");
     const before = await getDevice(c, req.params.id);
@@ -134,7 +134,7 @@ export function registerDeviceRoutes(app) {
     return deviceOut(d);
   }));
 
-  app.post("/api/devices/:id/decision", limiter, requireSession, requireCsrf, only(["it_admin"]), run(async (c, req) => {
+  app.post("/api/devices/:id/decision", requireSession, limiter, requireCsrf, only(["it_admin"]), run(async (c, req) => {
     const { decision, note = null } = req.body || {};
     if (!["approved", "rejected"].includes(decision) || !optText(note, 500)) throw new HttpError(400, "invalid_decision");
     const before = await getDevice(c, req.params.id);
@@ -146,7 +146,7 @@ export function registerDeviceRoutes(app) {
     return deviceOut(await getDevice(c, before.id));
   }));
 
-  app.post("/api/devices/:id/place", limiter, requireSession, requireCsrf, only(MANAGERS), run(async (c, req) => {
+  app.post("/api/devices/:id/place", requireSession, limiter, requireCsrf, only(MANAGERS), run(async (c, req) => {
     const roomId = req.body?.roomId ?? null;
     if (roomId !== null && !validId(roomId)) throw new HttpError(400, "invalid_room");
     const before = await getDevice(c, req.params.id);
@@ -159,7 +159,7 @@ export function registerDeviceRoutes(app) {
     return deviceOut(d);
   }));
 
-  app.post("/api/devices/:id/retire", limiter, requireSession, requireCsrf, only(MANAGERS), run(async (c, req) => {
+  app.post("/api/devices/:id/retire", requireSession, limiter, requireCsrf, only(MANAGERS), run(async (c, req) => {
     const before = await getDevice(c, req.params.id);
     if (before.status === "retired") throw new HttpError(409, "device_retired");
     await c.query(`UPDATE classroom_devices SET status='retired',room_id=NULL,retired_at=now() WHERE id=$1`, [before.id]);

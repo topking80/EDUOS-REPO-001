@@ -51,6 +51,6 @@ test("webhook endpoint lifecycle is restricted to provider administrators and re
   assert.match(routes, /app\.post\(["\`]\/api\/commerce\/providers\/:processor\/webhook-endpoint/i);
   assert.match(routes, /app\.post\(["\`]\/api\/commerce\/providers\/:processor\/webhook-endpoint\/rotate/i);
   assert.match(routes, /app\.delete\(["\`]\/api\/commerce\/providers\/:processor\/webhook-endpoint/i);
-  assert.match(routes, /const provAdmin = \[limiter, requireSession, requireCsrf, requirePermission\("commerce", "providers"\)\]/);
+  assert.match(routes, /const provAdmin = \[requireSession, limiter, requireCsrf, requirePermission\("commerce", "providers"\)\]/);
   assert.match(helpers, /Cache-Control", "no-store"/);
 });

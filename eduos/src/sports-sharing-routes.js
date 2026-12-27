@@ -17,7 +17,7 @@ const SCHOOL_ROLES = ["pupil", "parent", "teacher", "coach", "principal", "vice_
 const ymd = d => d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10);
 
 export function registerSportsSharingRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const only = roles => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
   const run = (fn, ok = 200) => async (req, res, next) => {
     try { const out = await withTenantTransaction(req.actor, c => fn(c, req)); res.setHeader("Cache-Control", "no-store"); res.status(ok).json({ data: out }); }
@@ -38,7 +38,7 @@ export function registerSportsSharingRoutes(app) {
       .map(l => ({ service: l.service, name: SERVICE_NAME[l.service], url: l.url }));
   }));
 
-  app.put("/api/activities/:id/links/:service", limiter, requireSession, requireCsrf, only(["teacher", "coach", "principal", "vice_principal"]), run(async (c, req) => {
+  app.put("/api/activities/:id/links/:service", requireSession, limiter, requireCsrf, only(["teacher", "coach", "principal", "vice_principal"]), run(async (c, req) => {
     const a = await team(c, req, true);
     const url = serviceLink(req.params.service, req.body?.url);
     if (!url) throw new HttpError(400, "link_must_be_on_that_service");
@@ -49,7 +49,7 @@ export function registerSportsSharingRoutes(app) {
     return { service: req.params.service, url };
   }));
 
-  app.post("/api/activities/:id/links/:service/remove", limiter, requireSession, requireCsrf, only(["teacher", "coach", "principal", "vice_principal"]), run(async (c, req) => {
+  app.post("/api/activities/:id/links/:service/remove", requireSession, limiter, requireCsrf, only(["teacher", "coach", "principal", "vice_principal"]), run(async (c, req) => {
     const a = await team(c, req, true);
     const r = await one(c, `UPDATE activity_external_links SET removed_at=now() WHERE activity_id=$1 AND service=$2 AND removed_at IS NULL RETURNING id`, [a.id, req.params.service]);
     if (!r) throw new HttpError(404, "link_not_found");
@@ -68,7 +68,7 @@ export function registerSportsSharingRoutes(app) {
       ...Object.fromEntries(SERVICES.map(sv => { const g = consents.find(x => x.student_id === k.id && x.service === sv); return [sv, g ? { since: g.granted_at, by: g.by } : null]; })) }));
   }));
 
-  app.put("/api/family/sports-sharing/:studentId", limiter, requireSession, requireCsrf, only(["parent"]), run(async (c, req) => {
+  app.put("/api/family/sports-sharing/:studentId", requireSession, limiter, requireCsrf, only(["parent"]), run(async (c, req) => {
     const sid = req.params.studentId, b = req.body || {};
     if (!validId(sid) || !SERVICES.some(sv => typeof b[sv] === "boolean")) throw new HttpError(400, "invalid_choice");
     const kid = await one(c, `SELECT s.id,s.school_id FROM students s WHERE s.id=$1 AND eduos_is_family_of(s.id)`, [sid]);

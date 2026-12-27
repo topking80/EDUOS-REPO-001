@@ -22,14 +22,14 @@ const out = (s, extra = {}) => ({ id: s.id, courseId: s.course_id, course: s.cou
   joinUrl: s.join_url, provider: meetingProvider(s.join_url), lessonId: s.lesson_id, lesson: s.lesson ?? null, note: s.note, ...extra });
 
 export function registerRemoteLessonRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const run = (fn, ok = 200) => async (req, res, next) => {
     try { const r = await withTenantTransaction(req.actor, c => fn(c, req)); res.setHeader("Cache-Control", "no-store"); res.status(ok).json({ data: r }); }
     catch (e) { if (e.code === "23505") return res.status(409).json({ error: "already_scheduled" }); sendError(res, next, e); }
   };
   const only = roles => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
 
-  app.put("/api/courses/:id/remote-lessons/:date", limiter, requireSession, requireCsrf, only(["teacher"]), run(async (c, req) => {
+  app.put("/api/courses/:id/remote-lessons/:date", requireSession, limiter, requireCsrf, only(["teacher"]), run(async (c, req) => {
     const { starts, ends, joinUrl, lessonId = null, note = null } = req.body || {};
     if (!validId(req.params.id) || !validDate(req.params.date)) throw new HttpError(400, "invalid_remote_lesson");
     if (!TIME.test(starts || "") || !TIME.test(ends || "") || ends <= starts) throw new HttpError(400, "invalid_times");
@@ -49,7 +49,7 @@ export function registerRemoteLessonRoutes(app) {
     return out(s);
   }));
 
-  app.post("/api/remote-lessons/:id/cancel", limiter, requireSession, requireCsrf, only(["teacher"]), run(async (c, req) => {
+  app.post("/api/remote-lessons/:id/cancel", requireSession, limiter, requireCsrf, only(["teacher"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const s = await one(c, `UPDATE class_remote_lessons SET cancelled_at=now() WHERE id=$1 AND cancelled_at IS NULL AND eduos_teaches_course(course_id) RETURNING id`, [req.params.id]);
     if (!s) throw new HttpError(404, "remote_lesson_not_found");
@@ -80,7 +80,7 @@ export function registerRemoteLessonRoutes(app) {
       joinUrl: req.actor.role === "teacher" ? s.join_url : undefined }));
   }));
 
-  app.post("/api/remote-lessons/:id/join", limiter, requireSession, requireCsrf, only(["pupil"]), run(async (c, req) => {
+  app.post("/api/remote-lessons/:id/join", requireSession, limiter, requireCsrf, only(["pupil"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const r = (await one(c, `SELECT eduos_remote_lesson_join($1) AS out`, [req.params.id])).out;
     if (r.error) throw new HttpError(r.error === "not_now" ? 409 : 404, r.error);
