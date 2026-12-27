@@ -177,6 +177,8 @@ let trn06 = false, trn06Sent = [], trn06Trail = [], trn06Check = "warn";
 // taken-back vice principal right, a report minimum of 8, and purchase requests to link. ops08Trail lists each read.
 // APP-15: one finished shift, as src/substitute-coverage-routes.js answers it: { status, sent, refuse }.
 let app15 = null;
+// When set, the school has one shift and one daily checklist, and writes to either are listed.
+let staffPlan = null;
 // When set, the school has one unread post to staff; staffNews lists each request about announcements and conversations.
 let staffNews = null;
 let ops08 = false, ops08Sent = [], ops08Trail = [];
@@ -2137,6 +2139,29 @@ function startServer() {
           res.end(JSON.stringify({ data: req.method === "POST" ? { id: "an1", recipients: 41 } : pathname === "/api/comms/announcements" ? [{ id: "an1", scope: "school",
             title: "Staff meeting", body: "Library, 3 PM.", author_name: "Pat Principal", class_teacher_name: null, created_at: new Date().toISOString(), read: false, read_count: null }] : [] }));
         });
+      }
+      if (staffPlan && (pathname === "/api/schools" || /^\/api\/staff-(management|workspace)(\/|$)/.test(pathname))) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
+        if (req.method === "POST") {
+          let raw = "";
+          req.on("data", d => { raw += d; });
+          return req.on("end", () => {
+            staffPlan.sent.push([state.role, pathname, JSON.parse(raw || "{}")]);
+            if (pathname.endsWith("/shifts") && staffPlan.sent.length === 1) return reply(400, { error: "staff_member_not_active_in_school" });
+            if (pathname.endsWith("/cancel")) staffPlan.shift = "cancelled";
+            if (pathname.endsWith("/complete")) staffPlan.done = new Date().toISOString();
+            reply(200, { data: { id: "x1" } });
+          });
+        }
+        if (pathname === "/api/schools") return reply(200, { data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] });
+        const at = h => new Date(Date.now() + h * 3600000).toISOString();
+        return reply(200, { data: pathname === "/api/staff-workspace"
+          ? { tasks: [], handoffs: [], announcements: [], checklists: [
+            { id: "dc1", title: "Lunchroom opening", domain: "meal_service", cadence: "daily", item_id: "di1", label: "Check the freezer log", position: 0, completed_at: staffPlan.done },
+            { id: "dc1", title: "Lunchroom opening", domain: "meal_service", cadence: "daily", item_id: "di2", label: "Unlock the serving line", position: 1, completed_at: at(-1) }] }
+          : { absences: [], coverage: [], staffing: [], people: state.role === "lunch_staff" ? [] : [
+            { user_id: "u-teacher", display_name: "Teacher S1", role: "teacher", school_id: "s1" }, { user_id: "u-far", display_name: "Far Away", role: "librarian", school_id: "s2" }],
+            shifts: [{ id: "sh1", staff_user_id: "u-lunch", display_name: "Lee Lunch", shift_date: at(24).slice(0, 10), starts_at: at(24), ends_at: at(25), department: "meal_service", assignment: "Serving line", status: staffPlan.shift }] } });
       }
       if (app15 && pathname.startsWith("/api/substitute-coverage/shifts")) {
         const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
@@ -7668,6 +7693,67 @@ test("a post to all staff is sent and read by staff without conversations", { sk
   assert.ok(await waitFor(`document.body.innerText.includes("Posted to 41 people")`), "principal: not posted");
   assert.deepEqual(staffNews.filter(x => x.includes("POST")),
     [`principal POST /api/comms/announcements ${JSON.stringify({ scope: "school", title: "Staff meeting", body: "Library, 3 PM.", audience: ["staff", "parent", "pupil"] })}`]);
+  assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// Leaders schedule and cancel shifts and add or stop daily checklists on Staffing; a district leader names the school first and
+// is offered only its staff. Lunch staff tick a checklist item and get none of the leader's controls. Passes axe.
+test("leaders set up shifts and daily checklists, and staff complete them", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); staffPlan = null; mockSchool = "s1"; });
+  const chrome = await startChrome(t), a11y = [];
+  let page;
+  const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const open = async role => {
+    state.role = role; staffPlan = { shift: "scheduled", done: null, sent: [] };
+    const p = await Page.open(chrome.port); t.after(() => p.close()); page = p;
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/staffing` });
+    await page.mainText();
+  };
+  const form = `document.querySelector('main section[aria-label="Schedule a shift"] form')`, lists = `document.querySelector('main section[aria-label="Daily checklists"]')`;
+  const cancel = `document.querySelector('button[aria-label="Cancel shift for Lee Lunch: Serving line"]')`;
+  const sent = async n => { for (let i = 0; i < 50 && staffPlan.sent.length < n; i++) await new Promise(r => setTimeout(r, 100)); return staffPlan.sent[n - 1]; };
+
+  await open("principal");
+  assert.ok(await waitFor(`!!${form} && !!${lists}?.querySelector("form")`), "principal: no shift or checklist form");
+  await axeScan(page, "principal: shifts and daily checklists", a11y);
+  await page.eval(`(f => { f.querySelector("#shift-staff").value = "u-teacher"; f.querySelector("input[type=text]").value = "Morning library duty";
+    [...f.querySelectorAll("select")].at(-1).value = "library"; f.requestSubmit(); })(${form})`);
+  const [, path, body] = await sent(1);
+  assert.equal(path, "/api/staff-management/shifts");
+  assert.deepEqual([body.staffUserId, body.department, body.assignment, "schoolId" in body], ["u-teacher", "library", "Morning library duty", false]);
+  assert.equal(Date.parse(body.endsAt) - Date.parse(body.startsAt), 3600000);
+  assert.ok(await waitFor(`document.body.innerText.includes("That person isn't active staff at this school.")`), "principal: a refusal isn't said in words");
+  await page.eval(`(f => { f.querySelector("input[type=text]").value = "Bus lane check"; f.querySelector("textarea").value = "Cones out\\n\\n Radio on "; f.requestSubmit(); })(${lists}.querySelector("form"))`);
+  assert.deepEqual(await sent(2), ["principal", "/api/staff-workspace/checklists", { title: "Bus lane check", domain: "general", cadence: "daily", items: ["Cones out", "Radio on"] }]);
+  assert.ok(await waitFor(`document.body.innerText.includes("Daily checklist added.")`), "principal: the checklist wasn't added");
+  await waitFor(`!!document.querySelector('button[aria-label="Stop using Lunchroom opening"]')`);
+  await page.eval(`document.querySelector('button[aria-label="Stop using Lunchroom opening"]').click()`);
+  assert.deepEqual(await sent(3), ["principal", "/api/staff-workspace/checklists/dc1/retire", {}]);
+  assert.ok(await waitFor(`document.body.innerText.includes("Checklist stopped.") && !!${cancel}`), "principal: no way to cancel a shift");
+  await page.eval(`${cancel}.click()`);
+  assert.deepEqual(await sent(4), ["principal", "/api/staff-management/shifts/sh1/cancel", {}]);
+  assert.ok(await waitFor(`!!${form} && !${cancel}`), "principal: a cancelled shift can be cancelled again");
+  assert.deepEqual(page.errors, [], "principal");
+
+  mockSchool = null; await open("superintendent");
+  assert.ok(await waitFor(`!!${form}`), "superintendent: no shift form");
+  const offered = `[...${form}.querySelectorAll("#shift-staff option")].map(o => o.value).filter(Boolean).join()`;
+  assert.equal(await page.eval(offered), "", "superintendent: staff offered before a school is chosen");
+  await page.eval(`(s => { s.value = "s1"; s.dispatchEvent(new Event("change")); })(${form}.querySelector("#shift-school"))`);
+  assert.equal(await page.eval(offered), "u-teacher", "superintendent: not only that school's staff");
+  assert.equal(await page.eval(`!!${lists}.querySelector("form")`), false, "superintendent: offered a checklist with no school");
+  assert.deepEqual(page.errors, [], "superintendent");
+  mockSchool = "s1";
+
+  await open("lunch_staff");
+  assert.ok(await waitFor(`!!${lists}`), "lunch staff: no daily checklists");
+  assert.equal(await page.eval(`!!${form} || !!${cancel} || !!${lists}.querySelector("form") || ${lists}.innerText.includes("Stop using")`), false, "lunch staff: offered a leader's control");
+  await axeScan(page, "lunch staff: daily checklists", a11y);
+  await page.eval(`document.querySelector('button[aria-label="Complete Check the freezer log"]').click()`);
+  assert.deepEqual(await sent(1), ["lunch_staff", "/api/staff-workspace/checklists/di1/complete", {}]);
+  assert.ok(await waitFor(`!!${lists} && !${lists}.querySelector("button")`), "lunch staff: a done item still asks");
+  assert.deepEqual(page.errors, [], "lunch staff");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
 });
 
