@@ -25,7 +25,8 @@ const lead = a => a.role === "superintendent" || (a.role === "principal" && Bool
 const district = a => ["superintendent", "it_admin"].includes(a.role);
 const time = v => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const day = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
-const today = () => new Date().toISOString().slice(0, 10);
+// The trip's school's own day, not the UTC day.
+const schoolToday = async (c, school) => (await one(c, "SELECT to_char(eduos_school_today($1),'YYYY-MM-DD') AS today", [school])).today;
 const TRIP = `a.id,a.school_id,a.title,a.description,t.destination,to_char(t.trip_date,'YYYY-MM-DD') AS trip_date,
   to_char(t.departs_at,'HH24:MI') AS departs_at,to_char(t.returns_at,'HH24:MI') AS returns_at,t.status,
   (SELECT count(*)::int FROM trip_permissions p WHERE p.activity_id=a.id AND p.status='granted') AS granted,
@@ -72,11 +73,12 @@ export function registerFieldTripRoutes(app) {
     if (!lead(a)) return res.status(403).json({ error: "trip_lead_required" });
     const schoolId = a.role === "superintendent" ? b.schoolId : a.schoolId;
     if (!cleanText(b.title, 160, 2) || (b.description !== undefined && !cleanText(b.description, 4000, 0)) || !cleanText(b.destination, 200, 2)
-      || !day(b.tripDate) || b.tripDate < today() || !time(b.departsAt) || !time(b.returnsAt) || b.returnsAt <= b.departsAt || !validId(schoolId))
+      || !day(b.tripDate) || !time(b.departsAt) || !time(b.returnsAt) || b.returnsAt <= b.departsAt || !validId(schoolId))
       return res.status(400).json({ error: "invalid_field_trip" });
     try {
       const data = await withTenantTransaction(a, async c => {
         if (!(await one(c, "SELECT id FROM schools WHERE id=$1 AND district_id=$2", [schoolId, a.districtId]))) throw new HttpError(404, "school_not_found");
+        if (b.tripDate < await schoolToday(c, schoolId)) throw new HttpError(400, "invalid_field_trip");
         const act = await one(c, `INSERT INTO school_activities(district_id,school_id,kind,title,description,status,created_by)
           VALUES($1,$2,'field_trip',$3,$4,'draft',$5) RETURNING id`, [a.districtId, schoolId, b.title.trim(), (b.description ?? "").trim(), a.userId]);
         await c.query(`INSERT INTO field_trips(activity_id,district_id,school_id,destination,trip_date,departs_at,returns_at,planned_by)
@@ -97,7 +99,7 @@ export function registerFieldTripRoutes(app) {
         const t = await findTrip(c, a, req.params.id);
         if (!t) throw new HttpError(404, "trip_not_found");
         const status = decision === "approve" ? "approved" : "cancelled";
-        if (t.status === "cancelled" || t.status === status || (status === "approved" && t.trip_date < today())) throw new HttpError(409, "trip_already_decided");
+        if (t.status === "cancelled" || t.status === status || (status === "approved" && t.trip_date < await schoolToday(c, t.school_id))) throw new HttpError(409, "trip_already_decided");
         await c.query("UPDATE field_trips SET status=$2,decided_by=$3 WHERE activity_id=$1", [t.id, status, a.userId]);
         await audit(c, req, decision, "field_trip", t.id, `granted=${t.granted}`);
         return present(await findTrip(c, a, t.id));
@@ -135,7 +137,7 @@ export function registerFieldTripRoutes(app) {
       const data = await withTenantTransaction(a, async c => {
         const t = await findTrip(c, a, req.params.id);
         if (!t) throw new HttpError(404, "trip_not_found");
-        if (t.status !== "approved" || t.trip_date < today()) throw new HttpError(409, "trip_not_open");
+        if (t.status !== "approved" || t.trip_date < await schoolToday(c, t.school_id)) throw new HttpError(409, "trip_not_open");
         const school = await one(c, "SELECT school_id FROM school_activities WHERE id=$1", [t.id]);
         const found = await rows(c, "SELECT id FROM students WHERE id = ANY($1) AND district_id=$2 AND school_id=$3 AND records_deleted_at IS NULL", [ids, a.districtId, school.school_id]);
         if (found.length !== ids.length) throw new HttpError(404, "student_not_found_in_school");
@@ -153,8 +155,7 @@ export function registerFieldTripRoutes(app) {
   const openTripForBuses = async (c, a, id) => {
     const t = await findTrip(c, a, id);
     if (!t) throw new HttpError(404, "trip_not_found");
-    const local = await one(c, "SELECT to_char(eduos_school_today($1),'YYYY-MM-DD') AS today", [t.school_id]);
-    if (t.status === "cancelled" || t.trip_date < local.today) throw new HttpError(409, "trip_not_open");
+    if (t.status === "cancelled" || t.trip_date < await schoolToday(c, t.school_id)) throw new HttpError(409, "trip_not_open");
     return t;
   };
   const busRefused = (res, next, e) => {
@@ -224,7 +225,7 @@ export function registerFieldTripRoutes(app) {
         const p = await one(c, "SELECT id,activity_id,student_id FROM trip_permissions WHERE id=$1 AND district_id=$2 FOR UPDATE", [req.params.id, a.districtId]);
         if (!p || !(await one(c, "SELECT eduos_pickup_family($1) AS ok", [p.student_id]))?.ok) throw new HttpError(404, "permission_not_found");
         const t = await findTrip(c, a, p.activity_id);
-        if (!t || t.status !== "approved" || t.trip_date < today()) throw new HttpError(409, "trip_not_open");
+        if (!t || t.status !== "approved" || t.trip_date < await schoolToday(c, t.school_id)) throw new HttpError(409, "trip_not_open");
         const r = await one(c, "UPDATE trip_permissions SET status=$2,answered_by=$3,signing_verification_id=$4 WHERE id=$1 RETURNING id,student_id,status,answered_at",
           [p.id, answer === "grant" ? "granted" : "declined", a.userId, verificationId])
           .catch(e => { throw e?.code === "23514" && /fresh sign-in/.test(e.message) ? new HttpError(403, "signing_verification_required") : e; });
