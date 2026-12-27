@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
@@ -111,6 +113,8 @@ class AccountScreen extends StatelessWidget {
                 subtitle: const Text('Ask for help with EduOS and follow the answer'),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SupportScreen())),
               ),
+              if (_eligible(context, me))
+                _Guide(key: ObjectKey(me), profile: me),
               // HD-04: the school's leads and the district answer them.
               if (isSupportStaff(me))
                 ListTile(
@@ -175,6 +179,83 @@ class AccountScreen extends StatelessWidget {
           ),
         ]),
       ),
+    );
+  }
+}
+
+// HD-01: only the reserved synthetic test host can exercise the Web guide.
+// The phone has no matching Display target. Never open or modify settings.
+bool _eligible(BuildContext context, Me profile) {
+  final app = AppScope.of(context);
+  return kDebugMode && !app.readOnly && app.server?.host == 'eduos.example.test' &&
+      ModalRoute.isCurrentOf(context) == true && !app.locked && app.liveIncidents.isEmpty &&
+      identical(app.me, profile) && profile.inDistrict && profile.userId.isNotEmpty &&
+      profile.role == 'teacher' && profile.membershipRole == 'teacher' &&
+      profile.districtId.isNotEmpty && (profile.schoolId?.isNotEmpty ?? false) &&
+      profile.helpGuideVersion == 1;
+}
+
+class _Guide extends StatefulWidget {
+  const _Guide({super.key, required this.profile});
+  final Me profile;
+
+  @override
+  State<_Guide> createState() => _GuideState();
+}
+
+enum _Stage { idle, preview, help, display }
+
+class _GuideState extends State<_Guide> {
+  static const steps = [
+    'Open Help in Account.',
+    'Choose Display to find text size, contrast and motion settings.',
+  ];
+  _Stage stage = _Stage.idle;
+  int revision = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final ticket = revision;
+    void go(_Stage next) {
+      if (!mounted || ticket != revision) return;
+      final allowed = _eligible(context, widget.profile);
+      setState(() {
+        revision++;
+        stage = allowed ? next : _Stage.idle;
+      });
+    }
+
+    Widget action(String label, _Stage next) => OutlinedButton(
+      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+      autofocus: stage != _Stage.idle && next != _Stage.idle,
+      onPressed: () => go(next),
+      child: Text(label),
+    );
+
+    final preview = stage == _Stage.preview;
+    final index = stage == _Stage.display ? 1 : 0;
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => go(_Stage.idle)},
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Find accessibility settings · Web guide v1'),
+        if (stage == _Stage.idle)
+          action('Preview steps', _Stage.preview)
+        else ...[
+          const Text('Practice only. Follow these steps on the web. This guide opens nothing and changes no settings.'),
+          Semantics(liveRegion: true, child: Text(preview
+              ? '1. ${steps.first}\n2. ${steps.last}'
+              : 'Step ${index + 1} of 2 · ${steps[index]}')),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (preview) ...[
+              action('Start', _Stage.help),
+              action('Cancel', _Stage.idle),
+            ] else ...[
+              if (index == 0) action('Next', _Stage.display) else action('Back', _Stage.help),
+              action('Stop', _Stage.idle),
+            ],
+          ]),
+        ],
+      ]),
     );
   }
 }
