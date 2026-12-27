@@ -9,6 +9,7 @@ import '../widgets.dart';
 import 'homeschool_learner_screen.dart';
 import 'tuition_screen.dart';
 import 'private_school_employees_screen.dart';
+import 'private_school_groups_card.dart';
 
 /// PARENT-08 (P8-1): the first native screens in a homeschool family or a
 /// private school. Each environment is its own session (POST /api/session/context);
@@ -105,6 +106,7 @@ class PrivateSchoolHomeScreen extends StatelessWidget {
               const Notice('School work for staff is in EduOS on the web.'),
               PsNoticesEntry(role: str(me['role'])), // HSP-10 reminders
               EmployeeRecordsEntry(role: str(me['role'])), // HSP-10 slice 3
+              if (str(me['role']) == 'school_admin') SchoolGroupsCard(schoolId: str(school['id']), schoolName: str(school['displayName'], 'this school')), // HSP-03b
             ],
             if (const ['school_admin', 'registrar', 'campus_admin'].contains(str(me['role']))) const RemoveAccessEntry(family: false),
             const ActivityEntry(path: '/api/private-school/audit', note: 'Changes made in this school, newest first. The school administrator sees everyone\'s; others see their own.'),
