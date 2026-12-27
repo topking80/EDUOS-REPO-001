@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'co_written_drafts_screen.dart' show ColleaguePicker;
 
 class _Inbox {
   const _Inbox(this.threads, this.announcements);
@@ -135,7 +136,11 @@ class AnnouncementList extends StatelessWidget {
   }
 }
 
-/// One conversation with reply, report and read receipts (GET /api/comms/threads/:id).
+/// Who may lock a conversation (comms:moderate in src/policy.js; a vice principal signs in as principal).
+const _moderators = {'principal', 'superintendent'};
+
+/// One conversation with reply, report and read receipts (GET /api/comms/threads/:id),
+/// adding colleagues and leaving for network conversations, and locking for school leaders.
 class ThreadScreen extends StatefulWidget {
   const ThreadScreen({super.key, required this.threadId});
   final String threadId;
@@ -146,7 +151,7 @@ class ThreadScreen extends StatefulWidget {
 
 class _ThreadScreenState extends State<ThreadScreen> {
   final _reply = TextEditingController();
-  bool _sending = false;
+  bool _sending = false, _busy = false;
   Key _loaderKey = UniqueKey();
 
   @override
@@ -169,6 +174,95 @@ class _ThreadScreenState extends State<ThreadScreen> {
       if (mounted) toast(context, 'Couldn\'t send.');
     } finally {
       if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  /// Runs a conversation-management write (add colleagues, leave, lock): true when it was saved,
+  /// false when it was refused, null when no answer arrived (it may have been saved, so the conversation is read again).
+  Future<bool?> _manage(Future<void> Function(ApiClient api) write, {required String unsure, required String fail, String Function(ApiException e)? known}) async {
+    if (_busy) return false;
+    setState(() => _busy = true);
+    try {
+      await write(AppScope.read(context).api);
+      return true;
+    } on ApiException catch (e) {
+      if (!mounted) return false;
+      if (e.isOffline || e.status >= 500) {
+        toast(context, unsure);
+        _refresh();
+        return null;
+      } else if (e.status == 409) {
+        toast(context, 'Someone changed this conversation at the same time. Here is the latest.');
+        _refresh();
+      } else {
+        toast(context, known?.call(e) ?? fail);
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String get _path => '/api/network/threads/${Uri.encodeComponent(widget.threadId)}';
+
+  Future<void> _addColleagues(ThreadDetail t) async {
+    final api = AppScope.read(context).api;
+    final List<Json> colleagues;
+    try {
+      colleagues = objs(obj((await api.get('/api/network/colleagues'))['data'])['colleagues']);
+    } on ApiException {
+      if (mounted) toast(context, 'Couldn\'t load colleagues.');
+      return;
+    }
+    if (!mounted) return;
+    final ids = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => ColleaguePicker(
+        title: 'Add colleagues',
+        action: 'Add',
+        colleagues: colleagues.where((c) => !t.participants.containsKey(str(c['user_id']))).toList(),
+      ),
+    );
+    if (ids == null || ids.isEmpty || !mounted) return;
+    var added = 0;
+    final ok = await _manage((api) async => added = integer(obj((await api.post('$_path/participants', {'userIds': ids})).data)['added']),
+        unsure: 'We couldn\'t confirm whether they were added. Check who is in the conversation before trying again.', fail: 'Couldn\'t add them.');
+    if (ok == true && mounted) {
+      toast(context, 'Added $added');
+      _refresh();
+    }
+  }
+
+  Future<void> _leave(ThreadDetail t) async {
+    final ok = await confirm(context,
+        title: t.discoverable ? 'Leave this group?' : 'Leave this conversation?',
+        text: t.discoverable ? 'You can join again from Colleagues › Groups.' : 'A member can add you back.',
+        action: 'Leave',
+        danger: true);
+    if (!ok || !mounted) return;
+    final nav = Navigator.of(context);
+    final left = await _manage((api) => api.post('$_path/leave', {}),
+        unsure: 'We couldn\'t confirm whether you left. Check your conversations before trying again.', fail: 'Couldn\'t leave.');
+    if (!mounted || left == false) return;
+    if (left == true) toast(context, 'You left.');
+    // The list is read again on the way back and shows whether the conversation is still there.
+    nav.pop();
+  }
+
+  Future<void> _lock() async {
+    final reason = await promptText(context,
+        title: 'Lock this conversation?',
+        text: 'Nobody can reply after it is locked. The reason is shown to everyone in it.',
+        label: 'Reason (shown to participants)',
+        action: 'Lock conversation');
+    if (reason == null || !mounted) return;
+    final ok = await _manage((api) => api.post('/api/comms/threads/${Uri.encodeComponent(widget.threadId)}/lock', {'reason': reason}),
+        unsure: 'We couldn\'t confirm whether the conversation was locked. Check it before trying again.',
+        fail: 'Couldn\'t lock the conversation.',
+        known: (e) => e.status == 404 ? 'Only the school that started this conversation, or the superintendent, can lock it.' : 'Couldn\'t lock the conversation.');
+    if (ok == true && mounted) {
+      toast(context, 'Conversation locked.');
+      _refresh();
     }
   }
 
@@ -199,13 +293,38 @@ class _ThreadScreenState extends State<ThreadScreen> {
         load: () async => ThreadDetail.fromJson(obj((await app.api.get('/api/comms/threads/${widget.threadId}'))['data'])),
         builder: (context, t, _) {
           final others = t.participants.entries.where((e) => e.key != meId).map((e) => e.value).join(', ');
+          final members = t.participants.length;
+          final open = t.status == 'open';
           return Column(children: [
             Expanded(
               child: ListView(padding: const EdgeInsets.all(16), children: [
                 Text(t.subject, style: Theme.of(context).textTheme.titleLarge),
-                Text('${t.kind == 'family' ? 'About ${t.studentName ?? ''} · ' : t.kind == 'network' ? 'Colleagues · ' : 'Staff · '}with $others', style: Theme.of(context).textTheme.bodySmall),
+                Text(
+                    t.kind == 'network' && t.discoverable
+                        ? 'Group · $members member${members == 1 ? '' : 's'}${t.description != null ? ' · ${t.description}' : ''}'
+                        : '${t.kind == 'family' ? 'About ${t.studentName ?? ''} · ' : t.kind == 'network' ? 'Colleagues · ' : 'Staff · '}with $others',
+                    style: Theme.of(context).textTheme.bodySmall),
+                // Network conversations (TEACH-01): any member brings colleagues in or leaves.
+                if (t.kind == 'network' && open)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(spacing: 8, runSpacing: 8, children: [
+                      OutlinedButton.icon(onPressed: _busy ? null : () => _addColleagues(t), icon: const Icon(Icons.group_add_outlined), label: const Text('Add colleagues')),
+                      OutlinedButton(onPressed: _busy ? null : () => _leave(t), child: const Text('Leave')),
+                    ]),
+                  ),
                 const SizedBox(height: 12),
                 for (final m in t.messages) _Bubble(m, mine: m.authorId == meId, onReport: () => _report(m)),
+                // comms:moderate (src/policy.js): principals, vice principals and the superintendent.
+                if (_moderators.contains(app.me?.role) && open)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+                      onPressed: _busy ? null : _lock,
+                      child: const Text('Lock conversation'),
+                    ),
+                  ),
               ]),
             ),
             if (t.status == 'open')
