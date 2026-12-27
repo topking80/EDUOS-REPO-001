@@ -1,0 +1,36 @@
+{
+  "status": "draft-awaiting-human-review",
+  "sourceSha256": "aab55f2e7fbc690bcfab62a103f5c8986fa7ec12e8049fa65771717ea100f069",
+  "props": {
+    "none": {
+      "effects": ["comic-surprise", "silly-pose", "recover"],
+      "description": "No prop for this performer. A pose can still be active.",
+      "exampleBeat": 1
+    },
+    "paper-star": {
+      "effects": ["silly-pose"],
+      "description": "A five-point paper star beside the raised hand. B keeps it when A relaxes and puts it away on B's recovery.",
+      "exampleBeat": 3,
+      "clearBeat": 4,
+      "worksheet": {
+        "source": "mascot-star.svg",
+        "attribution": "A star for a wink (MSW-07, #1127)",
+        "sha256": "74847e8f92ef69a276ea0eed1c0d18f84d1b92951eb1855ab1dc230506c65455"
+      }
+    },
+    "confetti": {
+      "effects": ["confetti-burst"],
+      "description": "Six short paper strips fan out above and beside A. The paper clears when A relaxes.",
+      "exampleBeat": 5,
+      "clearBeat": 6,
+      "worksheet": {
+        "source": "mascot-confetti.svg",
+        "attribution": "Confetti close-up (MSW-08, #1129)",
+        "sha256": "744af990d688d2f122d019bb78747369394d2edb09b1ac2b4452ef0f55a61237"
+      }
+    }
+  },
+  "rightsVerified": false,
+  "mediaSafetyVerified": false,
+  "publicationAuthorized": false
+}

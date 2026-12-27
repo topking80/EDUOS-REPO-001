@@ -34,6 +34,29 @@ function fixture(profile = {}, edit = () => {}) {
   return { state, controls, panel, click, buttons, document, status: panel.children[0] };
 }
 
+test("HD-01 filters registered guide steps locally and discards a stale school search", () => {
+  const { state, panel, click, buttons, document } = fixture();
+  click("Stop");
+  click("Help");
+  const nodes = node => [node, ...(node?.children || []).flatMap(nodes)];
+  const all = nodes(panel);
+  const search = all.find(node => node?.id === "guide-search");
+  const start = buttons.get("Find accessibility settings");
+  const result = all.find(node => node?.children?.includes(start));
+  const filter = value => { search.value = value; search.oninput(); };
+  filter("unlisted");
+  assert.equal(result.hidden, true);
+  filter("  ACCESSIBILITY  motion ");
+  assert.equal(result.hidden, false);
+  const focus = document.activeElement;
+  filter("   ");
+  assert.equal(result.hidden, false);
+  assert.equal(document.activeElement, focus);
+  state.me.schoolId = "s2";
+  filter("contrast");
+  assert.equal(panel.isConnected, false);
+});
+
 test("HD-01 requires an enabled teacher profile and preserves pupil safety Help", () => {
   for (const profile of [{ role: "pupil" }, { role: "parent" }, { membershipRole: "pupil" }, { schoolId: null },
     { districtId: null }, { helpGuideVersion: undefined }, { helpGuideVersion: 2 }]) assert.equal(fixture(profile), null);

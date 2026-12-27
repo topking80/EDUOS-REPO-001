@@ -271,6 +271,18 @@ components. No external tool, license, accuracy, performance or commercial
 use approval is asserted. The existing staging and security gates remain
 unchanged.
 
+### 27 December follow-up — owner-shared reference (caption only)
+
+One post was shared: [@nicksaraev.extra](https://www.tiktok.com/@nicksaraev.extra/video/7712111681102417174).
+Coverage is CAPTION_ONLY ([ENG-06 source policy](ENG-06-AGENT-SOURCE-READING-POLICY.md)): the creator's
+caption was read, not the clip, and nothing in it was verified. It says OpenAI and Cisco released "Shirudo",
+a free open-source Linux tool in which AI agents write a blocking shield on a live system when a new
+exploit appears, to buy time to test the real patch.
+
+| Existing family | Disposition | Limit | PRs left |
+|---|---|---|---|
+| ENG-06 / Castle (security defense) | Link-only watch item. If the tool is confirmed from a primary source, Castle may summarize its public advisory as evidence for an owner-reviewed exposure check. | No install, no run, no autonomous change to any live system: agents propose and people approve. Confirm existence, license, maintainers and scope from a primary source before any further step. | 0 |
+
 ### 22 December evening follow-up — owner-shared capability references
 
 Planning snapshot against main `426156cf`; #867 lesson exports, #869 synthetic evaluation and #870 safe walkthrough roadmap are merged. #863 and #865 were reconciled with main `cb021ece` and remain under independent CI review; #872 end-of-day model, #873 district Morning Brief API and #874 risk-review skill are open drafts, not deployed. Re-check exact heads and open work before each implementation. These references are ideas for original EdOS slices, not permission to install tools, send outreach, buy hosting, ingest content or enable live agents.
@@ -505,7 +517,7 @@ These IDs are on the roadmap with work left, and had no row here (or only one in
 | ID | PR scope | Depends on | Acceptance test | Who | Status | PRs left |
 |---|---|---|---|---|---|---|
 | APP-03 | Teacher phone parity: Clubs & Sports, shared materials and co-written drafts | — | Dart test | Agent (owner review) | Phone: Clubs & Sports tab #1114, shared materials copy, share and stop sharing #1115, co-written drafts #1122 (School day › Colleagues). Left: Co-write from a lesson or shared material on the phone; roster and schedule files and Ticketing & revenue stay on the web | 1 ready |
-| APP-04 | Principal phone parity: apps, review of family memories, Clubs & Sports, Colleagues, rooms and devices | — | Dart test | Agent (owner review) | On the phone: family memory review (#1128), Rooms & devices (#1145), Clubs & Sports (#1149), Colleagues (#1152) and Apps (#1157). Left on the web: launching LTI tools, door QR posters, ticketing and revenue, adding to, leaving or locking a conversation, and the other Student history cards | 0 |
+| APP-04 | Principal phone parity: apps, review of family memories, Clubs & Sports, Colleagues, rooms and devices | — | Dart test | Agent (owner review) | On the phone: family memory review (#1128), Rooms & devices (#1145), Clubs & Sports (#1149), Colleagues (#1152) and Apps (#1157). Second round: ticketing and revenue (#1182), conversation add, leave and lock (#1183), principal course setup (#1186), door QR posters (#1187) and Student history records, preservation and fund approvals (this PR). Left on the web: launching LTI tools (the launch is tied to a browser cookie; owner, 27 December: keep it on the web), printing a door poster, refunds, history transfers and receiving a transfer file | 0 |
 | APP-06 | Superintendent phone parity: review of family memories and follow-ups | — | Dart test | Agent (owner review) | Apps and Data links merged #988; the phone reviews family memories. Follow-ups are on the web only | 1 ready |
 | APP-10 | Coach team communication | — | integration test | ENG-04 first | Not built; physicals, eligibility and schedules are | 1 decision |
 | OPS-01 | Master school-day command center | — | integration test | Agent | `src/school-operations-routes.js`, `src/unified-school-operations-routes.js`; what "master" still needs is not written down | 1 audit |
