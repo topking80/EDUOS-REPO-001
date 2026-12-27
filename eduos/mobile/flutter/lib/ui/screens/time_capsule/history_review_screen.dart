@@ -69,3 +69,89 @@ class HistoryReviewScreen extends StatelessWidget {
     );
   }
 }
+
+/// APP-04: school leads decide family memories
+/// (GET /api/history-contributions) before they reach a student's history.
+class FamilyMemoryReviewScreen extends StatelessWidget {
+  const FamilyMemoryReviewScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.read(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Review family memories')),
+      body: Loader<List<Json>>(
+        load: () async => objs((await app.api.get('/api/history-contributions'))['data']),
+        builder: (context, items, reload) => ReadableList(children: [
+          SectionCard(children: [
+            if (items.isEmpty) const EmptyState('No family memories are waiting for review.'),
+            for (final m in items) _FamilyMemory(key: ValueKey(str(m['id'])), m: m, onDecided: reload),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+class _FamilyMemory extends StatefulWidget {
+  const _FamilyMemory({super.key, required this.m, required this.onDecided});
+  final Json m;
+  final Future<void> Function() onDecided;
+
+  @override
+  State<_FamilyMemory> createState() => _FamilyMemoryState();
+}
+
+class _FamilyMemoryState extends State<_FamilyMemory> {
+  final _note = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _decide(String decision) async {
+    final approve = decision == 'approve';
+    if (!await confirm(context,
+        title: approve ? 'Approve this family memory?' : 'Reject this family memory?',
+        text: 'This decision is recorded in the student history audit trail.',
+        action: approve ? 'Approve' : 'Reject',
+        danger: !approve)) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = true);
+    try {
+      await AppScope.read(context).api.patch('/api/students/${str(widget.m['student_id'])}/history-contributions/${str(widget.m['id'])}',
+          {'decision': decision, 'note': _note.text.trim()});
+      if (mounted) toast(context, approve ? 'Family memory approved.' : 'Family memory rejected.');
+      await widget.onDecided();
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.isOffline ? 'You\'re offline. Nothing was saved.' : 'Couldn\'t save the review.');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.m;
+    final small = Theme.of(context).textTheme.bodySmall;
+    final body = str(m['body']);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(str(m['title']), style: const TextStyle(fontWeight: FontWeight.w600)),
+        Text('${str(m['student_name'])} · from ${str(m['guardian_name'])} · ${fmtDay(DateTime.tryParse(str(m['occurred_at'])))}', style: small),
+        Text(body.isEmpty ? 'No additional memory text.' : body),
+        PhotoStrip(objs(m['photos']).map(HistoryPhoto.fromJson).toList()),
+        TextField(controller: _note, maxLength: 1000, decoration: const InputDecoration(labelText: 'Note for the family (optional)')),
+        Wrap(spacing: 8, children: [
+          FilledButton.tonal(onPressed: _busy ? null : () => _decide('approve'), child: const Text('Approve')),
+          TextButton(onPressed: _busy ? null : () => _decide('reject'), child: const Text('Reject')),
+        ]),
+      ]),
+    );
+  }
+}

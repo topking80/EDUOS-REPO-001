@@ -216,6 +216,30 @@ void main() {
     expect(jsonDecode(fake.sent('POST', '/api/history-review/h1').single.body), {'decision': 'approve'});
   });
 
+  testWidgets('APP-04: a principal is asked before deciding a family memory', (tester) async {
+    final fake = FakeServer({
+          'GET /api/history/capsules': (_) => {'data': []},
+          'GET /api/history/capsule-invitations': (_) => {'data': []},
+          'GET /api/history/capsule-milestones': (_) => {'data': []},
+          'GET /api/history-contributions': (_) => {
+                'data': [{'id': 'm1', 'student_id': 'k1', 'student_name': 'Ava Lee', 'guardian_name': 'Sam Lee', 'title': 'First recital', 'body': '', 'occurred_at': '2026-10-02T12:00:00Z', 'photos': []}]
+              },
+          'PATCH /api/students/k1/history-contributions/m1': (_) => {'data': {'id': 'm1', 'status': 'rejected'}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openCapsules(tester);
+    await tester.tap(find.text('Review family memories'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Wrong child');
+    await tester.tap(find.widgetWithText(TextButton, 'Reject'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('PATCH', '/api/students/k1/history-contributions/m1'), isEmpty);
+    await tester.tap(find.text('Reject').last);
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PATCH', '/api/students/k1/history-contributions/m1').single.body), {'decision': 'reject', 'note': 'Wrong child'});
+
+  });
+
   testWidgets('storage: explains usage and limits, and says so when the server doesn\'t have it yet', (tester) async {
     var available = false;
     final fake = FakeServer({
