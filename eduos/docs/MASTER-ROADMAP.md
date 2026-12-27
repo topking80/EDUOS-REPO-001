@@ -11,6 +11,8 @@ work as one pull request per row, with dependencies and acceptance tests.
 **Left to build:** [the backlog](MASTER-ROADMAP-PR-BACKLOG.md#how-many-prs-are-left) has one row for each piece of work, the number of PRs each still needs, and a command that counts them.
 **History:** older baselines, dated priorities, merge lists and slice logs are in [the roadmap history](MASTER-ROADMAP-HISTORY.md), word for word. They are not current.
 
+**Production release:** [LIVE-01 release candidate register](LIVE-01-RELEASE-CANDIDATE.md) — targeted reconciliation at `1e9abbb3`; release HOLD. Existing dated full-audit baseline is unchanged.
+
 ## Rules for this file
 
 - IDs are permanent. An ID is never renumbered or reused; a dropped item is marked **Withdrawn**.
@@ -293,7 +295,7 @@ Permanent APP IDs follow the owner-spec order. Status reflects the existing road
 | APP-11 | Bus Driver — Routes, manifests, stops, student check-ins, incidents and handoff | Partial: routes, manifests, check-ins, inspections, incident reports (#617) and handoffs are built; active-run phone sharing is merged (TRN-GPS #1005, #1010, #1045); physical-device and operational acceptance remain | `src/transport-routes.js`, `eduos/mobile/flutter/lib/ui/screens/driver_route_screen.dart` |
 | APP-12 | SRO / Safety — Emergency coordination, incident reports and authorized safety workflows | Partial | `src/safety-routes.js`, `src/safety-room-routes.js` |
 | APP-13 | Maintenance — Work orders, facilities inspections, preventive maintenance and inventory | Built (API, web and Flutter): work orders, inspections (#430, #587), preventive-maintenance schedules (#587), parts and assignment (#431, #588) | `src/school-operations-routes.js` (`facilities` domain: repair, cleaning, safety hazard, setup), `db/027_school_operations_consoles.sql`, web `facilities` tab, Flutter `OperationsScreen`, `db/242_facility_inspections.sql`, `db/243_facility_parts.sql`, `test/integration/school-operations-authz.test.js`, `test/integration/facility-inspections.test.js`, `test/integration/facility-parts.test.js` |
-| APP-14 | IT Administrator — Devices, accounts, integrations, access reviews and system health | Partial: phone tabs for apps, classroom devices and data links merged (#616); access reviews have an API (#429) but no screens for the review windows, standings or decisions | `src/device-routes.js`, `src/edge-device-routes.js`, `src/integrations/routes.js`, `src/access-review-routes.js`, `test/integration/access-reviews.test.js` |
+| APP-14 | IT Administrator — Devices, accounts, integrations, access reviews and system health | Partial: phone tabs for apps, classroom devices and data links merged (#616); access reviews API (#429), web (#1090) and Flutter (#1091) screens are recorded in backlog 1.11; operational acceptance remains | `src/device-routes.js`, `src/edge-device-routes.js`, `src/integrations/routes.js`, `src/access-review-routes.js`, `test/integration/access-reviews.test.js` |
 | APP-15 | Unified substitute teacher and staff coverage — New application priority | Implemented — API + DB + web UI + Flutter UI + chief-of-staff digest; leads manage the pool on web; substitutes submit finished shifts and leads confirm them; handoff notes naming a learner or containing health, IEP or discipline content are refused by API and database (#443). Remaining: production rollout evidence. | `db/217_substitute_coverage.sql`, `db/218_coverage_digest.sql`, `src/substitute-coverage-routes.js`, `public/app/app.js`, `mobile/flutter/lib/ui/screens/substitute_coverage_screen.dart`, `test/integration/substitute-coverage.test.js` |
 
 ### Phase 1 re-verification (6 December 2026, `9db29ae`)
@@ -304,7 +306,7 @@ Each APP ID was re-checked on `main`: every evidence path above exists; web tabs
 |---|---|---|---|---|
 | APP-01 Student | `learner-attendance`, `learning-edal`, `learning-resources`, `student-history-portfolio`, `day-planner` | — | the learner sees extra quiz time and read-aloud on Grades and before a quiz; no fuller accommodations view | one learner's day: schedule, assignment submit, grade visible, notification, with another learner denied |
 | APP-02 Parent | `custody-scope`, `guardian-revocation`, `pickup-family-guards`, `family-attendance-acknowledge`, `trn-manifest-visibility`, `wallet` | Flutter has no `activities` tab; trips, programs, slips, tickets and enrollment are under Forms and Children | multi-child finances only through wallet/commerce | two children at two schools: attendance, pickup, bus, messages; a non-custodial guardian denied |
-| APP-03 Teacher | `teacher-dashboard`, `class-plans`, `collab-drafts`, `grade-integrity`, `day-planner`, `classroom-ops` | Flutter has no `activities` tab, shared materials or co-written drafts (colleagues and groups are in School day) | intervention and reporting; TEACH workstreams below | plan → teach → register → grade → report for one course, with a co-teacher and an unassigned teacher denied |
+| APP-03 Teacher | `teacher-dashboard`, `class-plans`, `collab-drafts`, `grade-integrity`, `day-planner`, `classroom-ops` | Historical finding; backlog records Clubs & Sports #1114, shared materials #1115 and co-written drafts #1122; remaining phone parity is tracked there | intervention and reporting; TEACH workstreams below | plan → teach → register → grade → report for one course, with a co-teacher and an unassigned teacher denied |
 | APP-04 Principal | `school-operations-authz`, `staffing`, `role-scope-matrix`, `safety-rooms`, `dismissal-crew` | Flutter has no `apps`, `activities`, `network` or `devices` tab, and the phone review of family memories has only unit coverage | no discipline module (no `discipline` route on `main`); performance views | school command view across staffing, attendance, safety and pickup, with another school's principal denied |
 | APP-05 Vice Principal | `vice-principal-authority`, `safety-vice-principal` | — (both apps give a VP their own tabs and every principal tab, #647); what APP-04 lacks on the phone, a VP lacks too | discipline (as APP-04) | delegated actions a VP may and may not take, against the principal's |
 | APP-06 Superintendent | `chief-of-staff`, `role-scope-matrix`, `district-transfers` | Flutter has no `followups` tab and no review of family memories | performance | district-wide read across two schools, with a school-scoped role denied |
@@ -315,7 +317,7 @@ Each APP ID was re-checked on `main`: every evidence path above exists; web tabs
 | APP-11 Bus Driver | `transport-bus-gps`, `transport-eta-alerts`, `trn-manifest-visibility`, `reunification-handoff`, `dismissal-crew` | — | active-run phone sharing is implemented; complete device and operational evidence (TRN-GPS) | an active run: manifest, boarding, GPS, ETA notice, handoff; GPS refused off-run |
 | APP-12 SRO / Safety | `safety-rooms`, `safety-displays`, `safety-pickup`, `reunification-handoff` | — | general incident reports (SAFE-09) | emergency → room status → reunification, with a non-crew SRO denied |
 | APP-13 Maintenance | `school-operations-authz` (facilities queue) | — | — | work order open → assign → close, with a non-maintenance role denied |
-| APP-14 IT Administrator | `edge-devices`, `classroom-devices`, `integrations`, `device-sign-in` | — | access-review screens | device enrolment → integration link → access review, with a principal denied |
+| APP-14 IT Administrator | `edge-devices`, `classroom-devices`, `integrations`, `device-sign-in` | — | rollout evidence (screens recorded in backlog 1.11) | device enrolment → integration link → access review, with a principal denied |
 | APP-15 Substitute coverage | `substitute-coverage` | — | submit and handoff refusal screens now exist (#443); production rollout evidence remains | submit → lead-confirm journey; API and DB refuse sensitive handoff notes |
 
 Roles with no APP ID: `lunch_staff` (meal service, OPS-09), `school_secretary` (gift accounts) and `chief_of_staff` (COS-01). The last two have no Flutter tabs and get `WebFallbackScreen` only.
@@ -593,3 +595,9 @@ These are scoped rows as of `7677f3c2` (26 December 2026; through #1067). Existi
 | HD-06A–F | Threat/data-flow review, read-only knowledge gateway, web/Flutter agent UI, ticket escalation and controlled rollout | Planned / gated | No model-provider integration until security, privacy, residency, retention and data-flow approvals are explicit. |
 
 The Help Desk Agent is a separate support specialist, not a Christie mode. It provides grounded help and user-confirmed troubleshooting, drafts support requests for user review, and escalates to a human. It cannot perform account, academic, finance, safety, health, discipline or permission changes.
+
+## Cross-cutting production release acceptance
+
+| ID | Scope | Status | Evidence |
+| --- | --- | --- | --- |
+| LIVE-01 | Production release candidate audit and integration register | Plan/audit only; release HOLD | [Register](LIVE-01-RELEASE-CANDIDATE.md) |
