@@ -9174,7 +9174,12 @@ async function familyPickup() {
       approved.length ? h("form", { onsubmit: async (e) => { e.preventDefault(); try { await api.post("/api/pickup/early-dismissals", { studentId: k.id, adultId: who.value, date: date.value, time: time.value, reason: why.value }); toast("Early dismissal requested"); go("pickup", { push: false }); } catch { toast("Couldn't request. Check the date (today to 60 days ahead)."); } } },
         h("h3", {}, "Early dismissal"), h("label", { for: who.id }, "Who will collect"), who, h("div", { class: "row" }, h("div", { class: "grow" }, h("label", { for: date.id }, "Date"), date), h("div", { class: "grow" }, h("label", { for: time.id }, "Time"), time)),
         h("label", { for: why.id }, "Reason"), why, h("button", { class: "btn", type: "submit" }, "Request early dismissal"),
-        k.earlyDismissals.length ? h("ul", { class: "list" }, k.earlyDismissals.map(e => h("li", { class: "row" }, h("span", { class: "grow" }, `${fmtDay(e.dismissal_date)} ${e.time} · ${e.adult_name} · ${e.reason}`), chip(e.status === "approved" ? "present" : e.status === "requested" ? "expected" : "absent", e.status)))) : null) : null,
+        k.earlyDismissals.length ? h("ul", { class: "list" }, k.earlyDismissals.map(e => h("li", { class: "row" }, h("span", { class: "grow" }, `${fmtDay(e.dismissal_date)} ${e.time} · ${e.adult_name} · ${e.reason}`), chip(e.status === "approved" ? "present" : e.status === "requested" ? "expected" : "absent", e.status),
+          ["requested", "approved"].includes(e.status) ? h("button", { class: "btn small", type: "button", "aria-label": `Cancel early dismissal on ${fmtDay(e.dismissal_date)} at ${e.time}`, onclick: async () => {
+            if (!await ask({ title: "Cancel this early dismissal?", text: `The school is told that ${k.display_name} isn't leaving early on ${fmtDay(e.dismissal_date)} at ${e.time}.`, confirm: "Cancel early dismissal", cancel: "Keep it", danger: true })) return;
+            try { await api.post(`/api/pickup/early-dismissals/${e.id}/cancel`); toast("Early dismissal cancelled"); go("pickup", { push: false }); }
+            catch (err) { toast(err.status === 404 ? "This early dismissal can't be cancelled any more." : "Couldn't cancel. Call the school if it's urgent."); }
+          } }, "Cancel") : null))) : null) : null,
       k.log.length ? h("div", {}, h("h3", {}, "Recent pick-ups"), h("ol", { class: "timeline" }, k.log.map(l => h("li", {}, h("time", { datetime: l.at }, `${fmtDay(l.at)} ${fmtTime(l.at)}`), h("span", {}, `${l.adult_name} (${l.relationship})`))))) : null));
   }
   out.push(h("p", { class: "notice" }, "Staff check the pass and a photo ID. EduOS stores no photos, ID numbers or face data."));
