@@ -886,8 +886,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       eligible: role === "principal" ? [{ userId: "u-couns", role: "counselor", displayName: "Casey Counselor" }] : [] } };
     // VISIT-01: the visitor desk. A test with its own data sets state.visitors.
     case "/api/visitors/me": return { data: { worksDesk: role === "principal", namesStaff: role === "principal", keepsList: role === "principal", decides: role === "principal", readsRoster: role === "principal" } };
-    case "/api/visitors": return { data: { suspended: false, onSite: [], waiting: [], left: [] } };
-    case "/api/visitors/checks": case "/api/visitors/no-entry": return { data: [] };
+    case "/api/visitors": return { data: { suspended: false, badge: "none", onSite: [], waiting: [], left: [] } };
+    case "/api/visitors/checks": case "/api/visitors/no-entry": case "/api/visitors/warnings": return { data: [] };
     case "/api/visitors/staff": return { data: { staff: [], eligible: [] } };
     case "/api/safety/incidents/inc1/visitors": return { data: { canMark: role !== "superintendent", visitors: [], totals: { visitors: 0, accounted: 0, notFound: 0, left: 0, unmarked: 0 } } };
     case "/api/dismissal-crew/me": return { data: { onCrew: ["sro", "counselor", "school_secretary"].includes(role) } };
@@ -1479,9 +1479,10 @@ function startServer() {
     if (state.visitors && pathname.startsWith("/api/visitors")) {
       const v = state.visitors, lead = ["principal", "vice_principal"].includes(state.role);
       const reply = (code, data) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(data)); };
-      if (req.method === "POST") { let body = ""; req.on("data", c => { body += c; }); req.on("end", () => {
+      if (req.method !== "GET") { let body = ""; req.on("data", c => { body += c; }); req.on("end", () => {
         const sent = JSON.parse(body); v.sent.push([pathname, sent]);
-        if (pathname === "/api/visitors/no-entry") v.list.push({ id: "ne1", personName: sent.personName, otherNames: sent.otherNames || [], addedBy: "Smoke Test", addedAt: "2026-12-01T15:00:00Z" });
+        if (pathname === "/api/visitors/settings") v.badge = sent.badge;
+        else if (pathname === "/api/visitors/no-entry") v.list.push({ id: "ne1", personName: sent.personName, otherNames: sent.otherNames || [], addedBy: "Smoke Test", addedAt: "2026-12-01T15:00:00Z" });
         else if (pathname.endsWith("/decision")) Object.assign(v.visits.find(x => pathname.includes(`/${x.id}/`)), { officeCheck: sent.admit ? "admitted" : "refused", decidedBy: "Smoke Test", decidedAt: "2026-12-01T15:05:00Z" });
         else if (pathname === "/api/visitors") v.visits.unshift({ officeCheck: v.list.some(e => e.personName === sent.visitorName) ? "waiting" : "clear", id: `v${v.visits.length + 1}`, visitorName: sent.visitorName, visitorType: sent.visitorType, reason: sent.reason, destination: sent.destination, hostName: sent.hostUserId ? "Tess Teacher" : null, idType: sent.idType, signedInAt: "2026-12-01T15:00:00Z", signedInBy: "Smoke Test", signedOutAt: null, signedOutBy: null, earlierDay: false });
         else if (pathname.endsWith("/sign-out")) Object.assign(v.visits.find(x => pathname.includes(`/${x.id}/`)), { signedOutAt: "2026-12-01T16:00:00Z", signedOutBy: "Smoke Test" });
@@ -1490,10 +1491,11 @@ function startServer() {
         reply(201, { data: pathname === "/api/visitors" ? v.visits[0] : {} }); }); return; }
       if (pathname === "/api/visitors/me") return reply(200, { data: { worksDesk: lead || v.desk, namesStaff: lead, keepsList: lead || state.role === "sro", decides: lead || state.role === "sro", readsRoster: lead || v.desk || state.role === "sro" } });
       if (pathname === "/api/visitors/no-entry") return reply(200, { data: v.list });
+      if (pathname === "/api/visitors/warnings") return reply(200, { data: v.visits.filter(x => x.warnings).map(x => ({ ...x })) });
       if (pathname === "/api/visitors/checks") return reply(200, { data: v.visits.filter(x => x.officeCheck !== "clear").map(x => ({ ...x, matches: [{ personName: "Robert Marchetti", otherNames: ["Rocco Bell"] }] })) });
       if (pathname === "/api/visitors/hosts") return reply(200, { data: [{ userId: "u-t1", displayName: "Tess Teacher" }] });
       if (pathname === "/api/visitors/staff") return reply(200, { data: { staff: v.staff, eligible: v.staff.length ? [] : [{ userId: "u-sec", displayName: "Sam Secretary" }] } });
-      return reply(200, { data: { suspended: v.suspended, onSite: v.visits.filter(x => !x.signedOutAt && ["clear", "admitted"].includes(x.officeCheck)), waiting: v.visits.filter(x => !x.signedOutAt && ["waiting", "refused"].includes(x.officeCheck)), left: v.visits.filter(x => x.signedOutAt) } });
+      return reply(200, { data: { suspended: v.suspended, badge: v.badge || "none", onSite: v.visits.filter(x => !x.signedOutAt && ["clear", "admitted"].includes(x.officeCheck)), waiting: v.visits.filter(x => !x.signedOutAt && ["waiting", "refused"].includes(x.officeCheck)), left: v.visits.filter(x => x.signedOutAt) } });
     }
     // Assigning a school officer to a live alert, and the officer's answer (state.assignment: the timeline; state.assignSent: what was sent).
     if (state.assignment && /^\/api\/safety\/incidents\/inc1\/sro-assignment/.test(pathname)) {
@@ -10061,4 +10063,35 @@ test("VISIT-01: during an alert the desk marks each visitor, the superintendent 
   assert.equal(await teacher.page.eval(`Boolean(${card})`), false);
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   for (const { page } of [desk, district, teacher]) assert.deepEqual(page.errors, []);
+});
+
+test("VISIT-01: badges, an expired volunteer and a warning on the principal's desk", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t), a11y = [];
+  const visit = (id, visitorName, extra) => ({ id, visitorName, visitorType: "volunteer", reason: "volunteering", destination: "library", hostName: null, idType: "state_id", signedInAt: "2026-12-01T15:00:00Z", signedInBy: "Sam Secretary",
+    signedOutAt: null, signedOutBy: null, earlierDay: false, officeCheck: "clear", badgeNumber: 7, volunteerCheck: null, ...extra });
+  state.visitors = { suspended: false, desk: true, staff: [], list: [], sent: [], visits: [visit("v1", "Otto Lapsed", { volunteerCheck: "expired", warnings: ["volunteer_expired"] }), visit("v2", "Gale Guardian", { visitorType: "parent_guardian", warnings: ["custody"] })] };
+  const card = name => `document.querySelector('main section[aria-label="${name}"]')`;
+  const open = async role => {
+    state.role = role;
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/visitors` });
+    const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); };
+    return { page, until };
+  };
+  const lead = await open("principal");
+  await lead.until(`${card("Visitors to check on")}?.innerText.includes("Their volunteer certification has expired.") && ${card("Visitors to check on")}.innerText.includes("Check your school's own records")`);
+  await lead.page.eval(`document.getElementById("vis-badge").value = "printed"; ${card("Visitor badges")}.querySelector("form").requestSubmit()`);
+  await lead.until(`${card("On site now")}?.innerText.includes("Badge 7")`);
+  assert.deepEqual(state.visitors.sent, [["/api/visitors/settings", { badge: "printed" }]]);
+  await axeScan(lead.page, "visitor warnings and badges", a11y);
+  await lead.page.eval(`${card("On site now")}.querySelector('[aria-label="Print badge for Otto Lapsed"]').click()`);
+  await lead.until(`document.querySelector("dialog[open] .print-qr")?.innerText.includes("Otto Lapsed")`);
+  await axeScan(lead.page, "visitor badge", a11y);
+  const desk = await open("school_secretary");
+  await desk.until(`${card("On site now")}?.innerText.includes("Volunteer certification has expired.")`);
+  assert.equal(await desk.page.eval(`Boolean(${card("Visitors to check on")} || ${card("Visitor badges")}) || document.querySelector("main").innerText.includes("own records")`), false, "the desk hears nothing about a custody check");
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  for (const { page } of [lead, desk]) assert.deepEqual(page.errors, []);
 });

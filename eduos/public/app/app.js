@@ -8090,16 +8090,19 @@ VIEWS.visitors = async () => {
   const may = (await api.get("/api/visitors/me")).data;
   if (!may.worksDesk && !may.decides) return h("section", { class: "card" }, h("h2", {}, "Visitor desk"), h("p", {}, "Your principal chooses who works the visitor desk. Ask them to add you."));
   const load = (ok, path) => ok ? api.get(path).then(r => r.data) : null;
-  const [d, staff, checks, noEntry] = await Promise.all([load(may.worksDesk, "/api/visitors"), load(may.namesStaff, "/api/visitors/staff"), load(may.decides, "/api/visitors/checks"), load(may.keepsList, "/api/visitors/no-entry")]);
+  const [d, staff, checks, noEntry, warned] = await Promise.all([load(may.worksDesk, "/api/visitors"), load(may.namesStaff, "/api/visitors/staff"), load(may.decides, "/api/visitors/checks"), load(may.keepsList, "/api/visitors/no-entry"), load(may.decides, "/api/visitors/warnings")]);
   const redraw = () => go("visitors", { push: false });
-  const send = async (path, body, done, fallback) => {
-    try { const r = await api.post(path, body); toast(typeof done === "function" ? done(r.data) : done); await redraw(); return true; }
+  const send = async (path, body, done, fallback, method = "POST") => {
+    try { const r = await api.req(method, path, body); toast(typeof done === "function" ? done(r.data) : done); await redraw(); return true; }
     catch (e) { toast(VISIT_ERRORS[e.body?.error] || fallback); return false; }
   };
   const visit = v => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName),
       h("p", { class: "small muted" }, [VISITOR_TYPES[v.visitorType], VISIT_REASONS[v.reason], v.hostName ? `to see ${v.hostName}` : null, v.destination ? VISIT_PLACES[v.destination] : null].filter(Boolean).join(" · ")),
       h("p", { class: "small muted" }, `In ${v.earlierDay ? `${fmtDay(v.signedInAt)}, ` : ""}${fmtTime(v.signedInAt)} by ${v.signedInBy}${v.signedOutAt ? ` · Out ${fmtTime(v.signedOutAt)} by ${v.signedOutBy}` : ""}`),
+      v.volunteerCheck && VOLUNTEER_CHECK[v.volunteerCheck] ? h("p", { class: "small" }, VOLUNTEER_CHECK[v.volunteerCheck]) : null,
+      v.badgeNumber && !v.signedOutAt && d.badge !== "none" ? h("p", { class: "small" }, `Badge ${v.badgeNumber}`) : null,
       v.earlierDay && !v.signedOutAt ? h("p", { class: "small" }, "Never signed out. Sign them out once you know they left.") : null),
+    v.badgeNumber && !v.signedOutAt && d.badge === "printed" ? h("button", { class: "btn small", type: "button", "aria-label": `Print badge for ${v.visitorName}`, onclick: () => visitorBadge(v) }, "Print badge") : null,
     v.signedOutAt ? null : h("button", { class: "btn small", type: "button", "aria-label": `Sign out ${v.visitorName}`, onclick: e => { e.currentTarget.disabled = true; send(`/api/visitors/${v.id}/sign-out`, {}, `${v.visitorName} is signed out.`, "Couldn't sign them out. Try again.").then(ok => { if (!ok) redraw(); }); } }, "Sign out"));
   // The desk is told only to wait or what the office decided, never why.
   const waiting = v => v.officeCheck === "refused" ? h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, `The office said no. Decided by ${v.decidedBy}.`)))
@@ -8108,12 +8111,14 @@ VIEWS.visitors = async () => {
   const visits = (list, none) => list.length ? h("ul", { class: "list" }, list.map(visit)) : empty(none);
   return [
     checks ? visitorChecksCard(checks, send) : null,
+    warned?.length ? visitorWarningsCard(warned) : null,
     ...(d ? [h("section", { class: "card stack", "aria-label": "Sign in a visitor" }, h("h2", {}, "Sign in a visitor"), d.suspended ? h("p", { class: "notice", role: "status" }, "New visits are paused while a lockdown or lockdown drill is on. You can still sign people out.") : visitorForm(send)),
     d.waiting.length ? h("section", { class: "card", "aria-label": "Waiting for the office" }, h("h2", {}, "Waiting for the office"), h("ul", { class: "list" }, d.waiting.map(waiting))) : null,
     h("section", { class: "card", "aria-label": "On site now" }, h("h2", {}, `On site now (${d.onSite.length})`), visits(d.onSite, "No visitors are on site.")),
     h("section", { class: "card", "aria-label": "Left today" }, h("h2", {}, "Left today"), visits(d.left, "Nobody has signed out today."))] : []),
     noEntry ? noEntryCard(noEntry, send) : null,
-    staff ? visitorStaffCard(staff, send) : null
+    staff ? visitorStaffCard(staff, send) : null,
+    may.namesStaff ? visitorBadgeCard(d.badge, send) : null
   ];
 };
 function visitorForm(send) {
@@ -8156,6 +8161,25 @@ function visitorChecksCard(list, send) {
   return h("section", { class: "card stack", "aria-label": "Possible matches" }, h("h2", {}, "Possible matches"),
     h("p", { class: "small muted" }, "EduOS compares names only, and two people can share a name. Check their ID, then decide."),
     list.length ? h("ul", { class: "list" }, list.map(row)) : empty("Nobody is waiting for a decision."));
+}
+const VOLUNTEER_CHECK = { current: "Volunteer certification is current.", expired: "Volunteer certification has expired. The principal has been told.", not_found: "No volunteer certification was found under this name." };
+// A warning never says why beyond where to look; the records stay with the people who may open them.
+const VISITOR_WARNINGS = { volunteer_expired: "Their volunteer certification has expired.", custody: "Check your school's own records for this name before they are near students." };
+const visitorWarningsCard = list => h("section", { class: "card stack", "aria-label": "Visitors to check on" }, h("h2", {}, "Visitors to check on"),
+  h("p", { class: "small muted" }, "EduOS compares names only, and two people can share a name."),
+  h("ul", { class: "list" }, list.map(v => h("li", { class: "stack" }, h("b", {}, v.visitorName), v.warnings.map(k => h("p", {}, VISITOR_WARNINGS[k])),
+    h("p", { class: "small muted" }, `${VISITOR_TYPES[v.visitorType]} · ${VISIT_REASONS[v.reason]} · In ${fmtTime(v.signedInAt)}${v.signedOutAt ? ` · Out ${fmtTime(v.signedOutAt)}` : ""}`)))));
+// The same print rules as a room's door poster: only the badge reaches the paper.
+const visitorBadge = v => dialogForm(`Badge for ${v.visitorName}`, () => ({ fields: [
+  h("div", { class: "print-qr" }, h("h3", {}, "Visitor"), h("p", {}, h("b", {}, v.visitorName)), h("p", {}, `Badge ${v.badgeNumber} · ${fmtDay(v.signedInAt)}`), h("p", { class: "small" }, "Return this badge to the front office when you leave.")),
+  h("button", { class: "btn", type: "button", onclick: () => window.print() }, "Print")], value: () => undefined }), null);
+const VISITOR_BADGES = { none: "No badge", printed: "A printed badge", sticker: "A numbered sticker" };
+function visitorBadgeCard(current, send) {
+  const pick = h("select", { id: "vis-badge" }, Object.entries(VISITOR_BADGES).map(([v, l]) => h("option", { value: v, selected: v === current }, l)));
+  return h("section", { class: "card stack", "aria-label": "Visitor badges" }, h("h2", {}, "Visitor badges"),
+    h("p", { class: "small muted" }, "With a badge or sticker, EduOS gives each visitor the day's next number."),
+    h("form", { class: "stack", onsubmit: e => { e.preventDefault(); send("/api/visitors/settings", { badge: pick.value }, "Saved.", "Couldn't save that. Try again.", "PUT"); } },
+      h("label", { for: "vis-badge" }, "What visitors wear"), pick, h("button", { class: "btn", type: "submit" }, "Save")));
 }
 function noEntryCard(list, send) {
   const name = h("input", { id: "ne-name", required: true, minlength: 2, maxlength: 120, autocomplete: "off" }), others = h("input", { id: "ne-others", maxlength: 600, autocomplete: "off", "aria-describedby": "ne-others-hint" });
@@ -10290,13 +10314,14 @@ async function custodyScopeCard() {
   const [appLabel, app] = choice("cs-app", "Also hide the child from that guardian across the parent app (children, attendance, assignments, messages, permission slips, photo consent)",
     r.district.parentApp, r.school?.parentApp);
   const [alertLabel, alerts] = choice("cs-alerts", "Also leave that guardian out of emergency and reunification notices", r.district.safetyAlerts, r.school?.safetyAlerts);
+  const [visitLabel, visits] = choice("cs-visitors", "Also warn the principal, school officer and safety contact when a visitor's name is close to that guardian's (the front desk isn't told)", r.district.visitorDesk, r.school?.visitorDesk);
   return h("section", { class: "card", "aria-label": "Custody restrictions" }, h("h3", {}, "Custody restrictions"),
     h("p", { class: "small muted" }, "A court order or disputed guardianship recorded on a learner always keeps that guardian out of Student History, time capsules, the health office and pick-up. These choices decide whether it reaches further."),
     h("p", { class: "small muted" }, district ? "This is the minimum for every school. A school can go further for itself, never less." : "The district sets the minimum. Your school can go further, never less."),
     h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
-      try { await api.req("PUT", "/api/custody-scope", { level: district ? "district" : "school", parentApp: pick(app), safetyAlerts: pick(alerts) }); toast("Saved."); go("me", { push: false }); }
+      try { await api.req("PUT", "/api/custody-scope", { level: district ? "district" : "school", parentApp: pick(app), safetyAlerts: pick(alerts), visitorDesk: pick(visits) }); toast("Saved."); go("me", { push: false }); }
       catch { toast("Couldn't save."); } } },
-      appLabel, app, alertLabel, alerts,
+      appLabel, app, alertLabel, alerts, visitLabel, visits,
       h("button", { class: "btn primary", type: "submit" }, "Save")));
 }
 // db/213: the district's location and time zone (asked for at setup), and the
