@@ -304,7 +304,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
     ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
   ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false;
+let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null;
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
@@ -1029,6 +1029,11 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/students/c9/history-privacy": return { data: { student: { id: "c9", name: "Alice A" }, guardians: [{ id: "u1", name: "Parent A", restricted: false }, { id: "u2", name: "Parent Two", restricted: true }],
       restrictions: [{ id: "r1", person: "Parent Two", kind: "court_order", basis: "Order 2026-114", documentRef: null, setBy: "Principal S1", setAt: now, endsOn: null, liftedAt: null }],
       transition: null, grants: [], emergency: [{ id: "e1", person: "Counselor S1", role: "counselor", reason: "Student in crisis; safety plan needed", openedAt: now, expiresAt: now, closed: true, reviewed: false }] } };
+    // TC-02: a family memory with a document (familyDocs holds what the pages sent).
+    case "/api/history/media-policy": return familyDocs ? { data: { imagesEnabled: false, maxImageBytes: 10485760, maxPerEntry: 6, maxBytesPerStudent: 262144000, documentsEnabled: true, maxDocumentBytes: 1048576,
+      maxDocumentsPerContribution: 5, storageReady: true, documentStorageReady: true, canEdit: role === "superintendent" } } : { data: {} };
+    case "/api/family/children/c1/history-contributions": case "/api/history-contributions": return { data: familyDocs ? [{ id: "fc1", student_id: "c1", student_name: "Alice A", guardian_name: "Parent A",
+      title: "First recital", body: "She played twice.", status: "submitted", occurred_at: now, created_at: now, photos: [], documents: [{ id: "d1", fileName: "Program.txt", bytes: 120, href: "/api/history/documents/d1" }] }] : [] };
     case "/api/enrollment/board": return { data: { year: "2027-28", years: ["2027-28"], capacity: [], columns: [{ id: "inquiry", label: "Inquiry", items: [] }] } };
     case "/api/health/students/c9/reads": return { data: [{ user: "Nurse One", role: "nurse", recordType: "care_plans", rows: 1, readAt: now }] };
     case "/api/students/c9/guardians": return { data: [{ userId: "u1", name: "Parent A", relationship: "parent", status: linksEnded.length ? "disabled" : "active",
@@ -1697,6 +1702,11 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { libraryNotices.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { queued: 2, notified: 5, channel: "in_app", noticeType: "overdue_digest" } })); });
+      }
+      if (familyDocs && ((pathname === "/api/family/children/c1/history-contributions/fc1/documents" && req.method === "POST") || (pathname === "/api/history/document-policy" && req.method === "PUT"))) {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { familyDocs.push({ path: req.url, type: req.headers["content-type"], raw });
+          res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: {} })); });
       }
       if (inquirySchools && pathname === "/api/schools") {
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
@@ -6224,6 +6234,37 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       linksEnded = [];
       if (page.errors.length) failures.push(`privacy page: ${page.errors[0].split("\n")[0]}`);
       page.close();
+
+      // TC-02: the superintendent turns documents on, the reviewer sees one before deciding, and a parent adds one.
+      familyDocs = [];
+      try {
+        const openAs = async (role, hash) => { state.role = role; page = await Page.open(chrome.port);
+          await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${hash}` }); await page.mainText(); };
+        await openAs("superintendent", "history");
+        if (!(await waitFor(`!!document.querySelector("#dp-on")`))) failures.push("superintendent: no document settings");
+        else {
+          await axeScan(page, "superintendent: history document settings", a11y);
+          await page.eval(`(() => { document.querySelector("#dp-size").value = "2"; [...document.querySelectorAll("main button")].find(b => b.textContent === "Save document settings").click(); })()`);
+          await waitFor(`(document.body.textContent || "").includes("Saved.")`);
+        }
+        page.close();
+        await openAs("principal", "history");
+        if (!(await waitFor(`!!document.querySelector('main ul[aria-label="Documents"] a')`))) failures.push("principal: a family memory's document doesn't show for review");
+        page.close();
+        await openAs("parent", "children");
+        if (!(await waitFor(`!!document.querySelector("#doc-fc1")`))) failures.push("parent: can't add a document to a family memory");
+        else {
+          await page.eval(`(() => { for (let d = document.querySelector("#doc-fc1"); d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true; })()`);
+          await axeScan(page, "parent: add a document to a family memory", a11y);
+          await page.eval(`(() => { const f = document.querySelector("#doc-fc1"), t = new DataTransfer(); t.items.add(new File(["Dear Alice"], "Letter 1.txt", { type: "text/plain" })); f.files = t.files;
+            f.closest("details").querySelector("button").click(); })()`);
+          await waitFor(`(document.body.textContent || "").includes("Document added.")`);
+        }
+        const want = [{ path: "/api/history/document-policy", type: "application/json", raw: JSON.stringify({ documentsEnabled: true, maxDocumentBytes: 2097152, maxDocumentsPerContribution: 5 }) },
+          { path: "/api/family/children/c1/history-contributions/fc1/documents?name=Letter%201.txt", type: "text/plain; charset=utf-8", raw: "Dear Alice" }];
+        if (JSON.stringify(familyDocs) !== JSON.stringify(want)) failures.push(`family documents: sent ${JSON.stringify(familyDocs)}`);
+        if (page.errors.length) failures.push(`family documents: ${page.errors[0].split("\n")[0]}`);
+      } finally { page.close(); familyDocs = null; }
 
       // The office writes down an inquiry for a family with no account (docs/ENROLLMENT.md); a superintendent picks the school.
       state.role = "superintendent"; page = await Page.open(chrome.port);
