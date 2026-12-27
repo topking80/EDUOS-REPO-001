@@ -42,7 +42,7 @@ abstract final class EduOsThemes {
   static const goldLight = EduOsThemePalette(
     background: Color(0xFFF7F4EC), surface: Color(0xFFFFFDF8), surface2: Color(0xFFEEE7D8),
     line: Color(0xFFD8C9A8), text: Color(0xFF292315), muted: Color(0xFF625943),
-    danger: Color(0xFFB42318), success: Color(0xFF1B7A46), warning: Color(0xFF8A5300),
+    danger: Color(0xFFB42318), success: Color(0xFF187040), warning: Color(0xFF8A5300),
     primary: Color(0xFF8A5A10), onPrimary: Color(0xFFFFFFFF), accent: Color(0xFFC28B25),
     onAccent: Color(0xFF1C1508), ink: Color(0xFF765018),
   );
@@ -56,7 +56,7 @@ abstract final class EduOsThemes {
   static const classicLight = EduOsThemePalette(
     background: Color(0xFFF1F5F8), surface: Color(0xFFFFFFFF), surface2: Color(0xFFE7EEF3),
     line: Color(0xFFC9D6E0), text: Color(0xFF172635), muted: Color(0xFF506477),
-    danger: Color(0xFFB42318), success: Color(0xFF1B7A46), warning: Color(0xFF8A5300),
+    danger: Color(0xFFB42318), success: Color(0xFF187040), warning: Color(0xFF8A5300),
     primary: Color(0xFF245B72), onPrimary: Color(0xFFFFFFFF), accent: Color(0xFFD7A64A),
     onAccent: Color(0xFF211807), ink: Color(0xFF245B72),
   );
@@ -70,21 +70,21 @@ abstract final class EduOsThemes {
   static const midnightLight = EduOsThemePalette(
     background: Color(0xFFF2F2FB), surface: Color(0xFFFFFFFF), surface2: Color(0xFFE9E9F7),
     line: Color(0xFFD0D0E7), text: Color(0xFF20213B), muted: Color(0xFF555777),
-    danger: Color(0xFFB42318), success: Color(0xFF1B7A46), warning: Color(0xFF8A5300),
-    primary: Color(0xFF555BB5), onPrimary: Color(0xFFFFFFFF), accent: Color(0xFF8174D5),
+    danger: Color(0xFFB42318), success: Color(0xFF187040), warning: Color(0xFF8A5300),
+    primary: Color(0xFF555BB5), onPrimary: Color(0xFFFFFFFF), accent: Color(0xFF7367CC),
     onAccent: Color(0xFFFFFFFF), ink: Color(0xFF555BB5),
   );
   static const slate = EduOsThemePalette(
     background: Color(0xFF111820), surface: Color(0xFF1A242E), surface2: Color(0xFF25323E),
     line: Color(0xFF40515F), text: Color(0xFFEDF1F4), muted: Color(0xFFB8C3CB),
     danger: Color(0xFFFF9188), success: Color(0xFF7BD5A4), warning: Color(0xFFF0CF7B),
-    primary: Color(0xFF657D91), onPrimary: Color(0xFFFFFFFF), accent: Color(0xFFAAB9C6),
+    primary: Color(0xFF5E7689), onPrimary: Color(0xFFFFFFFF), accent: Color(0xFFAAB9C6),
     onAccent: Color(0xFF17212A), ink: Color(0xFFC2D0DB),
   );
   static const slateLight = EduOsThemePalette(
     background: Color(0xFFF1F4F6), surface: Color(0xFFFFFFFF), surface2: Color(0xFFE8EDF0),
     line: Color(0xFFCBD5DC), text: Color(0xFF1D2932), muted: Color(0xFF53636E),
-    danger: Color(0xFFB42318), success: Color(0xFF1B7A46), warning: Color(0xFF8A5300),
+    danger: Color(0xFFB42318), success: Color(0xFF187040), warning: Color(0xFF8A5300),
     primary: Color(0xFF526B7D), onPrimary: Color(0xFFFFFFFF), accent: Color(0xFFA5B4BF),
     onAccent: Color(0xFF1D2932), ink: Color(0xFF526B7D),
   );
