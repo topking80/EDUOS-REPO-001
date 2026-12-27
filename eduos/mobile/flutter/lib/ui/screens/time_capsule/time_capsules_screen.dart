@@ -15,6 +15,7 @@ import 'history_review_screen.dart';
 import 'history_timeline_screen.dart';
 import 'history_widgets.dart';
 import 'new_capsule_screen.dart';
+import 'records_privacy_screen.dart';
 import 'sharing_screen.dart';
 
 /// Reads that may be refused for this role (403/404) give [fallback] instead.
@@ -246,6 +247,16 @@ class _HubList extends StatelessWidget {
           FilledButton.tonal(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HistoryReviewScreen())), child: const Text('Review teachers\' items')),
           const SizedBox(height: 8),
           OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FamilyMemoryReviewScreen())), child: const Text('Review family memories')),
+          // APP-04: the rest of the web's Student history cards for the records office.
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (!readOnly)
+              OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RecordsPrivacyScreen())), child: const Text('Records & privacy')),
+            OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PreservationScreen())), child: const Text('Preservation')),
+            // The fund's approval panel takes principals and district administrators (src/preservation-fund-routes.js).
+            if (!readOnly && (role == 'principal' || role == 'superintendent'))
+              OutlinedButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FundApprovalsScreen())), child: const Text('Fund payments to approve')),
+          ]),
         ]),
     ]);
   }
