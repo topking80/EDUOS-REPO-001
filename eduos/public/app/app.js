@@ -7492,7 +7492,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
   const path = `${purchaseBase}/${encodeURIComponent(id)}`;
   const [r, quote, order] = await Promise.all([purchaseRead(path), purchaseRead(`${path}/quote`), purchaseRead(`${path}/purchase-order`)]);
   if (!r) return h("section", { class: "card", id: "purchase-detail", tabindex: -1 }, h("p", { class: "notice" }, "This request couldn't be found."));
-  const invoices = order ? await purchaseRead(`${path}/invoices`) : null;
+  const [invoices, received] = order ? await Promise.all([purchaseRead(`${path}/invoices`), purchaseRead(`${path}/receipts`)]) : [null, null];
   const mine = r.requestedBy === me.userId, status = r.controlStatus;
   const controlPath = `/api/finance/controls/${encodeURIComponent(r.financialControlId)}`;
 
@@ -7600,6 +7600,37 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
       }));
   };
 
+  // FIN-05: what arrived for each order line. A mistake is taken back with a reason, never edited.
+  const receivingCard = () => {
+    if (!received?.receipts || !order.lineItems?.length) return null;
+    const byLine = p => received.receipts.filter(x => x.position === p).reduce((n, x) => n + x.quantity, 0);
+    const standing = x => received.receipts.filter(y => y.reversalOf === x.id).reduce((n, y) => n + y.quantity, x.quantity);
+    const nameOf = p => order.lineItems.find(l => l.position === p)?.description || `Line ${p}`;
+    const send = async (to, body, done) => {
+      try { await api.post(`${path}/receipts${to}`, body); await refresh(done); }
+      catch (ex) { toast(ex?.body?.error === "purchasing_conflict" ? "That's more than is left on the order. Reload to see what has arrived." : purchaseErr(ex, "Couldn't save that. Reload to see what has arrived.")); }
+    };
+    return h("section", { class: "card", "aria-label": "Goods received" }, h("h4", {}, "Goods received"),
+      h("p", {}, `${money(received.receivedCents, received.currency)} of ${money(received.totalCents, received.currency)} has arrived`),
+      h("ul", { class: "list" }, order.lineItems.map(l => {
+        const got = byLine(l.position), left = l.quantity - got, key = cmKey();
+        return h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${l.description} · ${got} of ${l.quantity} received`),
+          left > 0 ? h("button", { class: "btn small", type: "button", "aria-label": `Record delivery: ${l.description}`, onclick: async () => {
+            const n = await ask({ title: `Record a delivery of ${l.description}`, text: `${left} still to come. Count what arrived before you record it.`, label: "How many arrived?", value: String(left), maxlength: 7, confirm: "Record delivery" });
+            if (n === null) return;
+            if (!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > left) return toast(`Enter a whole number from 1 to ${left}.`);
+            await send("", { position: l.position, quantity: Number(n), idempotencyKey: key }, "Delivery recorded.");
+          } }, "Record delivery") : chip("present", "All received"));
+      })),
+      received.receipts.length ? [h("h5", {}, "Deliveries"), h("ul", { class: "list" }, received.receipts.map(x => {
+        const left = x.reversalOf ? 0 : standing(x), key = cmKey(), slot = h("div", { class: "btns" });
+        if (left > 0) slot.append(h("button", { class: "btn small", type: "button", "aria-label": `Take back ${left} ${nameOf(x.position)}`, onclick: e => reasonForm(slot, "Why take this back?",
+          why => send(`/${encodeURIComponent(x.id)}/reversal`, { quantity: left, reason: why, idempotencyKey: key }, "Delivery taken back."), 500, e.currentTarget) }, "Take back"));
+        return h("li", { class: "stack" }, h("span", {}, `${nameOf(x.position)} · ${x.reversalOf ? `${-x.quantity} taken back: ${x.reason}` : `${x.quantity} received`} · ${fmtDay(x.recordedAt)}`), left > 0 ? slot : null);
+      }))] : null);
+  };
+  const MATCH = { matched: ["present", "Goods received"], partly_received: ["expected", "Only part received"], not_received: ["absent", "Nothing received for it"] };
+
   // FIN-13 vendor payment: the recorder can't approve it, and neither the
   // recorder nor the approver can reconcile it. Anyone in scope marks it paid.
   const invoicePayment = i => {
@@ -7617,7 +7648,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
       if (recorded) return h("p", { class: "small" }, "You recorded this invoice, so another school or district leader must approve its payment.");
       const slot = h("div", { class: "btns" },
         h("button", { class: "btn primary small", type: "button", "aria-label": `Approve payment for ${label}`, onclick: async () => {
-          if (await ask({ title: "Approve this payment?", text: `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)}. An approval can't be undone. It doesn't pay the vendor.`, confirm: "Approve payment" }))
+          if (await ask({ title: "Approve this payment?", text: `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)}. ${{ partly_received: "Only part of these goods is recorded as received. ", not_received: "No goods are recorded as received for it. " }[i.matchStatus] || ""}An approval can't be undone. It doesn't pay the vendor.`, confirm: "Approve payment" }))
             await send("decision", { approve: true }, "Payment approved.");
         } }, "Approve payment"),
         h("button", { class: "btn small", type: "button", "aria-label": `Reject payment for ${label}`, onclick: e => reasonForm(slot, "Why reject this payment?",
@@ -7651,7 +7682,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
       invoices.invoices.length ? [
         h("p", { class: "notice" }, "These buttons only record decisions in EduOS. They don't pay the vendor, move money or contact a bank or payment provider. Pay through the district's finance system first, then record it here."),
         h("ul", { class: "list" }, invoices.invoices.map(i => h("li", { class: "stack" },
-          h("div", { class: "row wrap" }, h("span", { class: "grow" }, `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)} · received ${fmtDay(i.receivedAt)}`), purchaseChip(i.controlStatus)),
+          h("div", { class: "row wrap" }, h("span", { class: "grow" }, `Invoice ${i.invoiceNumber} · ${money(i.amountCents, i.currency)} · received ${fmtDay(i.receivedAt)}`), MATCH[i.matchStatus] ? chip(...MATCH[i.matchStatus]) : null, purchaseChip(i.controlStatus)),
           invoicePayment(i))))]
         : empty("No invoices recorded yet."),
       invoices.remainingCents > 0 ? form("Record invoice", [
@@ -7670,7 +7701,7 @@ async function purchaseDetail(id, { me, form, refresh, whoAsked }) {
     h("h3", {}, r.title), h("p", {}, purchaseChip(status)),
     h("p", {}, `${r.vendorName || "No vendor"} · ${money(r.amountCents, r.currency)} · asked by ${whoAsked(r).toLowerCase()} on ${fmtDay(r.createdAt)}`),
     h("p", {}, h("b", {}, "Why: "), r.justification),
-    decision(), quoteCard(), budgetCard(), orderCard(), invoiceCard());
+    decision(), quoteCard(), budgetCard(), orderCard(), receivingCard(), invoiceCard());
 }
 
 // TRN-01 (4.1): a principal (a vice principal acts as one) or the superintendent creates a route, renames it,

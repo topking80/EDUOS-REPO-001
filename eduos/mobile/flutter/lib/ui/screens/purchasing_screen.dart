@@ -52,6 +52,13 @@ const purchaseErrorMessages = {
   'purchasing_conflict': "This couldn't be saved as it stands. It may already be done, or the budget line or order may not have enough left.",
 };
 
+/// What the server found when it compared an invoice with the goods received.
+const _match = {'matched': 'goods received', 'partly_received': 'only part of the goods received', 'not_received': 'nothing received for it'};
+const _shortfall = {
+  'partly_received': 'Only part of these goods is recorded as received. ',
+  'not_received': 'No goods are recorded as received for it. ',
+};
+
 String _errorText(ApiException e, String fallback) => e.isOffline
     ? "You're offline. Nothing was sent."
     : purchaseErrorMessages[e.error] ?? (e.status == 429 ? 'Too many requests. Try again in a minute.' : fallback);
@@ -91,7 +98,7 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
   final List<_QuoteLine> _retired = [];
   String? _openId, _vendorId, _createError, _error, _budgetLineId;
   List<Json>? _budgetLines;
-  String _createKey = _key(), _orderKey = _key(), _invoiceKey = _key();
+  String _createKey = _key(), _orderKey = _key(), _invoiceKey = _key(), _deliveryKey = _key();
   bool _busy = false, _vendorPicked = false;
   int _revision = 0;
 
@@ -113,6 +120,7 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
         _budgetLineId = null;
         _orderKey = _key();
         _invoiceKey = _key();
+        _deliveryKey = _key();
         _retired.addAll(_quote);
         _quote
           ..clear()
@@ -218,7 +226,7 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
     if (r == null) return {'missing': true};
     final quote = await _read('$path/quote');
     final order = await _read('$path/purchase-order');
-    return {'request': r, 'quote': quote, 'order': order, 'invoices': order == null ? null : await _read('$path/invoices')};
+    return {'request': r, 'quote': quote, 'order': order, 'invoices': order == null ? null : await _read('$path/invoices'), 'received': order == null ? null : await _read('$path/receipts')};
   }
 
   Widget _createCard(List<Json> vendors, bool school) {
@@ -355,6 +363,7 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
             child: const Text('Issue purchase order'),
           ),
         ]),
+      if (order != null && d['received'] != null) _receivingCard(order, obj(d['received']), path, id),
       if (invoices != null) _invoiceCard(invoices, path, id, userId),
     ]);
   }
@@ -491,7 +500,7 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
           FilledButton(
             onPressed: _busy ? null : () async {
               if (!await confirm(context, title: 'Approve this payment?',
-                  text: "Invoice $number · $amount. An approval can't be undone. It doesn't pay the vendor.", action: 'Approve payment')) {
+                  text: "Invoice $number · $amount. ${_shortfall[i['matchStatus']] ?? ''}An approval can't be undone. It doesn't pay the vendor.", action: 'Approve payment')) {
                 return;
               }
               if (mounted) await send('$control/decision', {'approve': true}, 'Payment approved.');
@@ -534,6 +543,68 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
     return null;
   }
 
+  /// FIN-05: what arrived for each order line. A mistake is taken back with a reason, never edited.
+  Widget _receivingCard(Json order, Json received, String path, String id) {
+    final lines = objs(order['lineItems']), list = objs(received['receipts']), currency = str(received['currency'], 'USD');
+    if (lines.isEmpty) return const SizedBox.shrink();
+    int sum(Iterable<Json> rows) => rows.fold(0, (n, x) => n + integer(x['quantity']));
+    String nameOf(Object? position) => str(lines.where((l) => l['position'] == position).firstOrNull?['description'], 'Line $position');
+    Future<void> send(String to, Json body, String done) async {
+      if (await _send('$path/receipts$to', body, done: done, failed: "Couldn't save that. Pull down to see what has arrived.")) _open(id);
+    }
+
+    Widget line(Json l) {
+      final got = sum(list.where((x) => x['position'] == l['position'])), left = integer(l['quantity']) - got, what = str(l['description']);
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(what),
+        subtitle: Text('$got of ${integer(l['quantity'])} received'),
+        trailing: left <= 0
+            ? const StatusChip('present', text: 'All received')
+            : OutlinedButton(
+                onPressed: _busy ? null : () async {
+                  final typed = await promptText(context, title: 'Record a delivery of $what',
+                      text: '$left still to come. Count what arrived before you record it.', label: 'How many arrived?', action: 'Record delivery', maxLength: 7);
+                  if (typed == null || !mounted) return;
+                  final n = int.tryParse(typed.trim());
+                  if (n == null || n < 1 || n > left) return toast(context, 'Enter a whole number from 1 to $left.');
+                  await send('', {'position': l['position'], 'quantity': n, 'idempotencyKey': _deliveryKey}, 'Delivery recorded.');
+                },
+                child: Text('Record delivery', semanticsLabel: 'Record delivery: $what'),
+              ),
+      );
+    }
+
+    Widget delivery(Json x) {
+      final n = integer(x['quantity']), what = nameOf(x['position']), day = fmtDay(date(x['recordedAt']));
+      if (x['reversalOf'] != null) return ListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text('$what · ${-n} taken back: ${str(x['reason'])}'), subtitle: Text(day));
+      final standing = n + sum(list.where((y) => y['reversalOf'] == x['id']));
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: Text('$what · $n received'),
+        subtitle: Text(day),
+        trailing: standing <= 0
+            ? null
+            : TextButton(
+                onPressed: _busy ? null : () async {
+                  final why = await promptText(context, title: 'Take back this delivery?', label: 'Why take this back?', action: 'Take back');
+                  if (why == null || !mounted) return;
+                  await send('/${Uri.encodeComponent(str(x['id']))}/reversal', {'quantity': standing, 'reason': why, 'idempotencyKey': _deliveryKey}, 'Delivery taken back.');
+                },
+                child: Text('Take back', semanticsLabel: 'Take back $standing $what'),
+              ),
+      );
+    }
+
+    return SectionCard(title: 'Goods received', children: [
+      Text('${money(received['receivedCents'], currency)} of ${money(received['totalCents'], currency)} has arrived'),
+      for (final l in lines) line(l),
+      if (list.isNotEmpty) Semantics(header: true, child: Text('Deliveries', style: Theme.of(context).textTheme.titleSmall)),
+      for (final x in list) delivery(x),
+    ]);
+  }
+
   Widget _invoiceCard(Json inv, String path, String id, String userId) {
     final currency = str(inv['currency'], 'USD'), list = objs(inv['invoices']);
     return SectionCard(title: 'Vendor invoices', children: [
@@ -546,7 +617,7 @@ class _PurchasingScreenState extends State<PurchasingScreen> {
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: Text('Invoice ${str(i['invoiceNumber'])} · ${money(i['amountCents'], str(i['currency'], currency))}'),
-          subtitle: Text('Received ${fmtDay(date(i['receivedAt']))}'),
+          subtitle: Text(['Received ${fmtDay(date(i['receivedAt']))}', if (_match[i['matchStatus']] case final m?) m].join(' · ')),
           trailing: StatusChip(str(i['controlStatus']), text: _statusText[str(i['controlStatus'])]),
         ),
         if (_payment(i, id, userId, currency) case final payment?) payment,
