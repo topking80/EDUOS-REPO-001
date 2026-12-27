@@ -124,6 +124,23 @@ describe("37.6.0 well-being check-ins and crisis hook against real PostgreSQL", 
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM wellbeing_alerts WHERE checkin_id IS NULL")).rows[0].n, 1);
   });
 
+  it("a learner hears that someone was told only when someone was", async () => {
+    const lines = d => d.lines.join(" ");
+    assert.doesNotMatch(lines((await as("pu")("GET", "/api/wellbeing/status")).body.data.crisis), /told/, "nothing was sent yet");
+    const send = async () => (await as("pu")("POST", "/api/wellbeing/checkins", { mood: "nope", note: "I want to kill myself" })).body.data;
+    const active = (role, on) => admin.query("UPDATE memberships SET status=$3 WHERE school_id=$1 AND role=$2", [ID.s1, role, on ? "active" : "disabled"]);
+    const roles = ["counselor", "principal", "vice_principal"];
+    try {
+      assert.match(lines((await send()).response), /A counselor at your school has been told/);
+      await active("counselor", false);
+      let r = await send();
+      assert.equal(r.alerted, true); assert.match(lines(r.response), /An adult at your school has been told/); assert.doesNotMatch(lines(r.response), /counselor/i);
+      for (const role of roles) await active(role, false);
+      r = await send();
+      assert.equal(r.alerted, false); assert.doesNotMatch(lines(r.response), /told/); assert.match(lines(r.response), /988/);
+    } finally { for (const role of roles) await active(role, true); }
+  });
+
   it("Christie: crisis words show 988, alert the counselor and flag the session; no tutoring reply", async () => {
     const draft = await as("t1")("POST", "/api/christie/skills", { subject: "Math", gradeLevel: "3", code: "G3.ADD", title: "Adding", explanation: "Adding puts groups together.",
       items: [{ prompt: "2 + 2 = ?", answer: "4", hints: ["Count on from 2."] }] });
