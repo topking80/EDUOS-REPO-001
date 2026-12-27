@@ -422,6 +422,11 @@ as the web app.
   school's clubs and teams and upcoming events; for a team the teacher coaches (`/api/sports/my-roles`), eligibility,
   permission slips (send and close), event attendance, physicals and the MaxPreps and Hudl page links. Roster and
   schedule files, and Ticketing & revenue, remain on the web.
+- **Principal Clubs & Sports (APP-04):** the same tab for a principal or vice principal, with
+  `lead_clubs_sports.dart` for a school leader's own parts: every activity's slips, attendance and physicals, its
+  coaches or advisors (`ActivityStaffScreen`, assigned by the principal only), the athletic directors
+  (`AthleticDirectorsCard`) and certified volunteers (`VolunteersCard`), plus the existing trips, programs and
+  athletics entries. Ticketing & revenue, the MaxPreps and Hudl connectors and trip and program planning remain on the web.
 - **Course groups and versions (LRN-06 slice 3):** `course_groups_screen.dart`. On the course screen
   (`courses_screen.dart`), its managers get a Groups card: the course's teacher makes, renames and archives groups and
   ticks each learner (`GroupMembersScreen`); a principal reads them. On the assignment screen its managers get a
