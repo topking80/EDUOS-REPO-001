@@ -14,6 +14,7 @@ import 'course_coverage_card.dart';
 import 'course_groups_screen.dart';
 import 'health_office_screen.dart';
 import 'learner_screens.dart';
+import 'shared_materials_screen.dart';
 import 'teacher_screens.dart';
 
 const _kindText = {'quiz': 'Quiz', 'work': 'Classwork'};
@@ -97,6 +98,15 @@ class CourseScreen extends StatelessWidget {
           for (final u in c.units)
             SectionCard(title: 'Unit ${u.seq}: ${u.title}', children: [
               if (u.summary != null) Text(u.summary!, style: Theme.of(context).textTheme.bodySmall),
+              if (c.canManage && u.id.isNotEmpty && u.lessons.isNotEmpty && canShareMaterials(context)) // TEACH-02
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.people_outline),
+                    label: Text('Share with colleagues', semanticsLabel: 'Share with colleagues: unit ${u.seq}, ${u.title}'),
+                    onPressed: () => shareMaterial(context, kind: 'unit', id: u.id, title: u.title),
+                  ),
+                ),
               for (final l in u.lessons)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -184,6 +194,15 @@ class LessonScreen extends StatelessWidget {
             const SizedBox(height: 8),
             for (final p in l.content.split(RegExp(r'\n+')).where((p) => p.trim().isNotEmpty))
               Padding(padding: const EdgeInsets.only(bottom: 10), child: SelectableText(p, style: Theme.of(context).textTheme.bodyLarge)),
+            if (l.canManage && canShareMaterials(context)) // TEACH-02
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.people_outline),
+                  label: const Text('Share with colleagues'),
+                  onPressed: () => shareMaterial(context, kind: 'lesson', id: l.id, title: l.title),
+                ),
+              ),
           ]),
           if (l.mastery.isNotEmpty)
             SectionCard(title: 'My mastery here', children: [
