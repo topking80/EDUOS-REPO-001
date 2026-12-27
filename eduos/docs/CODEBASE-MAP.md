@@ -562,6 +562,8 @@ as the web app.
 - **Screens:** `lib/ui/screens/`, such as `safety_screen.dart`, `library_desk_screen.dart` and
   `facility_parts_screen.dart`. District IT's Apps, Classroom devices and Data links tabs are in
   `it_admin_screens.dart`: they approve what's waiting and turn a data link off, and link to the web for setup.
+  A school leader's Apps tab is `principal_apps_screen.dart` (APP-04): grade passback for the school, the apps they can
+  open and the school's outside learning sites; app requests and the catalog link to the web.
 - **Core:** `lib/core/api_client.dart` talks to the server, `auth_service.dart` signs in with PKCE,
   `session.dart` holds the session, and `privacy_lock.dart` locks the app.
 - **Bus runs in an incident (TRN-09):** `bus_run_accountability_card.dart` (and `busRunsCard` in `app.js`) shows
