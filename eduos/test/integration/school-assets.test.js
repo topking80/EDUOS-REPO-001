@@ -56,6 +56,30 @@ describe("OPS-06 asset register", { skip, concurrency: false }, () => {
   afterEach(async () => { await admin.query("DELETE FROM school_assets"); });
   after(async () => { await server?.stop(); await appDb?.end(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
+  it("pages the whole authorized inventory in stable school/tag order", async () => {
+    await admin.query(`INSERT INTO school_assets(district_id,school_id,tag,name,category,status,created_by,retired_at)
+      SELECT $1,$2,'T-'||lpad(n::text,4,'0'),'Projector','other',
+        CASE WHEN n=2001 THEN 'in_repair' WHEN n=2002 THEN 'retired' ELSE 'in_service' END,$3,CASE WHEN n=2002 THEN now() END
+      FROM generate_series(1,2002) n`, [ID.d1,ID.s1,MAINT1]);
+    expect(await add("assets-m2",{tag:"T-0001",name:"Screen",category:"other"}),201);
+    assert.equal((await list("supt1")).length,2000);
+    const all = [];
+    for (let offset=0;offset<=2000;offset+=200) {
+      const r=await as("supt1")("GET","/api/facilities/assets?limit=200&offset="+offset);
+      all.push(...expect(r,200));
+      assert.equal(r.body.nextOffset,offset===2000 ? null : offset+200);
+    }
+    assert.equal(all.length,2003);
+    assert.equal(new Set(all.map(a=>a.id)).size,2003);
+    assert.equal(all.filter(a=>a.tag==="T-0001").length,2);
+    assert.deepEqual((await list("p1","?limit=2&offset=2000")).map(a=>a.status),["in_repair","retired"]);
+    assert.equal((await list("supt1","?limit=1&status=retired&schoolId="+ID.s1))[0].tag,"T-2002");
+    assert.deepEqual(await list("supt2","?limit=50"),[]);
+    expect(await as("pa")("GET","/api/facilities/assets?limit=1"),403);
+    for(const q of ["limit=0","limit=201","offset=1","limit=2&offset=-1","limit=2&offset=1.2","limit=1&limit=2"])
+      expect(await as("supt1")("GET","/api/facilities/assets?"+q),400,"invalid_asset_query");
+  });
+
   it("the school registers, moves, re-grades and retires its assets; a retired asset no longer changes", async () => {
     const cart = expect(await add("assets-m1", { tag: " AV-0012 ", name: "Projector cart", category: "audio_visual", location: "Library" }), 201);
     assert.deepEqual({ ...cart, id: undefined, created_at: undefined },
