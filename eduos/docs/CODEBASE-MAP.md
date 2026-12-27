@@ -417,7 +417,7 @@ as the web app.
 - **Teacher shared materials (APP-03):** `shared_materials_screen.dart`, from School day → Colleagues.
   Teachers browse, search and preview district-shared lessons and units, copy one into a course, and stop
   sharing their own, through the existing `/api/materials` endpoints. Sharing a lesson or unit starts from the
-  phone's Courses screens (`shareMaterial()`, with the student-name check); co-writing remains on the web.
+  phone's Courses screens (`shareMaterial()`, with the student-name check); "Co-write from" a lesson or shared material remains on the web.
 - **Teacher Clubs & Sports (APP-03):** `teacher_clubs_sports_screen.dart`, the teacher's Clubs & Sports tab. The
   school's clubs and teams and upcoming events; for a team the teacher coaches (`/api/sports/my-roles`), eligibility,
   permission slips (send and close), event attendance, physicals and the MaxPreps and Hudl page links. Roster and
