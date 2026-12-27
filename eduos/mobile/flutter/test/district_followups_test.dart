@@ -26,7 +26,7 @@ Future<void> _open(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('District opens two schools, filters on the server and never writes', (tester) async {
+  testWidgets('District opens two schools, filters on the server and reading never writes', (tester) async {
     final fake = _office((r) => {'data': switch (r.url.queryParameters['status']) {
       'active' => [_item, {..._item, 'schoolId': 's2', 'schoolName': 'Hill School', 'status': 'in_progress'}],
       'done' => [{'title': 'Agenda delivered', 'status': 'done', 'closeNote': 'Filed'}],
@@ -49,6 +49,49 @@ void main() {
     }
     expect(fake.requests.where((r) => r.url.path.startsWith('/api/cos/')).map((r) => '${r.method} ${r.url.path}?${r.url.query}'),
         ['GET $_path?status=active', 'GET $_path?status=done', 'GET $_path?']);
+  });
+
+  testWidgets('moves a follow-up and adds one with the same requests as the web', (tester) async {
+    final fake = _office((_) => {'data': [{..._item, 'id': 'f1'}]});
+    fake.routes['PATCH $_path/f1'] = (_) => {'data': {}};
+    fake.routes['GET /api/cos/staff'] = (_) => {'data': [{'userId': 'u-c', 'name': 'Casey Office', 'role': 'chief_of_staff'}]};
+    fake.routes['GET /api/schools'] = (_) => {'data': [{'id': 's1', 'name': 'Elm School'}]};
+    var refused = true;
+    fake.routes['POST $_path'] = (_) => refused
+        ? http.Response('{"error":"follow_up_names_a_student"}', 400)
+        : {'data': {'created': true}};
+    await launch(tester, fake);
+    await _open(tester);
+
+    Iterable<String> writes() => fake.requests.where((r) => r.method == 'PATCH').map((r) => r.body);
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Sent the plan');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(writes(), ['{"status":"in_progress"}', '{"status":"done","closeNote":"Sent the plan"}']);
+
+    await tester.tap(find.text('Add follow-up'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save follow-up'));
+    await tester.pumpAndSettle();
+    expect(fake.posts(_path), isEmpty);
+    await tester.enterText(find.byType(TextField).first, 'Book the hall');
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Casey Office (chief of staff)').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save follow-up'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("students' names and numbers out of follow-ups"), findsOneWidget);
+    refused = false;
+    await tester.tap(find.text('Save follow-up'));
+    await tester.pumpAndSettle();
+    expect(find.text('New follow-up'), findsNothing);
+    expect(fake.posts(_path).last.body,
+        '{"title":"Book the hall","detail":null,"ownerUserId":"u-c","schoolId":null,"dueOn":null}');
   });
 
   testWidgets('offline, denied and malformed results stay distinct from empty', (tester) async {

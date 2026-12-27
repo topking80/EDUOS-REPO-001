@@ -87,7 +87,7 @@ input[type=text],input[type=email]{padding:8px;border:1px solid #c7d4e2;border-r
 <main><h1>Sign in to EduOS (local evaluation)</h1><p>Choose a synthetic demo account. EduOS still performs the full OpenID Connect
 code flow (PKCE, nonce, signed ID token), and only accounts provisioned in EduOS can sign in.</p>${cards}
 <fieldset class="custom"><legend>Another provisioned account</legend><form method="post" action="/authorize/approve">${hidden}
-<label>Subject <input type="text" name="sub" required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" placeholder="e.g. new-teacher"></label>
+<label>Subject <input type="text" name="sub" required pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{0,63}" placeholder="e.g. new-teacher"></label>
 <label>Name <input type="text" name="name" maxlength="120"></label><label>Email <input type="email" name="email" maxlength="320"></label>
 <button type="submit">Sign in</button></form><p><small>Use the subject an administrator entered when creating the user in EduOS.</small></p></fieldset></main></body></html>`;
 }
