@@ -2141,6 +2141,7 @@ function startServer() {
         });
       }
       if (staffPlan && /^\/api\/staff-(management|workspace)(\/|$)/.test(pathname)) {
+        const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(body)); };
         if (req.method === "POST") {
           let raw = "";
           req.on("data", d => { raw += d; });
