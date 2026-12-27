@@ -481,3 +481,115 @@ class _SroStatusCardState extends State<SroStatusCard> {
     );
   }
 }
+
+/// Who is assigned to a live incident and what they answered
+/// (GET/POST /api/safety/incidents/:id/sro-assignment and -response). The
+/// principal assigns an officer; that officer acknowledges or declines.
+class SroAssignmentCard extends StatefulWidget {
+  const SroAssignmentCard({super.key, required this.incidentId, required this.officer});
+  final String incidentId;
+
+  /// The officer's own view: only their assignment, and the two answers.
+  final bool officer;
+
+  @override
+  State<SroAssignmentCard> createState() => _SroAssignmentCardState();
+}
+
+class _SroAssignmentCardState extends State<SroAssignmentCard> {
+  Key _key = UniqueKey();
+  String? _picked;
+  final _note = TextEditingController();
+  bool _busy = false;
+
+  String get _path => '/api/safety/incidents/${widget.incidentId}/sro-assignment';
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send(String path, Map<String, Object?> body, String done) async {
+    setState(() => _busy = true);
+    try {
+      await AppScope.read(context).api.post(path, body);
+      if (!mounted) return;
+      toast(context, done);
+      _note.clear();
+      setState(() => _key = UniqueKey());
+    } on ApiException catch (e) {
+      if (mounted) {
+        toast(context, switch (e) {
+          ApiException(isOffline: true) => 'You\'re offline. This needs a connection.',
+          ApiException(error: 'sro_not_authorized_for_school') => 'That officer no longer works at this school.',
+          ApiException(error: 'school_not_allowed_by_district_policy') => 'Your district\'s rules don\'t allow an officer to be assigned at this school.',
+          ApiException(error: 'incident_not_live') => 'This alert has ended.',
+          _ => 'Couldn\'t save. Try again.',
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  static String _said(Json e) => e['type'] == 'sro_assignment'
+      ? 'Assigned'
+      : e['response'] == 'declined'
+          ? 'Declined'
+          : 'Acknowledged';
+
+  @override
+  Widget build(BuildContext context) => InlineLoader<Json>(
+        key: _key,
+        load: () async => obj((await AppScope.read(context).api.get(_path))['data']),
+        builder: (context, d) {
+          final timeline = objs(d['timeline']), officers = objs(d['officers']);
+          final last = timeline.lastOrNull;
+          if (widget.officer) {
+            final waiting = last?['type'] == 'sro_assignment';
+            return SectionCard(title: 'Officer assignment', children: [
+              if (last == null)
+                const EmptyState('You aren\'t assigned to this alert.')
+              else if (waiting)
+                Notice('You\'re assigned to this alert${strOrNull(last['note']) != null ? ': ${last['note']}' : ''}. Can you take it?')
+              else
+                Notice('You ${_said(last).toLowerCase()} this assignment at ${fmtTime(date(last['at']))}.'),
+              if (waiting)
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  FilledButton(onPressed: _busy ? null : () => _send('$_path-response', {'response': 'acknowledged'}, 'Answer sent'), child: const Text('Acknowledge')),
+                  OutlinedButton(onPressed: _busy ? null : () => _send('$_path-response', {'response': 'declined'}, 'Answer sent'), child: const Text('Decline')),
+                ]),
+            ]);
+          }
+          String name(Json e) => str(officers.where((o) => o['userId'] == e['sroUserId']).firstOrNull?['name'], 'An officer');
+          final picked = officers.any((o) => o['userId'] == _picked) ? _picked : strOrNull(officers.firstOrNull?['userId']);
+          return SectionCard(title: 'Officer assignment', children: [
+            if (timeline.isEmpty) const EmptyState('No officer is assigned to this alert.'),
+            for (final e in timeline)
+              Text([name(e), _said(e), if (strOrNull(e['note']) != null) str(e['note']), fmtTime(date(e['at']))].join(' · ')),
+            // The API lets only the principal assign; a vice principal reads.
+            if (AppScope.read(context).me?.membershipRole != 'principal')
+              const SizedBox.shrink()
+            else if (officers.isEmpty)
+              const EmptyState('No school officer has an account at this school.')
+            else ...[
+              DropdownButtonFormField<String>(
+                initialValue: picked,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Officer'),
+                items: [for (final o in officers) DropdownMenuItem(value: str(o['userId']), child: Text(str(o['name'])))],
+                onChanged: (v) => _picked = v,
+              ),
+              TextField(controller: _note, maxLength: 180, decoration: const InputDecoration(labelText: 'Note for the officer (optional, no student details)')),
+              FilledButton(
+                onPressed: _busy
+                    ? null
+                    : () => _send(_path, {'sroUserId': _picked ?? picked, if (_note.text.trim().isNotEmpty) 'note': _note.text.trim()}, 'Officer assigned and told in EduOS'),
+                child: const Text('Assign officer'),
+              ),
+            ],
+          ]);
+        },
+      );
+}

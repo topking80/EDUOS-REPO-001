@@ -75,7 +75,7 @@ Preserve the no-GPS design and least-privilege rider view. Prioritize (D-01) veh
 - SRO has a dedicated native Safety screen, distinct from the general safety-center screen used by most roles.
 - The role policy grants school/branding read and safety read plus the dedicated `sro_update` action. It does not grant student, attendance, pickup, transport, discipline, or reunification-release permissions.
 - SRO status updates are constrained to requested, notified, responding, on-scene, cleared, or unavailable; updates are CSRF-protected, rate-limited, school-scoped, audited, and no-cache.
-- Incident-specific SRO assignment and acknowledgement/decline are represented in the safety event timeline. Assignment is restricted to active SRO membership at the incident's school and district policy.
+- Incident-specific SRO assignment and acknowledgement/decline are represented in the safety event timeline, on the Safety screen of the web and the phone (since `db/412` the assigned officer can read and answer it). Assignment is restricted to active SRO membership at the incident's school and district policy.
 - SRO membership provisioning/revocation is district-controlled, not principal-controlled.
 - Safety notifications include SROs in staff notifications while family notifications are kept separate.
 - Existing tests assert role permission restrictions, school scoping, status constraints, audit/no-cache behavior, district-controlled provisioning, and UI exposure. These tests were inspected, not executed in this audit.

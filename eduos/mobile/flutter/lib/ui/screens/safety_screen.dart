@@ -64,6 +64,7 @@ class SafetyScreen extends StatelessWidget {
                     builder: (_) => Scaffold(appBar: AppBar(title: const Text('Pick-up line')), body: const StaffPickupScreen()))),
               ),
           ],
+          if (role == 'sro') SroAssignmentCard(key: ValueKey('sro-assigned-${i.id}'), incidentId: i.id, officer: true),
           if (role == 'sro') SroStatusCard(key: ValueKey('sro-${i.id}'), incident: i, officer: true),
           // TRN-08: releases resume at reunification; the school's named crew helps at the pick-up line.
           if (i.reunification && const {'sro', 'counselor', 'school_secretary'}.contains(role)) _CrewPickupButton(key: ValueKey('crew-${i.id}')),
@@ -72,6 +73,7 @@ class SafetyScreen extends StatelessWidget {
             SafetyBoardCards(key: ValueKey('board-${i.id}-${i.status}'), incident: i, onOpenPickup: onOpenPickup),
             if (role == 'principal' || role == 'superintendent') SroStatusCard(key: ValueKey('sro-lead-${i.id}'), incident: i, officer: false),
             BusRunAccountabilityCard(key: ValueKey('bus-runs-${i.id}'), incidentId: i.id),
+            if (role == 'principal' || role == 'vice_principal') SroAssignmentCard(key: ValueKey('sro-assign-${i.id}'), incidentId: i.id, officer: false),
           ],
           if (!const {'parent', 'pupil', 'teacher', 'sro'}.contains(role) && !app.canLeadSafety)
             const Notice('Follow your school\'s emergency plan and your leaders\' instructions. Staff can still open pick-up from the menu if reunification starts.'),

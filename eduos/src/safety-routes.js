@@ -345,8 +345,11 @@ export function registerSafetyRoutes(app) {
         const events = await rows(client, `SELECT detail,at,actor_role FROM safety_events WHERE incident_id=$1 AND event='responders' ORDER BY at,id`, [i.id]);
         const timeline = events.map(e => { try { const v=JSON.parse(e.detail || "{}"); return ["sro_assignment","sro_assignment_response"].includes(v.type) ? { ...v, at:e.at, actorRole:e.actor_role } : null; } catch { return null; } }).filter(Boolean);
         const visible = req.actor.role === "sro" ? timeline.filter(e => e.sroUserId === req.actor.userId) : timeline;
+        // Who can be assigned, for the leaders who see the form or the names; an officer sees only their own entries.
+        const officers = req.actor.role === "sro" ? [] : await rows(client, `SELECT u.id AS "userId", u.display_name AS name FROM memberships m JOIN users u ON u.id=m.user_id
+          WHERE m.district_id=$1 AND m.school_id=$2 AND m.role='sro' AND m.status='active' ORDER BY u.display_name, u.id`, [req.actor.districtId, i.school_id]);
         await audit(client, req, "read", "safety_sro_assignment", i.id);
-        return { incident: present(i, req.actor.role, req.actor.userId), timeline: visible };
+        return { incident: present(i, req.actor.role, req.actor.userId), officers, timeline: visible };
       });
       res.setHeader("Cache-Control", "no-store"); res.json({ data });
     } catch (e) { sendError(res, next, e); }
@@ -367,6 +370,8 @@ export function registerSafetyRoutes(app) {
         const detail = JSON.stringify({ type:"sro_assignment", sroUserId, assignedBy:req.actor.userId, note:note?.trim() || null });
         await logEvent(client, req, i, "responders", detail);
         await audit(client, req, "assign_sro", "safety_incident", i.id, `sro=${sroUserId}`);
+        await enqueueNotifications(client, { districtId: req.actor.districtId, schoolId: i.school_id, recipients: [sroUserId], kind: "safety", refType: "safety_incident", refId: i.id,
+          title: `You're assigned to the safety alert${i.is_drill ? " (drill)" : ""}`, body: "Open Safety to answer." });
         return { incidentId:i.id, sroUserId, status:"assigned", recordedAt:new Date().toISOString() };
       });
       res.status(201).json({ data:out });
@@ -387,6 +392,8 @@ export function registerSafetyRoutes(app) {
         const detail = JSON.stringify({ type:"sro_assignment_response", sroUserId:req.actor.userId, response, note:note?.trim() || null });
         await logEvent(client, req, i, "responders", detail);
         await audit(client, req, `sro_assignment_${response}`, "safety_incident", i.id);
+        await enqueueNotifications(client, { districtId: req.actor.districtId, schoolId: i.school_id, recipients: [latest.assignedBy], kind: "safety", refType: "safety_incident", refId: i.id,
+          title: `The school officer ${response} the assignment${i.is_drill ? " (drill)" : ""}`, body: "Open Safety for details." });
         return { incidentId:i.id, response, recordedAt:new Date().toISOString() };
       });
       res.status(201).json({ data:out });
@@ -502,6 +509,8 @@ export function registerSafetyRoutes(app) {
   transition("events", async (client, req, i) => {
     const { event, detail = null } = req.body || {};
     if (!["responders", "note"].includes(event) || (detail !== null && !cleanText(detail, 500))) throw new HttpError(400, "invalid_event");
+    // Typed text must not pass for a stored officer status or assignment.
+    if (detail !== null && responderDetail(detail) !== detail) throw new HttpError(400, "invalid_event");
     if (!LIVE.includes(i.status) && event === "responders") throw new HttpError(409, "incident_not_live");
     await logEvent(client, req, i, event, detail?.trim() || (event === "responders" ? "Staff reported a first-responder update" : null));
     await audit(client, req, event, "safety_incident", i.id);

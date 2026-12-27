@@ -8950,6 +8950,42 @@ function sroStatusPayload(form) {
   return payload;
 }
 
+// Who is assigned to the alert and what they answered. The principal assigns; that officer answers.
+async function sroAssignmentPart(i) {
+  const role = state.me.role, officer = role === "sro", path = `/api/safety/incidents/${i.id}/sro-assignment`;
+  if (!["principal", "vice_principal", "sro"].includes(role)) return null;
+  const box = h("div", { class: "stack", role: "group", "aria-label": "Officer assignment" });
+  const send = async (to, body, done) => {
+    try { await api.post(to, body); toast(done); await draw(); }
+    catch (e) { toast({ sro_not_authorized_for_school: "That officer no longer works at this school.", incident_not_live: "This alert has ended.",
+      school_not_allowed_by_district_policy: "Your district's rules don't allow an officer to be assigned at this school." }[e.body?.error] || "Couldn't save. Try again."); }
+  };
+  const draw = async () => {
+    const d = (await api.get(path)).data, last = d.timeline.at(-1);
+    const said = e => e.type === "sro_assignment" ? "Assigned" : e.response === "declined" ? "Declined" : "Acknowledged";
+    const name = e => d.officers.find(o => o.userId === e.sroUserId)?.name || "An officer";
+    box.replaceChildren(h("h3", {}, "Officer assignment"),
+      ...(officer ? [
+        last ? h("p", { class: "notice" }, last.type === "sro_assignment" ? `You're assigned to this alert${last.note ? `: ${last.note}` : ""}. Can you take it?` : `You ${said(last).toLowerCase()} this assignment at ${fmtTime(last.at)}.`)
+          : empty("You aren't assigned to this alert."),
+        last?.type === "sro_assignment" ? h("div", { class: "row wrap" },
+          h("button", { class: "btn primary", type: "button", onclick: () => send(`${path}-response`, { response: "acknowledged" }, "Answer sent") }, "Acknowledge"),
+          h("button", { class: "btn", type: "button", onclick: () => send(`${path}-response`, { response: "declined" }, "Answer sent") }, "Decline")) : null,
+      ] : [
+        d.timeline.length ? h("ul", { class: "list" }, d.timeline.map(e => h("li", {}, [name(e), said(e), e.note, fmtTime(e.at)].filter(Boolean).join(" · ")))) : empty("No officer is assigned to this alert."),
+        role !== "principal" || isVP() ? null : d.officers.length ? h("form", { class: "stack", onsubmit: e => {
+          e.preventDefault(); const f = e.currentTarget, note = f.elements.assignNote.value.trim();
+          return send(path, { sroUserId: f.elements.officer.value, ...(note ? { note } : {}) }, "Officer assigned and told in EduOS");
+        } },
+          h("label", {}, "Officer", h("select", { name: "officer" }, d.officers.map(o => h("option", { value: o.userId }, o.name)))),
+          h("label", {}, "Note for the officer (optional, no student details)", h("input", { name: "assignNote", maxlength: 180, autocomplete: "off" })),
+          h("button", { class: "btn", type: "submit" }, "Assign officer")) : empty("No school officer has an account at this school."),
+      ]).filter(Boolean));
+  };
+  try { await draw(); } catch { return null; }
+  return box;
+}
+
 async function sroIncidentCard(i) {
   const card=h("section",{class:"card","aria-label":"SRO incident workspace"});
   try {
@@ -8970,12 +9006,13 @@ async function sroIncidentCard(i) {
       h("label",{},"Agency / unit (optional)",h("input",{name:"unit",maxlength:100})),
       h("label",{},"Operational note (optional)",h("textarea",{name:"note",maxlength:300,rows:2})),
       h("button",{class:"btn primary",type:"submit"},"Update SRO status"));
-    card.append(form);
+    const assignment = await sroAssignmentPart(i);
+    card.append(...(assignment ? [assignment] : []), form);
   } catch { card.append(h("h2",{},"SRO incident workspace"),empty("No active incident is assigned to your school.")); }
   return card;
 }
 async function sroCoordinationCard(i) {
-  const card = h("section", { class: "card", "aria-label": "School Resource Officer coordination" });
+  const card = h("section", { class: "card", "aria-label": "School Resource Officer coordination" }), assignment = await sroAssignmentPart(i);
   const statuses = [["requested","Requested"],["notified","Notified"],["responding","Responding"],["on_scene","On scene"],["cleared","Cleared"],["unavailable","Unavailable"]];
   const refresh = async () => {
     const m = (await api.get(`/api/safety/incidents/${i.id}/sro-status`)).data;
@@ -8983,6 +9020,7 @@ async function sroCoordinationCard(i) {
     card.replaceChildren(h("h2", {}, "School Resource Officer (SRO) coordination"),
       h("p", { class: "small muted" }, "Record the SRO coordination status for this incident. This does not contact or dispatch law enforcement."),
       latest ? h("p", { class: "notice" }, `Latest status: ${statuses.find(x => x[0] === latest.status)?.[1] || latest.status}${latest.officerName ? ` · ${latest.officerName}` : ""}${latest.unit ? ` · ${latest.unit}` : ""} · ${fmtTime(latest.recordedAt)}`) : empty("No SRO status has been recorded for this incident."),
+      ...(assignment ? [assignment] : []),
       h("form", { class: "stack", onsubmit: async e => {
         e.preventDefault();
         const form=e.currentTarget;

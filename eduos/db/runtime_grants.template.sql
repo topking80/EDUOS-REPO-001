@@ -847,6 +847,8 @@ GRANT EXECUTE ON FUNCTION eduos_safety_room_reporter(uuid), eduos_safety_room_vi
 
 -- SAFE-01b (db/120): vice principals start and lead safety alerts.
 GRANT EXECUTE ON FUNCTION eduos_sro_status_event(uuid,uuid,text,text) TO eduos_app;
+-- db/412: an assigned officer reads and answers their own assignment.
+GRANT EXECUTE ON FUNCTION eduos_sro_own_assignment(uuid,uuid,text,text,boolean) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_safety_incident_staff(uuid), eduos_safety_incident_lead(uuid) TO eduos_app;
 
 -- db/121: vice principals act with the principal's authority, except assigning roles.

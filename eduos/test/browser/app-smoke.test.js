@@ -799,6 +799,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
         rooms: [{ id: "r12", name: "Room 12", building: "North", areas: { tornado: { id: "a2", area: "Interior hallway B", route: null, setBy: "Principal S1", setAt: now } } }, { id: "r14", name: "Room 14", building: "North", areas: {} }] } };
     case "/api/safety/incidents/inc1/rollcall": return { data: { incident: {}, learners: [{ studentId: "c9", name: "Alice A", grade: "3", status: null, note: null }], extras: [], submittedAt: null } };
     case "/api/safety/incidents/inc1/sro-status": return { data: { incident: {}, updates: [] } };
+    case "/api/safety/incidents/inc1/sro-assignment": return { data: { incident: {}, officers: [], timeline: [] } };
     case "/api/safety/incidents/inc1/reunification-manifest": return { data: { incident: {}, summary: { enrolled: 3, accountedFor: 2, missing: 1, injured: 0, awaitingRollcall: 1, released: 1, awaitingGuardianRelease: 2 },
         learners: [{ studentId: "c1", name: "Alice A", grade: "3", rollcallStatus: "present", eligibleGuardians: 2, releasedAt: now, releasedTo: "Pat Parent" },
           { studentId: "c2", name: "Ben A", grade: "7", rollcallStatus: "missing", eligibleGuardians: 0, releasedAt: null, releasedTo: null },
@@ -1456,6 +1457,14 @@ function startServer() {
       let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.schedules.push(JSON.parse(body));
         res.writeHead(state.scheduleRefusal ? 409 : 200, { "content-type": "application/json" }); res.end(JSON.stringify(state.scheduleRefusal ? { error: state.scheduleRefusal } : { data: {} })); });
       return;
+    }
+    // Assigning a school officer to a live alert, and the officer's answer (state.assignment: the timeline; state.assignSent: what was sent).
+    if (state.assignment && /^\/api\/safety\/incidents\/inc1\/sro-assignment/.test(pathname)) {
+      const reply = (code, data) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
+      if (req.method === "POST") { let body = ""; req.on("data", c => { body += c; }); req.on("end", () => {
+        const sent = JSON.parse(body); state.assignSent.push([pathname, sent]);
+        state.assignment.push({ type: pathname.endsWith("-response") ? "sro_assignment_response" : "sro_assignment", sroUserId: "o2", at: "2026-12-01T12:00:00Z", ...sent }); reply(201, {}); }); return; }
+      return reply(200, { incident: {}, officers: state.role === "sro" ? [] : [{ userId: "o1", name: "Officer Diaz" }, { userId: "o2", name: "Officer Lee" }], timeline: state.assignment });
     }
     // Issued credentials and revoking one (state.credentials; state.revokes: what was sent).
     if (state.credentials && /^\/api\/learning\/(approvals|credentials)/.test(pathname)) {
@@ -8465,6 +8474,43 @@ test("PHOTO-01: a principal sets their school's photo rules, and can't lift the 
   await page.eval(`document.getElementById("spr-pickup").click()`); await new Promise(r => setTimeout(r, 500));
   assert.deepEqual(state.photo.puts, [["/api/student-photos/restrictions", { place: "pickup", on: true }]]);
   assert.deepEqual(page.errors, []);
+});
+
+test("a principal assigns a school officer to a live alert and that officer answers", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { liveLockdown = false; server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  liveLockdown = true; state.assignment = []; state.assignSent = [];
+  const box = `document.querySelector('main [aria-label="Officer assignment"]')`, path = "/api/safety/incidents/inc1/sro-assignment", a11y = [];
+  const open = async role => {
+    state.role = role;
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+    const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); };
+    return { page, until };
+  };
+  const lead = await open("principal");
+  await lead.until(`${box}?.innerText.includes("No officer is assigned to this alert.")`);
+  await axeScan(lead.page, "assign an officer", a11y);
+  await lead.page.eval(`${box}.querySelector("select").value = "o2"`);
+  await lead.page.eval(`${box}.querySelector("input").value = "North doors"`);
+  await lead.page.eval(`${box}.querySelector("form").requestSubmit()`);
+  await lead.until(`${box}.innerText.includes("Officer Lee · Assigned · North doors")`);
+  assert.deepEqual(state.assignSent, [[path, { sroUserId: "o2", note: "North doors" }]]);
+
+  const vice = await open("vice_principal");
+  await vice.until(`${box}?.innerText.includes("Officer Lee · Assigned")`);
+  assert.equal(await vice.page.eval(`!!${box}.querySelector("form")`), false, "a vice principal reads it and can't assign");
+
+  const officer = await open("sro");
+  await officer.until(`${box}?.innerText.includes("You're assigned to this alert: North doors")`);
+  assert.equal(await officer.page.eval(`!!${box}.querySelector("form")`), false);
+  await axeScan(officer.page, "an officer's assignment", a11y);
+  await officer.page.eval(`[...${box}.querySelectorAll("button")].find(b => b.textContent === "Decline").click()`);
+  await officer.until(`${box}.innerText.includes("You declined this assignment") && !${box}.querySelector("button")`);
+  assert.deepEqual(state.assignSent[1], [`${path}-response`, { response: "declined" }]);
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  for (const { page } of [lead, vice, officer]) assert.deepEqual(page.errors, []);
 });
 
 test("HSP-01 and HSP-03: an owner and a school administrator change the name, and delete records only with the exact name, a reason and a last yes", { skip: !CHROME && !required && "Chrome not installed", timeout: 150000 }, async t => {
