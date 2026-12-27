@@ -2027,7 +2027,7 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_rosters FROM 
 GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athletic_roster_deliver(uuid,jsonb,text),
   eduos_athletic_roster_withdraw_all() TO eduos_app;
 
--- ATH-14 part B slice 2 (db/418): the host's verified score, read by the visiting district's own leaders;
+-- ATH-14 part B slice 2 (db/419): the host's verified score, read by the visiting district's own leaders;
 -- only eduos_athletic_score_deliver writes it. The retention function runs as the owner from src/retention.js.
 GRANT SELECT ON athletic_cross_district_scores TO eduos_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_scores FROM eduos_app;
@@ -2295,3 +2295,9 @@ GRANT EXECUTE ON FUNCTION eduos_no_entry_keeper(uuid), eduos_visit_decider(uuid)
 -- 417 (VISIT-01 slice 3): a roster mark is only ever added; the roster and the latest marks are read through eduos_visitor_roster().
 GRANT INSERT ON school_visit_marks TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_visitor_roster_reader(uuid), eduos_visitor_roster_access(uuid), eduos_visitor_roster(uuid) TO eduos_app;
+
+-- 418 (VISIT-01 slice 4): the school's badge choice, and the warnings. The runtime role can't read school_visit_warnings:
+-- the deciders read theirs through eduos_visit_warnings(), and the server learns only whom to tell.
+GRANT SELECT, INSERT ON school_visitor_settings TO eduos_app;
+GRANT UPDATE (badge, set_by, set_at) ON school_visitor_settings TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_save_custody_visitor_desk(uuid, boolean), eduos_visit_warnings(), eduos_visit_warned(uuid) TO eduos_app;
