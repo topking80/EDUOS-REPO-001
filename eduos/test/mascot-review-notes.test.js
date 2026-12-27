@@ -92,3 +92,40 @@ test("MSW-02 refuses the entire handoff without echoing rejected input", () => {
     reject(JSON.stringify(scene));
   }
 });
+
+test("MSW-03 binds each fictional performer and pose to the reviewed scene bytes", () => {
+  const frame = (input, beat) => {
+    const result = spawnSync(process.execPath, [join(scripts, "verify-mascot-preview.js"), "--frame", String(beat)],
+      { input, encoding: "utf8", timeout: 5000 });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const other = JSON.parse(sample);
+  other.beats[4] = { actor: "mascot-b", effect: "comic-surprise", prop: "none" };
+  other.beats[5].actor = "mascot-b";
+  const original = frame(sample, 1);
+  for (const bytes of [Buffer.from(JSON.stringify(other)), Buffer.concat([sample, Buffer.from(" ")])]) {
+    const changed = frame(bytes, 1);
+    assert.ok(changed !== original, "indistinguishable frames from different scene bytes");
+    assert.ok(changed.includes(JSON.parse(valid(bytes)).leo.sourceSha256));
+    assert.ok(!changed.includes(digest(sample)));
+  }
+
+  const { anna } = JSON.parse(valid(sample));
+  const poses = [
+    ["comic-surprise", "neutral"], ["comic-surprise", "silly-pose"], ["neutral", "silly-pose"],
+    ["neutral", "neutral"], ["confetti-burst", "neutral"], ["neutral", "neutral"]
+  ];
+  for (const [i, expected] of poses.entries()) {
+    const svg = frame(sample, i + 1);
+    assert.ok(svg.includes(`data-source-sha256="${anna.sourceSha256}"`));
+    const groups = svg.split('<g data-actor="').slice(1);
+    assert.equal(groups.length, 2);
+    for (const [index, pose] of expected.entries()) {
+      const [actor, radius, color] = index === 0 ? ["mascot-a", 58, "#f1b15b"] : ["mascot-b", 32, "#77d5c9"];
+      const prop = pose === "silly-pose" ? "paper-star" : pose === "confetti-burst" ? "confetti" : "none";
+      assert.ok(groups[index].startsWith(`${actor}" data-pose="${pose}" data-prop="${prop}"`));
+      assert.ok(groups[index].includes(`rx="${radius}" fill="${color}"`));
+    }
+  }
+});
