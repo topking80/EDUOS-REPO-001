@@ -159,6 +159,27 @@ export function registerWorkforceCredentialRoutes(app) {
     return rows(client, `SELECT * FROM student_credential_attainments WHERE student_id = $1 ORDER BY earned_on DESC, id`, [student.id]);
   }, { record: true }));
 
+  // db/412: a linked parent (family route) or the learner (/api/my) reads live attainments; no recorder or verification detail.
+  const ownRead = (role, studentOf) => async (req, res, next) => {
+    try {
+      if (Object.keys(req.query).length) throw new HttpError(400, "invalid_workforce_query");
+      const data = await withTenantTransaction(req.actor, async client => {
+        const studentId = await studentOf(client, req);
+        const ok = validId(studentId) && (await one(client, "SELECT (eduos_ctx_role() = $2 AND eduos_is_linked_student($1) AND ($2 = 'pupil' OR NOT eduos_student_holds_rights($1))) AS ok", [studentId, role])).ok;
+        if (!ok) throw new HttpError(404, "student_not_found");
+        return (await rows(client, "SELECT * FROM eduos_workforce_family_records($1)", [studentId])).map(view);
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ data });
+    } catch (error) { sendError(res, next, error); }
+  };
+  app.get("/api/family/children/:studentId/workforce-credentials", requireSession, readLimiter, ownRead("parent", async (client, req) => {
+    if (!validId(req.params.studentId)) throw new HttpError(400, "invalid_workforce_query");
+    return req.params.studentId;
+  }));
+  app.get("/api/my/workforce-credentials", requireSession, readLimiter, ownRead("pupil", async client =>
+    (await one(client, "SELECT student_id FROM student_user_links WHERE user_id = eduos_ctx_user() AND relationship = 'pupil' AND status = 'active' ORDER BY student_id LIMIT 1"))?.student_id));
+
   app.post(attainments, requireSession, requireCsrf, writeLimiter, wrap(async (client, req, body) => {
     const student = await getStudent(client, body.student_id);
     const credential = await getCredential(client, req.params.id);

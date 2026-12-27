@@ -86,3 +86,13 @@ school year and void one with a reason code. The phone screen, from the Staffing
 tab, lists the catalog and a credential's records for the same roles and voids
 one. Both name a student and show only the record's dates, school year,
 verification and void reason.
+
+Slice 3 adds the reads for the learner and the family (db/412,
+`eduos_workforce_family_records`): `GET /api/my/workforce-credentials` for the
+learner and `GET /api/family/children/:studentId/workforce-credentials` for a
+linked parent or guardian. Each returns the live attainments as `credential_code`,
+`category`, `label`, `earned_on`, optional `expires_on` and `school_year`, newest
+first. The recorder, ids, verification code and voided records are never returned.
+A parent is refused where the school extends a custody restriction to the parent
+app and once the student holds their own rights (as for Student History); the
+learner's own list continues. Anyone else gets 404. Screens are not part of this slice.

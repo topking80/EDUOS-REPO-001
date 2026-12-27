@@ -646,7 +646,7 @@ AI assistants never make consequential decisions about learners.
 | 8.9 | LRN-09 | Reading proficiency programs | Agent | Merged: #637, screens #751. Left to build: family reads. Left for the owner: improvement plans and notices | 1 ready, 1 decision |
 | 8.10 | LRN-10 | Career and technical education | Agent | Merged: #625, #628, screens #759. Left: the learner's own history and family reads | 1 ready |
 | 8.11 | LRN-11 | College and career readiness | Agent | Merged: #638, screens #752. Family read API (`db/411`). Left: family screens (owner) | 0 |
-| 8.12 | LRN-12 | Workforce credentialing | Agent | Merged: #639, screens #755. Left: the learner's own list and family reads | 1 ready |
+| 8.12 | LRN-12 | Workforce credentialing | Agent | Merged: #639, screens #755. Learner and family read API (`db/412`). Left: their screens (owner) | 0 |
 | 8.13 | LRN-13 | Continuing education | Agent | Merged: #640, screens #740. Managers record completions on the web only | 0 |
 | 8.14 | LRN-14 | District-approved AI teaching assistants | ENG-04 first | Not built | 1 decision |
 | 8.15 | LRN-15 | Explainable learning analytics (no individual prediction) | ENG-04 first | Mastery evidence exists (`src/edal-routes.js`); no analytics view | 1 decision |
