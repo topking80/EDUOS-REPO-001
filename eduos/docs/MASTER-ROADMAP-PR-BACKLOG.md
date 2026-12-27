@@ -12,6 +12,10 @@ The [master roadmap](MASTER-ROADMAP.md) says *what* EduOS must do and how far ea
 
 **The sequence numbers are not GitHub PR numbers.** Several rows need their own source audit before a branch is created; "Missing" in the roadmap means "not found", not "proven absent". Checked against `main` at `f1313ca8` (merge #990), 24 December 2026; #991, #992 and #994 and the [acceptance check](MASTER-ROADMAP-ACCEPTANCE.md) were added at `514cea54` on 25 December. Older dated snapshots, queues and merge logs are in [the roadmap history](MASTER-ROADMAP-HISTORY.md) and are not current.
 
+## Production release acceptance
+
+LIVE-01 registers the [production release candidate audit](LIVE-01-RELEASE-CANDIDATE.md). Its checkpoints reference existing backlog rows rather than duplicating implementation counts. This documentation slice is pending merge; no release gate changes. The first milestone remains private fictional-school web rehearsal only.
+
 ## How many PRs are left
 
 Each piece of work has one row. Its last column, **PRs left**, says how many pull requests it still needs; `0` means nothing is left to build. A `0` row can still wait for rollout evidence, hardware or the check that moves its roadmap ID to Verified. The PR that merges part of a row lowers the number in the same change. The numbers are a floor: a scope can split into more PRs once it is written.
