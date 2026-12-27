@@ -53,10 +53,27 @@ test("a message of the wrong kind or format is refused", () => {
   assert.throws(() => signChallengeMessage({ ...route, kind: "decision", decision: "maybe" }, keys), /malformed/);
   assert.equal(verifyChallengeMessage(signChallengeMessage({ ...route, kind: "decision", decision: "decline", reasonCode: "other" }, keys), keys.public, "decision").ok, true);
   assert.equal(verifyChallengeMessage(signChallengeMessage({ ...route, kind: "district_approval" }, keys), keys.public, "district_approval").ok, true);
-  // Only slice 3's roster, part C's medical card and the association roster name athletes; every other kind carries no student field.
+  // Only slice 3's roster, part C's medical card and the association roster name athletes, and only slice 2's game score carries a score; every other kind carries no student field.
   for (const [kind, [required, optional]] of Object.entries(KINDS)) {
-    if (!["eligibility_roster", "medical_card", "association_roster"].includes(kind)) assert.ok(![...required, ...optional].some(k => /student|athlete|roster|eligib|result|score/i.test(k)), kind);
+    if (!["eligibility_roster", "medical_card", "association_roster", "game_score"].includes(kind)) assert.ok(![...required, ...optional].some(k => /student|athlete|roster|eligib|result|score/i.test(k)), kind);
   }
+});
+
+test("a game score carries two team numbers and an outcome, and nothing else", () => {
+  const score = { ...route, kind: "game_score", homeScore: 62, awayScore: 55, outcome: "final" };
+  assert.deepEqual(KINDS.game_score, [["format", "kind", "gameRef", "challengeRef", "fromDistrictId", "toDistrictId", "sentAt", "homeScore", "awayScore", "outcome"], []]);
+  const signed = signChallengeMessage(score, keys);
+  assert.equal(verifyChallengeMessage(signed, keys.public, "game_score").ok, true);
+  assert.equal(verifyChallengeMessage({ ...signed, homeScore: 63 }, keys.public).reason, "altered");
+  for (const outcome of ["forfeit_by_host", "forfeit_by_opponent", "no_contest"]) assert.equal(verifyChallengeMessage(signChallengeMessage({ ...score, outcome }, keys), keys.public).ok, true, outcome);
+  // A student, a roster, a reason or anything else is refused signing and checking.
+  for (const extra of [{ athletes: [] }, { studentName: "Alice A" }, { reasonCode: "other" }, { note: "Great game" }, { verifiedBy: "x" }]) {
+    assert.throws(() => signChallengeMessage({ ...score, ...extra }, keys), /field_not_allowed|malformed/);
+    assert.equal(verifyChallengeMessage({ ...signed, ...extra }, keys.public).reason, "field_not_allowed");
+  }
+  for (const changes of [{ homeScore: -1 }, { awayScore: 1000 }, { homeScore: 6.5 }, { awayScore: "55" }, { outcome: "won" }, { outcome: undefined }])
+    assert.throws(() => signChallengeMessage({ ...score, ...changes }, keys), /malformed|missing_field/);
+  assert.equal(verifyChallengeMessage(signed, keys.public, "eligibility_roster").reason, "wrong_kind");
 });
 
 test("a roster carries each athlete as exactly name and eligible, and nothing else", () => {
