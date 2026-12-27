@@ -501,7 +501,7 @@ These IDs are on the roadmap with work left, and had no row here (or only one in
 
 | ID | PR scope | Depends on | Acceptance test | Who | Status | PRs left |
 |---|---|---|---|---|---|---|
-| APP-03 | Teacher phone parity: Clubs & Sports, shared materials and co-written drafts | — | Dart test | Agent (owner review) | On the web only; colleagues, groups and their messages are on the phone (School day) | 1 ready |
+| APP-03 | Teacher phone parity: Clubs & Sports, shared materials and co-written drafts | — | Dart test | Agent (owner review) | Phone: Clubs & Sports tab #1114, shared materials copy, share and stop sharing #1115, co-written drafts #1122 (School day › Colleagues). Left: Co-write from a lesson or shared material on the phone; roster and schedule files and Ticketing & revenue stay on the web | 1 ready |
 | APP-04 | Principal phone parity: apps, review of family memories, Clubs & Sports, Colleagues, rooms and devices | — | Dart test | Agent (owner review) | On the web only; the phone reviews teachers' history items (Time Capsules), not family memories | 1 ready |
 | APP-06 | Superintendent phone parity: review of family memories and follow-ups | — | Dart test | Agent (owner review) | Apps and Data links merged #988; the rest is on the web only | 1 ready |
 | APP-10 | Coach team communication | — | integration test | ENG-04 first | Not built; physicals, eligibility and schedules are | 1 decision |
