@@ -211,7 +211,7 @@ void main() {
 
   testWidgets('a delivery is recorded and a mistake is taken back with a reason', (tester) async {
     tallView(tester);
-    final receipts = '$listPath/pr5/receipts';
+    const receipts = '$listPath/pr5/receipts';
     final order = {'id': 'po5', 'orderNumber': 'PO-0000000005AB', 'requestId': 'pr5', 'currency': 'USD', 'totalCents': 50000, 'issuedBy': 'u9', 'issuedAt': '2026-12-18T16:30:00Z',
       'lineItems': [{'position': 1, 'description': 'Tumbling mat', 'quantity': 4, 'unitPriceCents': 10000, 'lineTotalCents': 40000}]};
     final fake = FakeServer({
