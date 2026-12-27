@@ -7,6 +7,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'emergency_contact_check.dart';
+import 'student_photo.dart' show AdultPhoto;
 
 const _kindText = {'lockdown': 'LOCKDOWN', 'shelter': 'SHELTER IN PLACE', 'evacuate': 'EVACUATE', 'hold': 'HOLD IN ROOMS'};
 const _reasonText = {
@@ -381,6 +382,7 @@ class _PassResultState extends State<_PassResult> {
       container: true,
       child: SectionCard(color: eligible.isEmpty ? EduOsTokens.badBg : EduOsTokens.goodBg, children: [
         Text(v.reunification ? 'Reunification release' : v.pass == 'valid' ? 'Valid pass' : 'Pass ${v.pass}', style: Theme.of(context).textTheme.bodySmall),
+        AdultPhoto(v.adultPhoto, label: 'Photo of ${v.adultName}'),
         Text(v.adultName, style: Theme.of(context).textTheme.headlineSmall),
         Text('${v.relationship} · ${v.adultKind == 'guardian' ? 'guardian' : 'authorized adult'}'),
         const SizedBox(height: 8),

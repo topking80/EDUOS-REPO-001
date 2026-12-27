@@ -1,5 +1,6 @@
 // PHOTO-01 on the phone: a guardian approves, withdraws and restores a child's
-// photo; a superintendent or principal sets where photos are not shown or taken.
+// photo; an adult confirms and withdraws their own; a superintendent or
+// principal sets where photos are not shown or taken.
 // A photo is shown to a person and never used to match or identify anyone.
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,16 @@ import '../widgets.dart';
 import 'time_capsule/history_widgets.dart';
 
 String _failed(ApiException e) => e.isOffline ? 'You\'re offline. Nothing was saved.' : 'Couldn\'t save that.';
+
+/// What the server answers for [path], or nothing when it refuses or can't be reached.
+Future<Json> _read(ApiClient api, String path) async {
+  try {
+    final data = (await api.get(path))['data'];
+    return data is Map ? obj(data) : const {};
+  } on ApiException {
+    return const {};
+  }
+}
 
 /// On a child's card. Shows nothing when there is no photo or the server says it isn't this person's to decide.
 class FamilyPhotoBlock extends StatefulWidget {
@@ -36,19 +47,11 @@ class _FamilyPhotoBlockState extends State<FamilyPhotoBlock> {
     _load();
   }
 
-  Future<Json> _get(String path) async {
-    try {
-      final data = (await AppScope.read(context).api.get(path))['data'];
-      return data is Map ? obj(data) : const {};
-    } on ApiException {
-      return const {};
-    }
-  }
-
   Future<void> _load() async {
-    final status = await _get(_path);
+    final api = AppScope.read(context).api;
+    final status = await _read(api, _path);
     if (!mounted) return;
-    final withdrawal = await _get('$_path/withdrawal');
+    final withdrawal = await _read(api, '$_path/withdrawal');
     if (!mounted) return;
     setState(() {
       _status = status;
@@ -111,6 +114,105 @@ class _FamilyPhotoBlockState extends State<FamilyPhotoBlock> {
                 },
           child: Text('Withdraw ${widget.name}\'s photo'),
         ),
+    ]);
+  }
+}
+
+/// A photo the server sent with an adult ({assetId, alt}); nothing when there is none.
+class AdultPhoto extends StatelessWidget {
+  const AdultPhoto(this.photo, {super.key, required this.label, this.size = 96});
+  final Json? photo;
+  final String label;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = this.photo;
+    if (photo == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: HistoryPhotoView(HistoryPhoto(id: str(photo['assetId']), alt: strOrNull(photo['alt']) ?? label), size: size),
+    );
+  }
+}
+
+/// Account: the person's own photo. They confirm it before anyone else sees it, and withdraw it any time.
+/// Adding one is on the website: the app has no photo picker.
+class MyPhotoCard extends StatefulWidget {
+  const MyPhotoCard({super.key, required this.userId});
+  final String userId;
+
+  @override
+  State<MyPhotoCard> createState() => _MyPhotoCardState();
+}
+
+class _MyPhotoCardState extends State<MyPhotoCard> {
+  Json _status = const {};
+  bool _on = false, _busy = false;
+
+  String get _mine => '/api/users/${Uri.encodeComponent(widget.userId)}/profile-photo';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final api = AppScope.read(context).api;
+    final (rules, status) = await (_read(api, '/api/student-photos/settings'), _read(api, _mine)).wait;
+    if (!mounted) return;
+    setState(() {
+      _status = status;
+      _on = rules['enabled'] == true && status['canUpload'] == true;
+    });
+  }
+
+  Future<void> _send(Future<Object?> Function(ApiClient) send, String done) async {
+    setState(() => _busy = true);
+    try {
+      await send(AppScope.read(context).api);
+      if (mounted) toast(context, done);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, _failed(e));
+    }
+    if (mounted) await _load();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _withdraw() async {
+    if (!await confirm(context,
+        title: 'Withdraw your photo?', text: 'Nobody else sees it after that. You can add another one any time.', action: 'Withdraw photo', dismiss: 'Keep it', danger: true)) {
+      return;
+    }
+    if (mounted) await _send((api) => api.post('$_mine/withdraw'), 'Photo withdrawn.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = _status['pending'] is Map ? obj(_status['pending']) : null;
+    final approved = _status['approved'] is Map ? obj(_status['approved']) : null;
+    if (!_on && pending == null && approved == null) return const SizedBox.shrink();
+    return SectionCard(title: 'Your profile photo', children: [
+      const Text('Your school\'s leaders can see it. A driver\'s photo also shows to the families on their bus during the run, and a guardian\'s to pick-up staff when they check a pass.'),
+      if (pending != null) ...[
+        const SizedBox(height: 8),
+        const Text('This photo is waiting for you. Nobody else sees it until you say yes.'),
+        AdultPhoto(pending, label: 'Your new photo', size: 160),
+        Wrap(spacing: 8, children: [
+          FilledButton(onPressed: _busy ? null : () => _send((api) => api.post('$_mine/decision', {'decision': 'approve'}), 'Your photo is on.'), child: const Text('Use this photo')),
+          OutlinedButton(onPressed: _busy ? null : () => _send((api) => api.post('$_mine/decision', {'decision': 'reject'}), 'Photo removed.'), child: const Text('Don\'t use it')),
+        ]),
+      ],
+      if (approved != null) ...[
+        if (pending != null) const Text('Until then, this one stays:'),
+        AdultPhoto(approved, label: 'Your photo', size: 160),
+        OutlinedButton(onPressed: _busy ? null : _withdraw, child: const Text('Withdraw my photo')),
+      ],
+      if (_on) ...[
+        const SizedBox(height: 8),
+        Text('To add ${approved == null && pending == null ? 'one' : 'a new one'}, open Account on the EduOS website.'),
+      ],
     ]);
   }
 }

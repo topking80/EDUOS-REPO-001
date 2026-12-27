@@ -4740,7 +4740,7 @@ async function movementsPanel(activity, box, learners) {
     const custodyOrders = theirs.filter(s => s.eligible && s.custodyOrder);
     const custody = custodyOrders.length ? tick("custody", "I checked the custody order allows this release", false) : null;
     const idOk = tick("id", `I checked a photo ID and it matches ${v.adult.name}`, false);
-    result.replaceChildren(...[h("p", {}, h("b", {}, v.adult.name), ` · ${v.adult.relationship}`), ...can.map(([, , row]) => row),
+    result.replaceChildren(...[h("div", { class: "row" }, studentPortrait(v.adult.name, v.adult.photo), h("p", {}, h("b", {}, v.adult.name), ` · ${v.adult.relationship}`)), ...can.map(([, , row]) => row),
       custodyOrders.map(s => h("p", { class: "flag" }, h("strong", {}, `Custody order for ${s.name}: `), s.flagDetail || "check the documents on file")),
       custody?.[1], idOk[1],
       h("button", { class: "btn small primary", type: "button", onclick: async () => {
@@ -6372,6 +6372,7 @@ VIEWS.arrival = async () => {
     riders.length ? null : h("section", { class: "card" }, empty(state.childId == null ? "No bus assignments for your children yet." : "No bus assignments for the selected child.")),
     ...riders.map(k => h("section", { class: "card", "aria-label": `${k.display_name}, ${k.route_name}` },
       h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, `${k.display_name}`), h("p", { class: "small muted" }, `${k.bus_label} · ${k.route_name} · stop ${k.stop_name}${k.stop_time ? ` (${k.stop_time})` : ""}`)), chip(k.status)),
+      k.driverPhoto ? h("div", { class: "row" }, studentPortrait("the driver", k.driverPhoto), h("p", { class: "small" }, "Driving this run now")) : null,
       k.events.length ? h("ol", { class: "timeline" }, k.events.map(e => h("li", {}, h("time", { datetime: e.recorded_at }, fmtTime(e.recorded_at)), h("span", {}, `${STATUS_TEXT[e.event]} ${e.is_school ? "at school" : `at ${e.stop_name}`}`))))
         : h("p", { class: "muted" }, k.run_id ? "The run has started. No check-in for this child yet." : "This run hasn't started yet."))),
     ...busCards,
@@ -9561,7 +9562,7 @@ function renderVerify(box, v, code) {
   const pick = new Map(eligible.map(s => [s.studentId, h("input", { id: `rel-${s.studentId}`, type: "checkbox", class: "check", checked: true })]));
   box.replaceChildren(h("section", { class: `card verify ${eligible.length ? "ok" : "bad"}`, "aria-label": "Pass result" },
     h("p", { class: "small muted" }, v.reunification ? "Reunification release" : v.pass === "valid" ? "Valid pass" : `Pass ${v.pass}`),
-    h("h2", {}, v.adult.name), h("p", {}, `${v.adult.relationship}${v.adult.kind === "guardian" ? " · guardian" : " · authorized adult"}`),
+    h("div", { class: "row" }, studentPortrait(v.adult.name, v.adult.photo), h("h2", {}, v.adult.name)), h("p", {}, `${v.adult.relationship}${v.adult.kind === "guardian" ? " · guardian" : " · authorized adult"}`),
     h("ul", { class: "list" }, v.students.map(s => h("li", {}, h("div", { class: "row" }, s.eligible ? pick.get(s.studentId) : null, studentPortrait(s.name, s.photo),
       h("label", { class: "grow", for: s.eligible ? `rel-${s.studentId}` : false }, `${s.name} · gr ${s.grade}`),
       s.eligible ? chip("present", s.earlyDismissal ? `Early dismissal ${s.earlyDismissal.time}` : "Can go") : chip("absent", REASON[s.reason] || s.reason)),
@@ -11618,6 +11619,7 @@ VIEWS.alerts = async () => {
     h("section", { class: "card", "aria-label": "Notifications" }, items.length ? h("ul", { class: "list" }, items.map(i => h("li", { class: "row" },
       h("span", { "aria-hidden": "true" }, icon(i.kind === "transport" ? "bus" : i.kind === "christie" ? "spark" : i.kind === "announcement" ? "news" : i.kind === "safety" ? "shield" : i.kind === "pickup" ? "car" : "chat")),
       h("div", { class: "grow" }, h("h3", {}, i.title), i.body ? h("p", { class: "small" }, i.body) : null, h("p", { class: "small muted" }, ago(i.created_at))),
+      i.ref_type === "user_photo_missing" ? h("button", { class: "btn small", type: "button", onclick: () => go("me") }, "Add your photo") : null,
       i.read_at ? null : h("span", { class: "chip current" }, "New")))) : empty("No alerts."))];
   // These two have no Messages tab, so the school's posts to staff are read here.
   const news = ["sro", "coach"].includes(state.me.role) ? await safe(api.get("/api/comms/announcements")) : null;
@@ -16294,6 +16296,7 @@ VIEWS.me = async () => {
   if (navSeq !== state.navSeq) return [];
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
+    await myPhotoCard(),
     staffHelp(),
     themePicker(),
     memberships.length > 1 ? h("section", { class: "card", "aria-label": "Switch profile" }, h("h3", {}, "Switch profile"), profileList(switchProfile)) : null,
@@ -17287,6 +17290,29 @@ async function studentPhotoRulesCard() {
   };
   await draw();
   return card;
+}
+// PHOTO-01 slice 7: a person's own photo on Account. They confirm it before anyone else sees it, and withdraw it any time.
+async function myPhotoCard() {
+  if (!state.me.districtId || state.me.role === "pupil") return null;
+  const path = `/api/users/${state.me.userId}/profile-photo`;
+  const [rules, mine] = await Promise.all([safe(api.get("/api/student-photos/settings")), safe(api.get(path))]);
+  const p = mine?.data, on = rules?.data?.enabled && p?.canUpload;
+  if (!p || !(on || p.approved || p.pending)) return null;
+  const act = (step, body, done) => async () => {
+    try { await api.post(`${path}/${step}`, body); toast(done); }
+    catch { toast("Couldn't save that. This shows where your photo stands."); }
+    go("me", { push: false });
+  };
+  const face = x => h("img", { class: "portrait large", src: `/api/history/photos/${x.assetId}`, alt: x.alt || "Your profile photo" });
+  return h("section", { class: "card", "aria-label": "Your profile photo" }, h("h3", {}, "Your profile photo"),
+    h("p", { class: "small muted" }, "Your school's leaders can see it. A driver's photo also shows to the families on their bus during the run, and a guardian's to pick-up staff when they check a pass. It's for people to look at, never for matching faces."),
+    p.pending ? [h("p", {}, "This photo is waiting for you. Nobody else sees it until you say yes."), face(p.pending), h("div", { class: "btns" },
+      h("button", { class: "btn primary", type: "button", onclick: act("decision", { decision: "approve" }, "Your photo is on.") }, "Use this photo"),
+      h("button", { class: "btn", type: "button", onclick: act("decision", { decision: "reject" }, "Photo removed.") }, "Don't use it"))] : null,
+    p.approved ? [p.pending ? h("p", {}, "Until then, this one stays:") : null, face(p.approved), h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: async () => {
+      if (await ask({ title: "Withdraw your photo?", text: "Nobody else sees it after that. You can add another one any time.", confirm: "Withdraw photo", cancel: "Keep it", danger: true })) await act("withdraw", {}, "Photo withdrawn.")();
+    } }, "Withdraw my photo"))] : null,
+    on ? photoAdder(state.me.userId, path, () => go("me", { push: false })) : null);
 }
 // PHOTO-01: school leaders add or replace a student's profile photo (a guardian then approves it).
 function studentPhotoUploadCard(students) {

@@ -177,7 +177,7 @@ class RiderEvent {
 
 class Rider {
   const Rider({required this.studentId, required this.name, required this.direction, required this.status,
-      required this.routeName, required this.busLabel, required this.stopName, this.stopTime, this.runId, this.events = const []});
+      required this.routeName, required this.busLabel, required this.stopName, this.stopTime, this.runId, this.events = const [], this.driverPhoto});
   factory Rider.fromJson(Json j) => Rider(
         studentId: str(j['id']),
         name: str(j['display_name']),
@@ -189,10 +189,14 @@ class Rider {
         stopTime: strOrNull(j['stop_time']),
         runId: strOrNull(j['run_id']),
         events: objs(j['events']).map(RiderEvent.fromJson).toList(),
+        driverPhoto: j['driverPhoto'] is Map ? obj(j['driverPhoto']) : null,
       );
   final String studentId, name, direction, status, routeName, busLabel, stopName;
   final String? stopTime, runId;
   final List<RiderEvent> events;
+
+  /// The driver's photo ({assetId, alt}), only while the run is in progress (PHOTO-01).
+  final Json? driverPhoto;
 }
 
 class Loan {
@@ -343,11 +347,12 @@ class Contact {
 }
 
 class AlertItem {
-  const AlertItem({required this.kind, required this.title, this.body, this.createdAt, required this.read});
+  const AlertItem({required this.kind, required this.title, this.body, this.refType, this.createdAt, required this.read});
   factory AlertItem.fromJson(Json j) => AlertItem(
-      kind: str(j['kind']), title: str(j['title']), body: strOrNull(j['body']), createdAt: date(j['created_at']), read: j['read_at'] != null);
+      kind: str(j['kind']), title: str(j['title']), body: strOrNull(j['body']), refType: strOrNull(j['ref_type']),
+      createdAt: date(j['created_at']), read: j['read_at'] != null);
   final String kind, title;
-  final String? body;
+  final String? body, refType;
   final DateTime? createdAt;
   final bool read;
 }
@@ -532,7 +537,7 @@ class PassStudent {
 /// Result of POST /api/pickup/verify.
 class PassCheck {
   const PassCheck({required this.pass, required this.adultName, required this.relationship, required this.adultKind,
-      required this.students, required this.blocked, required this.reunification, required this.instructions});
+      required this.students, required this.blocked, required this.reunification, required this.instructions, this.adultPhoto});
   factory PassCheck.fromJson(Json j) {
     final a = obj(j['adult']);
     return PassCheck(
@@ -540,6 +545,7 @@ class PassCheck {
       adultName: str(a['name']),
       relationship: str(a['relationship']),
       adultKind: str(a['kind']),
+      adultPhoto: a['photo'] is Map ? obj(a['photo']) : null,
       students: objs(j['students']).map(PassStudent.fromJson).toList(),
       blocked: boolean(j['blocked']),
       reunification: boolean(j['reunification']),
@@ -548,6 +554,7 @@ class PassCheck {
   }
   final String pass, adultName, relationship, adultKind, instructions;
   final List<PassStudent> students;
+  final Json? adultPhoto;
   final bool blocked, reunification;
   List<PassStudent> get eligible => students.where((s) => s.eligible).toList();
 }

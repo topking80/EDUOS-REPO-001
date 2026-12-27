@@ -8,6 +8,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'student_photo.dart' show AdultPhoto;
 
 const _marks = {'present': 'Present', 'late': 'Late', 'excused': 'Excused', 'absent': 'Absent'};
 const _weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -402,6 +403,7 @@ class _MovementsScreenState extends State<MovementsScreen> {
     final orders = theirs.where((s) => s['custodyOrder'] == true).toList();
     return [
       SectionCard(title: str(adult['name']), children: [
+        AdultPhoto(adult['photo'] is Map ? obj(adult['photo']) : null, label: 'Photo of ${str(adult['name'])}'),
         Text(str(adult['relationship'])),
         for (final s in theirs)
           CheckboxListTile(

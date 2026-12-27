@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'bus_eligibility_screens.dart';
+import 'student_photo.dart' show AdultPhoto;
 
 /// Today's bus check-ins for the family's riders (GET /api/transport/today),
 /// then each child's "Ask for the bus" and its answer (TRN-06 slice 5), also
@@ -47,6 +48,10 @@ class ArrivalScreen extends StatelessWidget {
                 ),
                 StatusChip(r.status),
               ]),
+              if (r.driverPhoto != null) ...[
+                AdultPhoto(r.driverPhoto, label: 'Photo of the driver', size: 64),
+                const Text('Driving this run now'),
+              ],
               const SizedBox(height: 8),
               if (r.events.isEmpty)
                 Text(r.runId != null ? 'The run has started. No check-in for this child yet.' : 'This run hasn\'t started yet.')
