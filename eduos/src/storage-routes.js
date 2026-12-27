@@ -31,8 +31,8 @@ const deviceOut = d => ({ id: d.id, owner: d.owner, ownerId: d.owner_user_id, na
   olderEncryption: d.status === "approved" && !isPair(d.public_key) });
 
 export function registerStorageRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
-  const openLimiter = rateLimit({ windowMs: 600_000, limit: 10, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
+  const openLimiter = rateLimit({ windowMs: 600_000, limit: 10, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const only = roles => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
   const run = (fn, ok = 200) => async (req, res, next) => {
     try { const out = await withTenantTransaction(req.actor, c => fn(c, req)); res.setHeader("Cache-Control", "no-store"); res.status(ok).json({ data: out }); }
@@ -45,7 +45,7 @@ export function registerStorageRoutes(app) {
     (await rows(c, `SELECT d.*,o.display_name AS owner,x.display_name AS decider FROM storage_devices d JOIN users o ON o.id=d.owner_user_id LEFT JOIN users x ON x.id=d.decided_by
        WHERE ($1<>'teacher' OR d.owner_user_id=$2) ORDER BY (d.status='pending') DESC,d.requested_at DESC LIMIT 1000`, [req.actor.role, req.actor.userId])).map(deviceOut)));
 
-  app.post("/api/storage/devices", limiter, requireSession, requireCsrf, only(["teacher"]), run(async (c, req) => {
+  app.post("/api/storage/devices", requireSession, limiter, requireCsrf, only(["teacher"]), run(async (c, req) => {
     const { name, kind, serial = null } = req.body || {};
     if (!cleanText(name, 80) || !KINDS.includes(kind) || (serial != null && serial !== "" && !cleanText(serial, 80))) throw new HttpError(400, "invalid_storage_device");
     const d = await one(c, `INSERT INTO storage_devices(district_id,school_id,owner_user_id,name,kind,serial) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
@@ -54,7 +54,7 @@ export function registerStorageRoutes(app) {
     return d;
   }, 201));
 
-  app.post("/api/storage/devices/:id/decision", limiter, requireSession, requireCsrf, only(["it_admin"]), run(async (c, req) => {
+  app.post("/api/storage/devices/:id/decision", requireSession, limiter, requireCsrf, only(["it_admin"]), run(async (c, req) => {
     const { decision, note = null } = req.body || {};
     if (!validId(req.params.id) || !["approved", "rejected"].includes(decision) || (note != null && note !== "" && !cleanText(note, 500))) throw new HttpError(400, "invalid_decision");
     const keys = decision === "approved" ? newDeviceKeys() : null;
@@ -65,7 +65,7 @@ export function registerStorageRoutes(app) {
     return keys ? { status: decision, unlockCode: formatCode(keys.code), note: "Shown once. Give it to the teacher with the device; files saved to it open only with this code." } : { status: decision };
   }));
 
-  app.post("/api/storage/devices/:id/retire", limiter, requireSession, requireCsrf, only(["teacher", "it_admin"]), run(async (c, req) => {
+  app.post("/api/storage/devices/:id/retire", requireSession, limiter, requireCsrf, only(["teacher", "it_admin"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const d = await one(c, `UPDATE storage_devices SET status='retired',retired_at=now() WHERE id=$1 AND status<>'retired' AND ($2='it_admin' OR owner_user_id=$3) RETURNING id`,
       [req.params.id, req.actor.role, req.actor.userId]);
@@ -79,7 +79,7 @@ export function registerStorageRoutes(app) {
     const s = await one(c, `SELECT cloud_enabled,retention_days FROM district_storage_settings WHERE district_id=$1`, [req.actor.districtId]);
     return { cloudEnabled: Boolean(s?.cloud_enabled), retentionDays: s?.retention_days ?? 365 };
   }));
-  app.put("/api/storage/settings", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.put("/api/storage/settings", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     const { cloudEnabled, retentionDays } = req.body || {};
     if (typeof cloudEnabled !== "boolean" || !Number.isInteger(retentionDays) || retentionDays < 30 || retentionDays > 3650) throw new HttpError(400, "invalid_settings");
     await c.query(`INSERT INTO district_storage_settings(district_id,cloud_enabled,retention_days,updated_by) VALUES($1,$2,$3,$4)
@@ -90,7 +90,7 @@ export function registerStorageRoutes(app) {
   }));
 
   // ---------- offloading ----------
-  app.post("/api/portfolio/packages/:id/offload", limiter, requireSession, requireCsrf, only(["teacher"]), run(async (c, req) => {
+  app.post("/api/portfolio/packages/:id/offload", requireSession, limiter, requireCsrf, only(["teacher"]), run(async (c, req) => {
     const { target, deviceId } = req.body || {};
     if (!validId(req.params.id) || !["device", "cloud"].includes(target) || (target === "device" && !validId(deviceId))) throw new HttpError(400, "invalid_offload");
     const p = await one(c, `SELECT * FROM portfolio_packages WHERE id=$1 AND owner_user_id=$2 AND withdrawn_at IS NULL`, [req.params.id, req.actor.userId]);

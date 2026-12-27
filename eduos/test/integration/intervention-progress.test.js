@@ -98,9 +98,10 @@ describe("LRN-08 intervention progress", { skip: !PG_URL && "EDUOS_TEST_PG_URL n
       sessions[name] = await login(server.base, idp, name, { email: `${name}@test.invalid`, email_verified: true });
       assert.ok(sessions[name].cookie, name);
     }
-    dates = (await admin.query(`SELECT current_date::text AS today, (current_date - 1)::text AS yesterday,
-      (current_date - 2)::text AS start, (current_date - 3)::text AS before, (current_date + 1)::text AS future,
-      (current_date + 30)::text AS review`)).rows[0];
+    // The school's day, not the UTC day.
+    dates = (await admin.query(`SELECT d::text AS today, (d - 1)::text AS yesterday,
+      (d - 2)::text AS start, (d - 3)::text AS before, (d + 1)::text AS future, (d + 30)::text AS review
+      FROM (SELECT (now() AT TIME ZONE timezone)::date AS d FROM schools WHERE id = $1) x`, [ID.s1])).rows[0];
     team = (await api("p1", "POST", "/api/interventions/teams", 201, { name: "MTSS", teamType: "mtss" })).id;
     await api("p1", "POST", `/api/interventions/teams/${team}/members`, 201,
       { userId: actor("member").id, teamRole: "member" });

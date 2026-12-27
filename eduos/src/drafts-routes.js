@@ -46,9 +46,9 @@ async function addEditors(client, a, draft, ids) {
 }
 
 export function registerDraftsRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: Math.max(60, config.commsRateLimit), standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: Math.max(60, config.commsRateLimit), standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const read = [requireSession, requirePermission("learning", "read"), onlyWriters];
-  const write = [limiter, requireSession, requireCsrf, requirePermission("learning", "teach"), onlyWriters];
+  const write = [requireSession, limiter, requireCsrf, requirePermission("learning", "teach"), onlyWriters];
 
   app.get("/api/drafts", ...read, async (req, res, next) => {
     try {

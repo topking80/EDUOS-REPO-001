@@ -46,7 +46,7 @@ async function buildSigned(client, req, credentialId, nameDisplay) {
 const sha = t => crypto.createHash("sha256").update(t).digest("hex");
 
 export function registerWalletRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.commsRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const publicLimiter = rateLimit({ windowMs: 60_000, limit: wallet.publicVerifyRateLimit, standardHeaders: true, legacyHeaders: false });
 
   app.get("/api/wallet", requireSession, requirePermission("wallet", "hold"), wrap(async (client, req) => {
@@ -60,7 +60,7 @@ export function registerWalletRoutes(app) {
           state: s.revoked_at ? "revoked" : new Date(s.expires_at) < new Date() ? "expired" : "active" })) })) };
   }));
 
-  app.get("/api/wallet/credentials/:id/vc", limiter, requireSession, requirePermission("wallet", "hold"), async (req, res, next) => {
+  app.get("/api/wallet/credentials/:id/vc", requireSession, limiter, requirePermission("wallet", "hold"), async (req, res, next) => {
     if (!validId(req.params.id)) return res.status(400).json({ error: "invalid_credential_id" });
     const nameDisplay = NAME_MODES.includes(req.query.name) ? req.query.name : "initials";
     try {
@@ -79,7 +79,7 @@ export function registerWalletRoutes(app) {
     }
   });
 
-  app.post("/api/wallet/credentials/:id/shares", limiter, requireSession, requireCsrf, requirePermission("wallet", "hold"), wrap(async (client, req) => {
+  app.post("/api/wallet/credentials/:id/shares", requireSession, limiter, requireCsrf, requirePermission("wallet", "hold"), wrap(async (client, req) => {
     need(validId(req.params.id), 400, "invalid_credential_id");
     const nameDisplay = req.body?.nameDisplay ?? "initials";
     need(NAME_MODES.includes(nameDisplay), 400, "invalid_name_display");
@@ -94,7 +94,7 @@ export function registerWalletRoutes(app) {
     return created({ id: r.id, expiresAt: r.expires_at, url: `${config.publicOrigin.replace(/\/$/, "")}/verify/#${req.actor.districtId}.${token}`,
       note: "Anyone with this link can see the achievement, the school and the name as you chose. You can turn it off any time." });
   }));
-  app.post("/api/wallet/shares/:id/revoke", limiter, requireSession, requireCsrf, requirePermission("wallet", "hold"), wrap(async (client, req) => {
+  app.post("/api/wallet/shares/:id/revoke", requireSession, limiter, requireCsrf, requirePermission("wallet", "hold"), wrap(async (client, req) => {
     need(validId(req.params.id), 400, "invalid_share_id");
     const r = await client.query(`UPDATE wallet_shares SET revoked_by=$2, revoked_at=now() WHERE id=$1 AND revoked_at IS NULL RETURNING id`, [req.params.id, req.actor.userId]);
     need(r.rowCount, 404, "not_found");

@@ -4,7 +4,9 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'co_written_drafts_screen.dart';
 import 'coach_plans_screen.dart';
+import 'course_setup.dart';
 import 'courses_screen.dart';
 
 typedef _Viewer = ({String userId, String districtId, String? schoolId});
@@ -12,19 +14,20 @@ typedef _Viewer = ({String userId, String districtId, String? schoolId});
 _Viewer? _viewer(BuildContext context) {
   final app = AppScope.of(context);
   final me = app.me;
-  if (me == null || !me.inDistrict || me.role != 'teacher' || app.isTv) return null;
+  // The server lets teachers and principals share and copy (a vice principal's session acts as 'principal').
+  if (me == null || !me.inDistrict || (me.role != 'teacher' && me.role != 'principal') || app.isTv) return null;
   return (userId: me.userId, districtId: me.districtId, schoolId: me.schoolId);
 }
 
-/// Whether this person shares and copies materials on the phone (a teacher in a district, not a TV).
+/// Whether this person shares and copies materials on the phone (a teacher or principal in a district, not a TV).
 bool canShareMaterials(BuildContext context) => _viewer(context) != null;
 
 /// A write whose answer never arrived (offline, timeout or a server error) may have been saved.
 bool _unsure(ApiException e) => e.isOffline || e.status >= 500;
 
-/// TEACH-02: share a lesson or unit the teacher manages (POST /api/materials).
-/// When words match students in the district, the teacher sees them and either
-/// edits first or confirms they aren't students, and only then is it sent again.
+/// TEACH-02: share a lesson or unit you manage (POST /api/materials).
+/// When words match students in the district, you see them and either
+/// edit first or confirm they aren't students, and only then is it sent again.
 Future<void> shareMaterial(BuildContext context, {required String kind, required String id, required String title}) async {
   final summary = await showDialog<String>(context: context, builder: (_) => _ShareDialog(kind: kind, title: title));
   if (summary == null || !context.mounted) return;
@@ -229,7 +232,7 @@ class _SharedMaterialsScreenState extends State<_SharedMaterialsScreen> {
       return;
     }
     if (!mounted) return;
-    if (courses.isEmpty) return toast(context, 'Make a course first, then copy into it.');
+    if (courses.isEmpty) return offerNewCourse(context, 'copy into it');
     final target = await showDialog<_CopyTarget>(context: context, builder: (_) => _CopyDialog(material: m, courses: courses));
     if (target == null || !mounted) return;
     try {
@@ -325,6 +328,8 @@ class _SharedMaterialsScreenState extends State<_SharedMaterialsScreen> {
                       child: Text('Preview ${str(m['title'])}')),
                     FilledButton.tonal(onPressed: _busy ? null : () => _copy(m),
                       child: Text('Copy to my course', semanticsLabel: 'Copy to my course: ${str(m['title'])}')),
+                    OutlinedButton(onPressed: _busy ? null : () => _act(() => startDraft(context, from: 'material', sourceId: str(m['id']))),
+                      child: Text('Co-write from', semanticsLabel: 'Co-write from: ${str(m['title'])}')),
                     if (m['mine'] == true)
                       OutlinedButton(onPressed: _busy ? null : () => _withdraw(m),
                         child: Text('Stop sharing', semanticsLabel: 'Stop sharing ${str(m['title'])}')),
