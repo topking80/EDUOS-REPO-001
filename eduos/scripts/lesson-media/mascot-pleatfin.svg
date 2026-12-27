@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 440" width="600" height="440" role="img" aria-labelledby="title desc">
+  <title id="title">Pleatfin</title>
+  <desc id="desc">A gold folded paper fish with a teal accordion tail above the word Pleatfin. Fictional paper prop workshop draft.</desc>
+  <g id="paper-fish" stroke="#172e35" stroke-linejoin="round" stroke-linecap="round" stroke-width="9">
+    <path fill="#50c1b4" d="M230 169L94 86 125 171 94 256Z"/>
+    <path fill="#207e81" d="M125 171L230 169 94 256Z"/>
+    <path fill="#ffcf57" d="M222 163L264 39 372 112Z"/>
+    <path fill="#ec9439" d="M264 39L287 124 372 112Z"/>
+    <path fill="#ffda73" d="M192 170L329 82 442 103 513 170 438 241 325 261Z"/>
+    <path fill="#ed963f" d="M192 170L350 176 325 261Z"/>
+    <path fill="#fff1bb" d="M325 261L350 176 438 241Z"/>
+    <path fill="#ffbb3c" d="M192 170L329 82 350 176Z"/>
+    <path fill="#50c1b4" d="M350 176L263 150 299 210Z"/>
+    <circle fill="#172e35" stroke="none" cx="424" cy="149" r="14"/>
+    <circle fill="white" stroke="none" cx="428" cy="145" r="4"/>
+    <path fill="none" d="M441 190Q452 204 469 189"/>
+  </g>
+  <g id="lettering" transform="translate(67 319)" fill="none" stroke="#172e35" stroke-width="13" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M0 65V0H23C55 0 55 36 23 36H0"/>
+    <path d="M67 0V65H105"/>
+    <path d="M168 0H128V65H168M128 31H160"/>
+    <path d="M190 65L216 0 242 65M199 45H233"/>
+    <path d="M254 0H300M277 0V65"/>
+    <path d="M325 65V0H365M325 31H357"/>
+    <path d="M391 0V65"/>
+    <path d="M420 65V0L467 65V0"/>
+  </g>
+</svg>
