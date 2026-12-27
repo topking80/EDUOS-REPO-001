@@ -73,7 +73,8 @@ void main() {
         if (tries == 2) return http.Response('{}', 503);
         return {'data': []};
       },
-      'GET /api/events': (_) => {'data': List.filled(500, {...event, 'starts_at': '2001-01-01T00:00:00Z'})},
+      // Keep 500 expired events below the background isolate threshold under fake time.
+      'GET /api/events': (_) => {'data': List.filled(500, {'school_id': 's1', 'status': 'published', 'starts_at': '2001-01-01T00:00:00Z'})},
     }, role: 'parent');
     await launch(tester, fake);
     await openTab(tester, 'Clubs & Sports');
