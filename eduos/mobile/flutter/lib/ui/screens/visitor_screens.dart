@@ -66,8 +66,7 @@ List<DropdownMenuItem<String>> _items(Map<String, String> choices) => [for (fina
 typedef _Reload = Future<void> Function();
 
 class _Desk {
-  const _Desk(this.may, {this.visits, this.checks, this.warned, this.noEntry, this.staff});
-  final Json may;
+  const _Desk({this.visits, this.checks, this.warned, this.noEntry, this.staff});
   final Json? visits, staff;
   final List<Json>? checks, warned, noEntry;
 }
@@ -99,7 +98,7 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       part('keepsList', '/api/visitors/no-entry'),
       part('namesStaff', '/api/visitors/staff'),
     ]);
-    return _Desk(may,
+    return _Desk(
         visits: r[0] == null ? null : obj(r[0]),
         checks: r[1] == null ? null : objs(r[1]),
         warned: r[2] == null ? null : objs(r[2]),
