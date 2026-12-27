@@ -33,3 +33,11 @@ test("the Flutter app version names the package release", () => {
   const line = read("mobile/flutter/pubspec.yaml").split("\n").find(l => l.startsWith("version:"));
   assert.match(line ?? "", new RegExp(`^version: ${RELEASE_RE}\\+\\d+$`));
 });
+
+test("the Roku channel names the package release", () => {
+  const manifest = read("clients/roku/src/manifest");
+  const n = key => manifest.match(new RegExp(`^${key}_version=(\\d+)$`, "m"))?.[1];
+  assert.equal(`${n("major")}.${n("minor")}.${n("build")}`, RELEASE, "clients/roku/src/manifest");
+  const lock = JSON.parse(read("clients/roku/package-lock.json"));
+  for (const v of [JSON.parse(read("clients/roku/package.json")).version, lock.version, lock.packages[""].version]) assert.equal(v, RELEASE);
+});
