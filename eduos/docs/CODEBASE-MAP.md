@@ -378,6 +378,7 @@ installs on a phone from `/app/`.
   office. `eduos_visitor_desk()` decides who works it: the principal, a vice principal and the staff they name.
   `VIEWS.visitors` in `public/app/app.js` is the Visitors tab. `416_visitor_no_entry_list.sql` keeps each
   school's no-entry list; a trigger compares every visitor's name with it and holds a possible match for a person to decide.
+  `417_visitor_emergency_roster.sql` is who is on site during an alert: `visitorRosterCard()` on Safety, counted on the board.
 - **Today's releases (pick-up accountability):** `pickupReleasesCard()` is the Today's releases view on Pick-up for the
   principal and a vice principal, who acts as the principal (their own school), and the superintendent (a school they
   pick, read on Show): the day's totals and events from `GET /api/pickup/accountability`. It names learners and adults,

@@ -18,6 +18,7 @@ import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./ro
 import { INCIDENT_KINDS, ROLLCALL_STATUSES, LIVE, KIND_LABEL, HAZARDS, audienceFor, incidentMessage, hazardMessage, alertTitle, familyTitle, confirmMatches, accountability, responderDetail } from "./safety-model.js";
 import { queuedAt, idempotencyKey, claimReplay } from "./offline-replay.js";
 import { ACTIVE_ALERTS, alertOut } from "./weather-routes.js";
+import { visitorRoster } from "./visitor-routes.js";
 
 const INCIDENT_COLS = `i.id,i.school_id,sc.name AS school_name,i.kind,i.hazard,i.is_drill,i.status,i.instructions,i.reunification_point,
   i.initiated_by,i.initiated_at,i.confirm_by,i.confirmed_at,i.reunification_at,i.closed_at,i.debrief`;
@@ -475,7 +476,7 @@ export function registerSafetyRoutes(app) {
         await audit(client, req, "read", "safety_board", i.id, `enrolled=${enrolled}`);
         return { incident: { ...present(i, req.actor.role, req.actor.userId), debrief: i.debrief }, totals: { ...totals, released }, notifications,
           teachers: teachers.map(t => ({ name: t.display_name, roster: t.roster, submittedAt: t.submitted_at })),
-          missing: pick("missing"), injured: pick("injured"), extra: pick("extra"), unaccounted,
+          missing: pick("missing"), injured: pick("injured"), extra: pick("extra"), unaccounted, visitors: (await visitorRoster(client, i.id))?.totals ?? null,
           events: events.map(e => e.event === "responders" ? { ...e, detail: responderDetail(e.detail) } : e) };
       });
       res.setHeader("Cache-Control", "no-store");

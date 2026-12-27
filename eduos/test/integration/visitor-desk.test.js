@@ -99,8 +99,8 @@ describe("VISIT-01 visitor desk", { skip: !PG_URL && "EDUOS_TEST_PG_URL not set"
     }
     assert.equal((await fetch(`${server.base}/api/visitors`)).status, 401);
     expect(await call("sec1", "POST", "/api/visitors/staff", { userId: CUSTOM.sro1[0] }), 403, "forbidden");
-    assert.deepEqual(expect(await call("secOff", "GET", "/api/visitors/me"), 200), { worksDesk: false, namesStaff: false, keepsList: false, decides: false });
-    assert.deepEqual(expect(await call("sec1", "GET", "/api/visitors/me"), 200), { worksDesk: true, namesStaff: false, keepsList: false, decides: false });
+    assert.deepEqual(expect(await call("secOff", "GET", "/api/visitors/me"), 200), { worksDesk: false, namesStaff: false, keepsList: false, decides: false, readsRoster: false });
+    assert.deepEqual(expect(await call("sec1", "GET", "/api/visitors/me"), 200), { worksDesk: true, namesStaff: false, keepsList: false, decides: false, readsRoster: true });
   });
 
   it("another school's desk sees and changes nothing here", async () => {
