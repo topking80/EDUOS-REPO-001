@@ -85,5 +85,10 @@ describe("PHOTO-01 missing-photo notices", { skip, concurrency: false }, () => {
     await sweepAdults({ db: pool, limit: 1000 });
     assert.ok(!(await adultHeard()).includes(USERS.t1[0]));
     assert.equal((await pool.query("SELECT eduos_user_photo_missing_stage($1,$2) AS ok", [ID.d2, USERS.p1[0]])).rows[0].ok, false, "district and person must match");
+    // Each district needs its own photo: a teacher here who also works in district 2, which has photos on, is due there.
+    await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'teacher',false)", [USERS.t1[0], ID.d2, ID.sd2]);
+    await admin.query("INSERT INTO district_student_photo_settings(district_id,enabled,set_by) VALUES($1,true,$2) ON CONFLICT (district_id) DO UPDATE SET enabled=true", [ID.d2, USERS.supt2[0]]);
+    const due = (await pool.query("SELECT district_id FROM eduos_user_photo_missing_due(1000) WHERE user_id=$1", [USERS.t1[0]])).rows;
+    assert.deepEqual(due, [{ district_id: ID.d2 }]);
   });
 });

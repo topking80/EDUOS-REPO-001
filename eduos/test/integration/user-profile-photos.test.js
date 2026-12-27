@@ -180,6 +180,39 @@ describe("PHOTO-01 slice 7a: an adult's own profile photo against real PostgreSQ
     assert.equal((await as("t1")("POST", `/api/users/${T1}/profile-photo/withdraw`)).status, 404, "nothing left to withdraw");
   });
 
+  it("an adult who works in two districts keeps an approved photo in each, and neither district sees the other's", async () => {
+    const TP = USERS.tp[0];
+    assert.equal((await as("supt2")("PUT", "/api/student-photos/settings", { enabled: true })).status, 200);
+    const other = (await admin.query("INSERT INTO memberships(user_id,district_id,school_id,role,is_default) VALUES($1,$2,$3,'teacher',false) RETURNING id", [TP, ID.d2, ID.sd2])).rows[0].id;
+    const home = (await admin.query("SELECT id FROM memberships WHERE user_id=$1 AND district_id=$2 AND role='teacher'", [TP, ID.d1])).rows[0].id;
+    const act = async id => { const r = await as("tp")("POST", "/api/session/membership", { membershipId: id }); assert.equal(r.status, 200, JSON.stringify(r.body));
+      s.tp = { cookie: r.headers.getSetCookie()[0].split(";")[0], csrf: r.body.csrfToken }; };
+    const add = async key => {
+      const csrf = (await as("tp")("GET", "/api/csrf")).body.csrfToken;
+      const r = await fetch(`${server.base}/api/users/${TP}/profile-photo?alt=${encodeURIComponent("A smiling adult")}`, {
+        method: "POST", body: await png(), headers: { cookie: s.tp.cookie, "content-type": "image/png", "x-csrf-token": csrf, "idempotency-key": key } });
+      const body = await r.json(); assert.equal(r.status, 201, JSON.stringify(body)); return body.data.assetId;
+    };
+    const first = await add("same-key-in-both");
+    assert.equal((await decide("tp", TP, "approve")).status, 200);
+    const waiting = await add("next-one-here");
+    await act(other);
+    assert.equal((await status("tp", TP)).body.data.approved, null, "district 1's photo doesn't show in district 2");
+    assert.equal((await photo("tp", first)).status, 404);
+    const second = await add("same-key-in-both");
+    assert.notEqual(second, first, "the same upload key in another district is another photo");
+    assert.equal((await decide("tp", TP, "approve")).status, 200);
+    assert.equal((await photo("p1", first)).status, 302, "district 1 keeps its approved photo");
+    assert.equal((await photo("p1", second)).status, 404, "and doesn't see district 2's");
+    await act(home);
+    const back = (await status("tp", TP)).body.data;
+    assert.deepEqual([back.approved.assetId, back.pending.assetId], [first, waiting], "the photo waiting in district 1 still waits");
+    assert.equal((await as("tp")("POST", `/api/users/${TP}/profile-photo/withdraw`)).status, 200);
+    await act(other);
+    assert.equal((await status("tp", TP)).body.data.approved.assetId, second, "withdrawing in one district leaves the other");
+    await act(home);
+  });
+
   it("the runtime role cannot read or write the table directly", async () => {
     const app = new pg.Client(db.appUrl); await app.connect();
     try {
