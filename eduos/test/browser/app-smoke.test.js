@@ -4173,7 +4173,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       await page.mainText();
       if (!(await waitFor(`(${card}?.innerText || "").includes("Games scheduled")`))) failures.push("athletic director: no participation report");
       const t = await page.eval(`${card}?.innerText || ""`);
-      for (const w of ["Students on active rosters", "41", "12", "This school"]) if (!t.includes(w)) failures.push(`athletic director participation: "${w}" is missing`);
+      for (const w of ["Students on today's rosters", "41", "12", "This school"]) if (!t.includes(w)) failures.push(`athletic director participation: "${w}" is missing`);
       if (t.includes("District total")) failures.push("athletic director: sees a district total");
       await axeScan(page, "athletic director: participation report", a11y);
       page.close();

@@ -19,9 +19,10 @@ class ApiException implements Exception {
   /// The server's machine-readable error code ({"error": "..."}), if any.
   final String? error;
 
-  /// The whole JSON error answer, for the few that carry more than a code
-  /// (a co-written draft's edit_conflict). Left out of [toString], so logs
-  /// never hold what it says.
+  /// The whole JSON error answer, for the few errors that carry more than a
+  /// code (TEACH-02's may_mention_students lists the matching words, a
+  /// TEACH-03 edit_conflict carries the current draft). Left out of
+  /// [toString], so logs never hold what it says.
   final Map<String, Object?>? body;
 
   bool get isUnauthorized => status == 401;
@@ -261,19 +262,19 @@ class ApiClient {
     return json is Map<String, Object?> ? json : {'data': json};
   }
 
-  String? _errorCode(http.Response res) {
+  Map<String, Object?>? _errorBody(http.Response res) {
     try {
       final json = jsonDecode(res.body);
-      return json is Map && json['error'] is String ? json['error'] as String : null;
+      return json is Map<String, Object?> ? json : null;
     } on FormatException {
       return null;
     }
   }
 
-  Map<String, Object?>? _errorBody(http.Response res) {
+  String? _errorCode(http.Response res) {
     try {
       final json = jsonDecode(res.body);
-      return json is Map<String, Object?> ? json : null;
+      return json is Map && json['error'] is String ? json['error'] as String : null;
     } on FormatException {
       return null;
     }

@@ -89,3 +89,19 @@ it("Flutter exposes both appearance palettes and uses Gold for its default brand
   assert.ok(brandTheme.includes("this.primary = EduOsTokens.themePrimary"));
   assert.ok(brandTheme.includes("this.surface = EduOsTokens.themeSurface"));
 });
+
+it("text in every built-in theme meets AA (4.5 to 1) on all three surfaces, and on its own buttons", () => {
+  const lum = hex => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  const low = [];
+  for (const [id, theme] of Object.entries(tokens.themes.builtIn)) for (const mode of ["dark", "light"]) {
+    const c = role => resolve(tokens, theme[mode][role]);
+    const pairs = ["text", "muted", "danger", "ok", "warn", "ink"].flatMap(role => ["bg", "surface", "surface-2"].map(on => [role, on]));
+    for (const [role, on] of [...pairs, ["on-school", "school"], ["on-accent", "accent"]])
+      if (contrast(c(role), c(on)) < 4.5) low.push(`${id} ${mode}: ${role} on ${on} is ${contrast(c(role), c(on)).toFixed(2)}`);
+  }
+  assert.deepEqual(low, []);
+});
