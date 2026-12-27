@@ -6045,7 +6045,7 @@ VIEWS.history = async () => {
         h("button", { class: "btn danger", type: "button", onclick: () => decide("reject") }, "Reject")));
   }) : [h("p", { class: "small muted" }, "No family memories are waiting for review.")];
   const teacher = await teacherReviewSection();
-  const privacy = ["principal", "vice_principal", "superintendent"].includes(state.me.role) ? [recordsPrivacyCard(), await incomingTransfersCard(), await districtXferOfficeCard(), state.me.role === "superintendent" ? [await emergencyReviewCard(), await mediaPolicyCard(), await donationSettingsCard(), await fundSettingsCard()] : null, await preservationCard(), emergencyChecksCard()] : null;
+  const privacy = ["principal", "vice_principal", "superintendent"].includes(state.me.role) ? [recordsPrivacyCard(), await incomingTransfersCard(), await districtXferOfficeCard(), state.me.role === "superintendent" ? [await emergencyReviewCard(), await mediaPolicyCard(), await donationSettingsCard(), await fundSettingsCard()] : null, await preservationCard(), emergencyChecksCard(), await studentPhotoRulesCard()] : null;
   const accounts = ["parent", "pupil"].includes(state.me.role) ? null : [await fundApprovalsCard(), await donationAccountsCard(), await fundDisbursementsCard()];
   return [privacy, accounts, h("div", { class: "row" }, h("h2", { class: "grow" }, "Student history review"),
     h("button", { class: "btn", type: "button", onclick: () => go("history", { push: false }) }, "Refresh")),
@@ -16656,16 +16656,71 @@ const PHOTO_WHY = { no_pending_photo: "There is no photo waiting.", not_allowed:
 async function studentPhotoApprovalCard(k) {
   const d = (await safe(api.get(`/api/students/${k.id}/profile-photo`)))?.data;
   const approved = d?.approved || null;
-  if (!d?.pending || !d.canDecide) return { approved, card: null };
+  const withdrawal = await studentPhotoWithdrawal(k, approved);
+  if (!d?.pending || !d.canDecide) return { approved, card: withdrawal };
   const decide = async decision => {
     try { await api.post(`/api/students/${k.id}/profile-photo/decision`, { decision }); toast(decision === "approve" ? "Photo approved." : "Photo not approved."); go("children", { push: false }); }
     catch (e) { toast(PHOTO_WHY[e.body?.error] || "Couldn't save your decision."); }
   };
-  return { approved, card: h("div", { class: "stack" }, h("h3", {}, "New profile photo to approve"),
+  return { approved, card: h("div", { class: "stack" }, withdrawal, h("h3", {}, "New profile photo to approve"),
     h("img", { class: "portrait large", src: `/api/history/photos/${d.pending.assetId}`, alt: d.pending.alt }),
     h("p", { class: "small muted" }, "The school added this photo. It is only shown to people who can already see your child's record, and EduOS never uses it to match or identify anyone."),
     h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: () => decide("approve") }, `Approve photo of ${k.display_name}`),
       h("button", { class: "btn", type: "button", onclick: () => decide("reject") }, "Don't approve"))) };
+}
+// PHOTO-01: a guardian withdraws or restores the photo. The server answers only those who may.
+async function studentPhotoWithdrawal(k, approved) {
+  const d = (await safe(api.get(`/api/students/${k.id}/profile-photo/withdrawal`)))?.data;
+  if (!d || (!d.withdrawn && !approved)) return null;
+  const set = async withdrawn => {
+    try { await api.put(`/api/students/${k.id}/profile-photo/withdrawal`, { withdrawn }); toast(withdrawn ? "Photo withdrawn." : "Photo restored."); go("children", { push: false }); }
+    catch { toast("Couldn't save that. Please try again."); }
+  };
+  return h("div", { class: "stack" }, h("h3", {}, "Profile photo"),
+    d.withdrawn ? [h("p", { class: "small" }, "You've withdrawn the photo. Staff don't see it on class rolls, bus lists or at pick-up. You and the school's leaders still do."),
+        h("button", { class: "btn small", type: "button", onclick: () => set(false) }, `Show ${k.display_name}'s photo to staff again`)]
+      : h("button", { class: "btn small", type: "button", onclick: async () => {
+          if (await ask({ title: `Withdraw ${k.display_name}'s photo?`, text: "Staff stop seeing it. During an emergency alert it stays visible until the alert ends.", confirm: "Withdraw photo", cancel: "Keep it", danger: true })) set(true);
+        } }, `Withdraw ${k.display_name}'s photo`));
+}
+// PHOTO-01: the district's switch and where photos are not shown or taken. A principal sets their own school's; the
+// stricter of district and school wins.
+const PHOTO_PLACES = [["roll", "Don't show on class rolls"], ["run", "Don't show to bus drivers"], ["pickup", "Don't show at pick-up"], ["capture", "Don't take new photos"]];
+async function studentPhotoRulesCard() {
+  if (!["superintendent", "principal"].includes(state.me.role)) return null;
+  const district = state.me.role === "superintendent";
+  const card = h("section", { class: "card", "aria-label": "Student photo rules" });
+  const schools = district ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
+  let school = "";
+  const draw = async () => {
+    const [settings, got] = await Promise.all([safe(api.get("/api/student-photos/settings")), safe(api.get("/api/student-photos/restrictions"))]);
+    if (!settings?.data || !Array.isArray(got?.data?.restrictions)) return card.replaceChildren(h("h3", {}, "Student photo rules"), h("p", { role: "alert" }, "Couldn't load the photo rules."));
+    const { enabled, storageReady, canEdit } = settings.data, list = got.data.restrictions;
+    const save = async (request, input) => {
+      try { await request(); toast("Saved."); await draw(); }
+      catch { input.checked = !input.checked; toast("Couldn't save that."); }
+    };
+    const box = (id, text, checked, disabled, send) => {
+      const input = h("input", { id, type: "checkbox", class: "check", checked, disabled: disabled || undefined, onchange: () => save(() => send(input.checked), input) });
+      return h("div", { class: "row" }, input, h("label", { class: "grow", for: id }, text));
+    };
+    const pick = district ? h("select", { id: "spr-school", onchange: () => { school = pick.value; draw(); } },
+      h("option", { value: "" }, "The whole district"), schools.map(s => h("option", { value: s.id, selected: s.id === school }, s.name))) : null;
+    const mine = r => district ? (r.schoolId || "") === school : r.schoolId !== null;
+    card.replaceChildren(...[h("h3", {}, "Student photo rules"),
+      canEdit ? box("spr-on", "Profile photos are on for this district", enabled, !enabled && !storageReady, on => api.put("/api/student-photos/settings", { enabled: on }))
+        : h("p", { class: "small" }, enabled ? "The district has profile photos on." : "The district has profile photos off."),
+      canEdit && !storageReady ? h("p", { class: "small muted" }, "Photo storage and malware scanning must be set up before photos can be turned on.") : null,
+      district ? h("label", { for: "spr-school" }, "Rules for") : null, pick,
+      ...PHOTO_PLACES.map(([place, text]) => {
+        const byDistrict = (!district || school) && list.some(r => r.place === place && r.schoolId === null);
+        return box(`spr-${place}`, byDistrict ? `${text} (set by the district)` : text, byDistrict || list.some(r => r.place === place && mine(r)), byDistrict,
+          on => api.put("/api/student-photos/restrictions", { place, on, ...(district ? { schoolId: school || null } : {}) }));
+      }),
+      h("p", { class: "small muted" }, "During a live emergency alert, staff see photos so children can be identified.")].filter(Boolean));
+  };
+  await draw();
+  return card;
 }
 // PHOTO-01: school leaders add or replace a student's profile photo (a guardian then approves it).
 function studentPhotoUploadCard(students) {
@@ -17649,7 +17704,8 @@ VIEWS.enrollboard = async () => {
 };
 // A family with no EduOS account yet: the office writes the inquiry down for them (docs/ENROLLMENT.md).
 async function inquiryForm(year) {
-  const schools = state.me.role === "superintendent" ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
+  const district = state.me.role === "superintendent", schools = district ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
+  if (district && !schools.length) return h("section", { class: "card", "aria-label": "Add an inquiry" }, h("h2", {}, "Add an inquiry"), h("p", { role: "alert" }, "Couldn't load the schools, so an inquiry can't be added now. Try again later."));
   const school = h("select", { id: "ei-s" }, schools.map(s => h("option", { value: s.id }, s.name)));
   const field = (id, label, props = {}) => { const el = h("input", { id, autocomplete: "off", ...props }); return [el, [h("label", { for: id }, label), el]]; };
   const [first, firstRow] = field("ei-f", "Child's first name", { required: true, maxlength: 80 }), [last, lastRow] = field("ei-l", "Child's last name", { required: true, maxlength: 80 });
@@ -17662,11 +17718,11 @@ async function inquiryForm(year) {
     h("p", { class: "small muted" }, "For a family that doesn't have an EduOS account yet."),
     h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
       try {
-        await api.post("/api/enrollment/inquiries", { ...(schools.length ? { schoolId: school.value } : {}), schoolYear: yr.value, gradeLevel: grade.value,
+        await api.post("/api/enrollment/inquiries", { ...(district ? { schoolId: school.value } : {}), schoolYear: yr.value, gradeLevel: grade.value,
           childFirstName: first.value, childLastName: last.value, guardianName: guardian.value, guardianEmail: email.value.trim() || null, guardianPhone: phone.value.trim() || null, note: note.value.trim() || null });
         state.enrollYear = yr.value; toast("Inquiry added"); go("enrollboard", { push: false });
       } catch (err) { toast({ invalid_email: "Check the email address.", invalid_phone: "Check the phone number.", invalid_school_year_or_grade: "Write the school year like 2027-28." }[err.body?.error] || "Couldn't add the inquiry."); } } },
-      firstRow, lastRow, guardianRow, emailRow, phoneRow, schools.length ? [h("label", { for: "ei-s" }, "School"), school] : null, yearRow,
+      firstRow, lastRow, guardianRow, emailRow, phoneRow, district ? [h("label", { for: "ei-s" }, "School"), school] : null, yearRow,
       h("label", { for: "ei-gr" }, "Grade"), grade, h("label", { for: "ei-n" }, "Note (optional)"), note, h("button", { class: "btn primary", type: "submit" }, "Add inquiry")));
 }
 VIEWS.enrollapp = async () => {

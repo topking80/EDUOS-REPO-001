@@ -84,6 +84,8 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('courses', 'Courses', Icons.school_outlined, native: true),
     RoleTab('grading', 'Grading', Icons.check_circle_outline, native: true),
     RoleTab('copilot', 'Christie', Icons.auto_awesome, native: true),
+    // APP-03: the school's clubs and teams, and the tools for the ones a teacher coaches.
+    RoleTab('activities', 'Clubs & Sports', Icons.emoji_events_outlined, native: true),
     RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true),
     RoleTab('contributions', 'History items', Icons.auto_stories_outlined, native: true),
     _schoolNotices,
