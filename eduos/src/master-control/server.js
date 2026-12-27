@@ -12,7 +12,7 @@ export async function start(cfg = loadConfig()) {
   await assertSeparated(db);
   await ensurePrimaryProvider(db, cfg);
   const app = createApp({ cfg, db, providers: providerRegistry(cfg) });
-  const server = await new Promise(resolve => { const s = app.listen(cfg.port, () => resolve(s)); });
+  const server = await new Promise((resolve, reject) => { const s = app.listen(cfg.port, error => error ? reject(error) : resolve(s)); });
   console.log(`master control listening on ${server.address().port}`);
   const stop = async () => { server.close(); await db.end(); };
   process.once("SIGTERM", () => stop().then(() => process.exit(0)));

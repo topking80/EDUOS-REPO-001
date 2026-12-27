@@ -77,7 +77,7 @@ async function buildManifest(c, a) {
 
 export function registerPortfolioRoutes(app) {
   signingKeys(); // a PORTFOLIO_SIGNING_SECRET that's set but too short stops the server at start, not at the first package
-  const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const only = roles => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
   const run = (fn, ok = 200) => async (req, res, next) => {
     try { const out = await withTenantTransaction(req.actor, c => fn(c, req)); res.setHeader("Cache-Control", "no-store"); res.status(ok).json({ data: out }); }
@@ -91,7 +91,7 @@ export function registerPortfolioRoutes(app) {
         WHERE ($1::text IS NULL OR k.status=$1) ORDER BY (k.status='pending') DESC,k.created_at DESC LIMIT 500`, [status])).map(claimOut);
   }));
 
-  app.post("/api/portfolio/claims", limiter, requireSession, requireCsrf, only(TEACHERS), run(async (c, req) => {
+  app.post("/api/portfolio/claims", requireSession, limiter, requireCsrf, only(TEACHERS), run(async (c, req) => {
     const b = req.body || {};
     const reg = typeof b.registration === "string" && b.registration.trim() ? b.registration.trim() : null, url = b.evidenceUrl || null;
     if (!KINDS.includes(b.itemKind) || !validId(b.itemId) || !["copyright", "patent"].includes(b.claimType) || !cleanText(b.statement, 1000, 10)
@@ -108,7 +108,7 @@ export function registerPortfolioRoutes(app) {
     return k;
   }, 201));
 
-  app.post("/api/portfolio/claims/:id/withdraw", limiter, requireSession, requireCsrf, only(TEACHERS), run(async (c, req) => {
+  app.post("/api/portfolio/claims/:id/withdraw", requireSession, limiter, requireCsrf, only(TEACHERS), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const k = await one(c, `UPDATE teacher_work_claims SET status='withdrawn' WHERE id=$1 AND owner_user_id=$2 AND status='pending' RETURNING id`, [req.params.id, req.actor.userId]);
     if (!k) throw new HttpError(404, "claim_not_found");
@@ -116,7 +116,7 @@ export function registerPortfolioRoutes(app) {
     return { withdrawn: true };
   }));
 
-  app.post("/api/portfolio/claims/:id/decision", limiter, requireSession, requireCsrf, only(REVIEWERS), run(async (c, req) => {
+  app.post("/api/portfolio/claims/:id/decision", requireSession, limiter, requireCsrf, only(REVIEWERS), run(async (c, req) => {
     const { decision, note = null } = req.body || {};
     if (!validId(req.params.id) || !["approved", "rejected"].includes(decision) || (note != null && note !== "" && !cleanText(note, 500))) throw new HttpError(400, "invalid_decision");
     if (decision === "rejected" && !cleanText(note, 500)) throw new HttpError(400, "reason_required");
@@ -133,7 +133,7 @@ export function registerPortfolioRoutes(app) {
     return { items: m.items.map(i => ({ id: i.origin, kind: i.kind, title: i.title, approval: i.approval, rights: i.rights, schoolKeepsCopy: i.schoolKeepsCopy })), licenses: m.licenses.length, excluded: m.excluded };
   }));
 
-  app.post("/api/portfolio/packages", limiter, requireSession, requireCsrf, only(TEACHERS), run(async (c, req) => {
+  app.post("/api/portfolio/packages", requireSession, limiter, requireCsrf, only(TEACHERS), run(async (c, req) => {
     const m = await buildManifest(c, req.actor);
     if (!m.items.length && !m.licenses.length) throw new HttpError(409, "nothing_to_package");
     const s = seal(m);
@@ -149,7 +149,7 @@ export function registerPortfolioRoutes(app) {
         coalesce(p.issued_by_district_id=$2,false) AS from_here FROM portfolio_packages p WHERE p.owner_user_id=$1 ORDER BY p.issued_at DESC`, [req.actor.userId, req.actor.districtId]))
       .map(p => ({ id: p.id, issuedAt: p.issued_at, items: p.item_count, district: p.district, sha256: p.manifest_sha256, signed: p.signed, olderSignature: p.older_signature, withdrawn: Boolean(p.withdrawn_at), fromHere: p.from_here }))));
 
-  app.post("/api/portfolio/packages/:id/withdraw", limiter, requireSession, requireCsrf, only(TEACHERS), run(async (c, req) => {
+  app.post("/api/portfolio/packages/:id/withdraw", requireSession, limiter, requireCsrf, only(TEACHERS), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const p = await one(c, `UPDATE portfolio_packages SET withdrawn_at=now() WHERE id=$1 AND owner_user_id=$2 AND withdrawn_at IS NULL RETURNING id`, [req.params.id, req.actor.userId]);
     if (!p) throw new HttpError(404, "package_not_found");
@@ -158,7 +158,7 @@ export function registerPortfolioRoutes(app) {
   }));
 
   // ---------- bringing a package in ----------
-  app.post("/api/portfolio/imports", limiter, requireSession, requireCsrf, only(TEACHERS), run(async (c, req) => {
+  app.post("/api/portfolio/imports", requireSession, limiter, requireCsrf, only(TEACHERS), run(async (c, req) => {
     const id = req.body?.packageId;
     if (!validId(id)) throw new HttpError(400, "invalid_id");
     const p = await one(c, `SELECT * FROM portfolio_packages WHERE id=$1 AND owner_user_id=$2 AND withdrawn_at IS NULL`, [id, req.actor.userId]);
@@ -180,7 +180,7 @@ export function registerPortfolioRoutes(app) {
       status: i.status, createdAt: i.created_at, reviewedBy: i.reviewer, reviewedAt: i.reviewed_at, note: i.review_note, licenses: i.licenses,
       items: i.items.map(x => ({ index: x.index, kind: x.kind, title: x.title, body: x.body, approval: x.approval, rights: x.rights, decision: x.decision ?? null })) }))));
 
-  app.post("/api/portfolio/imports/:id/review", limiter, requireSession, requireCsrf, only(REVIEWERS), run(async (c, req) => {
+  app.post("/api/portfolio/imports/:id/review", requireSession, limiter, requireCsrf, only(REVIEWERS), run(async (c, req) => {
     const { decisions, note = null } = req.body || {};
     if (!validId(req.params.id) || !Array.isArray(decisions) || !decisions.length || (note != null && note !== "" && !cleanText(note, 500))) throw new HttpError(400, "invalid_review");
     const imp = await one(c, `SELECT * FROM portfolio_imports WHERE id=$1 AND status='pending' FOR UPDATE`, [req.params.id]);
@@ -204,7 +204,7 @@ export function registerPortfolioRoutes(app) {
     return { approved, rejected: items.length - approved };
   }));
 
-  app.post("/api/portfolio/imports/:id/licenses", limiter, requireSession, requireCsrf, only(TEACHERS), run(async (c, req) => {
+  app.post("/api/portfolio/imports/:id/licenses", requireSession, limiter, requireCsrf, only(TEACHERS), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const imp = await one(c, `SELECT licenses FROM portfolio_imports WHERE id=$1 AND owner_user_id=$2`, [req.params.id, req.actor.userId]);
     if (!imp) throw new HttpError(404, "import_not_found");
@@ -226,7 +226,7 @@ export function registerPortfolioRoutes(app) {
     (await rows(c, `SELECT t.*,u.display_name AS approver FROM teacher_library_items t JOIN users u ON u.id=t.approved_by WHERE t.owner_user_id=$1 AND t.archived_at IS NULL ORDER BY t.kind,t.title`, [req.actor.userId]))
       .map(t => ({ id: t.id, kind: t.kind, title: t.title, body: t.body, origin: t.origin, priorApproval: t.prior_approval, rights: t.rights, approvedBy: t.approver, approvedAt: t.approved_at }))));
 
-  app.post("/api/portfolio/library/:id/copy", limiter, requireSession, requireCsrf, only(TEACHERS), run(async (c, req) => {
+  app.post("/api/portfolio/library/:id/copy", requireSession, limiter, requireCsrf, only(TEACHERS), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const t = await one(c, `SELECT * FROM teacher_library_items WHERE id=$1 AND owner_user_id=$2 AND archived_at IS NULL`, [req.params.id, req.actor.userId]);
     if (!t) throw new HttpError(404, "item_not_found");
@@ -261,7 +261,7 @@ export function registerPortfolioRoutes(app) {
     return { unitId: u.id, lessons: (t.body.lessons || []).length };
   }, 201));
 
-  app.post("/api/portfolio/library/:id/archive", limiter, requireSession, requireCsrf, only(TEACHERS), run(async (c, req) => {
+  app.post("/api/portfolio/library/:id/archive", requireSession, limiter, requireCsrf, only(TEACHERS), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const t = await one(c, `UPDATE teacher_library_items SET archived_at=now() WHERE id=$1 AND owner_user_id=$2 AND archived_at IS NULL RETURNING id`, [req.params.id, req.actor.userId]);
     if (!t) throw new HttpError(404, "item_not_found");
