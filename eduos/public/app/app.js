@@ -2162,6 +2162,7 @@ VIEWS.staffing = async () => {
   const supplyCard = await supplyRequestsCard();
   // LIB-01: a teacher has no Library tab, so their library requests sit beside their supply requests.
   const libraryCard = state.me?.role === "teacher" ? await libraryRequestsCard(null) : null;
+  const dailyChecklists = await dailyChecklistsCard();
   const start = staffField("First day", "date", { required: true, value: date });
   const end = staffField("Last day", "date", { required: true, value: date });
   const reason = h("select", {}, ...[["personal","Personal"],["professional_development","Professional development"],["other","Other"]].map(([v,l]) => h("option", { value:v }, l)));
@@ -2186,7 +2187,8 @@ VIEWS.staffing = async () => {
       h("p",{class:"small muted"},`${staffDistrict() && schoolName(c.school_id) ? `${schoolName(c.school_id)} · ` : ""}${c.department.replaceAll("_"," ")} · ${fmtDay(c.starts_at)} · ${fmtTime(c.starts_at)}–${fmtTime(c.ends_at)}`), actions);
   });
   const shiftItems = d.shifts.map(x => h("li",{class:"item"},h("div",{class:"row"},h("strong",{class:"grow"},x.display_name||"Staff member"),chip(x.status)),
-    h("p",{class:"small muted"},`${fmtDay(x.shift_date)} · ${fmtTime(x.starts_at)}–${fmtTime(x.ends_at)} · ${x.department.replaceAll("_"," ")}`),h("p",{},x.assignment)));
+    h("p",{class:"small muted"},`${fmtDay(x.shift_date)} · ${fmtTime(x.starts_at)}–${fmtTime(x.ends_at)} · ${x.department.replaceAll("_"," ")}`),h("p",{},x.assignment),
+    staffLead() && ["scheduled","confirmed"].includes(x.status) ? h("button",{class:"btn danger small",type:"button","aria-label":`Cancel ${x.display_name||"staff member"}'s shift, ${x.assignment}`,onclick:()=>cancelShift(x.id)},"Cancel shift") : null));
   return [
     h("section", { class:"card hero" }, h("p", {class:"small muted"}, "STAFF OPERATIONS"), h("h2", {}, "Staffing workspace"), h("p", {class:"muted"}, "Manage absence requests, substitute coverage and scheduled shifts.")),
     h("div", { class:"stats" }, stat(d.absences.length,"absence requests"), stat(pendingAbsences.length,"awaiting review",true), stat(d.coverage.length,"coverage requests"), stat(d.shifts.length,"upcoming shifts")),
@@ -2198,6 +2200,8 @@ VIEWS.staffing = async () => {
       coverageItems.length ? h("ul", {class:"list"}, coverageItems) : empty("No coverage requests.")),
     h("section", {class:"card"}, h("h2", {}, "Upcoming shifts"),
       shiftItems.length ? h("ul",{class:"list"},shiftItems) : empty("No shifts scheduled in the next 30 days.")),
+    ...(staffLead() ? [shiftForm(date, d.people || [])] : []),
+    dailyChecklists,
     supplyCard,
     libraryCard,
     reviewPanel,
@@ -3696,6 +3700,63 @@ async function reviewAbsence(id, decision) {
 async function decideCoverage(id, decision) {
   try { await api.post(`/api/staff-management/coverage/${id}/decision`, {decision}); toast(`Coverage ${decision}.`); go("staffing",{push:false}); }
   catch { toast("Could not update coverage request."); }
+}
+async function cancelShift(id) {
+  try { await api.post(`/api/staff-management/shifts/${id}/cancel`, {}); toast("Shift cancelled."); go("staffing",{push:false}); }
+  catch (err) { toast(err.body?.error === "shift_not_found" ? "That shift was already cancelled or finished." : "Could not cancel the shift."); }
+}
+const SHIFT_DEPARTMENTS = [["instruction","Instruction"],["library","Library"],["meal_service","Lunchroom"],["transport","Transport"],["facilities","Facilities"],["health_office","Health office"],["counseling","Counseling"],["administration","Administration"],["other","Other"]];
+function shiftForm(date, people) {
+  const day = staffField("Shift date","date",{required:true,value:date,min:date});
+  const from = staffField("Start time","time",{required:true,value:"08:00"});
+  const to = staffField("End time","time",{required:true,value:"09:00"});
+  const what = staffField("Assignment","text",{required:true,maxlength:240,placeholder:"e.g. Morning library duty"});
+  const dept = h("select",{},...SHIFT_DEPARTMENTS.map(([v,l])=>h("option",{value:v},l)));
+  const who = h("select",{id:"shift-staff",required:true});
+  const school = staffDistrict() ? staffSchoolPicker("shift-school") : null;
+  const fill = () => who.replaceChildren(h("option",{value:""},school && !school.sel.value ? "Choose a school first" : "Choose a staff member"),
+    ...people.filter(p => !school || p.school_id === school.sel.value).map(p => h("option",{value:p.user_id},`${p.display_name || "Staff member"} · ${p.role.replaceAll("_"," ")}`)));
+  school?.sel.addEventListener("change", fill); fill();
+  return h("section",{class:"card","aria-label":"Schedule a shift"},h("h2",{},"Schedule a shift"),h("form",{class:"stack",onsubmit:async e=>{
+    e.preventDefault();
+    if(to.input.value<=from.input.value)return toast("End time must be after start time.");
+    try { await api.post("/api/staff-management/shifts",{staffUserId:who.value,shiftDate:day.input.value,startsAt:staffDateTime(day.input.value,from.input.value),endsAt:staffDateTime(day.input.value,to.input.value),department:dept.value,assignment:what.input.value.trim(),...(school?.body()||{})}); toast("Shift scheduled."); go("staffing",{push:false}); }
+    catch (err) { toast({ school_required: "Choose a school first.", staff_member_not_active_in_school: "That person isn't active staff at this school." }[err.body?.error] || "Could not schedule the shift."); }
+  }},school?.node,h("label",{for:"shift-staff"},h("span",{},"Staff member"),who),day.node,from.node,to.node,h("label",{},h("span",{},"Department"),dept),what.node,
+    h("p",{class:"small muted"},"The staff member sees it on Staffing. EduOS doesn't send them a notice."),h("button",{class:"btn primary",type:"submit"},"Schedule shift")));
+}
+// The checklists staff tick off each day. Teachers tick theirs on School day, so only leaders and other staff see them here.
+async function dailyChecklistsCard() {
+  if (state.me?.role === "teacher") return null;
+  const ws = await safe(api.get("/api/staff-workspace"));
+  if (!ws) return null;
+  const byList = new Map();
+  for (const x of ws.data?.checklists || []) byList.set(x.id, [...(byList.get(x.id) || []), x]);
+  const lists = [...byList.values()];
+  const send = async (path, done, failed) => {
+    try { await api.post(path, {}); toast(done); go("staffing",{push:false}); }
+    catch { toast(failed); }
+  };
+  const title = staffField("Checklist name","text",{required:true,maxlength:180,placeholder:"e.g. Morning library check"});
+  const items = staffField("Items, one on each line","textarea",{required:true,rows:4});
+  const area = h("select",{},...[["general","All staff"],...SHIFT_DEPARTMENTS.slice(1,7)].map(([v,l])=>h("option",{value:v},l)));
+  return h("section",{class:"card","aria-label":"Daily checklists"},h("h2",{},"Daily checklists"),
+    lists.length ? lists.map(rows => [
+      h("div",{class:"row wrap"},h("h3",{class:"grow"},rows[0].title),
+        staffLead() ? h("button",{class:"btn small",type:"button","aria-label":`Stop using ${rows[0].title}`,onclick:()=>send(`/api/staff-workspace/checklists/${rows[0].id}/retire`,"Checklist stopped.","Could not stop the checklist.")},"Stop using") : null),
+      h("ul",{class:"list"},rows.map(x => h("li",{class:"row wrap"},h("p",{class:"grow"},x.label),
+        x.completed_at ? chip("present","Done") : h("button",{class:"btn small",type:"button","aria-label":`Complete ${x.label}`,onclick:()=>send(`/api/staff-workspace/checklists/${x.item_id}/complete`,"Checklist item completed.","Could not complete that checklist item.")},"Complete"))))
+    ]) : empty("No daily checklists."),
+    // A district-level membership has no school, and a checklist belongs to one.
+    staffLead() && state.me?.schoolId ? h("form",{class:"stack",onsubmit:async e=>{
+      e.preventDefault();
+      const lines = items.input.value.split("\n").map(x => x.trim()).filter(Boolean);
+      if (!lines.length) return toast("Add at least one item.");
+      if (lines.length > 50 || lines.some(x => x.length > 240)) return toast("Use up to 50 items of up to 240 characters each.");
+      try { await api.post("/api/staff-workspace/checklists",{title:title.input.value.trim(),domain:area.value,cadence:"daily",items:lines}); toast("Daily checklist added."); go("staffing",{push:false}); }
+      catch { toast("Could not add the checklist."); }
+    }},h("h3",{},"Add a daily checklist"),title.node,h("label",{},h("span",{},"Area"),area),items.node,
+      h("p",{class:"small muted"},"Everyone on staff at your school can see it, and it starts fresh each day. Don't name students."),h("button",{class:"btn primary",type:"submit"},"Add checklist")) : null);
 }
 function coverageRequestForm(date) {
   const day = staffField("Coverage date","date",{required:true,value:date});
