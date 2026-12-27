@@ -7,6 +7,10 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Added
+
+- APP-06: the superintendent can add a follow-up and start, finish, cancel or reopen one on the phone (`district_followups_screen.dart`, no server change).
+
 ### Fixed
 
 - Several form fields had a format rule the browser could not read, so it silently checked nothing: the identity-provider ID on "Create account", and the short-name fields on six web screens. The server's own checks were not affected.
