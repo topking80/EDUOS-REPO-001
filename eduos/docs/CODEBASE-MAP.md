@@ -423,6 +423,9 @@ as the web app.
   Versions card to make, change and delete a group's instructions and due date (`VersionFormScreen`). A version's own
   quiz questions and new assignments are made on the web. Learner and family screens read no group or version; never
   queued.
+- **Teacher co-written drafts (APP-03, TEACH-03):** `co_written_drafts_screen.dart`, from School day → Colleagues.
+  Teachers start, edit, save (merged with colleagues' changes, or shown beside them on a clash), invite to, leave, copy
+  and publish drafts through the existing `/api/drafts` routes. An error answer's JSON is on `ApiException.body`.
 - **Athletic association memberships (ATH-03):** `association_memberships_screen.dart`, reached from the
   School and District overviews and, for the school's athletic director, the Dashboard or Operations tab. On
   the web they're cards on Clubs & Sports and the superintendent's Data links.

@@ -11,13 +11,18 @@ import 'offline_queue.dart';
 import 'session.dart';
 
 class ApiException implements Exception {
-  const ApiException(this.status, [this.error]);
+  const ApiException(this.status, [this.error, this.body]);
 
   /// HTTP status; 0 when the server couldn't be reached.
   final int status;
 
   /// The server's machine-readable error code ({"error": "..."}), if any.
   final String? error;
+
+  /// The whole JSON error answer, for the few that carry more than a code
+  /// (a co-written draft's edit_conflict). Left out of [toString], so logs
+  /// never hold what it says.
+  final Map<String, Object?>? body;
 
   bool get isUnauthorized => status == 401;
   bool get isOffline => status == 0;
@@ -250,7 +255,7 @@ class ApiClient {
       onUnauthorized?.call();
       throw ApiException(401, _errorCode(res));
     }
-    if (res.statusCode < 200 || res.statusCode >= 300) throw ApiException(res.statusCode, _errorCode(res));
+    if (res.statusCode < 200 || res.statusCode >= 300) throw ApiException(res.statusCode, _errorCode(res), _errorBody(res));
     if (res.body.isEmpty) return const {};
     final json = jsonDecode(utf8.decode(res.bodyBytes));
     return json is Map<String, Object?> ? json : {'data': json};
@@ -260,6 +265,15 @@ class ApiClient {
     try {
       final json = jsonDecode(res.body);
       return json is Map && json['error'] is String ? json['error'] as String : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Map<String, Object?>? _errorBody(http.Response res) {
+    try {
+      final json = jsonDecode(res.body);
+      return json is Map<String, Object?> ? json : null;
     } on FormatException {
       return null;
     }
