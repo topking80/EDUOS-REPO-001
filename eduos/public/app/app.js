@@ -15879,8 +15879,23 @@ function guidePanel(allowed) {
     openPreview();
   } }, accessibilityGuide.title);
   const preview = h("div", { class: "stack", hidden: true, tabindex: "-1", role: "group", "aria-label": "Preview steps" });
+  const { title, steps } = accessibilityGuide;
+  const index = [title, ...steps.map(step => step.text)].join(" ").toLowerCase();
+  const count = h("p", { class: "small", role: "status" }, "1 guide");
+  const result = h("div", {}, start,
+    h("p", { class: "small muted" }, `${steps.length} steps · Preview before starting`));
+  const search = h("input", { id: "guide-search", type: "search", maxlength: 80, autocomplete: "off",
+    placeholder: "Try text size or motion", oninput: () => {
+      if (!search.isConnected) return;
+      if (!allowed()) return state.discardGuide?.();
+      closePreview();
+      const words = search.value.trim().toLowerCase().split(/\s+/);
+      result.hidden = !words.every(word => index.includes(word));
+      count.textContent = result.hidden ? "No matching guides. Try another word or clear the search." : "1 guide";
+    } });
   const menu = h("div", { hidden: true }, display,
-    h("details", {}, h("summary", { class: "btn" }, "Show me how"), start), preview, settings);
+    h("details", {}, h("summary", { class: "btn" }, "Show me how"),
+      h("label", { for: "guide-search" }, "Search guides and steps"), search, count, result), preview, settings);
   const help = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => {
     menu.hidden = !menu.hidden;
     help.setAttribute("aria-expanded", String(!menu.hidden));
