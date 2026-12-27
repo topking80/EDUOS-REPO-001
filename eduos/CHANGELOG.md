@@ -7,6 +7,10 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Fixed
+
+- Several form fields had a format rule the browser could not read, so it silently checked nothing: the identity-provider ID on "Create account", and the short-name fields on six web screens. The server's own checks were not affected.
+
 ### Added
 
 - LRN-11 family read (`db/411`, `GET /api/family/children/:studentId/readiness`): a linked parent or guardian reads their own child's live completed milestones: the fixed label and category, the date and the school year. No recorder, no voided history, no catalog. A custody-restricted guardian is refused where the school extends the restriction to the parent app, and every guardian once the student holds their own rights; the learner, staff and other districts get 404. One definer function; the existing staff-only policies are not widened. Screens are the owner's.
