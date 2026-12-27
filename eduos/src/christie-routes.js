@@ -91,7 +91,7 @@ async function sessionView(client, id, { forStaff = false } = {}) {
 }
 
 export function registerChristieRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: config.christieRateLimit, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: config.christieRateLimit, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
 
   // ---- learner: learning path (approved skills for the learner's grade) ----
   app.get("/api/christie/path", requireSession, requirePermission("christie", "tutor"), async (req, res, next) => {
@@ -129,7 +129,7 @@ export function registerChristieRoutes(app) {
   });
 
   // ---- learner: start (or resume) a session on an approved skill ----
-  app.post("/api/christie/sessions", limiter, requireSession, requireCsrf, requirePermission("christie", "tutor"), async (req, res, next) => {
+  app.post("/api/christie/sessions", requireSession, limiter, requireCsrf, requirePermission("christie", "tutor"), async (req, res, next) => {
     const { skillId } = req.body || {};
     if (!validId(skillId)) return res.status(400).json({ error: "invalid_skill_id" });
     try {
@@ -153,7 +153,7 @@ export function registerChristieRoutes(app) {
   });
 
   // ---- learner: one turn (attempt | question | skip) ----
-  app.post("/api/christie/sessions/:id/turns", limiter, requireSession, requireCsrf, requirePermission("christie", "tutor"), async (req, res, next) => {
+  app.post("/api/christie/sessions/:id/turns", requireSession, limiter, requireCsrf, requirePermission("christie", "tutor"), async (req, res, next) => {
     const { kind, text = "" } = req.body || {};
     if (!validId(req.params.id) || !["attempt", "question", "skip"].includes(kind) || (kind !== "skip" && !cleanText(text, 500)))
       return res.status(400).json({ error: "invalid_turn" });
