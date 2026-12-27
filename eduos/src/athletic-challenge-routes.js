@@ -128,12 +128,13 @@ export function parseOversight(b) {
 const none = () => null;
 
 // ---- Output -------------------------------------------------------------------
-const today = () => new Date().toISOString().slice(0, 10);
+// today is the district's own day (the board uses the same one).
+const TODAY = "to_char(eduos_district_today(eduos_ctx_district()),'YYYY-MM-DD') AS today";
 const challengeOut = c => ({
   id: c.id, schoolId: c.school_id, schoolName: c.school_name, activityId: c.activity_id, sport: c.sport, registrationId: c.registration_id,
   level: c.level, associationRef: c.association_ref, genderDivision: c.gender_division, groupingName: c.grouping_name,
   windowFrom: c.window_from, windowTo: c.window_to, homeAway: c.home_away, note: c.note, contact: c.contact,
-  status: c.status === "open" && c.window_to < today() ? "expired" : c.status, reasonCode: c.reason_code,
+  status: c.status === "open" && c.window_to < c.today ? "expired" : c.status, reasonCode: c.reason_code,
   postedAt: c.posted_at, closedAt: c.closed_at, sha256: c.sha256,
 });
 // The board's fields, and nothing else: no student data, no internal ids but the challenge's and its district's.
@@ -229,7 +230,7 @@ export function registerAthleticChallengeRoutes(app, { keys = () => exchangeKeys
   // ---- This district's challenges ---------------------------------------------
   app.get("/api/athletics/challenges", requireSession, limiter, run(none, async (c, req) => {
     if (!await reader(c, req.actor)) throw new HttpError(403, "challenge_read_forbidden");
-    const list = await rows(c, "SELECT * FROM athletic_challenges ORDER BY posted_at DESC, id LIMIT 200");
+    const list = await rows(c, `SELECT *, ${TODAY} FROM athletic_challenges ORDER BY posted_at DESC, id LIMIT 200`);
     return { enabled: await enabled(c), signingReady: Boolean(keys()), director: await director(c, req.actor), challenges: list.map(challengeOut) };
   }));
 
@@ -253,7 +254,7 @@ export function registerAthleticChallengeRoutes(app, { keys = () => exchangeKeys
     const signed = signChallengeMessage(body, k);
     const x = await one(c, `INSERT INTO athletic_challenges(id, district_id, school_id, activity_id, registration_id, school_name, sport, level, association_ref,
         gender_division, grouping_name, window_from, window_to, home_away, note, contact, posted_by, envelope, sha256)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *, ${TODAY}`,
     [id, req.actor.districtId, req.actor.schoolId, r.activity_id, r.id, r.school_name, r.sport, r.level, r.association_ref, v.genderDivision, r.grouping_name,
       v.windowFrom, v.windowTo, v.homeAway, v.note, contact, req.actor.userId, signed, signed.signature.sha256]);
     await audit(c, req, "post", "athletic_challenge", id, `level=${r.level};window=${v.windowFrom}..${v.windowTo};sha256=${signed.signature.sha256}`);

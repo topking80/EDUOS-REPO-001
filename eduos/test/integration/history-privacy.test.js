@@ -81,7 +81,7 @@ describe("TC-05 history privacy controls against real PostgreSQL", { skip }, () 
 
   it("when the student takes over their rights, guardians see only what they wrote and what the student shares", async () => {
     assert.equal((await as("pu")("POST", "/api/history/sharing", { granteeUserId: USERS.pa[0], classifications: ["official_record"], days: 30 })).body.error, "rights_not_yet_yours");
-    const today = (await admin.query(`SELECT current_date::text AS d`)).rows[0].d;
+    const today = (await admin.query(`SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM schools WHERE id=$1`, [ID.s1])).rows[0].d;
     ok(await as("p1")("POST", `/api/students/${ID.alice}/rights-transition`, { basis: "age_18", effectiveOn: today }), 201);
     assert.deepEqual(await titles("pa"), ["Grandma's visit"], "only what this guardian wrote");
     assert.deepEqual(await titles("pa2"), [], "nothing they wrote, nothing shared with them");
