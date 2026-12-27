@@ -11017,8 +11017,54 @@ VIEWS.schoolnotices = async () => {
         group(current.length ? "Upcoming" : "More upcoming", future),
         group("Recently ended", recent)]
       : empty("No school calendar notices in this date range.")),
-    h("p", { class: "school-notices-foot small muted" }, "Emergency alerts appear separately."));
+    h("p", { class: "school-notices-foot small muted" }, "Emergency alerts appear separately."),
+    ...await schoolNoticeSenderCards(today));
 };
+// SAFE-06: the superintendent, and a principal or vice principal they named as a safety lead, post and cancel
+// these notices; only the superintendent sets who is told (src/district-alert-routes.js).
+const NOTICE_GROUP = { families: "Families", students: "Students", staff: "Staff" };
+async function schoolNoticeSenderCards(today) {
+  if (!["superintendent", "principal"].includes(state.me.role)) return [];
+  const sender = (await safe(api.get("/api/district-alerts")))?.data;
+  if (!sender?.canSend) return [];
+  const until = new Date(); until.setFullYear(until.getFullYear() + 1);
+  const [list, settings] = await Promise.all([safe(api.get(`/api/district-calendar-notices?from=${today}&to=${localDate(until)}`)), safe(api.get("/api/district-calendar-notice-settings"))]);
+  const coming = (list?.data.notices || []).filter(n => !n.cancelled && Object.hasOwn(SCHOOL_NOTICE_LABEL, n.kind));
+  const groups = Object.fromEntries((settings?.data.settings || []).map(s => [s.kind, s.groups]));
+  const told = kind => groups[kind] ? groups[kind].map(g => NOTICE_GROUP[g].toLowerCase()).join(", ") : "the people your superintendent chose";
+  const reload = () => go("schoolnotices", { push: false });
+  const days = n => n.startDate === n.endDate ? fmtDay(n.startDate) : `${fmtDay(n.startDate)} to ${fmtDay(n.endDate)}`;
+  const names = n => n.schoolIds?.length === sender.schools.length ? "All schools" : sender.schools.filter(s => n.schoolIds?.includes(s.id)).map(s => s.name).join(", ");
+  const kind = h("select", { id: "sn-kind" }, Object.entries(SCHOOL_NOTICE_LABEL).map(([k, t]) => h("option", { value: k }, t)));
+  const from = h("input", { id: "sn-from", type: "date", min: today, required: true }), to = h("input", { id: "sn-to", type: "date", min: today });
+  // shortcut: all schools or one, as the district alert card does; checkboxes when a district needs some of its schools at once.
+  const schools = h("select", { id: "sn-schools" }, h("option", { value: "all" }, "All schools"), sender.schools.map(s => h("option", { value: s.id }, s.name)));
+  const post = h("section", { class: "card", "aria-label": "Post a school notice" }, h("h3", {}, "Post a notice"),
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      const n = { kind: kind.value, startDate: from.value, endDate: to.value || from.value, schoolIds: schools.value === "all" ? null : [schools.value] };
+      if (n.endDate < n.startDate) return toast("The last day is before the first day.");
+      if (!(await ask({ title: `Post ${SCHOOL_NOTICE_LABEL[n.kind].toLowerCase()}, ${days(n)}?`, text: `This goes to ${told(n.kind)} at ${schools.value === "all" ? "every school in the district" : schools.selectedOptions[0].textContent} now.`, confirm: "Post notice" }))) return;
+      try { await api.post("/api/district-calendar-notices", n); toast("Notice posted."); reload(); }
+      catch (err) { toast(err.status === 400 ? "Check the days. A notice can't start in the past." : "Couldn't post the notice."); } } },
+      h("label", { for: "sn-kind" }, "Kind"), kind, h("label", { for: "sn-from" }, "First day"), from, h("label", { for: "sn-to" }, "Last day (optional)"), to,
+      h("label", { for: "sn-schools" }, "Schools"), schools, h("button", { class: "btn primary", type: "submit" }, "Post notice")),
+    h("h3", {}, "Posted notices"), !list ? h("p", { role: "alert" }, "Couldn't load the posted notices.") : coming.length ? h("ul", { class: "list" }, coming.map(n => h("li", { class: "row wrap" },
+      h("div", { class: "grow" }, h("b", {}, `${SCHOOL_NOTICE_LABEL[n.kind]}, ${days(n)}`), h("p", { class: "small muted" }, names(n))),
+      h("button", { class: "btn small", type: "button", "aria-label": `Cancel notice: ${SCHOOL_NOTICE_LABEL[n.kind]}, ${days(n)}`, onclick: async () => {
+        if (!(await ask({ title: `Cancel ${SCHOOL_NOTICE_LABEL[n.kind].toLowerCase()}, ${days(n)}?`, text: "It leaves everyone's school notices. EduOS doesn't tell people that it was cancelled.", confirm: "Cancel the notice", cancel: "Keep it", danger: true }))) return;
+        try { await api.post(`/api/district-calendar-notices/${n.id}/cancel`, {}); toast("Notice cancelled."); reload(); } catch { toast("Couldn't cancel it."); } } }, "Cancel notice")))) : empty("Nothing posted for the coming year."));
+  if (state.me.role !== "superintendent" || !settings) return [post];
+  const audience = h("section", { class: "card", "aria-label": "Who gets school notices" }, h("h3", {}, "Who gets these notices"),
+    h("p", { class: "small muted" }, "This also changes who can see the notices already posted."),
+    Object.entries(SCHOOL_NOTICE_LABEL).map(([k, label]) => h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      const picked = [...e.target.querySelectorAll("input:checked")].map(x => x.value);
+      if (!picked.length) return toast("Choose at least one group.");
+      try { await api.put("/api/district-calendar-notice-settings", { kind: k, groups: picked }); toast("Saved."); reload(); } catch { toast("Couldn't save it."); } } },
+      h("fieldset", { class: "caps" }, h("legend", {}, label), Object.entries(NOTICE_GROUP).map(([g, t]) => h("label", { class: "check", for: `sn-${k}-${g}` },
+        h("input", { id: `sn-${k}-${g}`, type: "checkbox", value: g, checked: groups[k]?.includes(g) }), ` ${t}`))),
+      h("button", { class: "btn", type: "submit" }, `Save for ${label.toLowerCase()}s`))));
+  return [post, audience];
+}
 // ---------------- alerts & account ----------------
 VIEWS.alerts = async () => {
   const [n, reports] = await Promise.all([api.get("/api/notifications"), ["principal", "superintendent"].includes(state.me.role) ? safe(api.get("/api/comms/reports")) : null]);
@@ -17572,14 +17618,38 @@ VIEWS.enrollboard = async () => {
       h("ul", { class: "list" }, c.items.map(a => h("li", { class: "row" }, h("span", { class: "grow" }, `${a.child.firstName} ${a.child.lastName}`, h("br"), h("span", { class: "small muted" }, `${ENR_GRADE(a.grade)} · ${a.schoolName}${a.waitlistPosition ? ` · #${a.waitlistPosition}` : ""}`)),
         h("button", { class: "btn", type: "button", onclick: () => { state.enrollApp = a.id; go("enrollapp"); } }, "Open")))))),
     b.columns.some(c => c.items.length) ? null : empty("No applications for this year."),
+    await inquiryForm(b.year),
     capForm ? h("section", { class: "card", "aria-label": "Set seats" }, h("h2", {}, "Set seats"), capForm) : null];
 };
+// A family with no EduOS account yet: the office writes the inquiry down for them (docs/ENROLLMENT.md).
+async function inquiryForm(year) {
+  const district = state.me.role === "superintendent", schools = district ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
+  if (district && !schools.length) return h("section", { class: "card", "aria-label": "Add an inquiry" }, h("h2", {}, "Add an inquiry"), h("p", { role: "alert" }, "Couldn't load the schools, so an inquiry can't be added now. Try again later."));
+  const school = h("select", { id: "ei-s" }, schools.map(s => h("option", { value: s.id }, s.name)));
+  const field = (id, label, props = {}) => { const el = h("input", { id, autocomplete: "off", ...props }); return [el, [h("label", { for: id }, label), el]]; };
+  const [first, firstRow] = field("ei-f", "Child's first name", { required: true, maxlength: 80 }), [last, lastRow] = field("ei-l", "Child's last name", { required: true, maxlength: 80 });
+  const [guardian, guardianRow] = field("ei-g", "Parent or guardian's name", { required: true, maxlength: 120 });
+  const [email, emailRow] = field("ei-e", "Their email (optional)", { type: "email", maxlength: 320 }), [phone, phoneRow] = field("ei-p", "Their phone (optional)", { type: "tel", maxlength: 30 });
+  const [yr, yearRow] = field("ei-y", "School year", { required: true, value: year || "", placeholder: "2027-28", pattern: "\\d{4}-\\d{2}" });
+  const grade = h("select", { id: "ei-gr" }, ["PK", "K", ...Array.from({ length: 12 }, (_, i) => String(i + 1))].map(g => h("option", { value: g }, ENR_GRADE(g))));
+  const note = h("textarea", { id: "ei-n", maxlength: 500, rows: 2 });
+  return h("section", { class: "card", "aria-label": "Add an inquiry" }, h("h2", {}, "Add an inquiry"),
+    h("p", { class: "small muted" }, "For a family that doesn't have an EduOS account yet."),
+    h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
+      try {
+        await api.post("/api/enrollment/inquiries", { ...(district ? { schoolId: school.value } : {}), schoolYear: yr.value, gradeLevel: grade.value,
+          childFirstName: first.value, childLastName: last.value, guardianName: guardian.value, guardianEmail: email.value.trim() || null, guardianPhone: phone.value.trim() || null, note: note.value.trim() || null });
+        state.enrollYear = yr.value; toast("Inquiry added"); go("enrollboard", { push: false });
+      } catch (err) { toast({ invalid_email: "Check the email address.", invalid_phone: "Check the phone number.", invalid_school_year_or_grade: "Write the school year like 2027-28." }[err.body?.error] || "Couldn't add the inquiry."); } } },
+      firstRow, lastRow, guardianRow, emailRow, phoneRow, district ? [h("label", { for: "ei-s" }, "School"), school] : null, yearRow,
+      h("label", { for: "ei-gr" }, "Grade"), grade, h("label", { for: "ei-n" }, "Note (optional)"), note, h("button", { class: "btn primary", type: "submit" }, "Add inquiry")));
+}
 VIEWS.enrollapp = async () => {
   if (!state.enrollApp) return VIEWS.enrollboard();
   const a = (await api.get(`/api/enrollment/applications/${state.enrollApp}`)).data;
   return [back("enrollboard", "Enrollment"), h("h2", {}, `${a.child.firstName} ${a.child.lastName}`),
     h("section", { class: "card" }, h("ul", { class: "list" }, kv("Status", a.statusLabel), kv("School", a.schoolName), kv("Grade", ENR_GRADE(a.grade)), kv("Year", a.schoolYear),
-      kv("Guardian", a.guardian.name), kv("Seats", a.seats?.seats == null ? "No limit set" : `${a.seats.committed} of ${a.seats.seats} committed`))),
+      kv("Guardian", a.guardian.name), a.guardian.email ? kv("Email", a.guardian.email) : null, a.guardian.phone ? kv("Phone", a.guardian.phone) : null, kv("Seats", a.seats?.seats == null ? "No limit set" : `${a.seats.committed} of ${a.seats.seats} committed`))),
     h("section", { class: "card", "aria-label": "Documents" }, h("h2", {}, "Documents"), a.files.length ? h("ul", { class: "list" }, a.files.map(f => h("li", { class: "row wrap" },
       h("a", { class: "grow", href: `/api/enrollment/documents/${f.id}`, onclick: async e => { e.preventDefault();
         try { await downloadFile(`/api/enrollment/documents/${f.id}`, f.filename); }

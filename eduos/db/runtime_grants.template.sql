@@ -1647,9 +1647,23 @@ REVOKE ALL ON student_photo_withdrawals FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_student_photo_withdraw(uuid, boolean), eduos_student_photo_withdrawn(uuid) TO eduos_app;
 REVOKE ALL ON FUNCTION eduos_student_photo_place_open(uuid, text) FROM eduos_app;
 
+-- PHOTO-01 slice 7a (db/407): an adult's own profile photo. Definer-only table; every read and write goes through these functions.
+REVOKE ALL ON user_profile_photos FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_user_photo_begin(uuid, uuid, text, text, bigint, text, text, text), eduos_user_photo_set(uuid, text, bigint, text, text, int, int),
+  eduos_user_photo_decide(uuid, text), eduos_user_photo_withdraw(uuid), eduos_user_photo_get(uuid), eduos_user_photo_status(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_user_photo_reader(uuid, uuid) FROM eduos_app;
+
+-- PHOTO-01 slice 7b (db/408): the pickup crew sees an authorized guardian; a rider's family can ask for the driver's photo.
+GRANT EXECUTE ON FUNCTION eduos_user_photos_for(uuid[]), eduos_pickup_adult_photo(uuid) TO eduos_app;
+REVOKE ALL ON FUNCTION eduos_user_photo_at_pickup(uuid) FROM eduos_app;
+
 -- PHOTO-01 slice 5 (db/326): the weekly missing-photo notice. Owner job; the ledger table has no direct grant.
 REVOKE ALL ON student_photo_missing_notices FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_photo_missing_due(integer), eduos_photo_missing_stage(uuid, uuid) TO eduos_app;
+
+-- PHOTO-01 slice 7c (db/409): the weekly neutral notice to an adult with no photo. Owner job; the ledger table has no direct grant.
+REVOKE ALL ON user_photo_missing_notices FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_user_photo_missing_due(integer), eduos_user_photo_missing_stage(uuid, uuid) TO eduos_app;
 
 -- SAFE-06 slices 1-2: table access remains closed; callers use guarded functions only.
 REVOKE ALL ON district_safety_leads, district_safety_alerts, district_safety_alert_schools,
