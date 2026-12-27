@@ -15,7 +15,7 @@ import 'operations_screens_test.dart' show FakeServer, Handler, launch, now, ope
 Map<String, Object?> body(http.Request r) => Map<String, Object?>.from(jsonDecode(r.body) as Map);
 
 void main() {
-  Map<String, Handler> api({Handler? retire, bool canEdit = true}) => {
+  Map<String, Handler> api({Handler? retire, Handler? doorQr, bool canEdit = true}) => {
         'GET /api/rooms': (_) => {'data': [
               {'id': 'rm1', 'schoolId': 's1', 'name': 'Room 12', 'kind': 'classroom', 'building': 'North', 'capacity': 28, 'doorQr': false,
                 'devices': [{'id': 'd1', 'kind': 'display', 'name': 'Front board'}]},
@@ -31,6 +31,9 @@ void main() {
         'POST /api/devices/d3/place': (_) => {'data': {'id': 'd3', 'roomId': 'rm2'}},
         'POST /api/devices/d1/retire': retire ?? (_) => {'data': {'retired': true}},
         'POST /api/rooms': (_) => {'data': {'id': 'rm3'}},
+        'POST /api/rooms/rm1/door-qr': doorQr ?? (_) => {'data': {'room': 'Room 12', 'path': '/app/#/scan?r=rm1&d=x', 'qr': ['1010', '0101', '1010', '0101'],
+              'note': 'Print it now: it isn\'t shown again. Making a new one stops the old poster working.'}},
+        'POST /api/rooms/rm2/door-qr': (_) => {'data': {'room': 'Library', 'path': '/app/#/scan?r=rm2&d=y', 'qr': ['11', '11'], 'note': 'Print it now.'}},
         'POST /api/rooms/rm2/archive': (_) => {'data': {'archived': true, 'devicesRemoved': 0}},
         'GET /api/rooms/rm1/timetable': (_) => {'data': [
               {'id': 't1', 'teacher': 'Jo Park', 'weekdays': [1, 2, 3, 4, 5], 'starts': '08:00', 'ends': '09:00', 'label': 'Period 1', 'course': 'Math 3'},
@@ -124,7 +127,7 @@ void main() {
     expect(fake.sent('GET', '/api/devices').length, reads + 1);
   });
 
-  testWidgets('rooms: add one, archive after a confirm, and the door QR stays on the web', (tester) async {
+  testWidgets('rooms: add one and archive after a confirm', (tester) async {
     final fake = FakeServer(api(), role: 'principal');
     await launch(tester, fake);
     await openTab(tester, 'Rooms & devices');
@@ -132,7 +135,6 @@ void main() {
     expect(find.text('Room 12'), findsOneWidget);
     expect(find.textContaining('North · 28 seats'), findsOneWidget);
     expect(find.textContaining('Media center'), findsOneWidget);
-    expect(find.text('Open Rooms & devices on the web'), findsOneWidget);
 
     await tapIt(tester, find.text('Add a room'));
     await tester.enterText(find.widgetWithText(TextFormField, 'Room name or number'), 'Room 14');
@@ -149,6 +151,65 @@ void main() {
     await tapIt(tester, find.widgetWithText(FilledButton, 'Archive'));
     expect(fake.sent('POST', '/api/rooms/rm2/archive'), hasLength(1));
     expect(find.text('Archived.'), findsOneWidget);
+  });
+
+  testWidgets('door QR: a principal makes the poster, sends nothing but the room, and is told to screenshot it', (tester) async {
+    final fake = FakeServer(api(), role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Rooms & devices');
+    await show(tester, 'Rooms');
+    final reads = fake.sent('GET', '/api/rooms').length;
+    await tapIt(tester, find.bySemanticsLabel('Door QR: Room 12'));
+    expect(find.text('New door QR for Room 12?'), findsNothing); // no poster yet, so nothing to replace
+    expect(body(fake.sent('POST', '/api/rooms/rm1/door-qr').single), isEmpty);
+    expect(find.text('Door QR: Room 12'), findsOneWidget);
+    expect(find.text('Scan in: Room 12'), findsOneWidget);
+    expect(find.bySemanticsLabel('QR code to scan into Room 12'), findsOneWidget);
+    expect(find.textContaining('it isn\'t shown again'), findsOneWidget);
+    expect(find.textContaining('Take a screenshot now and print it.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/rooms'), hasLength(reads + 1)); // read again: the room now has a poster
+  });
+
+  testWidgets('door QR: replacing a poster asks first; a vice principal can make one too', (tester) async {
+    final fake = FakeServer(api(), role: 'vice_principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Rooms & devices');
+    await show(tester, 'Rooms');
+    await tapIt(tester, find.bySemanticsLabel('New door QR: Library'));
+    expect(find.text('The old poster stops working. Print the new one.'), findsOneWidget);
+    await tapIt(tester, find.text('Cancel'));
+    expect(fake.sent('POST', '/api/rooms/rm2/door-qr'), isEmpty);
+    await tapIt(tester, find.bySemanticsLabel('New door QR: Library'));
+    await tapIt(tester, find.widgetWithText(FilledButton, 'Make a new one'));
+    expect(fake.sent('POST', '/api/rooms/rm2/door-qr'), hasLength(1));
+    expect(find.text('Scan in: Library'), findsOneWidget);
+  });
+
+  testWidgets('door QR: an unanswered request says to check, reads the rooms again and shows no poster', (tester) async {
+    final fake = FakeServer(api(doorQr: (_) => http.Response('{"error":"internal_server_error"}', 503)), role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Rooms & devices');
+    await show(tester, 'Rooms');
+    final reads = fake.sent('GET', '/api/rooms').length;
+    await tapIt(tester, find.bySemanticsLabel('Door QR: Room 12'));
+    expect(find.text('We couldn\'t confirm whether that was saved. Check before trying again.'), findsOneWidget);
+    expect(find.text('Scan in: Room 12'), findsNothing);
+    expect(fake.sent('GET', '/api/rooms'), hasLength(reads + 1));
+  });
+
+  testWidgets('door QR: a librarian reads the media center roll with no poster button', (tester) async {
+    final fake = FakeServer({
+      'GET /api/rooms': (_) => {'data': [{'id': 'r1', 'name': 'Library', 'kind': 'media_center', 'doorQr': true, 'devices': []}]},
+      'GET /api/rooms/r1/roll': (_) => {'data': {'id': 'r1', 'name': 'Library', 'date': '2026-12-24', 'periods': [], 'unscheduled': []}},
+    }, role: 'librarian');
+    await launch(tester, fake);
+    await openTab(tester, 'Media center');
+    expect(fake.sent('GET', '/api/rooms/r1/roll'), hasLength(1));
+    expect(find.textContaining('door QR', findRichText: true), findsNothing);
+    expect(find.textContaining('Door QR', findRichText: true), findsNothing);
+    expect(fake.requests.where((r) => r.url.path.endsWith('/door-qr')), isEmpty);
   });
 
   testWidgets('timetable: the principal adds a time for a teacher and course', (tester) async {
