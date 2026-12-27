@@ -62,8 +62,11 @@ class _FollowupsState extends State<_Followups> {
       Expanded(child: Loader<List<Json>>(
         key: ValueKey(filter),
         load: () async {
-          final suffix = filter == 'all' ? '' : '?status=$filter';
-          final data = (await api.get('/api/cos/followups$suffix'))['data'];
+          final path = Uri(
+            path: '/api/cos/followups',
+            queryParameters: filter == 'all' ? null : {'status': filter},
+          ).toString();
+          final data = (await api.get(path))['data'];
           if (data is! List || data.any((row) => row is! Json || row['title'] is! String || !_states.containsKey(row['status']))) {
             throw const FormatException('Invalid follow-up list');
           }
