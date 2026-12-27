@@ -4,6 +4,8 @@ Scheduled sync is opt-in per connector. It is disabled until a district manager 
 
 ## Controls
 
+Superintendents and IT administrators do all of this on the web under **Data links**, except a custom interval, which the API takes in minutes.
+
 - Configure: `PUT /api/integrations/connectors/:id/schedule` with `{"intervalMinutes":1440}` (15 minutes through 7 days).
 - Approve: `POST /api/integrations/connectors/:id/schedule/approve`.
 - Inspect: `GET /api/integrations/connectors/:id/schedule`.

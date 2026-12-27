@@ -25,3 +25,31 @@ test("strip coordinates and exclusive frame boundaries",()=>{
  assert.equal(strip.filter(c=>c==="Gold").length,4);
  for(let i=0;i<4;i++)assert.equal(strip[(7-i)*32+i*8+i],"Gold");
 });
+
+test("Sparkle ring generates six repeatable strips with independent held frames",()=>{
+  const strips = new Set();
+  for (const ink of ["Gold","Teal","Violet"]) for (const spread of ["Tight","Wide"]) {
+    const make = () => createEffect("Sparkle ring",ink,spread);
+    const frames = make(), strip = effectStrip(frames);
+    assert.deepEqual(frames,make());
+    assert.equal(new Set(frames).size,4);
+    strips.add(JSON.stringify(strip));
+    const offsets = spread === "Wide" ? [0,1,2,3] : [0,1,1,2];
+    strip.forEach((color,index)=>{
+      const x=index%8, y=Math.floor(index/32), step=offsets[Math.floor(index%32/8)];
+      const dx=Math.abs(x-3.5)-0.5, dy=Math.abs(y-3.5)-0.5;
+      assert.equal(color,Math.min(dx,dy)===0 && Math.max(dx,dy)===step ? ink : "Transparent");
+    });
+    assert.ok(editEffect(frames,2,0,0,"White"));
+    assert.equal(frames[1][0],"Transparent");
+    assert.equal(make()[2][0],"Transparent");
+  }
+  assert.equal(strips.size,6);
+});
+
+test("Sparkle ring refuses missing or invalid settings",()=>{
+  for (const value of [undefined,null,0,{},["Gold"],"White","Transparent","constructor","wide"]) {
+    assert.equal(createEffect("Sparkle ring",value,"Wide"),null);
+    assert.equal(createEffect("Sparkle ring","Gold",value),null);
+  }
+});

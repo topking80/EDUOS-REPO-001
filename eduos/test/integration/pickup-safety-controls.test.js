@@ -5,7 +5,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const NIL = "00000000-0000-4000-8000-000000000000";
@@ -50,6 +50,10 @@ describe("pick-up and safety controls", { skip }, () => {
     assert.equal((await as("pa")("POST", `/api/pickup/early-dismissals/${ed}/cancel`, {})).status, 200);
     assert.equal((await admin.query("SELECT status FROM pickup_early_dismissals WHERE id=$1", [ed])).rows[0].status, "cancelled");
     assert.equal((await as("pa")("POST", `/api/pickup/early-dismissals/${ed}/cancel`, {})).status, 404, "already cancelled");
+    const told = (await admin.query("SELECT u.email,n.body FROM notification_outbox n JOIN users u ON u.id=n.recipient_user_id WHERE n.title='Early dismissal cancelled'")).rows;
+    assert.ok(told.some(n => n.email === USERS.p1[2]), "the principal is told");
+    assert.ok(!told.some(n => [USERS.p2[2], USERS.t1[2], USERS.pb[2]].includes(n.email)), "nobody outside the school's leads is told");
+    assert.ok(told.every(n => !/Alice|Dentist|Victor/.test(n.body)), "the notice names no learner, reason or adult");
   });
 
   it("a principal lifts a restriction; families, teachers and another school's principal cannot", async () => {

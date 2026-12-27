@@ -58,6 +58,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Coding server's local AI model
+
+Neither is in this repository. `eduos/deploy/coding-server/offline-model.sh` downloads both at pinned versions and keeps their licences beside them: llama.cpp, https://github.com/ggml-org/llama.cpp (MIT), and the Qwen3.5-4B model, https://huggingface.co/Qwen/Qwen3.5-4B (Apache-2.0).
+
 ## Flutter packages
 
 The EduOS phone app (`eduos/mobile/flutter/`) uses three packages from Baseflow's geolocator family, MIT licence, https://github.com/Baseflow/flutter-geolocator, for TRN-GPS: the assigned driver's phone sends the bus's position while the driver's own run is open (owner approved 24 December 2026). Only the Android and Apple parts are used: `geolocator_android`, `geolocator_apple` and `geolocator_platform_interface`. Each package's own `LICENSE` file carries its copyright notice and ships with the app's licence list.

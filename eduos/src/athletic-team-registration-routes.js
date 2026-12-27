@@ -94,7 +94,7 @@ async function changeRegistration(c, req, value, approve) {
   const approver = districtApprover(actor);
   const writer = await schoolWriter(c, actor);
   if (!approver && !writer) throw new HttpError(403, "team_registration_action_forbidden");
-  const r = await one(c, "SELECT *, effective_to < current_date AS expired FROM athletic_team_registrations WHERE id=$1",
+  const r = await one(c, "SELECT *, effective_to < eduos_school_today(school_id) AS expired FROM athletic_team_registrations WHERE id=$1",
     [req.params.id]);
   if (!r) throw new HttpError(404, "team_registration_not_found");
   if (approve && (!approver || actor.userId === r.requested_by)) {

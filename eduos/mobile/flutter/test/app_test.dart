@@ -19,6 +19,7 @@ class FakeEduOs {
   List<Map<String, Object?>> incidents = [];
   final List<http.Request> requests = [];
   final Map<String, Object?> extra = {};
+  List<Map<String, Object?>> earlyDismissals = [];
 
   http.Client client() => MockClient((r) async {
         requests.add(r);
@@ -33,7 +34,7 @@ class FakeEduOs {
           'GET /api/home' => {'role': 'parent', 'data': {'children': [{'id': kid, 'display_name': 'Ada Lovelace', 'grade_level': '4', 'school_name': 'Maple Elementary', 'absences_30d': 1, 'due_7d': 3, 'overdue': 0, 'to_acknowledge': 2}]}},
           'GET /api/transport/today' => {'data': {'riders': [{'id': kid, 'display_name': 'Ada Lovelace', 'direction': 'am', 'status': 'boarded', 'route_name': 'North loop', 'bus_label': 'Bus 4', 'stop_name': 'Elm & 9th', 'stop_time': '07:42', 'run_id': 'r1', 'events': [{'recorded_at': DateTime.now().toIso8601String(), 'event': 'boarded', 'is_school': false, 'stop_name': 'Elm & 9th'}]}]}},
           'GET /api/family/children/$kid/summary' => {'attendance': [{'event_date': '2026-11-13', 'status': 'present'}, {'event_date': '2026-11-12', 'status': 'absent'}]},
-          'GET /api/pickup/family' => {'data': {'children': [{'id': kid, 'display_name': 'Ada Lovelace', 'school_name': 'Maple Elementary', 'adults': [{'id': adultMe, 'full_name': 'Pat Parent', 'relationship': 'Parent', 'status': 'approved', 'kind': 'guardian', 'is_me': true}], 'earlyDismissals': [], 'log': []}]}},
+          'GET /api/pickup/family' => {'data': {'children': [{'id': kid, 'display_name': 'Ada Lovelace', 'school_name': 'Maple Elementary', 'adults': [{'id': adultMe, 'full_name': 'Pat Parent', 'relationship': 'Parent', 'status': 'approved', 'kind': 'guardian', 'is_me': true}], 'earlyDismissals': earlyDismissals, 'log': []}]}},
           'POST /api/pickup/tags' => {'data': {'code': 'K7Q-4MP', 'qr': ['1111111', '1000001', '1011101', '1011101', '1011101', '1000001', '1111111'], 'adultName': 'Pat Parent', 'expiresAt': DateTime.now().add(const Duration(hours: 12)).toIso8601String()}},
           'GET /api/comms/threads' => {'data': [{'id': 't1', 'subject': 'Field trip form', 'with_names': 'Ms. Rivera', 'student_name': 'Ada Lovelace', 'last_message_at': DateTime.now().toIso8601String(), 'last_body': 'Thanks!', 'unread': 1, 'status': 'open'}]},
           'GET /api/comms/announcements' => {'data': []},
@@ -165,6 +166,33 @@ void main() {
     expect(find.bySemanticsLabel('QR code for the pick-up pass of Pat Parent'), findsOneWidget);
     final post = fake.requests.lastWhere((r) => r.url.path == '/api/pickup/tags');
     expect(jsonDecode(post.body), {'adultId': adultMe});
+  });
+
+  testWidgets('pick-up cancels an open early dismissal after a confirmation', (tester) async {
+    Map<String, Object?> early(String id, String status) =>
+        {'id': id, 'dismissal_date': '2030-03-04', 'time': '13:30', 'adult_name': 'Pat Parent', 'reason': 'Dentist', 'status': status};
+    final fake = FakeEduOs()
+      ..earlyDismissals = [early('ed1', 'requested'), early('ed2', 'declined')]
+      ..extra['POST /api/pickup/early-dismissals/ed1/cancel'] = {'data': {'status': 'cancelled'}};
+    List<http.Request> cancels() => fake.requests.where((r) => r.url.path.endsWith('/cancel')).toList();
+    await signedInApp(tester, fake);
+    await tester.tap(find.text('Pick-up').last);
+    await tester.pumpAndSettle();
+    final button = find.byIcon(Icons.event_busy_outlined);
+    await tester.scrollUntilVisible(button, 200, scrollable: find.byType(Scrollable).first);
+    expect(button, findsOneWidget, reason: 'a declined one offers no cancel');
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(cancels(), isEmpty);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel early dismissal'));
+    await tester.pumpAndSettle();
+    expect(cancels().single.url.path, '/api/pickup/early-dismissals/ed1/cancel');
   });
 
   testWidgets('messages: open a conversation and reply', (tester) async {

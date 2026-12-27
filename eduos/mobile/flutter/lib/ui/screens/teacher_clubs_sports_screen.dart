@@ -4,6 +4,12 @@
 // slips, attendance, physicals and the MaxPreps and Hudl team pages. The
 // server decides who may do each; the buttons follow /api/sports/my-roles.
 // The athletic director's own tools stay on the Dashboard, as before.
+// APP-04: the principal (and a vice principal, who signs in as one) gets the
+// same tab with what the web shows a school leader: every activity's slips,
+// attendance, physicals, team pages and coaches; field trips and programs,
+// volunteers, the athletics entries and the school's athletic directors.
+// Ticketing & revenue opens its own screen (lead_ticketing_screen.dart); the
+// MaxPreps and Hudl connectors stay on the web.
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -16,10 +22,22 @@ import '../arbiter_links.dart';
 import '../widgets.dart';
 import 'activity_ops_screens.dart';
 import 'activity_rolls_screen.dart';
+import 'association_memberships_screen.dart';
 import 'athletic_dashboard_screen.dart';
 import 'attestations_screen.dart';
+import 'championships_screen.dart';
 import 'coach_teams_screen.dart';
+import 'competition_placements_screen.dart';
+import 'contests_screen.dart';
+import 'cross_district_games_screen.dart';
+import 'lead_clubs_sports.dart';
+import 'lead_ticketing_screen.dart';
+import 'officials_screen.dart';
+import 'participation_report_screen.dart';
+import 'rulebooks_screen.dart';
 import 'state_associations_screen.dart';
+import 'team_registrations_screen.dart';
+import 'trip_program_approvals_screen.dart';
 
 const _eligibility = {
   'eligible': ('present', 'Eligible'),
@@ -43,8 +61,9 @@ Future<void> _push(BuildContext context, String title, Widget body) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: Text(title)), body: body)));
 
 /// One write. An answer that never arrived may still have been saved, so it
-/// says so and reads the data again; a conflict reloads too. True on success.
-Future<bool> _write(BuildContext context, Future<void> Function() send,
+/// says so and reads the data again; a conflict reloads too, with its own
+/// words when [errors] names it. True on success.
+Future<bool> activityWrite(BuildContext context, Future<void> Function() send,
     {required String done, required String fail, required String noun, required Future<void> Function() reread, Map<String, String> errors = const {}}) async {
   try {
     await send();
@@ -58,7 +77,7 @@ Future<bool> _write(BuildContext context, Future<void> Function() send,
       toast(context, 'We couldn\'t confirm whether that $noun was saved. Check before trying again.');
       await reread();
     } else if (e.status == 409) {
-      toast(context, 'Someone changed this at the same time. Here is the latest.');
+      toast(context, errors[e.error] ?? 'Someone changed this at the same time. Here is the latest.');
       await reread();
     } else {
       toast(context, errors[e.error] ?? fail);
@@ -68,19 +87,22 @@ Future<bool> _write(BuildContext context, Future<void> Function() send,
 }
 
 class _Data {
-  const _Data({required this.activities, required this.events, required this.coachOf, required this.director, required this.commerce});
+  const _Data({required this.activities, required this.events, required this.coachOf, required this.director, required this.commerce, this.lead = false, this.schoolId});
   final List<Json> activities;
   final List<Json> events;
   final Set<String> coachOf;
   final bool director;
   final Json commerce;
+  /// The school's principal or vice principal (role "principal").
+  final bool lead;
+  final String? schoolId;
 }
 
 class TeacherClubsSportsScreen extends StatelessWidget {
   const TeacherClubsSportsScreen({super.key});
 
   Future<_Data> _load(BuildContext context) async {
-    final api = AppScope.read(context).api;
+    final app = AppScope.read(context), api = app.api;
     final got = await Future.wait([api.get('/api/activities'), api.get('/api/events')]);
     // Both only shape the screen; it still shows without them, as on the web.
     var roles = const <String, Object?>{}, commerce = const <String, Object?>{};
@@ -100,6 +122,8 @@ class TeacherClubsSportsScreen extends StatelessWidget {
       coachOf: {for (final id in roles['coachOf'] is List ? roles['coachOf'] as List : const []) '$id'},
       director: roles['athleticDirector'] == true,
       commerce: commerce,
+      lead: app.me?.role == 'principal',
+      schoolId: app.me?.schoolId,
     );
   }
 
@@ -110,8 +134,9 @@ class TeacherClubsSportsScreen extends StatelessWidget {
           final now = DateTime.now();
           final upcoming = d.events.where((e) => (date(e['ends_at']) ?? date(e['starts_at']) ?? now).isAfter(now)).take(10).toList();
           return ListView(padding: const EdgeInsets.all(16), children: [
-            if (d.director) const Notice('You\'re this school\'s athletic director. Your other athletics tools are on the Dashboard.'),
-            if (d.director) const AthleticDashboardEntry(),
+            if (d.director)
+              Notice(d.lead ? 'You\'re this school\'s athletic director.' : 'You\'re this school\'s athletic director. Your other athletics tools are on the Dashboard.'),
+            if (d.director || d.lead) const AthleticDashboardEntry(),
             if (d.coachOf.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -122,12 +147,13 @@ class TeacherClubsSportsScreen extends StatelessWidget {
                 ),
               ),
             const AssociationNoticesEntry(),
-            const StaffRolls(),
+            if (!d.lead) const StaffRolls(),
+            if (d.lead) ...[const TripProgramApprovalsEntry(), const VolunteersCard()],
             if (d.activities.isEmpty)
               const SectionCard(title: 'Clubs & Sports', children: [EmptyState('No clubs or teams are published yet.')])
             else
               for (final a in d.activities) _card(context, a, d),
-            if (d.coachOf.isNotEmpty || d.director) const ArbiterLinksCard(),
+            if (d.coachOf.isNotEmpty || d.director || d.lead) const ArbiterLinksCard(),
             SectionCard(title: 'Upcoming events', children: [
               if (upcoming.isEmpty) const EmptyState('No upcoming events.'),
               for (final e in upcoming)
@@ -143,8 +169,32 @@ class TeacherClubsSportsScreen extends StatelessWidget {
               Notice(d.commerce['enabled'] == true
                   ? '${str(d.commerce['note'], 'Paid tickets are on.')} Live video is not enabled.'
                   : 'Paid tickets and live video are not enabled. No payment is collected here.'),
-              Text('Ticketing & revenue is on the web.', style: Theme.of(context).textTheme.bodySmall),
+              if (d.lead)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    // Revenue, gate check-in and ticket types; refunds and livestreams stay on the web.
+                    onPressed: () => LeadTicketingScreen.open(context),
+                    icon: const Icon(Icons.confirmation_number_outlined),
+                    label: const Text('Ticketing & revenue'),
+                  ),
+                )
+              else
+                Text('Ticketing & revenue is on the web.', style: Theme.of(context).textTheme.bodySmall),
             ]),
+            // The web's athletics cards for a school leader, in its order; each checks its own access.
+            if (d.lead) ...const [
+              AssociationMembershipsEntry(),
+              CompetitionPlacementsEntry(),
+              RulebooksEntry(),
+              OfficialsEntry(),
+              TeamRegistrationsEntry(),
+              ContestsEntry(),
+              ChampionshipsEntry(),
+              ParticipationReportEntry(),
+              CrossDistrictGamesEntry(),
+            ],
+            if (d.lead && d.schoolId != null) AthleticDirectorsCard(schoolId: d.schoolId!),
           ]);
         },
       );
@@ -153,7 +203,8 @@ class TeacherClubsSportsScreen extends StatelessWidget {
     final id = str(a['id']), title = str(a['title'], 'School activity');
     final sport = str(a['kind']) == 'sport', coach = d.coachOf.contains(id);
     // The web app's rules (canSeeEligibility, canRunSlips); the server checks each again.
-    final staff = coach || (d.director && sport);
+    final eligibility = sport && (coach || d.director);
+    final staff = coach || (d.director && sport) || d.lead;
     Widget button(String label, VoidCallback onPressed) =>
         OutlinedButton(onPressed: onPressed, child: Text(label, semanticsLabel: '$label: $title'));
     return SectionCard(title: title, children: [
@@ -174,12 +225,13 @@ class TeacherClubsSportsScreen extends StatelessWidget {
       Text('${integer(a['memberCount'])} members', style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        if (sport && staff)
+        if (eligibility)
           button('Eligibility', () => _push(context, 'Eligibility · $title', ActivityEligibilityScreen(activityId: id, title: title, director: d.director))),
         if (staff) button('Permission slips', () => _push(context, 'Permission slips · $title', ActivitySlipsScreen(activityId: id))),
         if (staff) button('Attendance', () => _push(context, 'Attendance · $title', _AttendanceEvents(events: d.events.where((e) => str(e['activity_id']) == id).toList()))),
         if (sport && staff) button('Physicals', () => ActivityPhysicalsScreen.open(context, activityId: id, title: title, coach: coach)),
-        if (sport) button('MaxPreps & Hudl', () => _push(context, 'MaxPreps & Hudl · $title', TeamPagesScreen(activityId: id, title: title, manages: coach))),
+        if (d.lead) button(sport ? 'Coaches' : 'Advisors', () => ActivityStaffScreen.open(context, activityId: id, title: title, sport: sport)),
+        if (sport) button('MaxPreps & Hudl', () => _push(context, 'MaxPreps & Hudl · $title', TeamPagesScreen(activityId: id, title: title, manages: coach || d.lead))),
       ]),
     ]);
   }
@@ -305,7 +357,7 @@ class _ActivitySlipsScreenState extends State<ActivitySlipsScreen> {
   Future<void> _close(Json s, Future<void> Function() reload) async {
     if (!await confirm(context, title: 'Close “${str(s['title'])}”?', text: 'Guardians can no longer answer it.', action: 'Close slip', danger: true)) return;
     if (!mounted) return;
-    await _run(() => _write(context, () => AppScope.read(context).api.post('/api/permission-slips/${Uri.encodeComponent(str(s['id']))}/close'),
+    await _run(() => activityWrite(context, () => AppScope.read(context).api.post('/api/permission-slips/${Uri.encodeComponent(str(s['id']))}/close'),
         done: 'Slip closed.', fail: 'Could not close the slip.', noun: 'change', reread: reload, errors: _errors));
   }
 
@@ -321,7 +373,7 @@ class _ActivitySlipsScreenState extends State<ActivitySlipsScreen> {
     }
     if (!mounted) return;
     await _run(() async {
-      final ok = await _write(context, () => AppScope.read(context).api.post(_path, {'title': title, 'body': body, 'dueOn': isoDate(due)}),
+      final ok = await activityWrite(context, () => AppScope.read(context).api.post(_path, {'title': title, 'body': body, 'dueOn': isoDate(due)}),
           done: 'Slip sent to families.', fail: 'Could not send the slip.', noun: 'slip', reread: reload, errors: _errors);
       if (ok && mounted) {
         _title.clear();
@@ -471,7 +523,7 @@ class _TeamPagesScreenState extends State<TeamPagesScreen> {
     final api = AppScope.read(context).api;
     setState(() => _busy = true);
     try {
-      await _write(context, () async => url.isEmpty ? await api.post('$_base/links/${Uri.encodeComponent(sv)}/remove') : await api.put('$_base/links/${Uri.encodeComponent(sv)}', {'url': url}),
+      await activityWrite(context, () async => url.isEmpty ? await api.post('$_base/links/${Uri.encodeComponent(sv)}/remove') : await api.put('$_base/links/${Uri.encodeComponent(sv)}', {'url': url}),
           done: url.isEmpty ? 'Taken down.' : 'Saved.',
           fail: 'Couldn\'t save it.',
           noun: 'link',

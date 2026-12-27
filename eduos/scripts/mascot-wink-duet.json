@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "scope": "fictional-preview",
+  "beats": [
+    { "actor": "mascot-a", "effect": "silly-pose", "prop": "none" },
+    { "actor": "mascot-a", "effect": "recover", "prop": "none" },
+    { "actor": "mascot-a", "effect": "silly-pose", "prop": "none" },
+    { "actor": "mascot-a", "effect": "recover", "prop": "none" },
+    { "actor": "mascot-b", "effect": "silly-pose", "prop": "none" },
+    { "actor": "mascot-b", "effect": "recover", "prop": "none" },
+    { "actor": "mascot-b", "effect": "silly-pose", "prop": "none" },
+    { "actor": "mascot-a", "effect": "silly-pose", "prop": "none" },
+    { "actor": "mascot-a", "effect": "recover", "prop": "none" },
+    { "actor": "mascot-a", "effect": "silly-pose", "prop": "none" },
+    { "actor": "mascot-a", "effect": "recover", "prop": "none" },
+    { "actor": "mascot-b", "effect": "recover", "prop": "none" }
+  ]
+}

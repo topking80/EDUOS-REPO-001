@@ -158,7 +158,7 @@ export function registerReadinessRoutes(app) {
   app.post(records, requireSession, requireCsrf, writeLimiter, wrap(async (client, req, body) => {
     const student = await getStudent(client, body.student_id);
     const milestone = await getMilestone(client, req.params.id);
-    const { valid } = await one(client, "SELECT $1::date <= current_date AS valid", [body.completed_on]);
+    const { valid } = await one(client, "SELECT $1::date <= eduos_school_today($2) AS valid", [body.completed_on, student.school_id]);
     if (!valid) throw new HttpError(400, "invalid_readiness_date");
     if (milestone.status !== "published") throw new HttpError(409, "readiness_milestone_not_published");
     return one(client, `INSERT INTO student_readiness_records

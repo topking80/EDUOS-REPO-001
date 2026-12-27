@@ -1,6 +1,6 @@
 import { states, events, buildStateRules, nextState, stateTrace, validateTransform, matchesExhibit,
   makeTimeline, sceneAtFrame } from "./creative-practice-model.js";
-import {frameSize,frameCount,palette,createEffect,editEffect,effectPlacement,effectStrip} from "./creative-effects-model.js";
+import {frameSize,frameCount,palette,ringColors,ringSpreads,createEffect,editEffect,effectPlacement,effectStrip} from "./creative-effects-model.js";
 
 const instructions = {
   timeline: {
@@ -27,9 +27,9 @@ const instructions = {
   effects: {
     title: "Pixel effects lab",
     objective: "Draw a non-combat effect, compare independent frames, and export a sprite strip with frame locations.",
-    setup: "Start a separate 8 by 8 workspace with four frames. Choose blank art or an original star bloom, select X, Y and a named color, and place a pixel. Scrub frames by hand; nothing plays automatically. Downloads contain only generated pixels and fixed numeric placement metadata.",
+    setup: "Start a separate 8 by 8 workspace with four frames. Choose Blank, Star bloom or Sparkle ring, select X, Y and a named color, and place a pixel. Scrub frames by hand; nothing plays automatically. Downloads contain only generated pixels and fixed numeric placement metadata.",
     native: "After teacher approval, inspect the PNG strip in a local Unity project's Sprite Editor with four 8 by 8 rectangles from left to right. Compare the top-left JSON coordinates with the editor before creating a clip. This PNG is not a Unity package or Rive file. In an approved Rive editor use four poses as visual references for an original state machine. No native import, editor, account or upload is performed here.",
-    paper: "Draw four labeled 8 by 8 grids. Mark an expanding star with numbered colors, let the final frame fade, and write rectangle X offsets 0, 8, 16, 24. Explain why the strip is 32 by 8.",
+    paper: "Draw four labeled 8 by 8 grids. For a ring, mark the center four cells. Move each pair outward along its axis by 0, 1, 2, 3 squares for Wide or 0, 1, 1, 2 for Tight. Circle the held beat and write rectangle X offsets 0, 8, 16, 24. Explain why the strip is 32 by 8.",
   },
 };
 const by = id => document.getElementById(id);
@@ -205,7 +205,13 @@ function timeline(workspace) {
 function effects(workspace) {
   let frames = createEffect();
   const coords = Array.from({length:frameSize},(_,i)=>i);
-  const [presetLabel,preset] = select("Starting drawing",["Blank","Star bloom"],"Blank");
+  const [presetLabel,preset] = select("Starting drawing",["Blank","Star bloom","Sparkle ring"],"Blank");
+  const [inkLabel,ink] = select("Ring color",ringColors,"Teal");
+  const [spreadLabel,spread] = select("Ring spread",ringSpreads,"Wide");
+  const ringOptions = group();
+  ringOptions.append(inkLabel,spreadLabel);
+  ringOptions.hidden = true;
+  preset.onchange = () => { ringOptions.hidden = preset.value !== "Sparkle ring"; };
   const [xLabel,x] = select("Pixel X (column)",coords,3);
   const [yLabel,y] = select("Pixel Y (row)",coords,3);
   const [colorLabel,color] = select("Pixel color",Object.keys(palette),"Gold");
@@ -240,9 +246,9 @@ function effects(workspace) {
     setTimeout(()=>URL.revokeObjectURL(url),1500);
     status("Download created: "+name+". Keep it in your approved local folder.");
   }
-  const loadStart=button("Load starting drawing",()=>{
-    const fresh=createEffect(preset.value); if(!fresh)return status("Choose a valid starting drawing.");
-    frames=fresh;scrub.value="0";draw();status("Starting drawing loaded. Previous frame edits were cleared.");
+  const loadStart=button("Load starting drawing and replace all four frames",()=>{
+    const fresh=createEffect(preset.value,ink.value,spread.value); if(!fresh)return status("Choose a valid starting drawing.");
+    frames=fresh;scrub.value="0";draw();status(preset.value === "Sparkle ring" ? "Loaded "+ink.value+" ring. "+(spread.value === "Wide" ? "Each step moves one square outward." : "Frames 2 and 3 hold the same pose.") : "Starting drawing loaded. Previous frame edits were cleared.");
   });
   const place=button("Place pixel",()=>{
     if (x.value===""||y.value===""||!editEffect(frames,Number(scrub.value),Number(x.value),Number(y.value),color.value))
@@ -262,8 +268,8 @@ function effects(workspace) {
     download(new Blob([JSON.stringify(placement,null,2)+"\n"],{type:"application/json"}),"EduOS-effects.json");
   });
   const controls=group(); controls.append(loadStart,place,png,json);
-  workspace.append(el("p","Goal: make four independent star-bloom frames that grow and fade. Load the starter or draw your own. Transparent erases a pixel. Re-export both files after changing your frames or rate."),
-    config,controls,output,el("p","The strip is 32 by 8 pixels. Four rectangles begin at X = 0, 8, 16, 24; Y = 0. Metadata uses pixel coordinates from the top-left, and each frame's end is exclusive."));
+  workspace.append(el("p","Goal: compare a steady expansion with a held beat. Choose Sparkle ring and try each spread. Changing options keeps your edits until you load a drawing. Transparent erases a pixel. Re-export both files after changing your frames or rate."),
+    config,ringOptions,controls,output,el("p","The strip is 32 by 8 pixels. Four rectangles begin at X = 0, 8, 16, 24; Y = 0. Metadata uses pixel coordinates from the top-left, and each frame's end is exclusive."));
   draw();
 }
 

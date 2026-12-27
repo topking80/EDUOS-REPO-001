@@ -29,7 +29,7 @@ const validDate = d => typeof d === "string" && DATE.test(d) && new Date(`${d}T0
 const ymd = d => d == null ? null : d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10);
 
 export function registerHistoryPrivacyRoutes(app) {
-  const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const only = roles => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
   const run = (fn, ok = 200) => async (req, res, next) => {
     try { const out = await withTenantTransaction(req.actor, c => fn(c, req)); res.setHeader("Cache-Control", "no-store"); res.status(ok).json({ data: out }); }
@@ -72,7 +72,7 @@ export function registerHistoryPrivacyRoutes(app) {
       emergency: emergency.map(a => ({ id: a.id, person: a.person, role: a.role, reason: a.reason, openedAt: a.opened_at, expiresAt: a.expires_at, closed: Boolean(a.closed_at), reviewed: Boolean(a.reviewed_at) })) };
   }));
 
-  app.post("/api/students/:id/custody-restrictions", limiter, requireSession, requireCsrf, only(OFFICE), run(async (c, req) => {
+  app.post("/api/students/:id/custody-restrictions", requireSession, limiter, requireCsrf, only(OFFICE), run(async (c, req) => {
     const s = await officeStudent(c, req), b = req.body || {};
     if (!validId(b.userId) || !["court_order", "disputed"].includes(b.kind) || !cleanText(b.basis, 300, 5) || (b.documentRef && !cleanText(b.documentRef, 200))
         || (b.endsOn != null && b.endsOn !== "" && !validDate(b.endsOn))) throw new HttpError(400, "invalid_restriction");
@@ -102,7 +102,7 @@ export function registerHistoryPrivacyRoutes(app) {
       effective: req.actor.schoolId ? await covers(c, req.actor.schoolId) : null,
       ...(req.actor.role === "superintendent" ? { schoolOverrides: rowsAll.filter(r => r.level === "school").map(r => ({ schoolId: r.school_id, ...view(r) })) } : {}) };
   }));
-  app.put("/api/custody-scope", limiter, requireSession, requireCsrf, only(SCOPE_ROLES), run(async (c, req) => {
+  app.put("/api/custody-scope", requireSession, limiter, requireCsrf, only(SCOPE_ROLES), run(async (c, req) => {
     const b = req.body || {};
     const isBoolOrNull = v => v === null || typeof v === "boolean";
     if (!["district", "school"].includes(b.level)) throw new HttpError(400, "invalid_level");
@@ -118,7 +118,7 @@ export function registerHistoryPrivacyRoutes(app) {
     return school ? { level: b.level, schoolId: school, effective: await covers(c, school) } : { level: b.level, parentApp: b.parentApp, safetyAlerts: b.safetyAlerts };
   }));
 
-  app.post("/api/custody-restrictions/:id/lift", limiter, requireSession, requireCsrf, only(OFFICE), run(async (c, req) => {
+  app.post("/api/custody-restrictions/:id/lift", requireSession, limiter, requireCsrf, only(OFFICE), run(async (c, req) => {
     if (!validId(req.params.id) || !cleanText(req.body?.note, 300, 5)) throw new HttpError(400, "note_required");
     const r = await one(c, `UPDATE student_custody_restrictions SET lifted_at=now(),lifted_by=$2,lift_note=$3 WHERE id=$1 AND lifted_at IS NULL RETURNING id`, [req.params.id, req.actor.userId, req.body.note.trim()]);
     if (!r) throw new HttpError(404, "restriction_not_found");
@@ -126,7 +126,7 @@ export function registerHistoryPrivacyRoutes(app) {
     return { lifted: true };
   }));
 
-  app.post("/api/students/:id/rights-transition", limiter, requireSession, requireCsrf, only(OFFICE), run(async (c, req) => {
+  app.post("/api/students/:id/rights-transition", requireSession, limiter, requireCsrf, only(OFFICE), run(async (c, req) => {
     const s = await officeStudent(c, req), b = req.body || {};
     if (!["age_18", "postsecondary", "emancipated", "other"].includes(b.basis) || !validDate(b.effectiveOn)) throw new HttpError(400, "invalid_transition");
     await c.query(`INSERT INTO student_rights_transitions(district_id,school_id,student_id,basis,effective_on,recorded_by) VALUES($1,$2,$3,$4,$5,$6)`,
@@ -135,7 +135,7 @@ export function registerHistoryPrivacyRoutes(app) {
     return { basis: b.basis, effectiveOn: b.effectiveOn };
   }, 201));
 
-  app.post("/api/students/:id/rights-transition/reverse", limiter, requireSession, requireCsrf, only(OFFICE), run(async (c, req) => {
+  app.post("/api/students/:id/rights-transition/reverse", requireSession, limiter, requireCsrf, only(OFFICE), run(async (c, req) => {
     const s = await officeStudent(c, req);
     if (!cleanText(req.body?.note, 300, 5)) throw new HttpError(400, "note_required");
     const t = await one(c, `UPDATE student_rights_transitions SET reversed_at=now(),reversed_by=$2,reverse_note=$3 WHERE student_id=$1 AND reversed_at IS NULL RETURNING id`, [s.id, req.actor.userId, req.body.note.trim()]);
@@ -171,7 +171,7 @@ export function registerHistoryPrivacyRoutes(app) {
       grants: grants.map(g => ({ id: g.id, grantee: g.grantee, classifications: g.classifications, expiresAt: g.expires_at, active: !g.revoked_at && new Date(g.expires_at) > new Date() })) };
   }));
 
-  app.post("/api/history/sharing", limiter, requireSession, requireCsrf, only(["pupil"]), run(async (c, req) => {
+  app.post("/api/history/sharing", requireSession, limiter, requireCsrf, only(["pupil"]), run(async (c, req) => {
     const b = req.body || {}, me = await myStudent(c);
     if (!me) throw new HttpError(404, "student_not_found");
     const classes = Array.isArray(b.classifications) ? [...new Set(b.classifications)] : [];
@@ -183,7 +183,7 @@ export function registerHistoryPrivacyRoutes(app) {
     return { id: g.id, expiresAt: g.expires_at };
   }, 201));
 
-  app.post("/api/history/sharing/:id/revoke", limiter, requireSession, requireCsrf, only(["pupil"]), run(async (c, req) => {
+  app.post("/api/history/sharing/:id/revoke", requireSession, limiter, requireCsrf, only(["pupil"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const g = await one(c, `UPDATE history_sharing_grants SET revoked_at=now(),revoked_by=$2 WHERE id=$1 AND granted_by=$2 AND revoked_at IS NULL RETURNING id`, [req.params.id, req.actor.userId]);
     if (!g) throw new HttpError(404, "grant_not_found");
@@ -192,7 +192,7 @@ export function registerHistoryPrivacyRoutes(app) {
   }));
 
   // ---------- emergency access ----------
-  app.post("/api/students/:id/emergency-access", limiter, requireSession, requireCsrf, only(["counselor", "nurse", "sro"]), run(async (c, req) => {
+  app.post("/api/students/:id/emergency-access", requireSession, limiter, requireCsrf, only(["counselor", "nurse", "sro"]), run(async (c, req) => {
     if (!validId(req.params.id) || !cleanText(req.body?.reason, 500, 20)) throw new HttpError(400, "reason_required");
     const s = await one(c, `SELECT id,school_id FROM students WHERE id=$1 AND school_id=$2`, [req.params.id, req.actor.schoolId]);
     if (!s) throw new HttpError(404, "student_not_found");
@@ -203,7 +203,7 @@ export function registerHistoryPrivacyRoutes(app) {
   }, 201));
 
   // The same, by the student's ID number (staff without a class list find the student this way).
-  app.post("/api/history/emergency-access", limiter, requireSession, requireCsrf, only(["counselor", "nurse", "sro"]), run(async (c, req) => {
+  app.post("/api/history/emergency-access", requireSession, limiter, requireCsrf, only(["counselor", "nurse", "sro"]), run(async (c, req) => {
     const n = req.body?.studentNumber;
     if (typeof n !== "string" || !n.trim() || n.length > 40 || !cleanText(req.body?.reason, 500, 20)) throw new HttpError(400, "reason_required");
     const s = await one(c, `SELECT id,school_id,display_name FROM students WHERE local_student_number=$1 AND school_id=$2`, [n.trim(), req.actor.schoolId]);
@@ -214,7 +214,7 @@ export function registerHistoryPrivacyRoutes(app) {
     return { id: a.id, studentId: s.id, student: s.display_name, expiresAt: a.expires_at, sees: "official records only" };
   }, 201));
 
-  app.post("/api/emergency-access/:id/close", limiter, requireSession, requireCsrf, only(["counselor", "nurse", "sro"]), run(async (c, req) => {
+  app.post("/api/emergency-access/:id/close", requireSession, limiter, requireCsrf, only(["counselor", "nurse", "sro"]), run(async (c, req) => {
     if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
     const a = await one(c, `UPDATE history_emergency_access SET closed_at=now() WHERE id=$1 AND user_id=$2 AND closed_at IS NULL RETURNING id`, [req.params.id, req.actor.userId]);
     if (!a) throw new HttpError(404, "access_not_found");
@@ -229,7 +229,7 @@ export function registerHistoryPrivacyRoutes(app) {
       reason: a.reason, openedAt: a.opened_at, expiresAt: a.expires_at, closedAt: a.closed_at, reviewedBy: a.reviewer, note: a.review_note }));
   }));
 
-  app.post("/api/emergency-access/:id/review", limiter, requireSession, requireCsrf, only(["superintendent"]), run(async (c, req) => {
+  app.post("/api/emergency-access/:id/review", requireSession, limiter, requireCsrf, only(["superintendent"]), run(async (c, req) => {
     if (!validId(req.params.id) || !cleanText(req.body?.note, 500)) throw new HttpError(400, "note_required");
     const a = await one(c, `UPDATE history_emergency_access SET reviewed_at=now(),reviewed_by=$2,review_note=$3,closed_at=coalesce(closed_at,now()) WHERE id=$1 AND reviewed_at IS NULL RETURNING id`,
       [req.params.id, req.actor.userId, req.body.note.trim()]);

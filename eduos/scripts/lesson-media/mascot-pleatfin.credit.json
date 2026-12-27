@@ -1,0 +1,15 @@
+{
+  "status": "draft-awaiting-human-review",
+  "fictionalManufacturer": "Pleatfin",
+  "scope": "Local mark study for fictional paper stars and confetti only.",
+  "attribution": "Mascot Wars · Pleatfin paper workshop mark (MSW-20), original vector drawing and lettering.",
+  "source": "mascot-pleatfin.svg",
+  "sourceSha256": "30a22ecb12ab936ba1e495de4426dcc3754ba263cc7e19e9744c83c51f7d1df4",
+  "svgBytes": 1602,
+  "review": "Compare the folded fish, paired tail folds and eight letters in color and grayscale. Recheck any edit separately with teacher, district and independent reviewers. No school identity, endorsement or commerce.",
+  "check": "node --test eduos/test/mascot-pleatfin.test.js",
+  "trademarkClearanceVerified": false,
+  "rightsVerified": false,
+  "mediaSafetyVerified": false,
+  "publicationAuthorized": false
+}

@@ -10,7 +10,9 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
 import 'class_share_screen.dart';
+import 'co_written_drafts_screen.dart' show CoWriteLessonButton;
 import 'course_coverage_card.dart';
+import 'course_setup.dart';
 import 'course_groups_screen.dart';
 import 'health_office_screen.dart';
 import 'learner_screens.dart';
@@ -79,12 +81,15 @@ class CourseScreen extends StatelessWidget {
       appBar: AppBar(title: Text(title)),
       body: Loader<CourseDetail>(
         load: () async => CourseDetail.fromJson(obj((await app.api.get('/api/learning/courses/$courseId'))['data'])),
-        builder: (context, c, reload) => ListView(padding: const EdgeInsets.all(16), children: [
+        builder: (context, c, reload) {
+          final setup = c.canManage && canSetUpCourses(context); // course setup: the teacher who manages it, never a learner or family
+          return ListView(padding: const EdgeInsets.all(16), children: [
           SectionCard(children: [
             Text('${c.subject} · Grade ${c.gradeLevel} · ${c.term} · ${c.teacher}', style: Theme.of(context).textTheme.bodySmall),
             Semantics(header: true, child: Text(c.title, style: Theme.of(context).textTheme.titleLarge)),
             if (c.hasLearner) Text('Grade so far: ${c.grade.text} · ${c.mastery.mastered} of ${c.mastery.total} standards mastered'),
           ]),
+          if (setup) CourseSetupCard(course: c, onChanged: reload),
           if (c.hasLearner && c.standards.isNotEmpty)
             SectionCard(title: 'Standards', children: [
               for (final s in c.standards)
@@ -113,9 +118,14 @@ class CourseScreen extends StatelessWidget {
                   title: Text(l.title),
                   subtitle: Text([l.standards.join(', '), if (l.sources > 0) '${l.sources} primary source${l.sources > 1 ? 's' : ''}'].where((x) => x.isNotEmpty).join(' · ')),
                   trailing: c.canManage ? StatusChip(l.approved ? 'present' : 'expected', text: l.approved ? 'Approved' : 'Needs approval') : const Icon(Icons.chevron_right),
-                  onTap: () => _push(context, LessonScreen(lessonId: l.id)),
+                  onTap: () async {
+                    await _push(context, LessonScreen(lessonId: l.id));
+                    if (c.canManage) await reload(); // an edit may have changed its approval
+                  },
                 ),
+              if (setup && u.id.isNotEmpty) WriteLessonButton(course: c, unit: u, onChanged: reload),
             ]),
+          if (setup) const PrimarySourcesCard(),
           SectionCard(title: 'Assignments & quizzes', children: [
             if (c.assignments.isEmpty) const EmptyState('Nothing assigned yet.'),
             for (final a in c.assignments) AssignmentTile(a, onReturn: reload),
@@ -125,7 +135,8 @@ class CourseScreen extends StatelessWidget {
           if (c.canManage) AccommodationsCard(courseId: c.id),
           if (c.canManage) CourseHealthCards(courseId: c.id), // HO-02
           if (c.canManage) EmergencyAccessButton(courseId: c.id), // HO-03
-        ]),
+        ]);
+        },
       ),
     );
   }
@@ -203,6 +214,8 @@ class LessonScreen extends StatelessWidget {
                   onPressed: () => shareMaterial(context, kind: 'lesson', id: l.id, title: l.title),
                 ),
               ),
+            if (l.canManage && l.id == lessonId) CoWriteLessonButton(lessonId: l.id),
+            if (l.canManage && canSetUpCourses(context)) LessonSetupActions(lesson: l, onChanged: reload),
           ]),
           if (l.mastery.isNotEmpty)
             SectionCard(title: 'My mastery here', children: [

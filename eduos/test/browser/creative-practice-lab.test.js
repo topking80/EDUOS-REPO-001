@@ -101,17 +101,53 @@ test("creative practice labs set up independently, work with keyboard and reset 
     await fx.eval(click("Download PNG strip"));
     await fx.eval(click("Download frame JSON"));
     for(let i=0;i<100 && await fx.eval("window.captured.length")<2;i++) await sleep(30);
-    const exports = await fx.eval(`(async()=>{
+    const capture = () => fx.eval(`(async()=>{
       const json=JSON.parse(await window.captured.find(b=>b.type==="application/json").text());
       const bitmap=await createImageBitmap(window.captured.find(b=>b.type==="image/png"));
       const canvas=document.createElement("canvas");canvas.width=bitmap.width;canvas.height=bitmap.height;
       const ctx=canvas.getContext("2d");ctx.drawImage(bitmap,0,0);
-      return {json,width:bitmap.width,height:bitmap.height,gold:[...ctx.getImageData(3,3,1,1).data],empty:[...ctx.getImageData(11,3,1,1).data]};
+      return {rgba:[...ctx.getImageData(0,0,32,8).data],json,width:bitmap.width,height:bitmap.height,gold:[...ctx.getImageData(3,3,1,1).data],empty:[...ctx.getImageData(11,3,1,1).data]};
     })()`);
+    const exports = await capture();
     assert.deepEqual([exports.width,exports.height],[32,8]);
     assert.deepEqual(exports.gold,[255,200,87,255]);assert.deepEqual(exports.empty,[0,0,0,0]);
     assert.deepEqual(exports.json.frames.map(f=>f.x),[0,8,16,24]);
     assert.deepEqual((await fx.eval("window.downloadNames")).sort(),["EduOS-effects.json","EduOS-effects.png"]);
+    await fx.send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+    const choose = (label,value) => fx.eval(`(() => {
+      const input = [...document.querySelectorAll('#workspace select')].find(s=>s.labels[0].firstChild.textContent===${JSON.stringify(label)});
+      if (!input || !input.getClientRects().length) throw Error("Missing visible labeled control");
+      input.value=${JSON.stringify(value)};
+      input.dispatchEvent(new Event("change"));
+    })()`);
+    await choose("Starting drawing","Sparkle ring");
+    await choose("Ring color","Violet");
+    await choose("Ring spread","Tight");
+    const workspaceText = () => fx.eval("document.querySelector('#workspace').textContent");
+    assert.match(await workspaceText(),/Frame 2 of 4.*Painted pixels in this frame: 0/s);
+    const replace = click("Load starting drawing and replace all four frames");
+    await fx.eval(replace);
+    assert.match(await workspaceText(),/Frame 1 of 4.*Painted pixels in this frame: 4/s);
+    await fx.eval(click("Place pixel"));
+    await choose("Ring spread","Wide");
+    await choose("Ring color","invalid");
+    await fx.eval(replace);
+    assert.match(await workspaceText(),/Pixel \(3, 3\): Gold/);
+    await choose("Ring color","Violet");
+    assert.match(await workspaceText(),/Pixel \(3, 3\): Gold/);
+    await fx.eval("window.captured=[]");
+    await fx.eval(click("Download PNG strip"));
+    await fx.eval(click("Download frame JSON"));
+    for(let i=0;i<100 && await fx.eval("window.captured.length")<2;i++) await sleep(30);
+    const ring = await capture();
+    assert.deepEqual(ring.json,exports.json);
+    const expected = [];
+    for(let y=0;y<8;y++) for(const offset of [0,1,1,2]) for(let x=0;x<8;x++){
+      const edge=[3-offset,4+offset], center=[3,4];
+      const lit=edge.includes(x)&&center.includes(y)||edge.includes(y)&&center.includes(x);
+      expected.push(...(offset===0 && x===3 && y===3 ? [255,200,87,255] : lit ? [127,94,210,255] : [0,0,0,0]));
+    }
+    assert.deepEqual(ring.rgba,expected);
     await fx.eval("document.querySelector('#start').click()");
     assert.match(await fx.eval("document.querySelector('#workspace').textContent"),/Painted pixels in this frame: 0/);
     for (const page of [rive, other, unity, timeline, fx, fxOther]) {
