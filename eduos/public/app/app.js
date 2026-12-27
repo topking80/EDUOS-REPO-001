@@ -4426,7 +4426,8 @@ async function leadTripsCard() {
 // the school's leads approve. The server checks grade, school and capacity.
 const PROGRAM_DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
 const PROGRAM_STATUS = { requested: ["expected", "Waiting for the school"], active: ["present", "Enrolled"], declined: ["absent", "Declined"], withdrawn: ["none", "Withdrawn"] };
-const PROGRAM_ERRORS = { invalid_program: "Check the days, times, grades and number of places.", program_full: "The program is full.", enrollment_exists: "That child already has a request or a place.",
+const PROGRAM_ERRORS = { invalid_program: "Check the days, times, grades and number of places.", invalid_program_schedule: "Check the days, times and number of places. It must end after it starts.",
+  capacity_below_enrolled: "More children than that already have a place.", program_full: "The program is full.", enrollment_exists: "That child already has a request or a place.",
   enrollment_already_decided: "This was already answered.", grade_eligibility_not_met: "This program isn't open to that grade.", student_not_found_in_school: "That child doesn't attend this school." };
 const programWhen = p => `${(p.days || []).map(d => (PROGRAM_DAYS.find(x => x[0] === d)?.[1] || d).slice(0, 3)).join(", ")} · ${p.starts_at} to ${p.ends_at}`;
 const programFail = e => toast(PROGRAM_ERRORS[e?.body?.error] || "Couldn't save that. Please try again.");
@@ -4511,6 +4512,26 @@ async function familyProgramsCard() {
       })))) : empty("No before- or after-school programs right now."));
 }
 
+const programDays = chosen => {
+  const boxes = PROGRAM_DAYS.map(([value, label]) => [value, h("input", { type: "checkbox", checked: chosen.includes(value) }), label]);
+  return { value: () => boxes.filter(([, input]) => input.checked).map(([value]) => value),
+    node: h("fieldset", { class: "stack" }, h("legend", {}, "Days"), ...boxes.map(([, input, label]) => h("label", { class: "row" }, input, h("span", {}, label)))) };
+};
+function programScheduleForm(p, box) {
+  const field = (key, label, attrs) => { const input = h("input", { id: `ps-${key}-${p.id}`, required: true, ...attrs }); return [input, h("label", { for: input.id }, label)]; };
+  const [starts, startsLabel] = field("starts", "Starts at", { type: "time", value: p.starts_at }), [ends, endsLabel] = field("ends", "Ends at", { type: "time", value: p.ends_at });
+  const [places, placesLabel] = field("places", "Places", { type: "number", min: Math.max(1, p.enrolled), max: 1000, value: String(p.capacity) }), days = programDays(p.days || []);
+  box.replaceChildren(h("form", { class: "stack", "aria-label": `Days and times: ${p.title}`, onsubmit: async e => {
+    e.preventDefault();
+    if (!days.value().length) return toast("Choose at least one day.");
+    try { await api.patch(`/api/programs/${p.id}/schedule`, { days: days.value(), startsAt: starts.value, endsAt: ends.value, capacity: Number(places.value) }); toast("Saved."); go("activities", { push: false }); }
+    catch (err) { programFail(err); }
+  } }, h("p", { class: "small muted" }, "Families see the change on Activities, but aren't sent a notice. Send an announcement if a day or time changes."),
+    days.node, startsLabel, starts, endsLabel, ends, placesLabel, places,
+    h("div", { class: "row wrap" }, h("button", { class: "btn primary", type: "submit" }, "Save"), h("button", { class: "btn", type: "button", onclick: () => box.replaceChildren() }, "Cancel"))));
+  starts.focus();
+}
+
 async function leadProgramsCard() {
   const programs = actList((await safe(api.get("/api/programs"), { data: [] }))?.data);
   const panel = async (p, box) => {
@@ -4530,13 +4551,14 @@ async function leadProgramsCard() {
   const [low, lowLabel] = field("program-low", "Lowest grade, 0 is kindergarten (optional)", { type: "number", min: 0, max: 12 });
   const [high, highLabel] = field("program-high", "Highest grade (optional)", { type: "number", min: 0, max: 12 });
   const [note, noteLabel] = field("program-note", "What families should know (optional)", { rows: 3, maxlength: 4000 });
-  const days = PROGRAM_DAYS.map(([value, label]) => [value, h("input", { type: "checkbox" }), label]);
+  const days = programDays([]);
   return h("section", { class: "card stack", "aria-label": "Before and after school" }, h("h3", {}, "Before and after school"),
     programs.length ? h("ul", { class: "list" }, programs.map(p => {
       const box = h("div", { class: "stack" });
       return h("li", { class: "stack" },
         h("div", {}, h("b", {}, p.title), h("p", { class: "small muted" }, `${programWhen(p)} · ${p.enrolled} of ${p.capacity} places taken`)),
         h("div", { class: "row wrap" }, h("button", { class: "btn small", type: "button", "aria-label": `Enrollments: ${p.title}`, onclick: () => panel(p, box) }, "Enrollments"),
+          h("button", { class: "btn small", type: "button", "aria-label": `Change days and times: ${p.title}`, onclick: () => programScheduleForm(p, box) }, "Days and times"),
           state.me.schoolId ? volunteersButton(p, box) : null,
           feeButton(p, box, async () => (await programEnrollments(p)).filter(e => ["requested", "active"].includes(e.status)).map(e => ({ id: e.student_id, name: e.display_name }))),
           meetsToday(p) ? rollButton(p, box) : null),
@@ -4544,14 +4566,13 @@ async function leadProgramsCard() {
     })) : empty("No programs yet."),
     state.me.schoolId ? h("form", { class: "stack", "aria-label": "Start a program", onsubmit: e => {
       e.preventDefault();
-      const chosen = days.filter(([, input]) => input.checked).map(([value]) => value);
+      const chosen = days.value();
       if (!chosen.length) return toast("Choose at least one day.");
       programSend("/api/programs", { title: title.value, days: chosen, startsAt: starts.value, endsAt: ends.value, capacity: Number(places.value), publish: true,
         ...(low.value === "" ? {} : { gradeMin: Number(low.value) }), ...(high.value === "" ? {} : { gradeMax: Number(high.value) }),
         ...(note.value.trim() ? { description: note.value.trim() } : {}) }, "Program started. Families can ask for places.");
     } }, h("h4", {}, "Start a program"), titleLabel, title,
-      h("fieldset", { class: "stack" }, h("legend", {}, "Days"), ...days.map(([, input, label]) => h("label", { class: "row" }, input, h("span", {}, label)))),
-      startsLabel, starts, endsLabel, ends, placesLabel, places, lowLabel, low, highLabel, high, noteLabel, note,
+      days.node, startsLabel, starts, endsLabel, ends, placesLabel, places, lowLabel, low, highLabel, high, noteLabel, note,
       h("button", { class: "btn primary", type: "submit" }, "Start program")) : null);
 }
 
