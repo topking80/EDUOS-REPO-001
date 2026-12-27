@@ -21,7 +21,9 @@ function fixture() {
         OIDC_REDIRECT_URI: "https://localhost:8443/auth/callback", EDUOS_DEMO_MODE: "false",
         NOTIFY_EMAIL_ADAPTER: "off", NOTIFY_SMS_ADAPTER: "off", NOTIFY_PUSH_ADAPTER: "off",
         WEBHOOK_DISPATCH_INTERVAL_SECONDS: "0", COMMERCE_LIVE_PAYMENTS_ENABLED: "false",
-        COMMERCE_RECONCILE_INTERVAL_SECONDS: "0"
+        COMMERCE_RECONCILE_INTERVAL_SECONDS: "0", SIS_SYNC_DISPATCH_ENABLED: "false",
+        WEATHER_ALERTS_INTERVAL_SECONDS: "0", AI_ALLOW_EXTERNAL_PROVIDER: "false",
+        CHRISTIE_ALLOW_EXTERNAL_PROVIDER: "false"
       } },
       edge: { environment: { EDUOS_SITE_ADDRESS: "localhost", EDUOS_UPSTREAM: "app:8080" },
         ports: [{ host_ip: "127.0.0.1", published: "8443", target: 443, protocol: "tcp", mode: "ingress" }] }
@@ -47,6 +49,10 @@ for (const [name, mutate, expected] of [
   ["live email", m => m.services.app.environment.NOTIFY_EMAIL_ADAPTER = "smtp", /NOTIFY_EMAIL_ADAPTER/],
   ["live payments", m => m.services.app.environment.COMMERCE_LIVE_PAYMENTS_ENABLED = "true", /COMMERCE_LIVE_PAYMENTS_ENABLED/],
   ["webhook dispatch", m => m.services.app.environment.WEBHOOK_DISPATCH_INTERVAL_SECONDS = "60", /WEBHOOK_DISPATCH_INTERVAL_SECONDS/],
+  ["SIS sync", m => delete m.services.app.environment.SIS_SYNC_DISPATCH_ENABLED, /SIS_SYNC_DISPATCH_ENABLED/],
+  ["weather fetch", m => delete m.services.app.environment.WEATHER_ALERTS_INTERVAL_SECONDS, /WEATHER_ALERTS_INTERVAL_SECONDS/],
+  ["external AI", m => m.services.app.environment.AI_ALLOW_EXTERNAL_PROVIDER = "true", /AI_ALLOW_EXTERNAL_PROVIDER/],
+  ["external Christie", m => m.services.app.environment.CHRISTIE_ALLOW_EXTERNAL_PROVIDER = "true", /CHRISTIE_ALLOW/],
   ["foreign database", m => m.services.app.environment.DATABASE_URL = "postgres://eduos_app:SECRET-FIXTURE@production:5432/eduos", /Database target/],
   ["owner runtime", m => m.services.app.environment.DATABASE_URL = "postgres://eduos_owner:fixture@db:5432/eduos", /Database target/],
   ["foreign upstream", m => m.services.edge.environment.EDUOS_UPSTREAM = "production:8080", /Edge must route/],
@@ -82,7 +88,7 @@ test("actual Compose merge removes public bindings and retains separate storage"
   const dir = mkdtempSync(join(tmpdir(), "eduos-compose-fixture-"));
   try {
     const envFile = join(dir, "fixture.env");
-    writeFileSync(envFile, "POSTGRES_PASSWORD=fixture-admin\nEDUOS_OWNER_PASSWORD=fixture-owner\nEDUOS_APP_PASSWORD=fixture-app\n", { mode: 0o600 });
+    writeFileSync(envFile, "POSTGRES_PASSWORD=fixture-admin\nEDUOS_OWNER_PASSWORD=fixture-owner\nEDUOS_APP_PASSWORD=fixture-app\nSIS_SYNC_DISPATCH_ENABLED=true\nAI_ALLOW_EXTERNAL_PROVIDER=true\n", { mode: 0o600 });
     const cwd = fileURLToPath(new URL("../", import.meta.url));
     const env = { PATH: process.env.PATH, HOME: process.env.HOME, EDUOS_ENV_FILE: envFile };
     const result = spawnSync(binary, [...prefix, "--env-file", envFile, "-p", "eduos-private-staging",
