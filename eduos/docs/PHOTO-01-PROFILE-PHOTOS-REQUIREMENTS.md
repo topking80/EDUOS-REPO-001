@@ -130,3 +130,5 @@ Slices 1–6 are on `main` (students; driver on the active run, `db/313`; pickup
 **Slice 7c built (`db/409`):** the weekly neutral notice to an adult with no photo. Slice 7 is complete for a user's own photo (feature A). **Not built:** feature B (a photo of a listed pickup adult who has no account), which needs its own consent step.
 
 **Two districts (`db/412`, owner decision of 27 December 2026):** an adult who works in two districts keeps one approved photo in each, confirms and withdraws them separately, and is reminded for each district that has photos on. Neither district sees the other's.
+
+**Screens (27 December 2026, no migration):** Account on the web has "Your profile photo", where an adult adds, confirms and withdraws their own photo; the weekly notice opens it. The phone's Account confirms and withdraws, and points to the website to add one, because the app has no photo picker. An authorized guardian's photo shows where staff check a pick-up pass, and the driver's on the family's bus view while the run is on, on both. **Not built:** a screen where a school's leaders look through staff photos (the server already allows them to see one).

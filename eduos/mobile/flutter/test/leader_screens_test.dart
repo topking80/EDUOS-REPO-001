@@ -4,6 +4,7 @@ import 'package:eduos_mobile_branding/app/app_controller.dart';
 import 'package:eduos_mobile_branding/core/key_value_store.dart';
 import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/main.dart';
+import 'package:eduos_mobile_branding/ui/screens/time_capsule/history_widgets.dart' show HistoryPhotoView;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -75,7 +76,7 @@ Future<void> openPickupAndCheck(WidgetTester tester, String code) async {
 Map<String, Object?> passResult({bool custody = false, bool blocked = false}) => {
       'data': {
         'pass': 'valid',
-        'adult': {'name': 'Pat Parent', 'relationship': 'Parent', 'kind': 'guardian'},
+        'adult': {'name': 'Pat Parent', 'relationship': 'Parent', 'kind': 'guardian', 'photo': {'assetId': 'p1', 'alt': 'Pat in a green scarf'}},
         'students': [
           {'studentId': ada, 'name': 'Ada Lovelace', 'grade': '4', 'eligible': !blocked, 'reason': blocked ? 'do_not_release' : null,
            'custodyOrder': custody, 'flagDetail': custody ? 'Order 22-114: mother only on weekdays' : null, 'earlyDismissal': null},
@@ -97,6 +98,7 @@ void main() {
       await launch(tester, fake);
       await openPickupAndCheck(tester, '7kq2m-x9pda');
       expect(find.text('Pat Parent'), findsWidgets);
+      expect(find.byWidgetPredicate((w) => w is HistoryPhotoView && w.photo.label == 'Pat in a green scarf'), findsOneWidget);
       expect(find.text('Adult not approved'), findsOneWidget);
       expect(jsonDecode(fake.posts('/api/pickup/verify').single.body), {'code': '7kq2m-x9pda'});
       await tester.ensureVisible(find.text('Release'));

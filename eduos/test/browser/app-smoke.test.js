@@ -1430,7 +1430,7 @@ function startServer() {
       if (pathname === "/api/activities/pg1/movements") return reply(200, { date: "2026-12-01", movements: [] });
       if (pathname === "/api/pickup/verify") {
         if (state.moveCase === "forbidden") return reply(403, "forbidden");
-        const adult = { name: "Gran A", relationship: "Grandmother", kind: "authorized" };
+        const adult = { name: "Gran A", relationship: "Grandmother", kind: "authorized", photo: { assetId: "ad1", alt: "Gran A in a red hat" } };
         return reply(200, state.moveCase === "blocked" ? { blocked: true, instructions: "Send the adult to the office.", adult, students: [] }
           : { adult, students: [{ studentId: "c1", name: "Alice A", eligible: true, custodyOrder: true, flagDetail: "Fridays only" }, { studentId: "c2", name: "Ben B", eligible: true }] });
       }
@@ -1502,6 +1502,27 @@ function startServer() {
       res.writeHead(req.method === "POST" ? 503 : 200, { "content-type": "application/json" });
       return res.end(JSON.stringify(req.method === "POST" ? { error: "unavailable" } : { data: { allowed: true, moods: ["okay", "low"], needs: ["sleep"], recent: [], privacy: "Only school counselors read check-ins.",
         crisis: { title: "You don't have to handle this alone", lines: ["Call or text 988."], tel: "tel:988", sms: "sms:988" } } }));
+    }
+    // PHOTO-01: a person's own photo (state.myPhoto; its sent list keeps what they did).
+    if (state.myPhoto && state.role === "parent" && ["/api/notifications", "/api/transport/today"].includes(pathname)) {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ data: pathname === "/api/notifications"
+        ? { unread: 1, items: [{ id: "np1", kind: "system", title: "Please check EduOS", body: "Open EduOS to review an item.", ref_type: "user_photo_missing", created_at: new Date().toISOString(), read_at: null }] }
+        : { riders: [{ id: "c1", display_name: "Alice A", bus_label: "Bus 12", route_name: "North", direction: "am", stop_name: "Oak St", status: "boarded", events: [], driverPhoto: { assetId: "dr1", alt: "Dana in a blue jacket" } }] } }));
+    }
+    if (state.myPhoto && (pathname === "/api/student-photos/settings" || pathname === "/api/users/u1/profile-photo" || pathname.startsWith("/api/users/u1/profile-photo/"))) {
+      const reply = (code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+      const mine = state.myPhoto;
+      if (pathname.endsWith("/settings")) return reply(200, { data: { enabled: mine.enabled, storageReady: true, canEdit: false } });
+      if (req.method === "GET") return reply(200, { data: { userId: "u1", approved: mine.approved, pending: mine.pending, canUpload: state.role !== "pupil", canWithdraw: Boolean(mine.approved) } });
+      let body = ""; req.on("data", c => { body += c; }); req.on("end", () => {
+        const step = pathname.split("/").pop();
+        mine.sent.push([step, step === "profile-photo" ? searchParams.get("alt") : JSON.parse(body || "{}").decision]);
+        if (step === "profile-photo") mine.pending = { assetId: "me2", alt: searchParams.get("alt") };
+        else { if (step === "decision" && JSON.parse(body).decision === "approve") mine.approved = mine.pending; if (step === "withdraw") mine.approved = null; mine.pending = null; }
+        reply(step === "profile-photo" ? 201 : 200, { data: {} });
+      });
+      return;
     }
     // PHOTO-01: the photo rules, and a guardian's withdrawal (state.photo).
     if (state.photo && /student-photos|profile-photo/.test(pathname)) {
@@ -8339,6 +8360,8 @@ test("OPS-11: a program pick-up names the adult, and refuses what the pass check
     await new Promise(r => setTimeout(r, 500));
     const text = await page.eval(`document.querySelector('form[aria-label="Pick-up: Homework club"]').innerText`);
     for (const s of shows) assert.ok(text.includes(s), `${moveCase}: missing ${s}: ${text}`);
+    const face = await page.eval(`document.querySelector('form[aria-label="Pick-up: Homework club"] img')?.alt || null`);
+    assert.equal(face, moveCase === "ok" ? "Gran A in a red hat" : null, `${moveCase}: the adult's photo (PHOTO-01)`);
     // Ben B has no present mark on the roll, so is never offered.
     assert.ok(!text.includes("Ben B"), `${moveCase}: offers a child who isn't here`);
     assert.equal(text.includes("\nRelease"), release, `${moveCase}: release button: ${text}`);
@@ -8626,6 +8649,45 @@ test("PHOTO-01: a guardian who withdrew a photo is told so and can show it again
   assert.ok(press, "no restore button");
   await new Promise(r => setTimeout(r, 500));
   assert.equal(state.photo.puts[0]?.[1].withdrawn, false);
+});
+
+test("PHOTO-01: an adult adds, confirms and withdraws their own photo on Account", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const open = async (role, enabled = true, view = "me") => {
+    state.role = role;
+    state.myPhoto = { enabled, approved: null, pending: null, sent: [] };
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${view}` });
+    await page.mainText(); await new Promise(r => setTimeout(r, 1200));
+    return page;
+  };
+  const card = 'section[aria-label="Your profile photo"]';
+  const press = async (page, text, within = card) => {
+    assert.ok(await page.eval(`(() => { const b = [...document.querySelectorAll('${within} button')].find(x => x.textContent.trim() === ${JSON.stringify(text)}); b?.click(); return Boolean(b); })()`), `no button: ${text}`);
+    await new Promise(r => setTimeout(r, 900));
+  };
+  const page = await open("teacher");
+  await page.eval(`(() => { const box = document.querySelector('${card}'); box.querySelector("details").open = true;
+    const d = new DataTransfer(); d.items.add(new File(["x"], "me.png", { type: "image/png" })); box.querySelector('input[type="file"]').files = d.files;
+    box.querySelector('input[maxlength="300"]').value = "Smiling, short grey hair"; })()`);
+  await press(page, "Upload");
+  assert.equal(await page.eval(`document.querySelector('${card} img').alt`), "Smiling, short grey hair", "the new photo waits for their own yes");
+  const a11y = []; await axeScan(page, "your profile photo", a11y); assert.deepEqual(a11y, []);
+  await press(page, "Use this photo");
+  await press(page, "Withdraw my photo");
+  await press(page, "Withdraw photo", "dialog");
+  assert.deepEqual(state.myPhoto.sent, [["profile-photo", "Smiling, short grey hair"], ["decision", "approve"], ["withdraw", undefined]]);
+  assert.equal(await page.eval(`Boolean(document.querySelector('${card} img'))`), false);
+  assert.deepEqual(page.errors, []);
+  // The weekly notice leads to the card, and a family sees who drives their child's bus.
+  const parent = await open("parent", true, "alerts");
+  await press(parent, "Add your photo", "main");
+  assert.equal(await parent.eval(`Boolean(document.querySelector('${card}'))`), true, "the notice opens the card");
+  assert.equal(await (await open("parent", true, "arrival")).eval(`document.querySelector("main img.portrait")?.alt`), "Dana in a blue jacket");
+  // A pupil has no photo of their own to manage, and nobody has while the district's photos are off.
+  for (const [role, enabled] of [["pupil", true], ["teacher", false]]) assert.equal(await (await open(role, enabled)).eval(`Boolean(document.querySelector('${card}'))`), false, `${role}, photos on: ${enabled}`);
 });
 
 // LIB-01: the library services with no screen until now. The principal reads the insights and suggestions, approves, declines

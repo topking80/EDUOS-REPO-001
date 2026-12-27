@@ -13,6 +13,7 @@ import 'district_place_screen.dart';
 import 'notification_settings_screen.dart';
 import 'privacy_screen.dart';
 import 'state_artwork_screens.dart';
+import 'student_photo.dart' show MyPhotoCard;
 import 'support_screen.dart';
 import 'web_fallback_screen.dart';
 
@@ -37,6 +38,8 @@ class AccountScreen extends StatelessWidget {
           ]),
           if (app.readOnly)
             const Notice('This TV can view EduOS but not change anything. Use the EduOS app on your phone or the website to make changes.'),
+          // PHOTO-01: an adult's own photo; a pupil's is their family's to decide.
+          if (me != null && me.inDistrict && !app.readOnly && me.role != 'pupil') MyPhotoCard(userId: me.userId),
           // NTF-01: the person's own email, text, reminder and bus notice settings; district sessions only.
           if (me != null && me.inDistrict && !app.readOnly)
             SectionCard(children: [
