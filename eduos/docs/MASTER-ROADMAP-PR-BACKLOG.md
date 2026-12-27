@@ -271,6 +271,18 @@ components. No external tool, license, accuracy, performance or commercial
 use approval is asserted. The existing staging and security gates remain
 unchanged.
 
+### 27 December follow-up — owner-shared reference (caption only)
+
+One post was shared: [@nicksaraev.extra](https://www.tiktok.com/@nicksaraev.extra/video/7712111681102417174).
+Coverage is CAPTION_ONLY ([ENG-06 source policy](ENG-06-AGENT-SOURCE-READING-POLICY.md)): the creator's
+caption was read, not the clip, and nothing in it was verified. It says OpenAI and Cisco released "Shirudo",
+a free open-source Linux tool in which AI agents write a blocking shield on a live system when a new
+exploit appears, to buy time to test the real patch.
+
+| Existing family | Disposition | Limit | PRs left |
+|---|---|---|---|
+| ENG-06 / Castle (security defense) | Link-only watch item. If the tool is confirmed from a primary source, Castle may summarize its public advisory as evidence for an owner-reviewed exposure check. | No install, no run, no autonomous change to any live system: agents propose and people approve. Confirm existence, license, maintainers and scope from a primary source before any further step. | 0 |
+
 ### 22 December evening follow-up — owner-shared capability references
 
 Planning snapshot against main `426156cf`; #867 lesson exports, #869 synthetic evaluation and #870 safe walkthrough roadmap are merged. #863 and #865 were reconciled with main `cb021ece` and remain under independent CI review; #872 end-of-day model, #873 district Morning Brief API and #874 risk-review skill are open drafts, not deployed. Re-check exact heads and open work before each implementation. These references are ideas for original EdOS slices, not permission to install tools, send outreach, buy hosting, ingest content or enable live agents.
