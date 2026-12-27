@@ -1494,6 +1494,62 @@ function startServer() {
       res.writeHead(permitted ? 200 : 403, { "content-type": "application/json", "cache-control": "no-store" });
       return res.end(JSON.stringify(permitted ? { data } : { error: "forbidden" }));
     }
+    // Course setup: the course, unit, enrollment, lesson and source routes as src/learning-routes.js answers them, with every
+    // request in state.crs.trail ("role METHOD path") and every write in state.crs.sent. With crs.loseCourse the new course is
+    // saved, but its answer is lost on the way back. Only teachers and principals write; anyone else is refused, and a write
+    // without the CSRF token handed out here is refused too.
+    const crs = state.crs;
+    if (crs && pathname === "/api/csrf") {
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({ csrfToken: "crs-smoke" }));
+    }
+    if (crs && (pathname === "/api/students" || pathname === "/api/learning/standards" || pathname === "/api/learning/sources"
+        || /^\/api\/learning\/(courses(\/k1(\/units|\/enrollments)?)?|lessons(\/l1)?)$/.test(pathname))) {
+      let raw = ""; req.on("data", c => { raw += c; });
+      return req.on("end", () => {
+        const { role } = state, body = JSON.parse(raw || "{}"), setUp = ["teacher", "principal"].includes(role);
+        const json = (code, out) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(out)); };
+        crs.trail.push(`${role} ${req.method} ${pathname}`);
+        if (req.method !== "GET") {
+          crs.sent.push({ role, method: req.method, path: pathname, csrf: req.headers["x-csrf-token"], ...body });
+          if (req.headers["x-csrf-token"] !== "crs-smoke") return json(403, { error: "csrf_failed" });
+          if (!setUp) return json(403, { error: "forbidden" });
+        }
+        const course = { id: "k1", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall", teacher: "Teacher S1", teacher_name: "Teacher S1", status: "active" };
+        const units = crs.units.map(u => ({ ...u, lessons: crs.lessons.filter(l => l.unit_id === u.id && (setUp || l.status === "published")) }));
+        const pupils = [{ id: "st1", display_name: "Alice A", grade_level: "3", local_student_number: "S1", school_id: "s1", school_name: "Maple" },
+          { id: "st2", display_name: "Ben B", grade_level: "3", local_student_number: "S2", school_id: "s1", school_name: "Maple" }];
+        switch (`${req.method} ${pathname}`) {
+          case "GET /api/learning/courses": return json(200, { data: { courses: !crs.made ? [] : setUp
+            ? [{ ...course, students: crs.students.length, lessons: crs.lessons.length, to_review: 0, to_grade: 0 }]
+            : [{ ...course, grade: null, mastery: { average: 0, mastered: 0, total: 0 }, next: null }] } });
+          case "POST /api/learning/courses": crs.made = true;
+            return crs.loseCourse ? (crs.loseCourse = false, json(504, { error: "gateway_timeout" })) : json(201, { data: { id: "k1", title: body.title } });
+          case "GET /api/learning/courses/k1": return json(200, { data: { ...course, canManage: setUp, gradeWeights: { Classwork: 40, Quizzes: 60 }, standards: [], units, assignments: [],
+            ...(setUp ? { students: crs.students } : { learner: { id: "st1", name: "Alice A" }, grade: null, mastery: { mastered: 0, total: 0 } }) } });
+          case "POST /api/learning/courses/k1/units": crs.units.push({ id: "u1", seq: 1, title: body.title, summary: body.summary });
+            return json(201, { data: { id: "u1", seq: 1, title: body.title } });
+          case "GET /api/students": return json(200, { data: setUp ? pupils : [], page: { limit: 50, offset: 0, nextOffset: null } });
+          case "POST /api/learning/courses/k1/enrollments":
+            crs.students.push(...pupils.filter(p => body.studentIds.includes(p.id)).map(p => ({ student_id: p.id, display_name: p.display_name, grade_level: p.grade_level })));
+            return json(200, { data: { enrolled: body.studentIds.length } });
+          case "GET /api/learning/standards": return json(200, { data: [{ id: "ls1", framework: "CCSS", code: "3.NF.A.1", subject: "Math", grade_level: "3", description: "Unit fractions" }] });
+          case "GET /api/learning/sources": return json(200, { data: [
+            { id: "ps1", title: "Letter to Mrs. Bixby", kind: "letter", archive: "Library of Congress", url: "https://www.loc.gov/item/mal0001/", rights: "No known restrictions", description: "A letter.", status: "approved" },
+            { id: "ps2", title: "Draft map of the town", kind: "map", archive: "National Archives", url: "https://www.archives.gov/x", rights: "Public domain", description: "A map.", status: "draft" }] });
+          case "POST /api/learning/sources": return json(201, { data: { id: "ps3", status: "draft" } });
+          case "POST /api/learning/lessons": crs.lesson = { ...body };
+            crs.lessons.push({ id: "l1", unit_id: body.unitId, seq: 1, title: body.title, objective: body.objective, status: body.status, approved: false, generatedBy: null,
+              standards: body.standardIds.length ? ["3.NF.A.1"] : [], sources: body.sources.length });
+            return json(201, { data: { id: "l1", status: body.status } });
+          case "GET /api/learning/lessons/l1": return json(200, { data: { id: "l1", courseId: "k1", course: "Math 3", unit: "Fractions", title: crs.lesson.title, objective: crs.lesson.objective,
+            content: crs.lesson.content, status: crs.lesson.status, approved: false, canManage: setUp, standards: [], sources: [], christieSkills: [], assignments: [], mastery: null } });
+          case "PATCH /api/learning/lessons/l1": Object.assign(crs.lesson, body); crs.lessons[0].status = body.status;
+            return json(200, { data: { id: "l1", status: body.status, approved: false } });
+        }
+        return json(404, { error: "not_found" });
+      });
+    }
     if (pathname === "/api/cos/overview" && state.cosTest) {
       state.cosTest.requests.push({ role: state.role, method: req.method });
       const authorized = ["chief_of_staff", "superintendent"].includes(state.role);
@@ -2284,6 +2340,124 @@ test("LRN-04 curriculum units open from Courses for staff, not pupils", { skip: 
   assert.deepEqual(state.lrn04.requests, Object.entries(expected).flatMap(([role, paths]) => paths.map(path => ({ role, method: "GET", path }))),
     "each role follows the existing read-only entry; pupils never request staff curriculum data");
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), []);
+});
+
+// Course setup (LRN-01): a teacher or principal makes a course, adds a unit and learners from their roster, writes a lesson,
+// edits it and suggests a primary source. A learner and a family see no setup forms and send nothing.
+test("course setup: teachers and principals make a course, learners and families can't", { skip: !CHROME && !required && "Chrome not installed", timeout: 180000 }, async t => {
+  const chrome = await startChrome(t);
+  for (const role of ["teacher", "principal", "pupil", "parent"]) {
+    const { server, state, port } = await startServer();
+    t.after(() => { server.closeAllConnections?.(); server.close(); });
+    const setUp = ["teacher", "principal"].includes(role);
+    // The teacher's first course is saved but its answer is lost; learners and families look at a course that exists.
+    state.crs = { trail: [], sent: [], units: [], lessons: [], students: [], made: !setUp, loseCourse: role === "teacher" };
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/courses` });
+    assert.match(await page.mainText(), /courses/i, `${role}: ${JSON.stringify(page.errors)}`);
+    // Helpers that live in the page for this role's steps (hash navigation keeps them).
+    await page.eval(`(() => {
+      window.toasts = [];
+      const t = document.getElementById("toast");
+      new MutationObserver(() => toasts.push(t.textContent)).observe(t, { childList: true, characterData: true, subtree: true });
+      window.sec = label => document.querySelector('main section[aria-label="' + label + '"]');
+      window.waitFor = async (fn, what) => {
+        for (let i = 0; i < 150; i++) { const v = fn(); if (v) return v; await new Promise(r => setTimeout(r, 20)); }
+        throw Error("waited for " + what + ": " + (document.querySelector("main")?.innerText || "").slice(0, 400));
+      };
+      window.setField = (id, value) => { const el = document.getElementById(id); el.value = value; el.dispatchEvent(new Event("change")); };
+      window.btn = (root, text) => [...root.querySelectorAll("button")].find(b => b.textContent.trim() === text);
+    })()`);
+    const step = async js => {
+      const out = await page.eval(`(async () => { ${js} })().catch(e => "ERR " + e.message)`);
+      if (typeof out === "string" && out.startsWith("ERR ")) assert.fail(`${role}: ${out}`);
+      return out;
+    };
+    const checks = [];
+    if (!setUp) {
+      await step(`await waitFor(() => btn(document.querySelector("main"), "Open course"), "course list"); btn(document.querySelector("main"), "Open course").click();
+        await waitFor(() => sec("Math 3"), "course page");`);
+      const text = await page.mainText();
+      for (const s of ["New course", "Make course", "New unit", "Add a unit", "Learners in this course", "Write a lesson", "Suggest a primary source"]) assert.ok(!text.includes(s), `${role} sees ${s}`);
+      assert.equal(await page.eval(`["nc-title", "nu-title-k1", "cl-q-k1", "ps-title", "nl-title-u1"].some(id => document.getElementById(id))`), false, `${role}: no setup forms`);
+      assert.deepEqual(state.crs.sent, [], `${role} sends nothing`);
+      assert.ok(!state.crs.trail.some(x => /\/api\/(students|learning\/sources)$/.test(x.split(" ").pop())), `${role} reads no roster or sources`);
+      assert.deepEqual(page.errors, [], `${role}: browser errors`);
+      continue;
+    }
+    // New course: the form is open while there are no courses.
+    await step(`await waitFor(() => sec("New course")?.querySelector("details[open] form"), "new course form");`);
+    await axeScan(page, `${role}: new course form`, checks);
+    await step(`setField("nc-title", "Math 3"); setField("nc-subject", "Math"); setField("nc-grade", "3"); setField("nc-term", "Fall");
+      sec("New course").querySelector("form").requestSubmit();
+      await waitFor(() => sec("New unit") || btn(document.querySelector("main"), "Open course"), "after the new course");`);
+    assert.deepEqual(state.crs.sent.map(({ role: _r, csrf, ...b }) => [csrf, b]), [["crs-smoke", { method: "POST", path: "/api/learning/courses", title: "Math 3", subject: "Math", gradeLevel: "3", term: "Fall" }]]);
+    if (role === "teacher") {
+      // The answer was lost: say so, show the list again (the course is there), and make no second course.
+      assert.ok((await page.eval("toasts")).includes("We couldn't confirm whether the course was saved. Check before trying again."));
+      await step(`btn(document.querySelector("main"), "Open course").click(); await waitFor(() => sec("New unit"), "course page");`);
+    }
+    assert.equal(state.crs.sent.length, 1, "one course write");
+    // Unit, then learners from the roster.
+    await step(`await waitFor(() => sec("New unit")?.querySelector("details[open] form"), "new unit form");`);
+    await axeScan(page, `${role}: course setup page`, checks);
+    await step(`setField("nu-title-k1", "Fractions"); sec("New unit").querySelector("form").requestSubmit();
+      await waitFor(() => sec("Unit 1: Fractions"), "unit card");
+      const box = sec("Learners in this course"); box.querySelector("form[role=search]").requestSubmit();
+      const pick = await waitFor(() => document.getElementById("cl-k1-st1"), "roster results"); pick.checked = true;
+      [...sec("Learners in this course").querySelectorAll("form")].at(-1).requestSubmit();
+      await waitFor(() => sec("Learners in this course")?.querySelector("ul")?.innerText.includes("Alice A"), "class list");`);
+    assert.ok(state.crs.trail.includes(`${role} GET /api/students`), "roster read from the student directory");
+    // The lesson form: only approved sources, questions asked only once a source is chosen.
+    await step(`const u = sec("Unit 1: Fractions"); u.querySelector("details summary").click();
+      await waitFor(() => document.getElementById("nl-title-u1"), "lesson form");`);
+    assert.deepEqual(await page.eval(`[...document.getElementById("nl-source-u1").options].map(o => o.textContent)`), ["No primary source", "Letter to Mrs. Bixby"]);
+    assert.equal(await page.eval(`document.getElementById("nl-prompts-u1").closest("div").hidden`), true);
+    await step(`setField("nl-title-u1", "Halves"); setField("nl-objective-u1", "Split a whole into halves"); setField("nl-content-u1", "Fold the strip.\\nName each part.");
+      setField("nl-standard-u1", "ls1"); setField("nl-source-u1", "ps1");`);
+    assert.equal(await page.eval(`document.getElementById("nl-prompts-u1").closest("div").hidden`), false);
+    await axeScan(page, `${role}: lesson form`, checks);
+    await step(`setField("nl-prompts-u1", "Who wrote it?\\n\\nWhy? "); document.getElementById("nl-title-u1").form.requestSubmit();
+      await waitFor(() => sec("Edit lesson"), "lesson page");`);
+    // Edit it and publish it.
+    await step(`sec("Edit lesson").querySelector("summary").click(); setField("el-content-l1", "Fold the strip in half."); setField("el-status-l1", "published");
+      sec("Edit lesson").querySelector("form").requestSubmit();
+      await waitFor(() => toasts.includes("Saved."), "saved");
+      await waitFor(() => sec("Edit lesson") && document.querySelector("main").innerText.includes("Published: learners"), "lesson page again");`);
+    await axeScan(page, `${role}: edit lesson`, checks);
+    // Suggest a primary source from the course list.
+    await step(`btn(document.querySelector("main"), "‹ Math 3").click(); await waitFor(() => sec("New unit"), "course page");
+      btn(document.querySelector("main"), "‹ Courses").click(); await waitFor(() => sec("Suggest a primary source"), "course list");
+      sec("Suggest a primary source").querySelector("summary").click();`);
+    await axeScan(page, `${role}: suggest a primary source`, checks);
+    await step(`setField("ps-title", "Map of Gettysburg"); setField("ps-archive", "Library of Congress"); setField("ps-url", "https://www.loc.gov/item/99448881/");
+      setField("ps-kind", "map"); setField("ps-rights", "No known restrictions"); setField("ps-description", "A battlefield map.");
+      sec("Suggest a primary source").querySelector("form").requestSubmit();
+      await waitFor(() => toasts.includes("Sent to a school leader for approval."), "source sent");`);
+    const writes = state.crs.sent.map(({ role: _r, csrf, ...b }) => (assert.equal(csrf, "crs-smoke"), b));
+    assert.deepEqual(writes.slice(1), [
+      { method: "POST", path: "/api/learning/courses/k1/units", title: "Fractions", summary: null },
+      { method: "POST", path: "/api/learning/courses/k1/enrollments", studentIds: ["st1"] },
+      { method: "POST", path: "/api/learning/lessons", courseId: "k1", unitId: "u1", title: "Halves", objective: "Split a whole into halves", content: "Fold the strip.\nName each part.",
+        status: "draft", standardIds: ["ls1"], sources: [{ sourceId: "ps1", prompts: ["Who wrote it?", "Why?"] }] },
+      { method: "PATCH", path: "/api/learning/lessons/l1", title: "Halves", objective: "Split a whole into halves", content: "Fold the strip in half.", status: "published" },
+      { method: "POST", path: "/api/learning/sources", title: "Map of Gettysburg", archive: "Library of Congress", url: "https://www.loc.gov/item/99448881/", kind: "map",
+        creator: null, date: null, rights: "No known restrictions", description: "A battlefield map.", excerpt: null }]);
+    // Learners' names stay on the screen that needs them, never in a toast.
+    const toasts = await page.eval("toasts");
+    assert.ok(toasts.includes("Added 1 learner."), JSON.stringify(toasts));
+    assert.ok(!toasts.some(x => /Alice|Ben/.test(x)), "no learner names in toasts");
+    // The course list with the source form open, at phone width with every display preference on.
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await page.eval('Object.assign(document.documentElement.dataset, { contrast: "more", text: "larger", spacing: "more", motion: "reduce" })');
+    await step(`(await waitFor(() => sec("Suggest a primary source")?.querySelector("details:not([open])"), "course list again")).open = true;`);
+    await axeScan(page, `${role}: course setup (390px, preferences)`, checks);
+    assert.equal(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), true, "no sideways scroll");
+    assert.deepEqual([...checks], []);
+    assert.deepEqual(page.errors, [], `${role}: browser errors`);
+  }
 });
 
 test("school calendar notices open by role with local dates, and stay separate from emergency alerts", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
