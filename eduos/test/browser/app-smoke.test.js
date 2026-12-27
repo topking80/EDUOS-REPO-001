@@ -1430,6 +1430,13 @@ function startServer() {
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
     }
+    // Library loans and renewing one (state.renewals: the paths sent; state.renewRefusal: the error to answer with).
+    if (state.renewals && /^\/api\/library\/(my-loans|loans)/.test(pathname)) {
+      const reply = (code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+      if (req.method === "POST") { state.renewals.push(pathname); return state.renewRefusal ? reply(409, { error: state.renewRefusal }) : reply(200, { data: { id: "ln1", due_at: "2030-03-18T12:00:00Z", renewal_count: 1 } }); }
+      const loan = (id, title, more = {}) => ({ id, item_id: id, title, due_at: "2030-03-04T12:00:00Z", returned_at: null, overdue: false, status: "checked_out", ...more });
+      return reply(200, { data: [loan("ln1", "Holes"), loan("ln2", "Wonder", { overdue: true }), loan("ln3", "Hatchet", { returned_at: "2026-12-01T12:00:00Z", status: "returned" })] });
+    }
     // Pick-up: a family's early dismissals, and cancelling one (state.earlyDismissals).
     if (state.earlyDismissals && pathname.startsWith("/api/pickup/")) {
       const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
@@ -8186,6 +8193,29 @@ test("PHOTO-01: a principal sets their school's photo rules, and can't lift the 
   await page.eval(`document.getElementById("spr-pickup").click()`); await new Promise(r => setTimeout(r, 500));
   assert.deepEqual(state.photo.puts, [["/api/student-photos/restrictions", { place: "pickup", on: true }]]);
   assert.deepEqual(page.errors, []);
+});
+
+test("library: a pupil and a librarian renew a loan that is on time, and a refusal says why", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const buttons = `[...document.querySelectorAll('main button[aria-label^="Renew "]')]`;
+  for (const role of ["pupil", "librarian"]) {
+    state.role = role; state.renewals = []; state.renewRefusal = "item_has_waiting_reservation";
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); };
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/library` });
+    await until(`(document.querySelector("main")?.innerText || "").includes("Wonder")`);
+    assert.deepEqual(await page.eval(`${buttons}.map(b => b.getAttribute("aria-label").split(",")[0])`), ["Renew Holes"], role);
+    await page.eval(`${buttons}[0].click()`);
+    await until(`document.body.innerText.includes("Someone is waiting for this book")`);
+    state.renewRefusal = null;
+    await until(`${buttons}[0]?.disabled === false`);
+    await page.eval(`${buttons}[0].click()`);
+    await until(`document.body.innerText.includes("Renewed. Now due")`);
+    assert.deepEqual(state.renewals, ["/api/library/loans/ln1/renew", "/api/library/loans/ln1/renew"], role);
+    assert.deepEqual(page.errors.filter(e => !/409/.test(String(e))), [], role);
+  }
 });
 
 test("a guardian cancels an early dismissal after confirming, and only one that is still open", { skip: !CHROME && !required && "Chrome not installed", timeout: 90000 }, async t => {

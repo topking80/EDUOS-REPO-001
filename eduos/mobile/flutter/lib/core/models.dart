@@ -196,11 +196,11 @@ class Rider {
 }
 
 class Loan {
-  const Loan({required this.title, this.studentName, this.dueAt, this.returnedAt, required this.overdue});
+  const Loan({this.id = '', required this.title, this.studentName, this.dueAt, this.returnedAt, required this.overdue});
   factory Loan.fromJson(Json j) => Loan(
-      title: str(j['title'], 'Untitled'), studentName: strOrNull(j['student_name']), dueAt: date(j['due_at']),
+      id: str(j['id']), title: str(j['title'], 'Untitled'), studentName: strOrNull(j['student_name']), dueAt: date(j['due_at']),
       returnedAt: date(j['returned_at']), overdue: boolean(j['overdue']));
-  final String title;
+  final String id, title;
   final String? studentName;
   final DateTime? dueAt, returnedAt;
   final bool overdue;
