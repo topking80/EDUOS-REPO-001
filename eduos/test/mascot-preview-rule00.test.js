@@ -135,3 +135,57 @@ test("MSW-01 frame refuses invalid selection or unsafe later beats before any ou
     rejectFrame(["1"], JSON.stringify(scene));
   }
 });
+
+const early = readFileSync(new URL("../scripts/mascot-early-applause.json", import.meta.url));
+const longWait = "6,16,6,6,6,8";
+const lateReaction = "6,6,6,6,16,8";
+function preview(args, input = early) {
+  const script = fileURLToPath(new URL("../scripts/verify-mascot-preview.js", import.meta.url));
+  return spawnSync(process.execPath, [script, ...args], { input, encoding: "utf8", timeout: 5000 });
+}
+
+test("MSW-17 manual seeks match static beats across holds, reverse seeks and restart", () => {
+  const stills = Array.from({ length: 6 }, (_, i) => {
+    const result = preview(["--frame", String(i + 1)]);
+    assert.equal(result.status, 0);
+    return result.stdout;
+  });
+  for (const [frame, beat] of [[1, 1], [6, 1], [7, 2], [13, 2], [22, 2], [23, 3], [29, 4],
+    [35, 5], [40, 5], [41, 6], [48, 6], [34, 4], [1, 1]]) {
+    const result = preview(["--scrub", String(frame), longWait]);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, stills[beat - 1]);
+  }
+  assert.equal(preview(["--scrub", "13", lateReaction]).stdout, stills[2]);
+  assert.match(stills[4], /A: Comic surprise\. B: Neutral/);
+  assert.match(stills[5], /A: Neutral\. B: Neutral/);
+});
+
+test("MSW-17 refuses malformed timing and incomplete later recovery before output", () => {
+  function rejectSeek(args, input) {
+    const result = preview(["--scrub", ...args], input);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+  }
+  for (const frame of ["0", "-1", "01", "1.5", "49", "100000"]) rejectSeek([frame, longWait]);
+  for (const holds of ["6,16", longWait + ",1", "1,1,1,1,1,", "1,1,1,1,1,0",
+    "1,1,1,1,1,01", "1,1,1,1,1,1.5", "1,1,1,1,1,1000"]) rejectSeek(["1", holds]);
+  rejectSeek(["1"]);
+  rejectSeek(["1", longWait, "--play"]);
+  const broken = JSON.parse(early);
+  broken.beats.at(-1).actor = "mascot-b";
+  rejectSeek(["1", longWait], JSON.stringify(broken));
+});
+
+test("MSW-17 last possible exposure resolves without wrapping", () => {
+  const beats = Array.from({ length: 16 }, () => fixture().beats.slice(-2)).flat();
+  const input = JSON.stringify({ ...fixture(), beats });
+  const holds = Array(32).fill("999").join(",");
+  const end = preview(["--scrub", "31968", holds], input);
+  assert.equal(end.status, 0);
+  assert.match(end.stdout, /Beat 32 of 32/);
+  assert.match(end.stdout, /A: Neutral\. B: Neutral/);
+  const beyond = preview(["--scrub", "31969", holds], input);
+  assert.equal(beyond.status, 1);
+  assert.equal(beyond.stdout, "");
+});
