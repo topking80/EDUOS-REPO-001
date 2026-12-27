@@ -7,6 +7,10 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ## Unreleased
 
+### Fixed
+
+- Several form fields had a format rule the browser could not read, so it silently checked nothing: the identity-provider ID on "Create account", and the short-name fields on six web screens. The server's own checks were not affected.
+
 ### Added
 
 - Front-office visitor desk on the web (VISIT-01 slice 1, `db/415`, `/api/visitors`): a principal, a vice principal or staff they name sign visitors in and out at their own school, with the kind of visitor, the reason, the staff member or place, and the type of ID checked, all from fixed lists. The host gets a notice that names no visitor. No new visit starts during a lockdown or a lockdown drill; signing out still works. A visit is deleted after 60 days unless a real emergency that day is still kept. A school secretary has the Visitors tab and is asked to see the principal until named. No name is checked against any list yet.

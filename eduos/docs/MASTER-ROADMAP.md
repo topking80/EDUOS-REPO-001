@@ -544,7 +544,7 @@ Commerce tables are definer-only with RLS not forced (`db/078`), a reviewed exce
 | ID | Capability | Status | Evidence on `main` |
 |---|---|---|---|
 | INF-01 | Multi-region deployment architecture | Planned / Missing (unverified) | `eduos/deploy/` |
-| INF-02 | Automated district provisioning | Planned / Missing (unverified) | — |
+| INF-02 | Automated district provisioning | **Partial** (rehearsed 27 December 2026): `src/bootstrap-district.js` creates a district and its first superintendent and is safe to re-run; schools and people are then added by hand in the Server workspace at `/` (the `/app/` web app has no screen for that). Nothing provisions many districts, or a district with its schools and people, from one input | `src/bootstrap-district.js`, `POST /api/schools`, `POST /api/users`; one synthetic second district: script, sign-in, school, principal, principal sign-in seeing only that school |
 | INF-03 | National configuration management | Partial: a private, synthetic-data staging profile for one host (#863); national configuration is not built | [Private staging](PRIVATE-STAGING.md), `docker-compose.staging.yml`, `scripts/private-staging-preflight.js` |
 | INF-04 | Disaster recovery | Partial | `eduos/db/master-control/007_restore_events.sql` |
 | INF-05 | Database backup verification | Partial — synthetic restore rehearsal delivered, owner environment drill pending | [Procedure](MIGRATIONS.md#restore-rehearsal-inf-05), `test/integration/restore-drill.test.js` |

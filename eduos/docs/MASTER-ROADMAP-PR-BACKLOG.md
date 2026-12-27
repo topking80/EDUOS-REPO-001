@@ -695,7 +695,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 | 10.4 | INF-17 | Monitoring and SLOs completion | Agent (owner approval for staging, CI workflow and routing) | [Completion evidence gates](SLOS.md#inf-17-completion-evidence-release-hold) documented; existing SLO/federation rule evaluation, queue syntax/lints and report regressions pass on main. Queue and API alert cases are in `monitoring/eduos-alerts.test.yml`. Left: running them in CI (workflow change), isolated alert pipeline and human response drill, approved target scrape/report evidence and district routing decisions. No production readiness claim. | 1 decision |
 | 10.5 | INF-04 | Disaster recovery verification | Owner | Recovery rehearsal on a separate cluster #602; a real drill remains | 0 |
 | 10.6 | INF-01 | Multi-region deployment | Owner | No design on `main` | 1 decision |
-| 10.7 | INF-02 | Automated district provisioning | Agent | Only the one-district bootstrap script (`src/bootstrap-district.js`) | 1 audit |
+| 10.7 | INF-02 | Automated district provisioning | Agent (owner scope) | The one-district bootstrap (`src/bootstrap-district.js`) was rehearsed with a school and a principal on 27 December; what else should be automated is the owner's call | 1 decision |
 | 10.8 | INF-03 | National configuration management | Agent | A private single-host staging profile carries this ID (#863); national configuration is not built | 1 audit |
 | 10.9 | INF-06 | Regional failover | Owner | No design on `main` | 1 decision |
 | 10.10 | INF-07 | EDEN hardware validation | Owner (hardware) | Needs the hardware | 0 |
