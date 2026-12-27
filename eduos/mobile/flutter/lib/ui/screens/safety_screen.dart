@@ -11,6 +11,7 @@ import 'roll_call_card.dart';
 import 'room_status_card.dart';
 import 'safety_board.dart';
 import 'staff_pickup_screen.dart';
+import 'visitor_screens.dart';
 
 const _kindText = {'lockdown': 'LOCKDOWN', 'shelter': 'SHELTER IN PLACE', 'evacuate': 'EVACUATE', 'hold': 'HOLD IN ROOMS'};
 
@@ -75,6 +76,8 @@ class SafetyScreen extends StatelessWidget {
             BusRunAccountabilityCard(key: ValueKey('bus-runs-${i.id}'), incidentId: i.id),
             if (role == 'principal' || role == 'vice_principal') SroAssignmentCard(key: ValueKey('sro-assign-${i.id}'), incidentId: i.id, officer: false),
           ],
+          // VISIT-01: who is on site, for the leaders and the roster readers the principal chose.
+          if (VisitorRosterCard.shownTo(role) && !app.isTv) VisitorRosterCard(key: ValueKey('visitors-${i.id}'), incidentId: i.id),
           if (!const {'parent', 'pupil', 'teacher', 'sro'}.contains(role) && !app.canLeadSafety)
             const Notice('Follow your school\'s emergency plan and your leaders\' instructions. Staff can still open pick-up from the menu if reunification starts.'),
         ],

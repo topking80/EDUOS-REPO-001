@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'account_screen.dart';
 import 'messages_screen.dart' show AnnouncementList;
+import 'visitor_screens.dart' show VisitorDeskLink;
 import 'wellbeing_screens.dart' show openWellbeing;
 
 class _Alerts {
@@ -64,6 +65,8 @@ class AlertsScreen extends StatelessWidget {
               child: const Text('Mark all read'),
             ),
           ),
+        // VISIT-01: a possible match is a decision for the officer or safety contact, who has no Visitors tab.
+        if (VisitorDeskLink.shownTo(app.me?.role) && !app.readOnly) const VisitorDeskLink(),
         SectionCard(children: [
           if (alerts.items.isEmpty) const EmptyState('No alerts.'),
           for (final a in alerts.items)
