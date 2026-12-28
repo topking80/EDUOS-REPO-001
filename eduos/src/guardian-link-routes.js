@@ -20,13 +20,14 @@
 //   POST /api/students/:studentId/account {userId}
 //   POST /api/students/:studentId/account/:userId/unlink {reason}
 import rateLimit from "express-rate-limit";
-import { requireSession, requireCsrf } from "./auth.js";
+import { requireSession, requireCsrf, principalOnly } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 import { pageOf, pageSql, paged } from "./paging.js";
 
 const LEADS = ["principal", "vice_principal", "superintendent"];
-// The same roles that can invite a guardian: granting a view of a child.
+// Student accounts are principal-only work (db/121): a vice principal, who otherwise
+// acts as the principal, is refused on the writes by principalOnly.
 const ACCOUNT_LINKERS = ["principal", "superintendent"];
 
 export function registerGuardianLinkRoutes(app) {
@@ -98,8 +99,8 @@ export function registerGuardianLinkRoutes(app) {
     await audit(c, req, "unlink_student_account", "student", st.id, `account=${req.params.userId};${reason.trim().slice(0, 200)}`);
     return { studentId: st.id, userId: req.params.userId, status: "disabled" };
   }, ACCOUNT_LINKERS);
-  app.post("/api/students/:studentId/account", requireSession, limiter, requireCsrf, link);
-  app.post("/api/students/:studentId/account/:userId/unlink", requireSession, limiter, requireCsrf, unlink);
+  app.post("/api/students/:studentId/account", requireSession, limiter, principalOnly, requireCsrf, link);
+  app.post("/api/students/:studentId/account/:userId/unlink", requireSession, limiter, principalOnly, requireCsrf, unlink);
   app.get("/api/student-accounts", requireSession, async (req, res, next) => {
     try {
       allow(req, ACCOUNT_LINKERS);

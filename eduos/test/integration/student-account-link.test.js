@@ -72,6 +72,7 @@ describe("student account link", { skip }, () => {
 
   it("unlinking needs a reason and ends the view at once; linking again restores it", async () => {
     const unlink = body => as("p1")("POST", `/api/students/${ID.bob}/account/${bobAccount}/unlink`, body);
+    assert.equal((await as("vp1")("POST", `/api/students/${ID.bob}/account/${bobAccount}/unlink`, { reason: "test" })).body.error, "principal_only");
     assert.equal((await unlink({})).body.error, "reason_required");
     assert.equal((await unlink({ reason: "Linked to the wrong child" })).status, 200);
     assert.equal((await as("bob")("GET", `/api/students/${ID.bob}`)).status, 404);

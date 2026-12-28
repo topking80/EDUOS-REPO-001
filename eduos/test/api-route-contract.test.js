@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 // 32.2.0: the browser also calls the mesh/home API from eduos-mesh.js.
 const bridge=readFileSync("public/api-bridge.js","utf8")+"\n"+readFileSync("public/eduos-mesh.js","utf8")+"\n"+readFileSync("public/eduos-branding.js","utf8");
 // Routes live in src/server.js, src/admin-routes.js (32.1.0), src/mesh-routes.js and src/home-routes.js (32.2.0).
-const server=["src/server.js","src/admin-routes.js","src/mesh-routes.js","src/home-routes.js","src/branding-routes.js","src/arrival-routes.js","src/transport-routes.js","src/comms-routes.js","src/arrival-exception-routes.js"].map(f=>readFileSync(f,"utf8")).join("\n");
+const server=["src/server.js","src/admin-routes.js","src/mesh-routes.js","src/home-routes.js","src/branding-routes.js","src/arrival-routes.js","src/transport-routes.js","src/comms-routes.js","src/arrival-exception-routes.js","src/guardian-link-routes.js"].map(f=>readFileSync(f,"utf8")).join("\n");
 function normalize(path){
   return path.replace(/\$\{[^}]+\}/g,"PARAM").replace(/:\w+/g,"PARAM").split("?")[0];
 }
