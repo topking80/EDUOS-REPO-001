@@ -10260,7 +10260,7 @@ test("VISIT-01: badges, an expired volunteer and a warning on the principal's de
   const chrome = await startChrome(t), a11y = [];
   const visit = (id, visitorName, extra) => ({ id, visitorName, visitorType: "volunteer", reason: "volunteering", destination: "library", hostName: null, idType: "state_id", signedInAt: "2026-12-01T15:00:00Z", signedInBy: "Sam Secretary",
     signedOutAt: null, signedOutBy: null, earlierDay: false, officeCheck: "clear", badgeNumber: 7, volunteerCheck: null, ...extra });
-  state.visitors = { suspended: false, desk: true, staff: [], list: [], sent: [], visits: [visit("v1", "Otto Lapsed", { volunteerCheck: "expired", warnings: ["volunteer_expired"] }), visit("v2", "Gale Guardian", { visitorType: "parent_guardian", warnings: ["custody"] })] };
+  state.visitors = { suspended: false, desk: true, staff: [], list: [], sent: [], visits: [visit("v1", "Otto Lapsed", { volunteerCheck: "expired", warnings: ["volunteer_expired"] }), visit("v3", "Nell Unchecked", { volunteerCheck: "needs_id_check" }), visit("v2", "Gale Guardian", { visitorType: "parent_guardian", warnings: ["custody"] })] };
   const card = name => `document.querySelector('main section[aria-label="${name}"]')`;
   const open = async role => {
     state.role = role;
@@ -10271,6 +10271,7 @@ test("VISIT-01: badges, an expired volunteer and a warning on the principal's de
   };
   const lead = await open("principal");
   await lead.until(`${card("Visitors to check on")}?.innerText.includes("Their volunteer certification has expired.") && ${card("Visitors to check on")}.innerText.includes("Check your school's own records")`);
+  assert.equal(await lead.page.eval(`${card("Visitors to check on")}.innerText.includes("Nell Unchecked")`), false, "a missing ID check is the desk's flag only");
   await lead.page.eval(`document.getElementById("vis-badge").value = "printed"; ${card("Visitor badges")}.querySelector("form").requestSubmit()`);
   await lead.until(`${card("On site now")}?.innerText.includes("Badge 7")`);
   assert.deepEqual(state.visitors.sent, [["/api/visitors/settings", { badge: "printed" }]]);
@@ -10279,7 +10280,7 @@ test("VISIT-01: badges, an expired volunteer and a warning on the principal's de
   await lead.until(`document.querySelector("dialog[open] .print-qr")?.innerText.includes("Otto Lapsed")`);
   await axeScan(lead.page, "visitor badge", a11y);
   const desk = await open("school_secretary");
-  await desk.until(`${card("On site now")}?.innerText.includes("Volunteer certification has expired.")`);
+  await desk.until(`${card("On site now")}?.innerText.includes("Volunteer certification has expired.") && ${card("On site now")}.innerText.includes("Needs ID check: certified before the photo ID check.")`);
   assert.equal(await desk.page.eval(`Boolean(${card("Visitors to check on")} || ${card("Visitor badges")}) || document.querySelector("main").innerText.includes("own records")`), false, "the desk hears nothing about a custody check");
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   for (const { page } of [lead, desk]) assert.deepEqual(page.errors, []);
