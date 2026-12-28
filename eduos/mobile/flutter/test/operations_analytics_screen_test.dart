@@ -22,6 +22,10 @@ void main() {
         facilities('s1', 'Maple Elementary'),
         {'schoolId': 's1', 'schoolName': 'Maple Elementary', 'domain': 'meal_service', 'open': 0, 'inProgress': 0, 'completedLast30Days': 1, 'highPriorityOpen': 0},
         {'schoolId': 's1', 'schoolName': 'Maple Elementary', 'domain': 'supply_requests', 'open': 5, 'inProgress': 2, 'completedLast30Days': 0, 'oldestOpenDays': 3},
+        {'schoolId': 's1', 'schoolName': 'Maple Elementary', 'domain': 'library_checkouts', 'weeks': [
+          {'weekStart': '2026-12-14', 'checkouts': 7},
+          {'weekStart': '2026-11-30', 'checkouts': 5},
+        ]},
       ]},
     }, role: 'principal');
     await launch(tester, fake);
@@ -42,6 +46,11 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is StatTile && w.label == 'days, oldest open'), findsNWidgets(2));
     // Supply rows carry no priority, so no high-or-urgent tile is shown for them.
     expect(find.byWidgetPredicate((w) => w is StatTile && w.label == 'high or urgent'), findsNWidgets(2));
+    // Library checkouts: one tile per week the API sends; hidden weeks and totals are not made up.
+    expect(find.text('Library checkouts'), findsOneWidget);
+    expect(tile('week of Mon, Dec 14', 7), findsOneWidget);
+    expect(tile('week of Mon, Nov 30', 5), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is StatTile && w.label.startsWith('week of')), findsNWidgets(2));
   });
 
   testWidgets('superintendent sees each school separately; a school under its supply minimum shows no supply counts', (tester) async {

@@ -1,14 +1,15 @@
 // OPS-16 acceptance: school operations analytics are counts of the facilities and
 // meal-service queues, plus supply requests once a school has at least five (slice 2). A principal reads their own school, the superintendent every
 // school; nobody else reads any; no item text, people or health or counseling counts appear.
+// Slice 4: library checkouts per school per week, a week shown only once it has five.
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import pg from "pg";
-import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
-const STAFF = { nurse1: "nurse", counselor1: "counselor", maint1: "maintenance", lunch1: "lunch_staff" };
+const STAFF = { nurse1: "nurse", counselor1: "counselor", maint1: "maintenance", lunch1: "lunch_staff", lib1: "librarian" };
 
 describe("OPS-16 operations analytics", { skip }, () => {
   let db, idp, server, admin, s = {};
@@ -30,7 +31,7 @@ describe("OPS-16 operations analytics", { skip }, () => {
       await admin.query("INSERT INTO memberships(user_id, district_id, school_id, role, is_default) VALUES ($1,$2,$3,$4,true)", [id, ID.d1, ID.s1, role]);
     }
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of [...Object.keys(STAFF), "p1", "p2", "vp1", "t1", "pa", "pu", "supt1"]) s[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of [...Object.keys(STAFF), "p1", "p2", "vp1", "t1", "pa", "pu", "supt1", "supt2"]) s[name] = await login(server.base, idp, name, { email_verified: true });
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop?.(); });
 
@@ -76,7 +77,7 @@ describe("OPS-16 operations analytics", { skip }, () => {
   });
 
   it("nobody else reads it", async () => {
-    for (const who of ["t1", "pa", "pu", "maint1", "lunch1", "nurse1", "counselor1"]) assert.equal((await read(who)).status, 403, who);
+    for (const who of ["t1", "pa", "pu", "maint1", "lunch1", "nurse1", "counselor1", "lib1"]) assert.equal((await read(who)).status, 403, who);
     const anon = await fetch(`${server.base}/api/operations-analytics`);
     assert.ok([401, 403].includes(anon.status), "signed-out callers are refused");
   });
@@ -119,5 +120,39 @@ describe("OPS-16 operations analytics", { skip }, () => {
     assert.ok(await readSupply("p1", ID.s1), "lowering back to five shows it again");
     const audits = (await admin.query("SELECT detail FROM audit_events WHERE resource_type='school_supply_settings' AND action='set'")).rows;
     assert.ok(audits.length >= 3 && audits.every(x => /^min=\d+$/.test(x.detail)));
+  });
+  it("slice 4: library checkouts per school per week, a week under five hidden, no titles or borrowers", async () => {
+    // Loans placed mid-week in the school's own time zone, so the test never sits on a week boundary.
+    const week = async (school, ago) => (await admin.query(
+      "SELECT to_char(date_trunc('week', now() AT TIME ZONE timezone) - make_interval(weeks => $2), 'YYYY-MM-DD') AS w FROM schools WHERE id = $1", [school, ago])).rows[0].w;
+    const lend = async (school, ago, n) => {
+      const item = (await admin.query("INSERT INTO library_items(district_id, school_id, title, copy_count, available_count) VALUES ($1,$2,'Secret Garden title',100,100) RETURNING id", [ID.d1, school])).rows[0].id;
+      await admin.query(`INSERT INTO library_loans(district_id, school_id, item_id, borrower_user_id, checked_out_by, checked_out_at, due_at)
+        SELECT $1, s.id, $3, $4, $5, t, t + interval '14 days'
+          FROM schools s, LATERAL (SELECT (date_trunc('week', now() AT TIME ZONE s.timezone) - make_interval(weeks => $6) + interval '3 days 12 hours') AT TIME ZONE s.timezone AS t) x,
+               generate_series(1, $7) WHERE s.id = $2`, [ID.d1, school, item, USERS.pu[0], USERS.p1[0], ago, n]);
+    };
+    const lib = async (name, school) => row((await read(name)).body.data, school, "library_checkouts");
+    await lend(ID.s1, 1, 4);   // last week: four, under the minimum
+    await lend(ID.s1, 2, 5);   // two weeks ago: five, shown
+    await lend(ID.s1, 9, 6);   // nine weeks ago: outside the eight weeks
+    await lend(ID.s2, 1, 6);
+    const own = await lib("p1", ID.s1);
+    assert.deepEqual(own, { schoolId: ID.s1, schoolName: own.schoolName, domain: "library_checkouts", weeks: [{ weekStart: await week(ID.s1, 2), checkouts: 5 }] },
+      "only the week with five; the week with four and the week outside the window are left out, and no total is sent");
+    assert.deepEqual((await lib("vp1", ID.s1)).weeks, own.weeks, "a vice principal reads their school");
+    assert.equal(await lib("p1", ID.s2), undefined, "a principal sees none of another school's checkouts");
+    assert.equal(await lib("p2", ID.s1), undefined, "another school's principal sees none of S1's");
+    assert.deepEqual((await lib("p2", ID.s2)).weeks, [{ weekStart: await week(ID.s2, 1), checkouts: 6 }]);
+    assert.ok((await read("p2")).body.data.every(x => x.schoolId === ID.s2));
+    const sup = (await read("supt1")).body.data;
+    assert.deepEqual(row(sup, ID.s1, "library_checkouts").weeks, own.weeks, "the superintendent is held to the same minimum");
+    assert.equal(row(sup, ID.s2, "library_checkouts").weeks[0].checkouts, 6);
+    assert.deepEqual((await read("supt2")).body.data.filter(x => [ID.s1, ID.s2].includes(x.schoolId)), [], "another district's superintendent sees none of it");
+    await lend(ID.s1, 1, 1);
+    assert.deepEqual((await lib("p1", ID.s1)).weeks.map(w => w.checkouts), [5, 5], "last week appears once it reaches five");
+    const text = JSON.stringify((await read("p1")).body);
+    assert.ok(!/secret|garden|borrower|title|item|due|returned/i.test(text), "no title, item or borrower");
+    for (const who of ["lib1", "t1", "pa", "pu"]) assert.equal((await read(who)).status, 403, `${who} cannot read library counts`);
   });
 });

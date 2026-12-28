@@ -4844,7 +4844,8 @@ const volunteerDo = async (request, done, after) => {
 async function volunteerPanel(activity, box) {
   const [res, certified] = await Promise.all([safe(api.get(`/api/activities/${activity.id}/volunteers`), { data: [] }), liveVolunteers()]);
   const assigned = actList(res?.data), again = () => volunteerPanel(activity, box);
-  const free = certified.filter(v => !v.expired && !assigned.some(x => x.userId === v.userId));
+  // A certification from before the ID check (db/426) takes no new assignment.
+  const free = certified.filter(v => !v.expired && v.adultIdSeen && !assigned.some(x => x.userId === v.userId));
   const pick = h("select", { "aria-label": `Volunteer to add to ${activity.title}` }, free.map(v => h("option", { value: v.userId }, v.name)));
   box.replaceChildren(...[
     assigned.length ? h("ul", { class: "list small" }, assigned.map(v => h("li", { class: "row wrap" }, h("span", { class: "grow" }, v.name),
@@ -4852,7 +4853,7 @@ async function volunteerPanel(activity, box) {
         onclick: () => volunteerDo(() => api.post(`/api/activities/volunteers/${v.id}/end`, {}), "Removed.", again) }, "Remove")))) : empty("No volunteers assigned."),
     free.length ? h("div", { class: "row wrap" }, pick, h("button", { class: "btn small primary", type: "button",
       onclick: () => volunteerDo(() => api.post(`/api/activities/${activity.id}/volunteers`, { userId: pick.value }), "Added.", again) }, "Add volunteer"))
-      : certified.some(v => !v.expired) ? null : h("p", { class: "small muted" }, "Certify a volunteer below to add one.")].filter(Boolean));
+      : certified.some(v => !v.expired && v.adultIdSeen) ? null : h("p", { class: "small muted" }, "Certify a volunteer below to add one.")].filter(Boolean));
 }
 const volunteersButton = (activity, box) => h("button", { class: "btn small", type: "button", "aria-label": `Volunteers: ${activity.title}`, onclick: () => volunteerPanel(activity, box) }, "Volunteers");
 
@@ -4862,6 +4863,8 @@ async function volunteersCard() {
   const waiting = actList(accounts?.data).filter(u => u.status === "active" && !certified.some(v => v.userId === u.id));
   const who = h("select", { id: "volunteer-who", required: true }, waiting.map(u => h("option", { value: u.id }, u.displayName)));
   const until = h("input", { id: "volunteer-until", type: "date", required: true, min: localDay(1), max: localDay(1095) });
+  // The only thing kept is this yes: no birth date, age or ID details (db/426).
+  const adult = h("input", { id: "volunteer-adult", type: "checkbox", required: true });
   const log = h("div", { class: "stack" });
   const reads = async () => {
     const list = actList((await safe(api.get("/api/volunteers/access-log"), { data: [] }))?.data);
@@ -4869,16 +4872,19 @@ async function volunteersCard() {
   };
   return h("section", { class: "card stack", "aria-label": "Volunteers" }, h("h3", {}, "Volunteers"),
     certified.length ? h("ul", { class: "list" }, certified.map(v => h("li", { class: "row wrap" },
-      h("span", { class: "grow" }, h("b", {}, v.name), h("p", { class: "small muted" }, `Certified until ${fullDay(v.expiresOn)}`)),
-      v.expired ? chip("absent", "Expired") : chip("present", "Certified"),
+      h("span", { class: "grow" }, h("b", {}, v.name), h("p", { class: "small muted" }, `Certified until ${fullDay(v.expiresOn)}`),
+        v.expired || v.adultIdSeen ? null : h("p", { class: "small muted" }, "Certified before the ID check. To add them to an activity, see their photo ID, end this certification and certify them again.")),
+      v.expired ? chip("absent", "Expired") : v.adultIdSeen ? chip("present", "Certified") : chip("pending", "Needs ID check"),
       h("button", { class: "btn small", type: "button", "aria-label": `End certification: ${v.name}`, onclick: async () => {
         if (await ask({ title: `End ${v.name}'s certification?`, text: "They lose access to their rosters now.", confirm: "End certification", cancel: "Keep it", danger: true }))
           volunteerDo(() => api.post(`/api/volunteers/certifications/${v.id}/end`, {}), "Ended.", again);
       } }, "End")))) : empty("No certified volunteers."),
     waiting.length ? h("form", { class: "stack", "aria-label": "Certify a volunteer", onsubmit: e => {
       e.preventDefault();
-      volunteerDo(() => api.post("/api/volunteers/certifications", { userId: who.value, expiresOn: until.value }), "Certified.", again);
+      if (!adult.checked) return toast("See the volunteer's photo ID and tick the box first.");
+      volunteerDo(() => api.post("/api/volunteers/certifications", { userId: who.value, expiresOn: until.value, adultIdSeen: true }), "Certified.", again);
     } }, h("label", { for: "volunteer-who" }, "Volunteer account"), who, h("label", { for: "volunteer-until" }, "Certified until"), until,
+      h("label", { class: "inline", for: "volunteer-adult" }, adult, h("span", {}, "I saw photo ID showing this volunteer is an adult")),
       h("button", { class: "btn small primary", type: "submit" }, "Certify")) : null,
     h("div", {}, h("button", { class: "btn small", type: "button", onclick: reads }, "Who opened rosters")), log);
 }
@@ -6392,17 +6398,18 @@ VIEWS.arrival = async () => {
 
 // ---------------- school & district leaders ----------------
 // OPS-16: operations counts exactly as GET /api/operations-analytics returns them. The server
-// applies each school's supply-request minimum and leaves out health and counseling; nothing is added up here.
+// applies each school's supply-request minimum and the library's weekly minimum, and leaves out health and
+// counseling; nothing is added up here.
 const OPS_ANALYTICS_ROLES = ["principal", "superintendent"]; // a vice principal acts as "principal"
-const OPS_DOMAIN = { facilities: "Facilities", meal_service: "Meal service", supply_requests: "Supply requests" };
+const OPS_DOMAIN = { facilities: "Facilities", meal_service: "Meal service", supply_requests: "Supply requests", library_checkouts: "Library checkouts" };
 VIEWS.opsanalytics = async () => {
   if (!OPS_ANALYTICS_ROLES.includes(state.me?.role)) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
   const schools = new Map();
   for (const r of (await api.get("/api/operations-analytics")).data || []) schools.set(r.schoolId, [...(schools.get(r.schoolId) || []), r]);
   return [h("h2", {}, "Operations counts"),
-    h("p", { class: "notice" }, "Counts of work, never people or item text. Health office and counseling are left out. A school's supply requests show only once it has at least its minimum number of requests."),
+    h("p", { class: "notice" }, "Counts of work, never people or item text. Health office and counseling are left out. A school's supply requests show only once it has at least its minimum number of requests. Library checkouts show by week, and only for a week with at least 5, never who borrowed or what."),
     schools.size ? [...schools.values()].map(rs => h("section", { class: "card", "aria-label": rs[0].schoolName }, h("h3", {}, rs[0].schoolName),
-      rs.map(r => [h("h4", {}, OPS_DOMAIN[r.domain] || r.domain), h("div", { class: "stats" },
+      rs.map(r => [h("h4", {}, OPS_DOMAIN[r.domain] || r.domain), r.weeks ? h("div", { class: "stats" }, r.weeks.map(w => stat(w.checkouts, `week of ${fmtDay(w.weekStart)}`))) : h("div", { class: "stats" },
         stat(r.open, "open"), stat(r.inProgress, r.domain === "supply_requests" ? "approved" : "in progress"), stat(r.completedLast30Days, "done (30 days)"),
         "highPriorityOpen" in r ? stat(r.highPriorityOpen, "high or urgent", true) : null,
         "oldestOpenDays" in r ? stat(r.oldestOpenDays, "days, oldest open") : null)])))
@@ -6472,6 +6479,17 @@ const BUDGET_ERR = {
 const budgetErr = (e, fallback) => BUDGET_ERR[e?.body?.error] || fallback;
 const validBudgetYear = v => /^[0-9]{4}-[0-9]{2}$/.test(v) && Number(v.slice(5)) === (Number(v.slice(0, 4)) + 1) % 100;
 const budgetMoney = cents => money(Number(cents || 0), "USD");
+// OPS-15: budget against spending for one school or the district total, from
+// the report's own figures. Used and over budget are measured on committed
+// cents, the same base as the report's remaining cents.
+const budgetUse = row => {
+  const budgeted = Number(row?.budgetedCents || 0), committed = Number(row?.committedCents || 0);
+  const over = committed > budgeted;
+  const pct = budgeted > 0 ? Math.floor(committed * 100 / budgeted) : null;
+  const used = pct === null ? "No approved budget" : pct === 0 && committed > 0 ? "Less than 1%" : `${pct}%`;
+  const check = over ? `Over budget by ${budgetMoney(committed - budgeted)}` : budgeted > 0 ? "Within budget" : "No approved budget";
+  return { used, check, over };
+};
 const budgetState = (status, action) => {
   if (status === "approved") return "Approved budgets and their lines can't be changed.";
   if (status === "submitted") return action === "decide" ? "Review this budget, then approve it or return it for changes." : "This budget is waiting for a district decision.";
@@ -6714,16 +6732,20 @@ VIEWS.budgets = async () => {
         ? (await safe(api.get(`/api/finance/district-budget-report?fiscalYear=${encodeURIComponent(state.budgetsYear)}`)))?.data : null;
       const columns = [["Budgeted", "budgetedCents"], ["Committed", "committedCents"], ["Invoiced", "invoicedCents"], ["Remaining", "remainingCents"]];
       const amounts = row => columns.map(([, key]) => h("td", {}, budgetMoney(row[key])));
+      const use = row => { const u = budgetUse(row); return [h("td", {}, u.used), h("td", {}, u.over ? chip("absent", u.check) : u.check)]; };
+      const overCount = report ? report.schools.filter(r => budgetUse(r).over).length : 0;
       districtCard = h("section", { class: "card", "aria-label": "District report" }, h("h3", {}, "District report"),
         !state.budgetsYear ? h("p", { class: "muted" }, "Enter a fiscal year above to compare every school.")
           : !report ? empty("Couldn't load the district report. Try again.")
           : !report.schools.length ? empty("No schools in this district yet.")
           : h("div", { class: "tablewrap", role: "region", "aria-label": `District budget ${report.fiscalYear}`, tabindex: 0 },
             h("table", {}, h("caption", { class: "sr" }, `Budget by school for ${report.fiscalYear}`),
-              h("thead", {}, h("tr", {}, ["School", ...columns.map(([label]) => label), "Status"].map(x => h("th", { scope: "col" }, x)))),
-              h("tbody", {}, report.schools.map(r => h("tr", {}, h("th", { scope: "row" }, r.schoolName), amounts(r),
+              h("thead", {}, h("tr", {}, ["School", ...columns.map(([label]) => label), "Used", "Budget check", "Status"].map(x => h("th", { scope: "col" }, x)))),
+              h("tbody", {}, report.schools.map(r => h("tr", {}, h("th", { scope: "row" }, r.schoolName), amounts(r), use(r),
                 h("td", {}, Object.entries(r.budgetStatusCounts).filter(([, n]) => n).map(([status, n]) => `${n} ${status}`).join(", ") || "No budget")))),
-              h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "District total"), amounts(report.districtTotal), h("td", {}))))));
+              h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "District total"), amounts(report.districtTotal), use(report.districtTotal), h("td", {}))))),
+        report?.schools?.length ? h("p", {}, overCount ? `${overCount} ${overCount === 1 ? "school is" : "schools are"} over budget.` : "No school is over budget.") : null,
+        report?.schools?.length ? h("p", { class: "muted small" }, "Committed is purchases on approved budgets that weren't rejected or cancelled. Invoiced is vendor invoices on those purchases. Remaining and Used compare committed with budgeted.") : null);
     }
 
     const nodes = [
