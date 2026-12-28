@@ -63,6 +63,18 @@ const STATE_AGENCY_DATA = {
 };
 // Supplemental public school data and directory links, alongside federal contacts.
 const STATE_SCHOOL_DATA = {
+  MT: { category: "agency", title: "Montana Office of Public Instruction: Report Card",
+    url: "https://opi.mt.gov/Innovative-Learning/School-Improvement/Report-Card",
+    description: "Find annual state, district and school report cards.",
+    source: "https://opi.mt.gov/Innovative-Learning/School-Improvement/Report-Card", checked: "2026-12-28" },
+  NE: { category: "agency", title: "Nebraska Department of Education: Nebraska Education Profile",
+    url: "https://www.education.ne.gov/dataservices/nep/",
+    description: "Follow the link to compare public school and district performance by subject.",
+    source: "https://www.education.ne.gov/dataservices/nep/", checked: "2026-12-28" },
+  NV: { category: "agency", title: "Nevada Department of Education: Nevada Report Card",
+    url: "https://doe.nv.gov/offices/office-of-assessment-data-and-accountability-management-adam/accountability/nevada-report-card",
+    description: "Find the Nevada Accountability Portal for school ratings and district data.",
+    source: "https://doe.nv.gov/offices/office-of-assessment-data-and-accountability-management-adam/accountability/nevada-report-card", checked: "2026-12-28" },
   ID: { category: "agency", title: "Idaho Report Card",
     url: "https://www.idahoreportcard.org/",
     description: "Search for a school to view its progress measures.",
