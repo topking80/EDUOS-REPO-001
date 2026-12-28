@@ -459,6 +459,9 @@ describe("ATH-14 part B: challenges and games between districts", { skip }, () =
       for (const changes of [{ homeScore: 99 }, { awayScore: 1 }, { outcome: "forfeit_by_host" }, { toDistrictId: ID.d1 }, { fromDistrictId: ID.d2 }, { kind: "eligibility_roster" },
         { gameRef: randomUUID() }, { athletes: [] }, { reason: "x" }, { format: "anything-else" }, { signature: { sha256: sha, note: "free text" } }, { signature: "text" }]) assert.deepEqual(await call("ad1", gameA, env(changes)), { error: "message_mismatch" }, JSON.stringify(changes));
       assert.deepEqual(await call("ad1", gameA, env(), "b".repeat(64)), { error: "message_mismatch" }, "the signature digest must be the message's own");
+      // A number that isn't the verified one's own plain number is a refusal, never a database error from a cast.
+      for (const bad of ["abc", "62", "62.0", 62.5, 99999999999, -1, null, true, [62], { a: 1 }])
+        for (const key of ["homeScore", "awayScore"]) assert.deepEqual(await call("ad1", gameA, env({ [key]: bad })), { error: "message_mismatch" }, `${key} ${JSON.stringify(bad)}`);
       // The stored time is the database's own, whatever date the message claims.
       await admin.query("BEGIN");
       try {
@@ -522,6 +525,12 @@ describe("ATH-14 part B: challenges and games between districts", { skip }, () =
         // 400 days is past the 365 the districts set.
         const withdrawn = await count("SELECT count(*)::int AS n FROM athletic_challenges WHERE status='withdrawn' AND district_id=$1", [ID.d1]);
         assert.ok(withdrawn >= 1);
+        // A score that is not this district's own, on one of its declined games, stops the purge instead of being deleted with them.
+        await admin.query("INSERT INTO athletic_cross_district_scores(district_id,game_id,school_id,other_district_id,home_score,away_score,outcome,sent_at,envelope,sha256) SELECT $2, id, $3, $1, 1, 0, 'final', now(), $4::jsonb, $5 FROM athletic_cross_district_games WHERE district_id = $1 AND status = 'declined'",
+          [ID.d1, ID.d2, ID.sd2, JSON.stringify({ signature: { sha256: "c".repeat(64) } }), "c".repeat(64)]);
+        await assert.rejects(purge(ID.d1), /foreign key/);
+        assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_scores WHERE district_id = $1 AND sha256 = $2", [ID.d2, "c".repeat(64)]), 1, "the other district's row is still there");
+        await admin.query("DELETE FROM athletic_cross_district_scores WHERE sha256 = $1", ["c".repeat(64)]);
         const d1 = await purge(ID.d1), d2 = await purge(ID.d2);
         assert.equal(d1.athletic_games, 1);
         assert.equal(d2.athletic_games, 1);
