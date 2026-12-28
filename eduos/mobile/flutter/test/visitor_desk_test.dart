@@ -7,7 +7,6 @@ import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/core/offline_queue.dart';
 import 'package:eduos_mobile_branding/ui/screens/account_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/alerts_screen.dart';
-import 'package:eduos_mobile_branding/ui/screens/visitor_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -191,7 +190,7 @@ void main() {
     final fake = FakeServer({...me({}), 'GET /api/memberships': (_) => {'data': []}}, role: 'teacher');
     await launch(tester, fake);
     await push(tester, const AlertsScreen());
-    expect(find.byType(VisitorDeskLink), findsOneWidget);
+    expect(fake.sent('GET', '/api/visitors/me'), hasLength(1));
     expect(find.text('Visitor desk'), findsNothing);
     await push(tester, const AccountScreen());
     expect(find.text('Visitor desk'), findsNothing);

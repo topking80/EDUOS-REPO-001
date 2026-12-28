@@ -57,6 +57,7 @@ import 'package:eduos_mobile_branding/ui/screens/time_capsule/history_timeline_s
 import 'package:eduos_mobile_branding/ui/screens/time_capsule/teacher_history_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/time_capsule/time_capsules_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/travel_cards_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/visitor_screens.dart';
 import 'package:eduos_mobile_branding/ui/screens/web_fallback_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,6 +119,7 @@ Type expectedScreen(String role, String tab) => switch (tab) {
       'payables' => PayablesScreen,
       'grants' => GrantsScreen,
       'purchasing' => PurchasingScreen,
+      'visitors' => VisitorDeskScreen, // VISIT-01
       'nodes' => NodesScreen,
       'apps' when role == 'it_admin' || role == 'superintendent' => ItAppsScreen,
       'apps' when role == 'principal' => PrincipalAppsScreen,
