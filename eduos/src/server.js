@@ -147,6 +147,7 @@ import { registerSchoolSiteRoutes } from "./school-site-routes.js";
 import { registerTransportAccountabilityRoutes } from "./transport-accountability-routes.js";
 import { registerWeatherRoutes } from "./weather-routes.js";
 import { sweepWeather } from "./weather-alerts.js";
+import { sweepOffenderLists } from "./offender-lists.js";
 import { registerPickupRoutes } from "./pickup-routes.js";
 import { registerEnrollmentRoutes } from "./enrollment-routes.js";
 import { registerArrivalRoutes } from "./arrival-routes.js";
@@ -2543,6 +2544,20 @@ function startWeatherSweep(){
   timer.unref?.();
 }
 
+// VISIT-01: the daily copy of a state's public offender list, for states a superintendent turned on (src/offender-lists.js).
+let offenderListSweepRunning=false;
+function startOffenderListSweep(){
+  if(!config.offenderListCheckSeconds)return;
+  const timer=setInterval(()=>{
+    if(offenderListSweepRunning)return;
+    offenderListSweepRunning=true;
+    sweepOffenderLists({db:pool})
+      .catch(error=>console.error("State offender list check failed",{message:error.message}))
+      .finally(()=>{offenderListSweepRunning=false;});
+  },Math.max(60,config.offenderListCheckSeconds)*1000);
+  timer.unref?.();
+}
+
 let sisSyncSweepRunning=false;
 function startSisSyncSweep(){
   if(!config.integrationsKey||!config.sisSyncDispatchEnabled)return;
@@ -2568,6 +2583,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
     console.log(`EduOS API listening on ${config.port}${config.nodeTier?` (EDEN ${config.nodeTier} tier)`:""}`);
     startWebhookSweep();
     startWeatherSweep();
+    startOffenderListSweep();
     // The server's clock against a time server (src/clock-check.js), shown on the Account page.
     if(config.timeServer!=="off")clockState.monitor=startClockMonitor({server:config.timeServer,intervalMinutes:config.timeCheckIntervalMinutes,maxOffsetMs:config.clockMaxOffsetMs});
     startSisSyncSweep();

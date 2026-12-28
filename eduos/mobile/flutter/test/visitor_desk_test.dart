@@ -167,7 +167,7 @@ void main() {
     final fake = FakeServer({
       ...me({'decides', 'keepsList'}),
       'GET /api/comms/announcements': (_) => {'data': []},
-      'GET /api/visitors/checks': (_) => {'data': [{...visit('Rob Smith', officeCheck: 'waiting'), 'matches': [{'personName': 'Robert Smith', 'otherNames': ['Bobby Smith']}]}]},
+      'GET /api/visitors/checks': (_) => {'data': [{...visit('Rob Smith', officeCheck: 'waiting'), 'matches': [{'personName': 'Robert Smith', 'otherNames': ['Bobby Smith']}], 'stateMatches': [{'state': 'Georgia', 'personName': 'SMITH, ROBERT', 'birthYear': 1961}]}]},
       'GET /api/visitors/warnings': (_) => {'data': [{'id': 'w1', 'visitorName': 'Vic Volunteer', 'visitorType': 'volunteer', 'reason': 'volunteering', 'signedInAt': now, 'signedOutAt': null, 'warnings': ['volunteer_expired']}]},
       'GET /api/visitors/no-entry': (_) => {'data': []},
       'POST /api/visitors/$visitId/decision': (_) => {'data': {'id': visitId}},
@@ -176,6 +176,7 @@ void main() {
     await push(tester, const AlertsScreen());
     await tapOn(tester, find.text('Visitor desk'));
     expect(find.text('Close to Robert Smith (also Bobby Smith) on the no-entry list.'), findsOneWidget);
+    expect(find.text('SMITH, ROBERT, born 1961 (Georgia)'), findsOneWidget);
     expect(find.text('Their volunteer certification has expired.'), findsOneWidget);
     expect(find.text('Who works the desk'), findsNothing);
     await tapOn(tester, find.text('Don\'t let them in'));

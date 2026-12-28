@@ -382,6 +382,8 @@ installs on a phone from `/app/`.
   `418_visitor_badges_warnings.sql` adds badge numbers and the volunteer and custody warnings.
   `419_visitor_id_images.sql` keeps ID images: private files under `visitors/`, opened only by the people the principal names.
   `420_visitor_tablet.sql` and `public/visit/` are the self sign-in tablet: a paired browser with a key cookie and no session.
+  `422_state_offender_list.sql` compares names with a state's public list too: `offender-lists.js` copies the file daily,
+  `offender-list-files.js` holds the states and reads the file, and the superintendent's switch is on Safety.
   On the phone, `mobile/flutter/lib/ui/screens/visitor_screens.dart` is the desk and the roster; badges, tablets and ID images are web only.
 - **Today's releases (pick-up accountability):** `pickupReleasesCard()` is the Today's releases view on Pick-up for the
   principal and a vice principal, who acts as the principal (their own school), and the superintendent (a school they
