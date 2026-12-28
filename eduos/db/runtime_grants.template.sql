@@ -2305,3 +2305,10 @@ GRANT EXECUTE ON FUNCTION eduos_save_custody_visitor_desk(uuid, boolean), eduos_
 -- 419 (VISIT-01 slice 5): the runtime role can't read school_visit_id_images; each function checks who is asking.
 GRANT EXECUTE ON FUNCTION eduos_visit_id_viewer(uuid), eduos_visit_takes_id_image(uuid), eduos_visit_id_image_sending(uuid), eduos_add_visit_id_image(uuid, text, integer, text),
   eduos_visit_id_image(uuid), eduos_visit_id_images() TO eduos_app;
+
+-- 420 (VISIT-01 slice 6): the front-desk tablet. The code and key hashes are never readable; the desk may write a tablet visit's ID check once.
+GRANT SELECT (id, district_id, school_id, code_expires_at, made_by, made_at, paired_at, removed_by, removed_at) ON school_visitor_tablets TO eduos_app;
+GRANT INSERT (district_id, school_id, code_hash, made_by) ON school_visitor_tablets TO eduos_app;
+GRANT UPDATE (removed_by) ON school_visitor_tablets TO eduos_app;
+GRANT UPDATE (id_type, host_user_id, id_checked_by) ON school_visits TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_visitor_tablet_pair(text, text), eduos_visitor_tablet(text), eduos_visitor_tablet_sign_in(text, uuid, text, text, text, text) TO eduos_app;
