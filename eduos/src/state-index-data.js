@@ -63,6 +63,18 @@ const STATE_AGENCY_DATA = {
 };
 // Supplemental public school data and directory links, alongside federal contacts.
 const STATE_SCHOOL_DATA = {
+  MS: { category: "agency", title: "Mississippi Succeeds Report Card",
+    url: "https://msrc.mdek12.org/",
+    description: "Search statewide, school and district report cards and performance data.",
+    source: "https://msrc.mdek12.org/", checked: "2026-12-28" },
+  VT: { category: "agency", title: "Vermont Annual Snapshot",
+    url: "https://schoolsnapshot.vermont.gov/",
+    description: "Explore publicly available school and district education indicators.",
+    source: "https://schoolsnapshot.vermont.gov/", checked: "2026-12-28" },
+  WY: { category: "agency", title: "Wyoming ESSA State Report Card",
+    url: "https://edu.wyoming.gov/transparency/essa-state-report-card/",
+    description: "Find the state report card and public school accountability information.",
+    source: "https://edu.wyoming.gov/transparency/essa-state-report-card/", checked: "2026-12-28" },
   DC: { category: "agency", title: "DC School Report Card Resource Library",
     url: "https://osse.dc.gov/page/dc-school-report-card-resource-library",
     description: "Find OSSE school report card resources, accountability data and aggregate enrollment figures.",
