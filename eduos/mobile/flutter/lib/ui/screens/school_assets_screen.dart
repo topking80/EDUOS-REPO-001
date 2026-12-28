@@ -33,6 +33,8 @@ class _AssetPage {
   int? next;
   bool loading = false;
   bool failed = false;
+  // OPS-06: tags repeat across schools, so district rows name their school.
+  Map<String, String> schoolNames = const {};
 }
 
 String _pagePath(int offset) => Uri(path: '/api/facilities/assets', queryParameters: {
@@ -220,7 +222,13 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
       appBar: AppBar(title: const Text('Equipment and assets')),
       body: Loader<_AssetPage>(
         key: ValueKey((_key, me.userId, me.districtId, me.schoolId, me.role, app.currentContextMembershipId)),
-        load: () async => _AssetPage(await api.get(_pagePath(0))),
+        load: () async {
+          // A failed school list leaves rows without a school name, as other district views do.
+          final schools = manager ? Future<Json?>.value(null) : api.get('/api/schools').then<Json?>((r) => r, onError: (Object _) => null);
+          final page = _AssetPage(await api.get(_pagePath(0)));
+          page.schoolNames = {for (final s in objs((await schools)?['data'])) str(s['id']): str(s['name'])};
+          return page;
+        },
         builder: (context, page, _) {
           final assets = page.assets;
           Future<void> more() async {
@@ -251,7 +259,7 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
               Text('Equipment loaded', style: Theme.of(context).textTheme.titleLarge),
               Text(manager
                   ? 'Register and maintain school equipment. Tags are unique within this school. Retired assets stay in the history.'
-                  : 'View the equipment register for your school. Contact maintenance or the principal to request a correction.'),
+                  : 'View every school\'s equipment register. Contact that school\'s maintenance staff or principal to request a correction.'),
               const SizedBox(height: 8),
               Row(children: [
                 Expanded(child: StatTile(assets.length, 'loaded')),
@@ -294,6 +302,7 @@ class _SchoolAssetsScreenState extends State<SchoolAssetsScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: Text('${str(asset['name'])} · ${str(asset['tag'])}'),
                   subtitle: Text([
+                    if (page.schoolNames[str(asset['school_id'])] case final school?) school,
                     _assetCategories[str(asset['category'])] ?? str(asset['category']),
                     if (strOrNull(asset['location']) != null) str(asset['location']),
                     _assetConditions[str(asset['condition'])] ?? str(asset['condition']),
