@@ -35,6 +35,7 @@ List<Uri> watchLinks() {
 }
 
 Map<String, Handler> planner(List<Object?> Function() saved) => {
+      'GET /api/home': (_) => {'data': {'school_name': 'Maple Elementary', 'students': 1}},
       'GET /api/class-plans': (_) => {'data': [
             {'course_id': course, 'title': 'Grade 4 Math', 'subject': 'Math', 'grade_level': '4', 'status': null, 'blocks': 0, 'minutes': 0},
           ]},
@@ -82,19 +83,19 @@ void main() {
     expect(find.text('Open plan'), findsNothing);
   });
 
-  testWidgets('a learner can\'t join outside the lesson, and a refusal opens nothing', (tester) async {
+  testWidgets('a learner has no Join button outside the lesson\'s time', (tester) async {
+    await launch(tester, FakeServer({'GET /api/my/remote-lessons': (_) => {'data': [remote(open: false)]}}, role: 'pupil'));
+    expect(find.text('Join'), findsNothing);
+    expect(find.text('You can join from ten minutes before the start until the end.'), findsOneWidget);
+  });
+
+  testWidgets('a refused join says why and opens nothing', (tester) async {
     final opened = watchLinks();
-    var open = false;
     final fake = FakeServer({
-      'GET /api/my/remote-lessons': (_) => {'data': [remote(open: open)]},
+      'GET /api/my/remote-lessons': (_) => {'data': [remote()]},
       'POST $joinPath': (_) => http.Response('{"error":"not_found"}', 404),
     }, role: 'pupil');
     await launch(tester, fake);
-    expect(find.text('Join'), findsNothing);
-    expect(find.text('You can join from ten minutes before the start until the end.'), findsOneWidget);
-    open = true;
-    await tester.fling(find.text('Remote lessons'), const Offset(0, 500), 1000);
-    await tester.pumpAndSettle();
     await tapOn(tester, find.text('Join'));
     expect(find.text('This remote lesson isn\'t on any more.'), findsOneWidget);
     expect(opened, isEmpty);
