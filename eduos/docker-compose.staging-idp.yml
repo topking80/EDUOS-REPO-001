@@ -1,7 +1,9 @@
 # INF-03: a Keycloak test sign-in provider for the private rehearsal. Apply after
 # docker-compose.yml and docker-compose.staging.yml; setup is in docs/PRIVATE-STAGING.md.
 name: eduos-private-staging
-x-issuer: &issuer https://idp.localhost:8443/realms/eduos-rehearsal
+x-signin: &signin
+  OIDC_ISSUER: https://idp.localhost:8443/realms/eduos-rehearsal
+  OIDC_CLIENT_ID: eduos
 services:
   idp:
     # shortcut: pinned by hand (Dependabot doesn't read this file); raise it with Keycloak patch releases.
@@ -23,13 +25,14 @@ services:
       timeout: 3s
       retries: 60
     restart: unless-stopped
-  migrate:
+  migrate: # also runs the district bootstrap; it loads the same required settings as the app
     environment:
-      OIDC_ISSUER: *issuer # the district bootstrap runs in this service
+      <<: *signin
+      PUBLIC_ORIGIN: https://localhost:8443
+      OIDC_REDIRECT_URI: https://localhost:8443/auth/callback
   app:
     environment:
-      OIDC_ISSUER: *issuer
-      OIDC_CLIENT_ID: eduos
+      <<: *signin
       NODE_EXTRA_CA_CERTS: /pki/ca.crt
     volumes:
       - { type: bind, source: ./.staging-idp/ca.crt, target: /pki/ca.crt, read_only: true, bind: { create_host_path: false } }
