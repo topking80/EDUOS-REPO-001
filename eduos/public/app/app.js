@@ -8090,7 +8090,7 @@ VIEWS.visitors = async () => {
   const may = (await api.get("/api/visitors/me")).data;
   if (!may.worksDesk && !may.decides && !may.viewsIds) return h("section", { class: "card" }, h("h2", {}, "Visitor desk"), h("p", {}, "Your principal chooses who works the visitor desk. Ask them to add you."));
   const load = (ok, path) => ok ? api.get(path).then(r => r.data) : null;
-  const [d, staff, checks, noEntry, warned, ids, tablets] = await Promise.all([load(may.worksDesk, "/api/visitors"), load(may.namesStaff, "/api/visitors/staff"), load(may.decides, "/api/visitors/checks"), load(may.keepsList, "/api/visitors/no-entry"), load(may.decides, "/api/visitors/warnings"), load(may.viewsIds, "/api/visitors/id-images"), load(may.namesStaff, "/api/visitors/tablets")]);
+  const [d, staff, checks, noEntry, warned, ids, tablets, states] = await Promise.all([load(may.worksDesk, "/api/visitors"), load(may.namesStaff, "/api/visitors/staff"), load(may.decides, "/api/visitors/checks"), load(may.keepsList, "/api/visitors/no-entry"), load(may.decides, "/api/visitors/warnings"), load(may.viewsIds, "/api/visitors/id-images"), load(may.namesStaff, "/api/visitors/tablets"), load(may.decides, "/api/visitors/state-lists")]);
   const redraw = () => go("visitors", { push: false });
   const send = async (path, body, done, fallback, method = "POST") => {
     try { const r = await api.req(method, path, body); toast(typeof done === "function" ? await done(r.data) : done); await redraw(); return true; }
@@ -8122,7 +8122,7 @@ VIEWS.visitors = async () => {
       h("button", { class: "btn small", type: "button", "aria-label": `They left: ${v.visitorName}`, onclick: () => send(`/api/visitors/${v.id}/sign-out`, {}, `${v.visitorName} is marked as left.`, "Couldn't mark them as left. Try again.") }, "They left"));
   const visits = (list, none) => list.length ? h("ul", { class: "list" }, list.map(visit)) : empty(none);
   return [
-    checks ? visitorChecksCard(checks, send) : null,
+    checks ? visitorChecksCard(checks, send, states.lists) : null,
     warned?.length ? visitorWarningsCard(warned) : null,
     ids?.length ? visitorIdsCard(ids) : null,
     ...(d ? [h("section", { class: "card stack", "aria-label": "Sign in a visitor" }, h("h2", {}, "Sign in a visitor"), d.suspended ? h("p", { class: "notice", role: "status" }, "New visits are paused while a lockdown or lockdown drill is on. You can still sign people out.") : visitorForm(send, d.idImages)),
@@ -8201,10 +8201,12 @@ function visitorForm(send, images) {
     image ? [h("label", { for: "vis-image" }, "Image of their ID (optional)"), image, h("p", { class: "small muted" }, "A scan or picture file. Only the people your principal chose can open it, and it's deleted with the visit.")] : null, h("p", { class: "small muted" }, "Visiting doesn't allow anyone to collect a child. Use the pick-up desk for that."), button);
 }
 // The principal, a vice principal, the school officer and the named safety contact: a person decides, EduOS only says two names are close.
-function visitorChecksCard(list, send) {
+function visitorChecksCard(list, send, states) {
   const row = v => h("li", { class: "stack" }, h("b", {}, v.visitorName),
     h("p", { class: "small muted" }, `${VISITOR_TYPES[v.visitorType]} · ${VISIT_REASONS[v.reason]} · ${VISIT_IDS[v.idType]} · Came at ${v.earlierDay ? `${fmtDay(v.signedInAt)}, ` : ""}${fmtTime(v.signedInAt)}`),
-    h("p", {}, `Close to ${v.matches.map(m => m.personName + (m.otherNames.length ? ` (also ${m.otherNames.join(", ")})` : "")).join("; ") || "an entry that was taken off the list"} on the no-entry list.`),
+    v.matches.length || !v.stateMatches.length ? h("p", {}, `Close to ${v.matches.map(m => m.personName + (m.otherNames.length ? ` (also ${m.otherNames.join(", ")})` : "")).join("; ") || "an entry that was taken off the list"} on the no-entry list.`) : null,
+    v.stateMatches.length ? [h("p", {}, "Close to a name on a state's public offender list. Compare the birth year with their ID."),
+      h("ul", { class: "small" }, v.stateMatches.map(m => h("li", {}, `${m.personName}, ${m.birthYear ? `born ${m.birthYear}` : "birth year not given"} (${m.state})`)))] : null,
     v.officeCheck !== "waiting" ? h("p", { class: "small muted" }, `${v.officeCheck === "admitted" ? "Let in" : "Not let in"} by ${v.decidedBy}, ${fmtTime(v.decidedAt)}`) : v.signedOutAt ? h("p", { class: "small muted" }, "They left before anyone decided.")
       : h("div", { class: "btns" }, h("button", { class: "btn", type: "button", "aria-label": `Let them in: ${v.visitorName}`, onclick: () => decide(v, true) }, "Let them in"),
         h("button", { class: "btn danger", type: "button", "aria-label": `Don't let them in: ${v.visitorName}`, onclick: () => decide(v, false) }, "Don't let them in")));
@@ -8214,7 +8216,23 @@ function visitorChecksCard(list, send) {
   };
   return h("section", { class: "card stack", "aria-label": "Possible matches" }, h("h2", {}, "Possible matches"),
     h("p", { class: "small muted" }, "EduOS compares names only, and two people can share a name. Check their ID, then decide."),
+    states.map(l => h("p", { class: "small muted" }, `${l.name}'s public offender list: ${stateListState(l)}`)),
     list.length ? h("ul", { class: "list" }, list.map(row)) : empty("Nobody is waiting for a decision."));
+}
+const STATE_LIST_PROBLEMS = { unreachable: "The state's site didn't answer.", unreadable: "The state's file couldn't be read.", shrunk: "The state's newest file was much shorter than the last one, so EduOS didn't use it." };
+const stateListState = l => `${l.loadedAt ? `checked against ${l.entries.toLocaleString()} names, copied ${fmtDay(l.loadedAt)}.` : "not checked yet. The first copy hasn't arrived."}${l.problem ? ` ${STATE_LIST_PROBLEMS[l.problem]} EduOS keeps trying.` : ""}`;
+// The superintendent's switch, on Safety.
+async function stateListsCard() {
+  const d = (await safe(api.get("/api/visitors/state-lists")))?.data;
+  if (!d?.canChange) return null;
+  return h("section", { class: "card stack", "aria-label": "State offender lists" }, h("h3", {}, "State offender lists"),
+    h("p", { class: "small muted" }, "EduOS can copy a state's own public list once a day and compare each visitor's name with it. Nothing about a visitor is sent to the state. A close name waits at the front office until the principal, the school officer or the safety contact decides. Common names will wait more often."),
+    d.lists.map(l => [h("label", { class: "check" }, h("input", { type: "checkbox", checked: l.enabled, onchange: async e => {
+        try { await api.put("/api/visitors/state-lists", { state: l.state, enabled: e.target.checked }); toast(e.target.checked ? `${l.name}'s list is on. The first copy arrives within a few minutes.` : `${l.name}'s list is off.`); go(state.tab, { push: false }); }
+        catch { e.target.checked = l.enabled; toast("Couldn't change it. Try again."); } } }), ` Check visitors against ${l.name}'s list (${l.agency})`),
+      l.enabled ? h("p", { class: "small" }, `Visitors are ${stateListState(l)}`) : null]),
+    h("p", { class: "small muted" }, "A state can be added here when it publishes its whole list as a file EduOS may copy by itself."),
+    !d.running ? h("p", { class: "small muted" }, "This server doesn't copy state lists: district IT set OFFENDER_LIST_CHECK_SECONDS to 0.") : null);
 }
 const VOLUNTEER_CHECK = { current: "Volunteer certification is current.", expired: "Volunteer certification has expired. The principal has been told.", not_found: "No volunteer certification was found under this name." };
 // A warning never says why beyond where to look; the records stay with the people who may open them.
@@ -9544,6 +9562,7 @@ VIEWS.sos = async () => {
   }
   out.push(h("p", { class: "notice" }, "A person starts every alert. EduOS has no cameras, location tracking, facial recognition or threat scoring."));
   if (["principal", "superintendent"].includes(state.me.role) && caps.canLead) out.push(await weatherSettingsCard());
+  if (state.me.role === "superintendent") out.push(await stateListsCard());
   return out;
 };
 // HO-02: school leaders see the school's health action cards on the safety page

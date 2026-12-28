@@ -179,6 +179,8 @@ export const config = {
   // contact (e.g. "EduOS (it@district.org)"); unset, the sweep doesn't run.
   weatherAlertsUserAgent: (process.env.WEATHER_ALERTS_USER_AGENT || "").trim(),
   weatherAlertsIntervalSeconds: Number(process.env.WEATHER_ALERTS_INTERVAL_SECONDS ?? 120),
+  // How often to look for a state offender list that is due its daily copy (src/offender-lists.js). 0 never fetches one.
+  offenderListCheckSeconds: Number(process.env.OFFENDER_LIST_CHECK_SECONDS ?? 300),
   apiRateLimitPerMinute: Number(process.env.API_RATE_LIMIT_PER_MINUTE ?? 1200),
   // Bounded in-memory PowerSchool roster ceiling; larger districts need staged ingestion.
   powerschoolMaxStudents: Number(process.env.POWERSCHOOL_MAX_STUDENTS || 200_000),
@@ -467,6 +469,7 @@ intIn("TIME_CHECK_INTERVAL_MINUTES", config.timeCheckIntervalMinutes, 0, 1440);
 intIn("CLOCK_MAX_OFFSET_MS", config.clockMaxOffsetMs, 100, 600000);
 if (config.timeServer !== "off" && !validTimeServer(config.timeServer)) throw new Error("TIME_SERVER must be a host name or address (with an optional :port), or off");
 intIn("WEATHER_ALERTS_INTERVAL_SECONDS", config.weatherAlertsIntervalSeconds, 0, 3600);
+intIn("OFFENDER_LIST_CHECK_SECONDS", config.offenderListCheckSeconds, 0, 3600);
 intIn("API_RATE_LIMIT_PER_MINUTE", config.apiRateLimitPerMinute, 60, 100000);
 if (config.nodeEnv === "production" && config.webhookSigningKey && !config.webhookAllowedHosts.length && !config.webhookAllowAnyPublicHost) {
   throw new Error("Webhooks are on in production without WEBHOOK_ALLOWED_HOSTS: list the receivers' domains, or set WEBHOOK_ALLOW_ANY_PUBLIC_HOST=true to allow any public HTTPS receiver");
