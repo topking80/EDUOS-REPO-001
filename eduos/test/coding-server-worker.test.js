@@ -164,6 +164,63 @@ test("a job whose test already passes is refused, because the test would prove n
   assert.equal(f.asked.length, 0);
 });
 
+test("the proof runner distinguishes passed, failed, skipped and todo Node tests", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "srv04-proof-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const script = `
+import importlib.util, io, json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("worker", sys.argv[2])
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+project = root / "eduos"
+project.mkdir()
+(project / "package.json").write_text('{"type":"module"}')
+proof = project / "proof.test.js"
+cases = {
+    "pass": 'import test from "node:test"; test("proof", () => {});',
+    "fail": 'import test from "node:test"; test("proof", () => { throw Error("fixture"); });',
+    "skip": 'import test from "node:test"; test("proof", {skip:true}, () => {});',
+    "todo": 'import test from "node:test"; test("proof", {todo:true}, () => {});',
+    "mixed": 'import test from "node:test"; test("one", () => {}); test("two", {skip:true}, () => {});',
+    "mixedFail": 'import test from "node:test"; test("one", () => { throw Error("fixture"); }); test("two", {skip:true}, () => {});'
+}
+outcomes = {}
+for name, source in cases.items():
+    proof.write_text(source)
+    outcomes[name] = worker.run_tests(root, ["eduos/proof.test.js"], io.StringIO())[0]
+print(json.dumps(outcomes))
+`;
+  const actual = JSON.parse(execFileSync("python3", ["-B", "-c", script, root, worker], { encoding: "utf8" }));
+  assert.deepEqual(actual, { pass: "pass", fail: "fail", skip: "skip", todo: "skip", mixed: "skip", mixedFail: "fail" });
+});
+
+test("a skipped or todo proof after an edit is not accepted as passing evidence", async t => {
+  for (const disposition of ["skip", "todo"]) {
+    const proof = 'import test from "node:test"; import assert from "node:assert/strict"; import { MAX } from "../src/tries.js"; ' +
+      'test("five", { ' + disposition + ': MAX === 5 }, () => assert.equal(MAX, 5));';
+    const f = await setup(t, [GOOD], { files: { "eduos/test/tries.test.js": proof } });
+    const { code, receipt } = await f.run();
+    assert.equal(code, 1, disposition);
+    assert.equal(receipt.outcome, "needs_help");
+    assert.equal(f.branch(), "");
+    assert.equal(f.queue().state, "queued");
+  }
+});
+
+test("a skipped or todo baseline is not a failing proof", async t => {
+  for (const disposition of ["skip", "todo"]) {
+    const proof = 'import test from "node:test"; test("proof", { ' + disposition + ': true }, () => {});';
+    const f = await setup(t, [GOOD], { files: { "eduos/test/tries.test.js": proof } });
+    const { code, receipt } = await f.run();
+    assert.equal(code, 1, disposition);
+    assert.equal(receipt.tries, 0);
+    assert.equal(receipt.outcome, "needs_help");
+    assert.equal(f.asked.length, 0);
+    assert.equal(f.branch(), "");
+  }
+});
+
 test("no model, a stopped worker or an old result is unavailable, never a pass", async t => {
   const down = await setup(t, [503]);
   assert.equal((await down.run()).receipt.outcome, "unavailable");
