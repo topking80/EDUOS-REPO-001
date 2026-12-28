@@ -381,6 +381,7 @@ installs on a phone from `/app/`.
   `417_visitor_emergency_roster.sql` is who is on site during an alert: `visitorRosterCard()` on Safety, counted on the board.
   `418_visitor_badges_warnings.sql` adds badge numbers and the volunteer and custody warnings.
   `419_visitor_id_images.sql` keeps ID images: private files under `visitors/`, opened only by the people the principal names.
+  `420_visitor_tablet.sql` and `public/visit/` are the self sign-in tablet: a paired browser with a key cookie and no session.
 - **Today's releases (pick-up accountability):** `pickupReleasesCard()` is the Today's releases view on Pick-up for the
   principal and a vice principal, who acts as the principal (their own school), and the superintendent (a school they
   pick, read on Show): the day's totals and events from `GET /api/pickup/accountability`. It names learners and adults,

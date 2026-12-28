@@ -32,6 +32,8 @@ const CHECKS = {
   "lti-service-token": { source: /serviceToken\(req/ },                 // LTI service bearer token
   "metrics-token": { source: /metrics_token_required/ },                // Prometheus bearer token
   "class-share-link": { source: /link_not_valid/ },                     // one-time, one-minute Class Share download link (CS-02)
+  "visitor-tablet-key": { source: /tablet_not_paired/ },                // VISIT-01: the front-desk tablet's HttpOnly key cookie
+  "visitor-tablet-code": { source: /code_not_valid/ },                  // VISIT-01: the principal's one-time pairing code
   "association-page-id": { source: /validId\(req\.params\.id\)/ },     // ATH-14: a public page's id is checked before it is read
 };
 
@@ -43,6 +45,9 @@ const PUBLIC = {
   "GET /metrics": { why: "Prometheus scrape", check: "metrics-token", limit: "none", cache: "no-store" },
   "GET /.well-known/jwks.json": { why: "LTI public keys tools verify launches with", check: "public", limit: "none", cache: "public" },
   "GET /^\\/app(\\/.*)?$/": { why: "the web app's HTML shell; holds no data", check: "public", limit: "none", cache: "no-cache" },
+  "POST /api/visitor-tablet/pair": { why: "pairs a school's front-desk tablet with a ten-minute code", check: "visitor-tablet-code", limit: "route", cache: "no-store" },
+  "GET /api/visitor-tablet": { why: "the tablet's school name and whether visits are paused", check: "visitor-tablet-key", limit: "route", cache: "no-store" },
+  "POST /api/visitor-tablet/visits": { why: "a visitor's own sign-in on the tablet; answers signed in or wait", check: "visitor-tablet-key", limit: "route", cache: "no-store" },
   "GET /auth/login": { why: "starts sign-in", check: "sign-in", limit: "route", cache: "no-store" },
   "GET /auth/callback": { why: "finishes sign-in", check: "sign-in", limit: "route", cache: "no-store" },
   "POST /auth/native/token": { why: "mobile app's PKCE code exchange", check: "sign-in", limit: "route", cache: "no-store" },
