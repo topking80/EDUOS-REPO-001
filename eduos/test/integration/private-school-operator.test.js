@@ -6,7 +6,7 @@ import pg from "pg";
 import { PG_URL, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
-const TABLES = ["private_school_operators","private_school_operator_memberships","private_school_operator_schools","private_school_operator_audit_events"];
+const TABLES = ["private_school_operator_invitations","private_school_operators","private_school_operator_memberships","private_school_operator_schools","private_school_operator_audit_events"];
 
 describe("HSP-03b private-school operator registry", {skip}, () => {
   let db,idp,server,admin,env,s={};
@@ -24,7 +24,7 @@ describe("HSP-03b private-school operator registry", {skip}, () => {
     const m=await run(["src/migrate.js"],{...env,DATABASE_URL:db.ownerUrl}); assert.equal(m.code,0,m.out);
     await seed(db.adminUrl,idp.issuer); admin=new pg.Client(db.adminUrl); await admin.connect();
     server=await startServer({...env,DATABASE_URL:db.appUrl});
-    for(const n of ["pa","pb"]) s[n]=await login(server.base,idp,n,{email_verified:true});
+    for(const n of ["pa","pb","tp"]) s[n]=await login(server.base,idp,n,{email_verified:true});
   });
   after(async()=>{await server?.stop();await admin?.end();await idp?.close();await db?.drop();});
 
@@ -59,6 +59,71 @@ describe("HSP-03b private-school operator registry", {skip}, () => {
     ok(await as("pa")("DELETE",`/api/private-school/operators/${operator.operator_id}/schools/${school.school_id}`));
     assert.equal((await admin.query("SELECT status FROM private_schools WHERE id=$1",[school.school_id])).rows[0].status,"pending_verification");
     assert.equal((await admin.query("SELECT status FROM private_school_operator_schools WHERE id=$1",[school.association_id])).rows[0].status,"ended");
+  });
+
+  const group=async name=>ok(await as("pa")("POST","/api/private-school/operators",{legalName:`${name} LLC`,displayName:name}),201).operatorId;
+  const invite=(who,op,email,role="group_admin")=>as(who)("POST",`/api/private-school/operators/${op}/invitations`,{email,role});
+  const accept=(who,token)=>as(who)("POST","/api/private-school/operator-invitations/accept",{token});
+
+  it("a group owner invites a person, who joins only with the invited email",async()=>{
+    const op=await group("Invite Group");
+    const inv=ok(await invite("pa",op,"  Parent.Bob@D1.test "),201);
+    assert.match(inv.token,/^[A-Za-z0-9_-]{30,100}$/);
+    assert.equal(inv.link,`/app/#/private-school-group-invite/${inv.token}`);
+    let people=ok(await as("pa")("GET",`/api/private-school/operators/${op}/people`));
+    assert.deepEqual(people.invitations.map(i=>[i.email,i.role]),[["parent.bob@d1.test","group_admin"]]);
+    assert.ok(!JSON.stringify(people).includes(inv.token));
+    assert.equal((await accept("tp",inv.token)).body.error,"invitation_for_another_email");
+    assert.equal(ok(await accept("pb",inv.token)).role,"group_admin");
+    assert.equal((await accept("pb",inv.token)).body.error,"invitation_not_valid");
+    assert.equal(ok(await as("pb")("GET",`/api/private-school/operators/${op}`)).operatorId,op);
+    people=ok(await as("pa")("GET",`/api/private-school/operators/${op}/people`));
+    assert.deepEqual(people.people.map(x=>x.role).sort(),["group_admin","operator_owner"]);
+    assert.equal(people.invitations.length,0);
+    const audit=(await admin.query("SELECT action FROM private_school_operator_audit_events WHERE operator_id=$1 ORDER BY id",[op])).rows.map(r=>r.action);
+    assert.deepEqual(audit,["create","invite_person","accept_invitation"]);
+  });
+
+  it("only the owner manages people; other members and outsiders are refused",async()=>{
+    const op=await group("Closed Group");
+    ok(await accept("pb",ok(await invite("pa",op,"parent.bob@d1.test"),201).token));
+    const open=ok(await invite("pa",op,"someone@d1.test","group_auditor"),201);
+    const {people}=ok(await as("pa")("GET",`/api/private-school/operators/${op}/people`));
+    const ownerId=people.find(x=>x.role==="operator_owner").membershipId;
+    for(const who of ["pb","tp"]) {
+      assert.equal((await as(who)("GET",`/api/private-school/operators/${op}/people`)).status,403,who);
+      assert.equal((await invite(who,op,"x@d1.test")).status,403,who);
+      assert.equal((await as(who)("POST",`/api/private-school/operators/${op}/invitations/${open.id}/revoke`,{})).status,403,who);
+      assert.equal((await as(who)("DELETE",`/api/private-school/operators/${op}/people/${ownerId}`)).status,403,who);
+    }
+    assert.equal((await invite("pa",op,"x@d1.test","operator_owner")).status,400);
+    assert.equal((await invite("pa",op,"not-an-email")).status,400);
+    assert.equal((await as("pa")("DELETE",`/api/private-school/operators/${op}/people/${ownerId}`)).status,404);
+    // another group's owner can't reach this group's rows by its ids
+    const other=await group("Other Group");
+    assert.equal((await as("pa")("POST",`/api/private-school/operators/${other}/invitations/${open.id}/revoke`,{})).status,404);
+  });
+
+  it("a removed person loses the group, and a revoked or replaced link stops working",async()=>{
+    const op=await group("Remove Group");
+    const first=ok(await invite("pa",op,"parent.bob@d1.test"),201);
+    const second=ok(await invite("pa",op,"parent.bob@d1.test","group_auditor"),201);
+    assert.equal((await accept("pb",first.token)).body.error,"invitation_not_valid");
+    ok(await as("pa")("POST",`/api/private-school/operators/${op}/invitations/${second.id}/revoke`,{}));
+    assert.equal((await accept("pb",second.token)).body.error,"invitation_not_valid");
+    ok(await accept("pb",ok(await invite("pa",op,"parent.bob@d1.test"),201).token));
+    assert.equal((await accept("pb",ok(await invite("pa",op,"parent.bob@d1.test"),201).token)).body.error,"already_a_member");
+    const {people}=ok(await as("pa")("GET",`/api/private-school/operators/${op}/people`));
+    const bob=people.find(x=>x.role==="group_admin").membershipId;
+    ok(await as("pa")("DELETE",`/api/private-school/operators/${op}/people/${bob}`));
+    assert.equal((await as("pb")("GET",`/api/private-school/operators/${op}`)).status,403);
+  });
+
+  it("an expired link is refused",async()=>{
+    const op=await group("Expiry Group");
+    const inv=ok(await invite("pa",op,"parent.bob@d1.test"),201);
+    await admin.query("UPDATE private_school_operator_invitations SET expires_at=now()-interval '1 minute' WHERE id=$1",[inv.id]);
+    assert.equal((await accept("pb",inv.token)).body.error,"invitation_not_valid");
   });
 
   it("forces RLS on every operator-owned table",async()=>{

@@ -69,10 +69,28 @@ test("the sign-in tablet pairs, signs a visitor in, tells another to wait and ke
   await until(`${shown("done")} && document.getElementById("doneh").textContent === "You're signed in"`); await axe("signed in");
   assert.equal(await page.eval(`document.activeElement.id`), "done");
   assert.equal(await page.eval(`document.getElementById("name").value + document.getElementById("type").value`), "", "nothing of the visitor stays");
+  // Hold the next status body until the second confirmation has rendered.
+  await page.eval(`(() => {
+    const original = window.fetch;
+    const gate = new Promise(resolve => { window.releaseStatus = resolve; });
+    window.statusHeld = false;
+    window.fetch = async (...args) => {
+      window.fetch = original;
+      const response = await original(...args);
+      const body = await response.json();
+      window.statusHeld = true;
+      await gate;
+      return { ok: response.ok, status: response.status, json: async () => body };
+    };
+  })()`);
   await page.eval(`document.getElementById("next").click()`);
   await until(shown("entry"));
+  await until("window.statusHeld");
   await fill("Quincy Underhill");
   await until(`${shown("done")} && document.getElementById("doneh").textContent === "Please wait for the office"`);
+  await page.eval("window.releaseStatus(); new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+  assert.equal(await page.eval(shown("done")), true, "a delayed pre-submit status cannot reopen entry");
+  assert.equal(await page.eval("document.activeElement.id"), "done");
   assert.deepEqual(state.visits.map(({ requestId, ...v }) => v), ["Selma Signin", "Quincy Underhill"].map(visitorName => ({ visitorName, visitorType: "contractor", reason: "repair", destination: "gym" })), "a double press sends one visit");
   assert.notEqual(state.visits[0].requestId, state.visits[1].requestId);
   state.suspended = true;
