@@ -127,7 +127,7 @@ This document authorizes planning and review only. It does not claim that the fe
 
 ### HSP-03b — Private-school group/operator administration
 
-Implementation is split into independently reviewable slices. **HSP-03b.1 (this increment)** adds the operator registry, creator-as-owner membership, explicit association of a school by a user who is both an operator manager and that school's active school administrator, an authorized school-list view, aggregate school-status counts, association termination, append-only audit events, and forced-RLS isolation. It does not yet add operator invitations, delegated group admins, a new persistent operator session context, group policy templates, or broader student/finance reporting. Those remain separate follow-on slices; operator membership alone never grants school-record access.
+Implementation is split into independently reviewable slices. **HSP-03b.1 (this increment)** adds the operator registry, creator-as-owner membership, explicit association of a school by a user who is both an operator manager and that school's active school administrator, an authorized school-list view, aggregate school-status counts, association termination, append-only audit events, and forced-RLS isolation. It does not yet add operator invitations, delegated group admins, a new persistent operator session context, group policy templates, or broader student/finance reporting. Those remain separate follow-on slices; operator membership alone never grants school-record access. **HSP-03b.2** adds owner-only invitations, cancellation and removal of group members (`db/428`); the other follow-on slices remain.
 
 ## Shared capabilities and interoperability
 

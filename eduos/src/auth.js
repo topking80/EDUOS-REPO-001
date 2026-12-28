@@ -387,7 +387,7 @@ const FAMILY_PATHS = /^\/(api\/homeschool(\/|$)|api\/private-school\/operators(\
 const FROM_ANY_CONTEXT = /^\/api\/homeschool\/(families|invitations\/accept)$/;
 // HSP-03: the same for an independent private school (/api/private-school).
 const PRIVATE_SCHOOL_PATHS = /^\/(api\/private-school(\/|$)|api\/session\/|api\/csrf$|api\/me$|auth\/logout$)/;
-const PS_FROM_ANY_CONTEXT = /^\/api\/private-school\/(schools|invitations\/accept|operators)(\/|$)/
+const PS_FROM_ANY_CONTEXT = /^\/api\/private-school\/(schools|invitations\/accept|operator-invitations\/accept|operators)(\/|$)/
 // WATCH-01: a viewer (someone outside every district, src/viewer-auth.js) reaches
 // only its own viewer routes, the CSRF token and sign-out. No other session reaches /api/viewer.
 const VIEWER_PATHS = /^\/(api\/viewer(\/|$)|api\/csrf$|auth\/logout$)/;
