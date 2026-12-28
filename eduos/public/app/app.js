@@ -215,8 +215,8 @@ const ROLE_TABS = {
   lunch_staff: [["meals", "Meal service", "utensils"], ["staffing", "Staffing", "people"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
   // TC-13: gift accounts once the superintendent designates them (db/140).
   school_secretary: [["gifts", "Gift accounts", "check"], ["visitors", "Visitors", "people"], ["staffing", "Staffing", "people"], ["crew", "Dismissal", "car"], ["messages", "Messages", "chat"], ["schoolnotices", "School notices", "calendar"]],
-  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["courses", "Courses", "book"], ["visitors", "Visitors", "people"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
-  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
+  principal: [["overview", "School", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["courses", "Courses", "book"], ["visitors", "Visitors", "people"], ["pickup", "Pick-up", "car"], ["transport", "Transport", "bus"], ["facilities", "Facilities", "wrench"], ["activities", "Clubs & Sports", "trophy"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["messages", "Messages", "chat"], ["network", "Colleagues", "people"], ["devices", "Rooms & devices", "server"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
+  superintendent: [["overview", "District", "grid"], ["apps", "Apps", "apps"], ["capsules", "Time Capsules", "spark"], ["history", "Student history", "book"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"], ["alerts", "Alerts", "bell"], ["transport", "Transport", "bus"], ["facilities", "Facilities", "wrench"], ["budgets", "Budgets", "ledger"], ["payables", "Payables", "ledger"], ["grants", "Grants", "ledger"], ["purchasing", "Purchasing", "ledger"], ["standards", "Curriculum", "book"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["followups", "Follow-ups", "check"], ["schoolnotices", "School notices", "calendar"]],
   driver: [["route", "Route", "bus"], ["handoffs", "Handoffs", "people"], ["messages", "Messages", "chat"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   sro: [["safety", "Safety", "shield"], ["reunification", "Handoffs", "people"], ["crew", "Dismissal", "car"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
   coach: [["teams", "My teams", "trophy"], ["alerts", "Alerts", "bell"], ["schoolnotices", "School notices", "calendar"]],
@@ -224,7 +224,7 @@ const ROLE_TABS = {
   athletic_trainer: [["travel", "Traveling teams", "heart-pulse"], ["alerts", "Alerts", "bell"]],
   // COS-01: the district Chief of Staff, coordination only (db/186).
   chief_of_staff: [["cos", "District", "grid"], ["followups", "Follow-ups", "check"], ["alerts", "Alerts", "bell"]],
-  it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"]]
+  it_admin: [["apps", "Apps", "apps"], ["devices", "Classroom devices", "server"], ["nodes", "Nodes", "server"], ["integrations", "Data links", "link"], ["facilities", "Facilities", "wrench"], ["staffing", "Staffing", "people"], ["library", "Library", "book"], ["meals", "Meal counts", "utensils"]]
 };
 const APP_NAME = { volunteer: "Volunteer", chief_of_staff: "Chief of Staff", coach: "Coach", pupil: "Student", teacher: "Teacher", parent: "Family", principal: "School leader", superintendent: "District leader", driver: "Driver", sro: "School Resource Officer", librarian: "Librarian", vice_principal: "Vice Principal", counselor: "Guidance Counselor", nurse: "School Nurse", maintenance: "Maintenance", lunch_staff: "Lunch Staff", school_secretary: "School Secretary", it_admin: "District IT" };
 const state = { me: null, brand: null, tab: null, prevTab: null, unread: 0, home: null, safety: [], safetySig: "", payablesAsOf: "", budgetsYear: "", budgetId: null, grantsYear: "", grantsStatus: "", grantId: null, purchaseId: null };
@@ -14142,6 +14142,8 @@ const ASSET_CONDITIONS = ["good", "fair", "poor"];
 async function assetRegisterPanel(page, manager) {
   const assets = page.data, profile = state.me;
   let next = page.nextOffset;
+  // OPS-06: tags repeat across schools, so district rows name their school. A failed list leaves the name out.
+  const schoolName = new Map(manager ? [] : ((await safe(api.get("/api/schools")))?.data || []).map(s => [s.id, s.name]));
   const refresh = () => go(state.tab, { push: false });
   const tagIn = h("input", { maxlength: 40, required: true, placeholder: "Asset tag", "aria-label": "Asset tag" });
   const nameIn = h("input", { maxlength: 120, required: true, placeholder: "Asset name", "aria-label": "Asset name" });
@@ -14186,7 +14188,7 @@ async function assetRegisterPanel(page, manager) {
     }
     return h("li", { class: "stack" }, h("div", { class: "row wrap" },
       h("div", { class: "grow" }, h("b", {}, asset.name + " · " + asset.tag),
-        h("p", { class: "small muted" }, [opsWords(asset.category), asset.location, opsWords(asset.condition)].filter(Boolean).join(" · "))),
+        h("p", { class: "small muted" }, [schoolName.get(asset.school_id), opsWords(asset.category), asset.location, opsWords(asset.condition)].filter(Boolean).join(" · "))),
       chip(asset.status === "retired" ? "none" : asset.status === "in_repair" ? "absent" : "present", opsWords(asset.status))),
       actions.length ? h("div", { class: "btns wrap" }, actions) : null);
   };
@@ -14572,9 +14574,11 @@ async function specializedOpsView() {
   filter.addEventListener("change", () => feed.start(filters()));
   await feed.start(filters(), domain ? undefined : center);
   if (!current()) return [];
+  // The vice principal's title belongs to their Operations queue; on a team's tab (Facilities) they see that team's name.
+  const opsRole = OPS_ROLE[domain && state.me.membershipRole === "vice_principal" ? "" : state.me.membershipRole || state.me.role];
   const panels = [
-    h("section", { class: "card hero" }, h("p", { class: "small muted" }, "SCHOOL OPERATIONS"), heroIcon("ops-campus-settings"), h("h2", {}, OPS_ROLE[state.me.membershipRole || state.me.role]?.[0] || (domain ? OPS_TEXT[domain] : "Operations")),
-      h("p", { class: "muted" }, OPS_ROLE[state.me.membershipRole || state.me.role]?.[1] || (domain ? "Your team's work queue." : "Work queues for facilities, meal service, counseling and the health office."))),
+    h("section", { class: "card hero" }, h("p", { class: "small muted" }, "SCHOOL OPERATIONS"), heroIcon("ops-campus-settings"), h("h2", {}, opsRole?.[0] || (domain ? OPS_TEXT[domain] : "Operations")),
+      h("p", { class: "muted" }, opsRole?.[1] || (domain ? "Your team's work queue." : "Work queues for facilities, meal service, counseling and the health office."))),
     !center ? h("div", {}, empty("Queue totals unavailable."), h("button", { class: "btn small", type: "button", onclick: refresh }, "Retry queue totals")) : h("div", { class: "stats" }, stat(sum("active"), "open"), stat(sum("urgent"), "urgent", true), stat(sum("overdue"), "overdue", true)),
     canCreate ? form : null,
     canReadAssets && state.me === assetProfile ? await assetRegisterPanel(assets, ["principal", "vice_principal", "maintenance"].includes(state.me.role)) : null,
