@@ -14992,8 +14992,58 @@ async function mealServiceCard() {
   return card;
 }
 
+// OPS-10 claim counts: served meals by category per school and meal, for a date range.
+// Counts only; how a learner's category was decided is never shown (it can reveal income).
+async function mealClaimCard() {
+  const district = ["superintendent", "it_admin"].includes(state.me.role);
+  const services = { breakfast: "Breakfast", lunch: "Lunch", snack: "Snack", supper: "Supper" };
+  const columns = [["Free", "free"], ["Reduced", "reduced"], ["Paid", "paid"], ["Total", "total"]];
+  const school = district ? h("select", {}, h("option", { value: "" }, "All schools"),
+    (await api.get("/api/schools")).data.map(s => h("option", { value: s.id }, s.name))) : null;
+  const from = h("input", { type: "date", required: true, value: localDay().slice(0, 8) + "01" });
+  const to = h("input", { type: "date", required: true, value: localDay() });
+  const status = h("p", { role: "status", tabindex: -1 }), out = h("div", {});
+  const card = h("section", { class: "card", "aria-label": "Meal claim counts" }, h("h2", {}, "Meal claim counts"),
+    h("p", { class: "muted" }, "Served meals by category, per school and meal. Counts only: no learner is named."));
+  const table = (name, list, data) => {
+    const sum = key => list.reduce((n, r) => n + r[key], 0);
+    return h("div", { class: "tablewrap", role: "region", "aria-label": `Claim counts for ${name}`, tabindex: 0 },
+      h("table", {}, h("caption", {}, `${name} · ${data.from} to ${data.to}`),
+        h("thead", {}, h("tr", {}, ["Meal", ...columns.map(([label]) => label)].map(x => h("th", { scope: "col" }, x)))),
+        h("tbody", {}, list.map(r => h("tr", {}, h("th", { scope: "row" }, services[r.service] || r.service),
+          columns.map(([, key]) => h("td", {}, String(r[key])))))),
+        h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "All meals"), columns.map(([, key]) => h("td", {}, String(sum(key))))))));
+  };
+  async function show() {
+    out.replaceChildren();
+    status.textContent = "";
+    if (from.value > to.value) { status.textContent = "Choose a From date on or before the To date."; return status.focus(); }
+    card.inert = true;
+    try {
+      const query = new URLSearchParams({ from: from.value, to: to.value, ...(school?.value ? { schoolId: school.value } : {}) });
+      const { data } = await api.get("/api/meal-service/claim-counts?" + query);
+      const schools = new Map();
+      for (const r of data.counts) schools.set(r.schoolId, [...(schools.get(r.schoolId) || []), r]);
+      out.append(...[...schools.values()].map(list => table(list[0].schoolName, list, data)));
+      if (!schools.size) out.append(empty("No served meals in these dates. Try a wider range."));
+      status.textContent = "Claim counts loaded.";
+    } catch (e) {
+      if (e.status === 401) return renderSignIn();
+      status.textContent = ({ invalid_range: "Choose dates at most 366 days apart, From on or before To.",
+        invalid_date: "Enter valid dates." })[e.message] || ({ 403: "You don’t have access to this action.",
+        429: "Too many requests. Try again in a minute." })[e.status] || "Couldn't load the claim counts. Try again.";
+    } finally { card.inert = false; status.focus(); }
+  }
+  card.append(h("form", { class: "row wrap", "aria-label": "Claim count dates", onsubmit: e => { e.preventDefault(); show(); },
+    oninput: () => { out.replaceChildren(); status.textContent = ""; } },
+  school && h("label", { class: "grow" }, "School", school), h("label", {}, "From", from), h("label", {}, "To", to),
+  h("button", { type: "submit", class: "btn" }, "Show claim counts")), status, out);
+  return card;
+}
+
 VIEWS.meals = async () => state.me.role === "lunch_staff"
-  ? [await mealServiceCard(), ...await specializedOpsView()] : mealServiceCard();
+  ? [await mealServiceCard(), ...await specializedOpsView()]
+  : ["principal", "superintendent", "it_admin"].includes(state.me.role) ? [await mealServiceCard(), await mealClaimCard()] : mealServiceCard();
 // ----- 37.6.0 Well-being check-ins (opt-in) and crisis support -----
 // Learners tell a counselor how they are doing; nothing is scored or ranked.
 // Crisis words always show the 988 Lifeline (here and in Christie).
