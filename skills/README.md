@@ -18,7 +18,7 @@ This directory contains first-party, task-focused guidance for AI coding agents 
 |---|---|
 | [Architecture audit](eduos-architecture-audit/SKILL.md) | Reviewing boundaries, dependencies, data flows, and cross-app impact |
 | [Security review](eduos-security-review/SKILL.md) | Reviewing privacy, authorization, tenant isolation, and sensitive data |
-| [Castle defense](eduos-castle-defense/SKILL.md) | Authorized security-event investigation, passive deception proposals, independently reviewed defensive learning |
+| [Castle defense](eduos-castle-defense/SKILL.md) | Optional read-only ENG-02 threat modeling, authorized security-event investigation, passive deception proposals, independently reviewed defensive learning |
 | [Flutter mobile](eduos-flutter-mobile/SKILL.md) | Changing Flutter apps or shared mobile code |
 | [API development](eduos-api-development/SKILL.md) | Adding or changing backend routes, services, or contracts |
 | [CI repair](eduos-ci-repair/SKILL.md) | Diagnosing and fixing failing GitHub Actions checks |
