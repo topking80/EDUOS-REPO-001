@@ -209,7 +209,8 @@ membership it is addressed to, deleted after 90 days); `GET /api/private-school/
 are in `private-school-employee-routes.js`. The private-school Home shows them in a Notices card: `psNoticesCard()` in
 `public/app/app.js` and `PsNoticesEntry` in `private_school_employees_screen.dart`.
 School groups (HSP-03b, `private-school-operator-routes.js`) show on a private-school administrator's Home: `psGroupsCard()` in
-`public/app/app.js` and `SchoolGroupsCard` in the Flutter app's `private_school_groups_card.dart`.
+`public/app/app.js` and `SchoolGroupsCard` in the Flutter app's `private_school_groups_card.dart`. The group's owner adds and
+removes its people there (`db/428`); an invitation link is accepted on the web.
 Migration `320_fin02_school_budgets.sql` keeps budgets school-scoped, refuses self-approval and locks approved lines.
 `purchase-request-routes.js` handles FIN-13-backed purchasing requests and, with migration
 `321_fin04_purchase_budget_lines.sql`, links each request to one approved same-school budget line under a

@@ -1485,6 +1485,14 @@ function startServer() {
     if (state.psGroups && pathname.startsWith("/api/private-school/operators")) {
       const reply = data => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data })); };
       if (pathname === "/api/private-school/operators") return reply([{ operator_id: "op1", role: "operator_owner", operator_name: "Northstar" }, { operator_id: "op2", role: "group_auditor", operator_name: "Audit Group" }]);
+      // Only an owner's screen may ask for people or change them (state.psGroups.people: what was sent).
+      if (pathname.endsWith("/people")) return reply({ people: [{ membershipId: "m1", name: "Ona Owner", email: "ona@north.test", role: "operator_owner" },
+        { membershipId: "m2", name: "Gil Admin", email: "gil@north.test", role: "group_admin" }], invitations: [{ id: "i1", email: "new@north.test", role: "group_auditor", expiresAt: "2030-01-01T00:00:00Z" }] });
+      if (/\/(invitations|people)(\/|$)/.test(pathname)) {
+        let body = ""; req.on("data", c => { body += c; }); req.on("end", () => { state.psGroups.people.push([req.method, pathname, body && JSON.parse(body)]);
+          reply({ link: "/app/#/private-school-group-invite/abc", note: "Shown once. They accept it signed in with that email." }); });
+        return;
+      }
       if (req.method === "DELETE") { state.psGroups.removed.push(pathname); return reply({ ended: true }); }
       return reply([{ school_id: "ps1", school_name: "Hillside Academy", school_status: "active" }]);
     }
@@ -8677,7 +8685,7 @@ test("HSP-03b: a school administrator sees their school groups and removes the s
   t.after(() => { server.closeAllConnections?.(); server.close(); });
   const chrome = await startChrome(t);
   state.role = "private_school";
-  state.psGroups = { removed: [] };
+  state.psGroups = { removed: [], people: [] };
   const page = await Page.open(chrome.port); t.after(() => page.close());
   await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html` });
   await page.mainText(); await new Promise(r => setTimeout(r, 800));
@@ -8690,6 +8698,21 @@ test("HSP-03b: a school administrator sees their school groups and removes the s
   assert.equal(state.psGroups.removed.length, 0, "one press removed the school");
   await press(); await new Promise(r => setTimeout(r, 500));
   assert.deepEqual(state.psGroups.removed, ["/api/private-school/operators/op1/schools/ps1"]);
+  // HSP-03b: an owner manages the group's people; an auditor's group shows none.
+  await new Promise(r => setTimeout(r, 500));
+  const people = await page.eval(`document.querySelector('section[aria-label="School groups"]').textContent`);
+  for (const s of ["Gil Admin", "gil@north.test", "new@north.test"]) assert.ok(people.includes(s), `missing ${s}: ${people}`);
+  assert.equal(await page.eval(`document.querySelectorAll('section[aria-label="School groups"] form[aria-label^="Invite"]').length`), 1);
+  const click = label => page.eval(`[...document.querySelectorAll('section[aria-label="School groups"] button')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
+  await click("Remove Gil Admin"); await new Promise(r => setTimeout(r, 200));
+  assert.deepEqual(state.psGroups.people, [], "one press removed a person");
+  await click("Yes, remove Gil Admin"); await new Promise(r => setTimeout(r, 500));
+  await click("Cancel invitation for new@north.test"); await new Promise(r => setTimeout(r, 500));
+  await page.eval(`(() => { const f = document.querySelector('form[aria-label^="Invite"]'); f.querySelector('input[type=email]').value = "pat@north.test"; f.requestSubmit(); })()`);
+  await new Promise(r => setTimeout(r, 600));
+  assert.deepEqual(state.psGroups.people, [["DELETE", "/api/private-school/operators/op1/people/m2", ""], ["POST", "/api/private-school/operators/op1/invitations/i1/revoke", {}],
+    ["POST", "/api/private-school/operators/op1/invitations", { email: "pat@north.test", role: "group_admin" }]]);
+  assert.ok((await page.eval(`document.querySelector('section[aria-label="School groups"] [role="status"]').textContent`)).includes("#/private-school-group-invite/abc"), "the link isn't shown");
   assert.deepEqual(page.errors, []);
 });
 

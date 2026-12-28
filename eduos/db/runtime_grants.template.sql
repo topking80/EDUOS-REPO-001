@@ -1738,6 +1738,10 @@ GRANT EXECUTE ON FUNCTION eduos_ps_operator_contexts(uuid), eduos_ps_operator_cr
   eduos_ps_operator_add_school(uuid,uuid,uuid), eduos_ps_operator_end_school(uuid,uuid,uuid),
   eduos_ps_operator_overview(uuid,uuid), eduos_ps_operator_schools(uuid,uuid) TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_ps_operator_roles(uuid), eduos_ps_operator_can_manage(uuid) TO eduos_app;
+-- HSP-03b slice 2: the group's people. The invitations table has no direct grant.
+GRANT EXECUTE ON FUNCTION eduos_ps_operator_people(uuid), eduos_ps_operator_invite(uuid,text,text,text),
+  eduos_ps_operator_revoke_invitation(uuid,uuid), eduos_ps_operator_accept(uuid,text,text),
+  eduos_ps_operator_remove_person(uuid,uuid) TO eduos_app;
 
 -- OPS-07d: quote and line-item rows are append-only; totals are checked by
 -- deferred database constraints before the transaction can commit.
