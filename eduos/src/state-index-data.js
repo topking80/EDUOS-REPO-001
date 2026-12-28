@@ -63,6 +63,18 @@ const STATE_AGENCY_DATA = {
 };
 // Supplemental public school data and directory links, alongside federal contacts.
 const STATE_SCHOOL_DATA = {
+  NH: { category: "agency", title: "New Hampshire Department of Education: iPlatform Public Reports",
+    url: "https://my.doe.nh.gov/iplatform",
+    description: "Find school directory information and district and school calendars.",
+    source: "https://my.doe.nh.gov/iplatform", checked: "2026-12-28" },
+  NM: { category: "agency", title: "New Mexico Public Education Department: Accountability System & NM Vistas",
+    url: "https://web.ped.nm.gov/bureaus/accountability/accountability-system-nm-vistas/",
+    description: "Follow the link to NM Vistas or find district report cards by year.",
+    source: "https://web.ped.nm.gov/bureaus/accountability/accountability-system-nm-vistas/", checked: "2026-12-28" },
+  ND: { category: "agency", title: "Insights of North Dakota: K-12 search",
+    url: "https://insights.nd.gov/Education/MapSearch",
+    description: "Search the map or browse public schools and districts by list.",
+    source: "https://insights.nd.gov/Education/MapSearch", checked: "2026-12-28" },
   MT: { category: "agency", title: "Montana Office of Public Instruction: Report Card",
     url: "https://opi.mt.gov/Innovative-Learning/School-Improvement/Report-Card",
     description: "Find annual state, district and school report cards.",
