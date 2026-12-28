@@ -19,15 +19,25 @@ async function call(method, path = "", body) {
 }
 function clear() { clearTimeout(backTimer); $("visitForm").reset(); requestId = crypto.randomUUID(); say(""); }
 
-async function check() {
-  if (sending || !$("done").hidden) return;
+// Only an applied response or visit result supersedes older status checks.
+let issued = 0, applied = 0, pending = 0;
+async function check(revalidate = false) {
+  if (sending || (!revalidate && !$("done").hidden)) return;
+  const ticket = ++issued;
+  pending = ticket;
   try {
     const t = await call("GET");
+    if (ticket < applied) return;
+    applied = ticket;
+    if (!t.suspended && !$("done").hidden) return;
     $("school").textContent = t.schoolName;
     if (t.suspended) { clear(); show("paused"); } else if ($("entry").hidden) { show("entry"); }
     say("");
   } catch (e) {
-    if (e.status === 401) { $("school").textContent = ""; show("pair"); } else say("No connection. Please see the front desk.");
+    if (ticket < applied) return;
+    if (e.status === 401) { applied = ticket; clear(); $("school").textContent = ""; show("pair"); } else say("No connection. Please see the front desk.");
+  } finally {
+    if (pending === ticket) pending = 0;
   }
 }
 $("pairForm").addEventListener("submit", async e => {
@@ -37,19 +47,25 @@ $("pairForm").addEventListener("submit", async e => {
 });
 $("visitForm").addEventListener("submit", async e => {
   e.preventDefault(); if (sending) return;
+  const submittedId = requestId;
   sending = true; say("");
   try {
     const { outcome } = await call("POST", "/visits", { requestId, visitorName: $("name").value.trim(), visitorType: $("type").value, reason: $("reason").value, destination: $("place").value });
+    if (submittedId !== requestId) return; // Unpaired or suspended while submitting.
+    applied = ++issued;
     clear();
     $("doneh").textContent = outcome === "waiting" ? "Please wait for the office" : "You're signed in";
     $("doneText").textContent = outcome === "waiting" ? "Please stay at the front office. Someone will be with you." : "Please show your ID at the front desk, and sign out there when you leave.";
     show("done"); $("done").focus();
+    sending = false;
+    if (pending) void check(true); // Check current restrictions immediately.
     backTimer = setTimeout(back, 20000); // the next visitor starts with an empty form
   } catch (x) {
-    if (x.status === 401 || x.status === 409) { sending = false; clear(); await check(); }
+    if (x.status === 401 || x.status === 409) { applied = ++issued; sending = false; clear(); return check(); }
     else say(x.status === 400 ? "Please check your name and choose from each list." : "Couldn't sign you in. Please see the front desk.");
+  } finally {
+    sending = false;
   }
-  sending = false;
 });
 function back() { clear(); show("entry"); $("name").focus(); check(); }
 $("next").addEventListener("click", back);
