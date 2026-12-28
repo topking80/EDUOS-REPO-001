@@ -7,6 +7,7 @@ import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/core/offline_queue.dart';
 import 'package:eduos_mobile_branding/ui/screens/account_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/alerts_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/visitor_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -95,6 +96,18 @@ void main() {
     expect(body, {'visitorName': 'Sam Fixit', 'visitorType': 'parent_guardian', 'reason': 'meeting', 'destination': 'front_office', 'idType': 'state_id', 'hostUserId': 'u-rivera'});
     expect(find.text('Sam Fixit is signed in.'), findsOneWidget);
     expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Visitor\'s name')).controller!.text, isEmpty);
+  });
+
+  testWidgets('the desk opens the national search in the browser, and the address carries nothing', (tester) async {
+    final opened = <Uri>[];
+    final before = VisitorDeskScreen.opener;
+    VisitorDeskScreen.opener = (u) async { opened.add(u); return true; };
+    addTearDown(() => VisitorDeskScreen.opener = before);
+    final fake = FakeServer({...me({'worksDesk'}), 'GET /api/visitors': (_) => list()}, role: 'school_secretary');
+    await launch(tester, fake);
+    await openTab(tester, 'Visitors');
+    await tapOn(tester, find.text('Open the national search'));
+    expect(opened, [Uri.parse('https://www.nsopw.gov/')]);
   });
 
   testWidgets('a refused sign-in keeps what the desk typed, and the same request goes again', (tester) async {

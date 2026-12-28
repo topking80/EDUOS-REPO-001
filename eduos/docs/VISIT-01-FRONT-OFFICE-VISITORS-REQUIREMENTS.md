@@ -176,7 +176,9 @@ What that means state by state, from the states' own pages as read on 28 Decembe
 | Florida | No. The download asks for contact details and a human check. |
 | Virginia | No list file. A school can ask the State Police for notices about nearby addresses. |
 | Texas, North Carolina | No file or service found. |
-| The national public site (NSOPW) | No. Its terms bar automated searching. |
+| The national public site (NSOPW) | No. Its terms bar automated searching, and its own answers say the browser is the only way to search. |
+
+4. **The national site (28 December 2026):** the owner sent its address and then said "Add the button." The Visitors page links to it for the desk and the people who decide. It covers every state. A person types the name there; EduOS adds nothing to the address and records nothing about the search. The site says it encourages and permits such links.
 
 Add a state only when its own agency publishes the whole list at a fixed address with no sign-in, form or human check, and its terms allow an automatic copy.
 

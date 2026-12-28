@@ -1,4 +1,4 @@
-// VISIT-01 state offender list (db/422, src/offender-lists.js): off until the superintendent turns it on; the
+// VISIT-01 state offender list (db/422, db/425, src/offender-lists.js): off until the superintendent turns it on; the
 // state's public file is copied in once a day; names are compared here, and a possible match waits for a person.
 // Every name is invented, and the state's file is a stand-in.
 import { describe, it, before, after } from "node:test";
@@ -135,18 +135,20 @@ describe("VISIT-01 state offender list", { skip: !PG_URL && "EDUOS_TEST_PG_URL n
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM audit_events WHERE resource_type='state_offender_list'")).rows[0].n, 2);
   });
 
-  it("a common name against a whole state's list is quick and shows at most 20 people", async () => {
+  it("a common name against a whole state's list shows at most 20 people, and who is asking is worked out once, not for each name", async () => {
     await turn(true);
     const given = ["JOHN", "JAMES", "ROBERT", "WILLIAM", "MICHAEL", "DAVID", "KEVIN", "LARRY", "TERRY", "OSCAR"], family = ["SMITH", "JOHNSON", "WILLIAMS", "BROWN", "JONES", ...Array.from({ length: 95 }, (_, i) => `FAMILY${String.fromCharCode(65 + i % 26, 65 + Math.floor(i / 26))}`)];
     answer = Array.from({ length: 40_000 }, (_, i) => ({ name: `${family[i % 100]}, ${given[Math.floor(i / 100) % 10]} ${"ABCDEFGHIJKLMNOPQRST"[Math.floor(i / 1000) % 20]}`, birthYear: 1930 + i % 70 }));
     await later(21); await sweep();
     assert.equal((await status()).entries, 40_000);
-    const from = Date.now();
     const v = await signIn("John Smith"), miss = await signIn("Robert Unlistedname");
     assert.deepEqual([v.officeCheck, miss.officeCheck], ["waiting", "clear"]);
-    assert.ok(Date.now() - from < 10_000, `${Date.now() - from} ms`);
-    if (process.env.SHOW_MS) console.log(`two sign-ins: ${Date.now() - from} ms`);
     assert.equal(expect(await call("p1", "GET", "/api/visitors/checks"), 200).find(x => x.id === v.id).stateMatches.length, 20);
+    const owner = new pg.Client(db.ownerUrl); await owner.connect();
+    try {
+      const plan = (await owner.query("EXPLAIN SELECT keys FROM state_offender_entries")).rows.map(r => r["QUERY PLAN"]).join("\n");
+      assert.match(plan, /Filter:/); assert.doesNotMatch(plan, /Filter:.*eduos_is_table_owner/);
+    } finally { await owner.end(); }
   });
 });
 
