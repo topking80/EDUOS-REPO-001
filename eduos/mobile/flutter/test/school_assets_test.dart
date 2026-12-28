@@ -55,4 +55,52 @@ void main() {
     expect(find.text('Desk · T1'), findsNothing);
     expect(find.text('Lamp · T1'), findsOneWidget);
   });
+
+  testWidgets('district register names the school of two assets with the same tag', (tester) async {
+    final fake = FakeServer({
+      'GET /api/schools': (_) => {'data': [{'id': 's1', 'name': 'Maple'}, {'id': 's2', 'name': 'Oak'}]},
+      'GET /api/facilities/assets': (_) => {'data': [
+        {'id': 'a1', 'school_id': 's1', 'name': 'Projector cart', 'tag': 'AV-1', 'category': 'audio_visual', 'condition': 'good', 'status': 'in_service'},
+        {'id': 'a2', 'school_id': 's2', 'name': 'Projector cart', 'tag': 'AV-1', 'category': 'audio_visual', 'condition': 'good', 'status': 'in_service'},
+      ], 'nextOffset': null},
+    }, role: 'superintendent');
+    final app = await launch(tester, fake);
+    await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: SchoolAssetsScreen())));
+    await tester.pumpAndSettle();
+    expect(find.text('Projector cart · AV-1'), findsNWidgets(2));
+    expect(find.text('Maple · Audio / visual · Good'), findsOneWidget);
+    expect(find.text('Oak · Audio / visual · Good'), findsOneWidget);
+    expect(find.text('Add an asset'), findsNothing);
+  });
+
+  testWidgets('district register still shows when the school list fails', (tester) async {
+    final fake = FakeServer({
+      'GET /api/schools': (_) => http.Response('{}', 503),
+      'GET /api/facilities/assets': (_) => {'data': [
+        {'id': 'a1', 'school_id': 's1', 'name': 'Projector cart', 'tag': 'AV-1', 'category': 'audio_visual', 'condition': 'good', 'status': 'in_service'},
+      ], 'nextOffset': null},
+    }, role: 'it_admin');
+    final app = await launch(tester, fake);
+    await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: SchoolAssetsScreen())));
+    await tester.pumpAndSettle();
+    expect(find.text('Projector cart · AV-1'), findsOneWidget);
+    expect(find.text('Audio / visual · Good'), findsOneWidget);
+  });
+
+  for (final role in ['maintenance', 'principal']) {
+    testWidgets('$role register shows no school name and never reads the school list', (tester) async {
+      final fake = FakeServer({
+        'GET /api/schools': (_) => {'data': [{'id': 's1', 'name': 'Maple'}]},
+        'GET /api/facilities/assets': (_) => {'data': [
+          {'id': 'a1', 'school_id': 's1', 'name': 'Projector cart', 'tag': 'AV-1', 'category': 'audio_visual', 'condition': 'good', 'status': 'in_service'},
+        ], 'nextOffset': null},
+      }, role: role);
+      final app = await launch(tester, fake);
+      await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: SchoolAssetsScreen())));
+      await tester.pumpAndSettle();
+      expect(find.text('Audio / visual · Good'), findsOneWidget);
+      expect(find.textContaining('Maple'), findsNothing);
+      expect(fake.requests.where((r) => r.url.path == '/api/schools'), isEmpty);
+    });
+  }
 }
