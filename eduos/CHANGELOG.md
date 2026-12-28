@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- I18N-01: the phone's Account screen has the Language card the web has. It stays hidden while English is the only language on offer.
 - APP-06: the superintendent can add a follow-up and start, finish, cancel or reopen one on the phone (`district_followups_screen.dart`, no server change).
 
 ### Fixed

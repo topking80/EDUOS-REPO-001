@@ -10,6 +10,7 @@ import 'custody_scope_screen.dart';
 import 'device_approval_screen.dart';
 import 'district_pages_screen.dart';
 import 'district_place_screen.dart';
+import 'language_card.dart';
 import 'notification_settings_screen.dart';
 import 'privacy_screen.dart';
 import 'state_artwork_screens.dart';
@@ -40,6 +41,7 @@ class AccountScreen extends StatelessWidget {
             const Notice('This TV can view EduOS but not change anything. Use the EduOS app on your phone or the website to make changes.'),
           // PHOTO-01: an adult's own photo; a pupil's is their family's to decide.
           if (me != null && me.inDistrict && !app.readOnly && me.role != 'pupil') MyPhotoCard(userId: me.userId),
+          if (me != null && me.inDistrict && !app.readOnly) const LanguageCard(),
           // NTF-01: the person's own email, text, reminder and bus notice settings; district sessions only.
           if (me != null && me.inDistrict && !app.readOnly)
             SectionCard(children: [
