@@ -148,7 +148,19 @@ def run_tests(repo, tests, report):
             os.killpg(process.pid, signal.SIGKILL)
             output, _ = process.communicate()
     report.write(output)
-    return process.returncode == 0, output
+    # Node exits successfully for skipped or todo tests too; that is not proof.
+    counts = {key: int(value) for key, value in re.findall(
+        r"^# (tests|pass|fail|cancelled|skipped|todo) ([0-9]+)$", "\n".join(output.splitlines()[-9:]), re.M)}
+    if len(counts) != 6 or not counts["tests"] or counts["cancelled"] or (
+            counts["tests"] != sum(counts[key] for key in ("pass", "fail", "cancelled", "skipped", "todo"))):
+        return "unavailable", output
+    if process.returncode == 1 and counts["fail"]:
+        return "fail", output
+    if counts["skipped"] or counts["todo"]:
+        return "skip", output
+    if process.returncode == 0 and counts["pass"] == counts["tests"]:
+        return "pass", output
+    return "unavailable", output
 
 
 def run_unit(repo, report):
@@ -172,13 +184,18 @@ def blame(repo, job, output, report):
     names, files = failed(output)
     if not files:
         raise ValueError(failures(output))
-    passed, alone = run_tests(repo, files, report)
-    if not passed:
+    outcome, alone = run_tests(repo, files, report)
+    if outcome == "fail":
         git(repo, "checkout", "-q", "--detach", job["base"])
-        before = failed(run_tests(repo, files, report)[1])[0]
+        before_outcome, before_output = run_tests(repo, files, report)
         git(repo, "checkout", "-q", job["branch"])
+        if before_outcome not in ("pass", "fail"):
+            raise Unavailable("the baseline tests did not produce reliable evidence")
+        before = failed(before_output)[0]
         if not failed(alone)[0] or failed(alone)[0] - before:
             raise ValueError(failures(alone))
+    elif outcome != "pass":
+        raise Unavailable("the targeted tests did not produce reliable evidence")
     return "unit tests that failed, but not because of this change: " + "; ".join(sorted(names))[:600]
 
 
@@ -201,8 +218,13 @@ def attempt(state, job, socket_path, report):
     repo = state / "repo"
     git(repo, "checkout", "-q", "-b", job["branch"], job["base"])
     sources = {file: (repo / file).read_text(encoding="utf-8") for file in job["files"]}
-    if run_tests(repo, [job["test"]], report)[0]:
+    baseline, _ = run_tests(repo, [job["test"]], report)
+    if baseline == "pass":
         return {"outcome": "needs_help", "tries": 0, "reason": "the job's test already passes, so it would prove nothing"}
+    if baseline == "skip":
+        return {"outcome": "needs_help", "tries": 0, "reason": "the job's test was skipped or todo, so it would prove nothing"}
+    if baseline != "fail":
+        raise Unavailable("the job's test did not produce a reliable failing result")
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "\n\n".join(
         [f"File {file}:\n```\n{text}```" for file, text in sources.items()] + [f"Task: {job['instruction']}"])}]
     reason = ""
@@ -214,8 +236,12 @@ def attempt(state, job, socket_path, report):
         try:
             for file, text in edited(sources, message).items():
                 (repo / file).write_text(text, encoding="utf-8")
-            passed, output = run_tests(repo, [job["test"]], report)
-            if not passed:
+            proof, output = run_tests(repo, [job["test"]], report)
+            if proof == "skip":
+                raise ValueError("the proof test was skipped or todo; it must run and pass")
+            if proof == "unavailable":
+                raise Unavailable("the proof test did not produce reliable evidence")
+            if proof != "pass":
                 raise ValueError(failures(output))
             git(repo, "add", "--", *job["files"])
             git(repo, "commit", "-q", "-m", f"{job['task']}: {job['instruction'].strip().splitlines()[0][:60]}\n\n"
