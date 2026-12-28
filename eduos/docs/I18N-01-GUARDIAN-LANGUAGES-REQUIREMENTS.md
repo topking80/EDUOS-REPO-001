@@ -149,3 +149,5 @@ The owner asked for the five most spoken languages in the USA and all Native Ame
 - **Not built:** screens and the language picker, Flutter, the school translator, audio, Simplified Chinese, Tagalog, Vietnamese and Native American catalogues (each needs a reviewer), a school or district default.
 
 **Slice 2 (picker), built 19 December:** the web Account page has a Language card for every role, including guardians. It lists only the languages the district offers and stays hidden while English is the only one (Spanish is a draft until a speaker reviews it, so nothing shows yet). Not built: the Flutter picker, the school translator and audio.
+
+**Phone picker, built 28 December:** the phone's Account screen has the same Language card, hidden while English is the only language on offer. Guardian screens are still English on the web and the phone.

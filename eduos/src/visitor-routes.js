@@ -1,4 +1,4 @@
-// VISIT-01 slices 1 to 4 (db/415 to db/418): the front-office visitor desk, the no-entry list, the emergency roster, badges and warnings,
+// VISIT-01 slices 1 to 5 (db/415 to db/419): the front-office visitor desk, the no-entry list, the emergency roster, badges, warnings and ID images,
 // district schools only.
 //
 //   GET  /api/visitors/me                   anyone: do I work the desk, name who does, keep the no-entry list, decide on a match?
@@ -7,12 +7,15 @@
 //   POST /api/visitors/:id/sign-out         desk
 //   GET  /api/visitors/hosts?q=             desk: staff at this school by name
 //   GET  /api/visitors/staff                principal / vice principal: who works the desk, who could
-//   POST /api/visitors/staff                principal / vice principal: { userId, duty? } (the desk, the safety contact or the emergency roster)
+//   POST /api/visitors/staff                principal / vice principal: { userId, duty? } (the desk, the safety contact, the emergency roster or ID images)
 //   POST /api/visitors/staff/:id/remove     principal / vice principal
 //   GET  /api/visitors/checks               decider: possible matches waiting, and today's decisions
 //   POST /api/visitors/:id/decision         decider: { admit }
 //   GET  /api/visitors/warnings             decider: visits with an expired volunteer certification or a custody warning
 //   PUT  /api/visitors/settings             principal / vice principal: { badge }
+//   POST /api/visitors/:id/id-image         desk: the image file; scanned, re-encoded, stored privately
+//   GET  /api/visitors/:id/id-image         the people the principal chose: the image itself; every view is audited
+//   GET  /api/visitors/id-images            the same people: visits that have one
 //   GET  /api/visitors/no-entry             keeper (principal, vice principal, school officer)
 //   POST /api/visitors/no-entry             keeper: { personName, otherNames? }
 //   POST /api/visitors/no-entry/:id/remove  keeper
@@ -21,10 +24,14 @@
 //
 // The database decides who works the desk, keeps the list and decides on a match, and it compares the names itself.
 // The desk learns only that a visitor waits for the office. Audit rows carry ids, never a visitor's or an entry's name.
+import crypto from "node:crypto";
+import express from "express";
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { enqueueNotifications, registerNotificationKind } from "./notify.js";
+import { historyMedia } from "./history-media-routes.js";
+import { processHistoryImage, HISTORY_IMAGE_TYPES } from "./history-image.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 
 registerNotificationKind("visitor");
@@ -32,22 +39,22 @@ const TYPES = ["parent_guardian", "contractor", "volunteer", "guest_speaker", "d
 const REASONS = ["meeting", "drop_off", "delivery", "repair", "volunteering", "classroom_visit", "event", "other"];
 const PLACES = ["front_office", "health_office", "counseling", "cafeteria", "library", "gym", "classroom", "facilities", "other"];
 const ID_TYPES = ["drivers_license", "state_id", "passport", "military_id", "work_id", "other", "none"];
-const DUTIES = ["desk", "safety_contact", "roster"];
+const DUTIES = ["desk", "safety_contact", "roster", "id_viewer"];
 const BADGES = ["none", "printed", "sticker"];
 const MARKS = ["accounted", "not_found", "left_before"];
 const VISIT_KEYS = ["requestId", "visitorName", "visitorType", "reason", "hostUserId", "destination", "idType"];
 
-const VISIT = `SELECT v.id, v.visitor_name, v.visitor_type, v.reason, v.destination, v.id_type, v.signed_in_at, v.signed_out_at, v.office_check, v.decided_at, v.badge_number, v.volunteer_check, d.display_name AS decided_by_name,
+const VISIT = `SELECT v.id, v.visitor_name, v.visitor_type, v.reason, v.destination, v.id_type, v.signed_in_at, v.signed_out_at, v.office_check, v.decided_at, v.badge_number, v.volunteer_check, v.id_image, d.display_name AS decided_by_name,
     h.display_name AS host_name, i.display_name AS in_by, o.display_name AS out_by, v.service_date < eduos_school_today(v.school_id) AS earlier_day
   FROM school_visits v JOIN users i ON i.id = v.signed_in_by LEFT JOIN users h ON h.id = v.host_user_id LEFT JOIN users o ON o.id = v.signed_out_by LEFT JOIN users d ON d.id = v.decided_by
   WHERE v.school_id = $1`;
 const visitRow = v => ({ id: v.id, visitorName: v.visitor_name, visitorType: v.visitor_type, reason: v.reason, destination: v.destination, hostName: v.host_name,
   idType: v.id_type, signedInAt: v.signed_in_at, signedInBy: v.in_by, signedOutAt: v.signed_out_at, signedOutBy: v.out_by, earlierDay: v.earlier_day,
-  officeCheck: v.office_check, decidedBy: v.decided_by_name, decidedAt: v.decided_at, badgeNumber: v.badge_number, volunteerCheck: v.volunteer_check });
+  officeCheck: v.office_check, decidedBy: v.decided_by_name, decidedAt: v.decided_at, badgeNumber: v.badge_number, volunteerCheck: v.volunteer_check, hasIdImage: v.id_image });
 
 const ask = fn => async (c, req) => Boolean(req.actor.schoolId) && (await one(c, `SELECT ${fn}($1) AS ok`, [req.actor.schoolId])).ok;
 const worksDesk = ask("eduos_visitor_desk"), namesStaff = ask("eduos_crew_manager"), keepsList = ask("eduos_no_entry_keeper"), decides = ask("eduos_visit_decider"),
-  readsRoster = ask("eduos_visitor_roster_reader");
+  readsRoster = ask("eduos_visitor_roster_reader"), viewsIds = ask("eduos_visit_id_viewer");
 const suspended = async (c, req) => (await one(c, "SELECT eduos_visits_suspended($1) AS ok", [req.actor.schoolId])).ok;
 
 const rosterAccess = async (c, id) => (await one(c, "SELECT eduos_visitor_roster_access($1) AS a", [id])).a;
@@ -75,17 +82,22 @@ const wrap = (allowed, fn) => async (req, res, next) => {
   } catch (e) { sendError(res, next, e); }
 };
 
-export function registerVisitorRoutes(app) {
+const sha256 = body => crypto.createHash("sha256").update(body).digest("hex");
+const imageKey = (req, id) => `visitors/${req.actor.districtId}/${id.toLowerCase()}`; // as the database writes it: the deletion queue uses its spelling
+const IMAGE_REFUSED = { no_id_shown: 409, already_added: 409, visit_over: 409 };
+
+export function registerVisitorRoutes(app, providers = historyMedia()) {
+  const { storage, scanner } = providers, imagesReady = Boolean(storage && scanner);
   // After requireSession: the key is the account.
   const limit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `visitors:${req.actor.userId}` });
   const read = [requireSession, limit], write = [requireSession, limit, requireCsrf];
 
-  app.get("/api/visitors/me", ...read, wrap(null, async (c, req) => ({ data: { worksDesk: await worksDesk(c, req), namesStaff: await namesStaff(c, req), keepsList: await keepsList(c, req), decides: await decides(c, req), readsRoster: await readsRoster(c, req) } })));
+  app.get("/api/visitors/me", ...read, wrap(null, async (c, req) => ({ data: { worksDesk: await worksDesk(c, req), namesStaff: await namesStaff(c, req), keepsList: await keepsList(c, req), decides: await decides(c, req), readsRoster: await readsRoster(c, req), viewsIds: await viewsIds(c, req) } })));
 
   app.get("/api/visitors", ...read, wrap(worksDesk, async (c, req) => {
     const all = (await rows(c, `${VISIT} AND (v.signed_out_at IS NULL OR v.service_date = eduos_school_today($1)) ORDER BY v.signed_in_at DESC, v.id LIMIT 1000`, [req.actor.schoolId])).map(visitRow);
     const badge = (await one(c, "SELECT badge FROM school_visitor_settings WHERE school_id=$1", [req.actor.schoolId]))?.badge ?? "none";
-    return { data: { suspended: await suspended(c, req), badge, onSite: all.filter(v => !v.signedOutAt && ["clear", "admitted"].includes(v.officeCheck)), left: all.filter(v => v.signedOutAt),
+    return { data: { suspended: await suspended(c, req), badge, idImages: imagesReady, onSite: all.filter(v => !v.signedOutAt && ["clear", "admitted"].includes(v.officeCheck)), left: all.filter(v => v.signedOutAt),
       waiting: all.filter(v => !v.signedOutAt && (v.officeCheck === "waiting" || (v.officeCheck === "refused" && !v.earlierDay))) } };
   }));
 
@@ -146,6 +158,60 @@ export function registerVisitorRoutes(app) {
     if (admit && v.host_user_id) await tellHost(c, req, v.id, v.host_user_id);
     return { data: visitRow(await one(c, `${VISIT} AND v.id = $2`, [a.schoolId, v.id])) };
   }));
+
+  const imageBody = express.raw({ type: Object.keys(HISTORY_IMAGE_TYPES), limit: "20mb", inflate: false });
+  app.post("/api/visitors/:id/id-image", ...write, async (req, res, next) => {
+    const takes = async (c, sql = "SELECT eduos_visit_takes_id_image($1) AS s", more = []) => {
+      const state = (await one(c, sql, [req.params.id, ...more])).s;
+      if (state !== "ok") throw new HttpError(IMAGE_REFUSED[state] || 404, state || "visit_not_found");
+    };
+    try {
+      if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+      // Who and which visit first, so nobody else's file is read or scanned.
+      await withTenantTransaction(req.actor, async c => { if (!(await worksDesk(c, req))) throw new HttpError(403, "forbidden"); await takes(c); });
+      if (!imagesReady) throw new HttpError(503, "media_storage_not_configured");
+      const tooBig = await new Promise(done => imageBody(req, res, done));
+      if (tooBig) throw new HttpError(tooBig.status === 413 ? 413 : 400, tooBig.status === 413 ? "file_too_large" : "file_required");
+      const mime = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase(), file = req.body;
+      if (!HISTORY_IMAGE_TYPES[mime] || !Buffer.isBuffer(file) || !file.length) throw new HttpError(415, "unsupported_media_type");
+      const clean = async buffer => {
+        const { verdict } = await scanner.scan(buffer).catch(() => ({}));
+        if (verdict === "clean") return;
+        await withTenantTransaction(req.actor, c => audit(c, req, "blocked", "visitor_id_image", req.params.id, null, "failure"));
+        throw verdict === "infected" ? new HttpError(422, "file_failed_virus_scan") : new HttpError(503, "scanning_unavailable");
+      };
+      await clean(file);
+      const image = await processHistoryImage(file, mime).catch(e => { throw new HttpError(e.status || 422, e.status ? e.message : "not_a_valid_image"); });
+      await clean(image.buffer);
+      // On its own first: storage can keep a file whose answer or commit is then lost, and the visit must still delete it.
+      await withTenantTransaction(req.actor, c => takes(c, "SELECT eduos_visit_id_image_sending($1) AS s"));
+      await withTenantTransaction(req.actor, async c => {
+        await takes(c, "SELECT eduos_add_visit_id_image($1,$2,$3,$4) AS s", [image.mimeType, image.buffer.length, sha256(image.buffer)]);
+        await audit(c, req, "upload", "visitor_id_image", req.params.id, null);
+        await storage.put(imageKey(req, req.params.id), image.buffer, image.mimeType).catch(() => { throw new HttpError(503, "storage_unavailable"); });
+      });
+      res.set("Cache-Control", "no-store").status(201).json({ data: { id: req.params.id } });
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.get("/api/visitors/:id/id-image", ...read, async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      if (!validId(req.params.id)) throw new HttpError(400, "invalid_id");
+      const f = await withTenantTransaction(req.actor, async c => {
+        if (!(await viewsIds(c, req))) throw new HttpError(403, "forbidden");
+        const row = await one(c, "SELECT * FROM eduos_visit_id_image($1)", [req.params.id]);
+        if (!row) throw new HttpError(404, "image_not_found");
+        await audit(c, req, "view", "visitor_id_image", req.params.id, null);
+        return row;
+      });
+      const body = storage && await storage.get(imageKey(req, req.params.id), f.size_bytes).catch(() => null);
+      if (!body || body.length !== f.size_bytes || sha256(body) !== f.sha256) throw new HttpError(503, "file_unavailable");
+      res.set({ "Content-Type": f.mime_type, "Content-Disposition": "inline", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" }).send(body);
+    } catch (e) { sendError(res, next, e); }
+  });
+
+  app.get("/api/visitors/id-images", ...read, wrap(viewsIds, async c => ({ data: (await rows(c, "SELECT * FROM eduos_visit_id_images()")).map(v => ({ id: v.id, visitorName: v.visitor_name, idType: v.id_type, signedInAt: v.signed_in_at })) })));
 
   app.get("/api/visitors/warnings", ...read, wrap(decides, async c => ({ data: (await rows(c, "SELECT * FROM eduos_visit_warnings()")).map(v => ({ id: v.id, visitorName: v.visitor_name, visitorType: v.visitor_type,
     reason: v.reason, signedInAt: v.signed_in_at, signedOutAt: v.signed_out_at, warnings: v.kinds })) })));

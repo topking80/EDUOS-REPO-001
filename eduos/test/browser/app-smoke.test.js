@@ -885,9 +885,9 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/dismissal-crew": return { data: { crew: [{ id: "dc1", schoolId: "s1", userId: "u-sro", role: "sro", addedBy: "u1", addedAt: now, displayName: "Sam Officer" }],
       eligible: role === "principal" ? [{ userId: "u-couns", role: "counselor", displayName: "Casey Counselor" }] : [] } };
     // VISIT-01: the visitor desk. A test with its own data sets state.visitors.
-    case "/api/visitors/me": return { data: { worksDesk: role === "principal", namesStaff: role === "principal", keepsList: role === "principal", decides: role === "principal", readsRoster: role === "principal" } };
+    case "/api/visitors/me": return { data: { worksDesk: role === "principal", namesStaff: role === "principal", keepsList: role === "principal", decides: role === "principal", readsRoster: role === "principal", viewsIds: role === "principal" } };
     case "/api/visitors": return { data: { suspended: false, badge: "none", onSite: [], waiting: [], left: [] } };
-    case "/api/visitors/checks": case "/api/visitors/no-entry": case "/api/visitors/warnings": return { data: [] };
+    case "/api/visitors/checks": case "/api/visitors/no-entry": case "/api/visitors/warnings": case "/api/visitors/id-images": return { data: [] };
     case "/api/visitors/staff": return { data: { staff: [], eligible: [] } };
     case "/api/safety/incidents/inc1/visitors": return { data: { canMark: role !== "superintendent", visitors: [], totals: { visitors: 0, accounted: 0, notFound: 0, left: 0, unmarked: 0 } } };
     case "/api/dismissal-crew/me": return { data: { onCrew: ["sro", "counselor", "school_secretary"].includes(role) } };
@@ -1403,6 +1403,19 @@ function startServer() {
   const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://x");
+    if (pathname === "/api/facilities/assets" && req.method === "GET" && state.role === "maintenance") {
+      res.setHeader("Content-Type","application/json");
+      const later = searchParams.get("offset") === "50";
+      if (later && !state.assetRetry) {
+        state.assetRetry = true;
+        res.statusCode = 400;
+        return res.end("{}");
+      }
+      const item = { name:"Projector", category:"other", condition:"good", status:"in_service" };
+      return res.end(JSON.stringify(later
+        ? {data:[{...item,id:"last",tag:"Final",status:"in_repair"}],nextOffset:null}
+        : {data:Array.from({length:50},(_,id)=>({...item,id:String(id),tag:"T"+id,status:"retired"})),nextOffset:50}));
+    }
     // UI-EDOS-THEMES-01: the district's theme policy, refused for other roles the way the API refuses it.
     const tt = state.themeTest;
     if (tt && pathname === "/api/district/theme-policy") {
@@ -1475,6 +1488,12 @@ function startServer() {
         Object.assign(v.find(x => pathname.includes(`/${x.id}/`)), { mark: status, markedBy: "Smoke Test", markedAt: "2026-12-01T15:10:00Z" }); reply(201, {}); }); return; }
       return reply(200, { canMark: state.role !== "superintendent", visitors: v, totals: { visitors: v.length, accounted: v.filter(x => x.mark === "accounted").length, notFound: 0, left: 0, unmarked: v.filter(x => !x.mark).length } });
     }
+    // The image of a visitor's ID: a 1x1 picture back, and what was sent.
+    if (state.visitors && /^\/api\/visitors\/[^/]+\/id-image$/.test(pathname)) {
+      const v = state.visitors, x = v.visits.find(y => pathname.includes(`/${y.id}/`));
+      if (req.method === "POST") { let bytes = 0; req.on("data", c => { bytes += c.length; }); req.on("end", () => { v.sent.push([pathname, req.headers["content-type"], bytes]); x.hasIdImage = true; res.writeHead(201, { "content-type": "application/json" }); res.end('{"data":{}}'); }); return; }
+      res.writeHead(200, { "content-type": "image/png" }); return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+    }
     // The visitor desk (state.visitors: { suspended, desk, visits, staff, sent }).
     if (state.visitors && pathname.startsWith("/api/visitors")) {
       const v = state.visitors, lead = ["principal", "vice_principal"].includes(state.role);
@@ -1489,13 +1508,14 @@ function startServer() {
         else if (pathname === "/api/visitors/staff") { v.staff.push({ id: "vs1", userId: sent.userId, duty: sent.duty, displayName: "Sam Secretary" }); }
         else v.staff.length = 0;
         reply(201, { data: pathname === "/api/visitors" ? v.visits[0] : {} }); }); return; }
-      if (pathname === "/api/visitors/me") return reply(200, { data: { worksDesk: lead || v.desk, namesStaff: lead, keepsList: lead || state.role === "sro", decides: lead || state.role === "sro", readsRoster: lead || v.desk || state.role === "sro" } });
+      if (pathname === "/api/visitors/me") return reply(200, { data: { worksDesk: lead || v.desk, namesStaff: lead, keepsList: lead || state.role === "sro", decides: lead || state.role === "sro", readsRoster: lead || v.desk || state.role === "sro", viewsIds: lead } });
+      if (pathname === "/api/visitors/id-images") return reply(200, { data: v.visits.filter(x => x.hasIdImage) });
       if (pathname === "/api/visitors/no-entry") return reply(200, { data: v.list });
       if (pathname === "/api/visitors/warnings") return reply(200, { data: v.visits.filter(x => x.warnings).map(x => ({ ...x })) });
       if (pathname === "/api/visitors/checks") return reply(200, { data: v.visits.filter(x => x.officeCheck !== "clear").map(x => ({ ...x, matches: [{ personName: "Robert Marchetti", otherNames: ["Rocco Bell"] }] })) });
       if (pathname === "/api/visitors/hosts") return reply(200, { data: [{ userId: "u-t1", displayName: "Tess Teacher" }] });
       if (pathname === "/api/visitors/staff") return reply(200, { data: { staff: v.staff, eligible: v.staff.length ? [] : [{ userId: "u-sec", displayName: "Sam Secretary" }] } });
-      return reply(200, { data: { suspended: v.suspended, badge: v.badge || "none", onSite: v.visits.filter(x => !x.signedOutAt && ["clear", "admitted"].includes(x.officeCheck)), waiting: v.visits.filter(x => !x.signedOutAt && ["waiting", "refused"].includes(x.officeCheck)), left: v.visits.filter(x => x.signedOutAt) } });
+      return reply(200, { data: { suspended: v.suspended, badge: v.badge || "none", idImages: v.idImages === true, onSite: v.visits.filter(x => !x.signedOutAt && ["clear", "admitted"].includes(x.officeCheck)), waiting: v.visits.filter(x => !x.signedOutAt && ["waiting", "refused"].includes(x.officeCheck)), left: v.visits.filter(x => x.signedOutAt) } });
     }
     // Assigning a school officer to a live alert, and the officer's answer (state.assignment: the timeline; state.assignSent: what was sent).
     if (state.assignment && /^\/api\/safety\/incidents\/inc1\/sro-assignment/.test(pathname)) {
@@ -6547,6 +6567,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       page.close(); page = null;
 
       await open("maintenance", "facilities");
+      const equipmentButton = label => `[...document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)} && !b.hidden)`;
+      for (const label of ["Load more equipment","Retry loading equipment"]) {
+        if (!await waitFor("!!"+equipmentButton(label))) failures.push("Missing "+label);
+        else await page.eval(equipmentButton(label)+".click()");
+      }
+      if (!await waitFor("document.body.innerText.includes('51 assets loaded · 1 in repair · 50 retired')")) failures.push("equipment page counts");
       if (!(await waitFor(`!!document.querySelector('section[aria-label="Facilities inspections"] li')`))) failures.push("maintenance: no inspections");
       else {
         if (!(await has('form[aria-label="Record an inspection"]'))) failures.push("maintenance: no inspection form");
@@ -10094,4 +10120,34 @@ test("VISIT-01: badges, an expired volunteer and a warning on the principal's de
   assert.equal(await desk.page.eval(`Boolean(${card("Visitors to check on")} || ${card("Visitor badges")}) || document.querySelector("main").innerText.includes("own records")`), false, "the desk hears nothing about a custody check");
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   for (const { page } of [lead, desk]) assert.deepEqual(page.errors, []);
+});
+
+test("VISIT-01: the desk adds an ID image and can't open it; the principal can", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t), a11y = [];
+  state.visitors = { suspended: false, desk: true, idImages: true, staff: [], list: [], sent: [], visits: [] };
+  const card = name => `document.querySelector('main section[aria-label="${name}"]')`;
+  const open = async role => {
+    state.role = role;
+    const page = await Page.open(chrome.port); t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/visitors` });
+    const until = async js => { for (let i = 0; i < 80; i++) { if (await page.eval(js)) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(`${role}, never true: ${js}`); };
+    return { page, until };
+  };
+  const desk = await open("school_secretary");
+  await desk.until(`Boolean(document.getElementById("vis-image"))`);
+  await axeScan(desk.page, "sign in with an ID image", a11y);
+  await desk.page.eval(`(() => { const t = new DataTransfer(); t.items.add(new File([new Uint8Array(12)], "id.png", { type: "image/png" })); document.getElementById("vis-image").files = t.files;
+    document.getElementById("vis-name").value = "Ida Card"; document.getElementById("vis-idtype").value = "passport"; ${card("Sign in a visitor")}.querySelector("form").requestSubmit(); })()`);
+  await desk.until(`${card("On site now")}?.innerText.includes("ID image added")`);
+  assert.deepEqual(state.visitors.sent[1], ["/api/visitors/v1/id-image", "image/png", 12]);
+  assert.equal(await desk.page.eval(`Boolean(${card("ID images")})`), false);
+  const lead = await open("principal");
+  await lead.until(`Boolean(${card("ID images")}?.querySelector('[aria-label="Open ID: Ida Card"]'))`);
+  await lead.page.eval(`${card("ID images")}.querySelector("button").click()`);
+  await lead.until(`document.querySelector("dialog[open] img")?.naturalWidth === 1`);
+  await axeScan(lead.page, "an ID image", a11y);
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  for (const { page } of [desk, lead]) assert.deepEqual(page.errors, []);
 });

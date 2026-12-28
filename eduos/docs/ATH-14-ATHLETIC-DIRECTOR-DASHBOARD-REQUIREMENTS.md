@@ -188,7 +188,7 @@ migration `345_ath14b_cross_district_challenges.sql`).
 
 Left for later slices:
 
-- Slice 2 (built, `db/419`): the score message to the other district, and the
+- Slice 2 (built, `db/421`): the score message to the other district, and the
   retention purge of closed and expired challenges. The host school's athletic
   director sends the result once its district's superintendent has verified it
   (ATH-10); the visiting district's athletic director, principal and

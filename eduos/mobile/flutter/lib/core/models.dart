@@ -15,7 +15,7 @@ List<Json> objs(Object? v) => v is List ? v.whereType<Map>().map((m) => Map<Stri
 
 class Me {
   const Me({required this.userId, required this.displayName, required this.role, required this.districtId, this.schoolId,
-      this.tenantKind = 'district', this.familyRole, this.privateSchoolRole, String? membershipRole})
+      this.tenantKind = 'district', this.helpGuideVersion, this.familyRole, this.privateSchoolRole, String? membershipRole})
       : membershipRole = membershipRole ?? role;
   factory Me.fromJson(Json j) => Me(
         userId: str(j['userId']),
@@ -27,7 +27,10 @@ class Me {
         familyRole: strOrNull(j['familyRole']),
         privateSchoolRole: strOrNull(j['privateSchoolRole']),
         membershipRole: strOrNull(j['membershipRole']),
+        helpGuideVersion: j['membershipRole'] == 'teacher' && j['helpGuideVersion'] is int
+            ? j['helpGuideVersion'] as int : null,
       );
+  final int? helpGuideVersion;
   final String userId, displayName, role, districtId;
   final String? schoolId;
 

@@ -2027,7 +2027,7 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_rosters FROM 
 GRANT EXECUTE ON FUNCTION eduos_athletic_eligibility_shared(uuid), eduos_athletic_roster_deliver(uuid,jsonb,text),
   eduos_athletic_roster_withdraw_all() TO eduos_app;
 
--- ATH-14 part B slice 2 (db/419): the host's verified score, read by the visiting district's own leaders;
+-- ATH-14 part B slice 2 (db/421): the host's verified score, read by the visiting district's own leaders;
 -- only eduos_athletic_score_deliver writes it. The retention function runs as the owner from src/retention.js.
 GRANT SELECT ON athletic_cross_district_scores TO eduos_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON athletic_cross_district_scores FROM eduos_app;
@@ -2301,3 +2301,7 @@ GRANT EXECUTE ON FUNCTION eduos_visitor_roster_reader(uuid), eduos_visitor_roste
 GRANT SELECT, INSERT ON school_visitor_settings TO eduos_app;
 GRANT UPDATE (badge, set_by, set_at) ON school_visitor_settings TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_save_custody_visitor_desk(uuid, boolean), eduos_visit_warnings(), eduos_visit_warned(uuid) TO eduos_app;
+
+-- 419 (VISIT-01 slice 5): the runtime role can't read school_visit_id_images; each function checks who is asking.
+GRANT EXECUTE ON FUNCTION eduos_visit_id_viewer(uuid), eduos_visit_takes_id_image(uuid), eduos_visit_id_image_sending(uuid), eduos_add_visit_id_image(uuid, text, integer, text),
+  eduos_visit_id_image(uuid), eduos_visit_id_images() TO eduos_app;

@@ -2,6 +2,8 @@
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { HttpError } from "./role-app-util.js";
+import { pageSql, paged } from "./paging.js";
+import { workPage } from "./school-operations-routes.js";
 const DISTRICT=["superintendent","it_admin"];
 const LEADS=["principal","vice_principal",...DISTRICT];
 const DOMAINS=["facilities","health_office","counseling","meal_service"];
@@ -12,10 +14,21 @@ export function registerUnifiedSchoolOperationsRoutes(app){
   const a=req.actor;if(!["superintendent","it_admin","principal","vice_principal","maintenance","nurse","counselor","lunch_staff"].includes(a.role))return res.status(403).json({error:"operations_access_denied"});
   try{const data=await withTenantTransaction(a,async c=>{
    const district=DISTRICT.includes(a.role),domain=ROLE_FOR.facilities.includes(a.role)?"facilities":ROLE_FOR.health_office.includes(a.role)?"health_office":ROLE_FOR.counseling.includes(a.role)?"counseling":ROLE_FOR.meal_service.includes(a.role)?"meal_service":null;
+   const { domain: requested, status } = req.query;
+   if ((requested !== undefined && !DOMAINS.includes(requested)) ||
+       (status !== undefined && !["active","open","in_progress"].includes(status)))
+     throw new HttpError(400,"invalid_work_filter");
+   if (domain && requested !== undefined && domain !== requested) throw new HttpError(403,"operations_access_denied");
+   const page = workPage(req, 250);
+   // Summary remains the full authorized overview. Filters narrow only active work.
    const result=await c.query(`SELECT domain,status,priority,count(*)::int AS count,count(*) FILTER(WHERE due_at IS NOT NULL AND due_at<now() AND status IN ('open','in_progress'))::int AS overdue,count(*) FILTER(WHERE priority='urgent' AND status IN ('open','in_progress'))::int AS urgent FROM school_service_work WHERE district_id=$1 AND ($2::uuid IS NULL OR school_id=$2) AND ($3::text IS NULL OR domain=$3) GROUP BY domain,status,priority ORDER BY domain,status,priority`,[a.districtId,district?null:a.schoolId,domain]);
-   const due=await c.query(`SELECT id,school_id,domain,kind,status,priority,summary,due_at,escalation_level,assigned_to,created_at FROM school_service_work WHERE district_id=$1 AND ($2::uuid IS NULL OR school_id=$2) AND ($3::text IS NULL OR domain=$3) AND status IN ('open','in_progress') ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,due_at NULLS LAST,created_at LIMIT 250`,[a.districtId,district?null:a.schoolId,domain]);
-   return {summary:result.rows,work:due.rows};
-  });res.setHeader("Cache-Control","no-store");res.json({data});}catch(e){send(res,next,e)}
+   const due=await c.query(`SELECT id,school_id,domain,kind,status,priority,summary,due_at,escalation_level,assigned_to,created_at FROM school_service_work WHERE district_id=$1 AND ($2::uuid IS NULL OR school_id=$2) AND ($3::text IS NULL OR domain=$3) AND status IN ('open','in_progress')
+     AND ($4::text IS NULL OR status=$4)
+     ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,due_at NULLS LAST,created_at,id ${pageSql(page)}`,
+     [a.districtId,district?null:a.schoolId,domain??requested??null,status==="active"?null:status??null]);
+   const work = paged(due.rows,page);
+   return {data:{summary:result.rows,work:work.data},page:{...work.page,returned:work.data.length}};
+  });res.setHeader("Cache-Control","no-store");res.json(data);}catch(e){send(res,next,e)}
  });
  app.post("/api/school-operations/:domain/:id/assign",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor,d=req.params.domain,id=req.params.id,assignee=req.body?.assignedTo,due=req.body?.dueAt||null;

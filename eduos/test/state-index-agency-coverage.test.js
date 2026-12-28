@@ -36,6 +36,9 @@ test("the additional school-data resources retain federal contacts and dated off
     ["GA", "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports", "https://goews.georgia.gov/dashboards-data-report-card/georgia-school-grades-reports"],
     ["IL", "https://irc.isbe.net/", "https://irc.isbe.net/Help"],
     ["MA", "https://reportcards.doe.mass.edu/", "https://www.doe.mass.edu/accountability/report-cards/default.html"],
+    ["NC", "https://www.dpi.nc.gov/data-reports/school-report-cards", "https://www.dpi.nc.gov/data-reports/school-report-cards"],
+    ["TN", "https://www.tn.gov/education/families/report-card.html.html", "https://www.tn.gov/education/families/report-card.html.html"],
+    ["VA", "https://schoolquality.virginia.gov/", "https://schoolquality.virginia.gov/"],
     ["NY", "https://data.nysed.gov/", "https://datasupport.nysed.gov/hc/en-us/articles/115000783763-Where-can-I-find-the-New-York-State-Report-Cards"],
     ["OH", "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards", "https://education.ohio.gov/Topics/Data/Report-Card-Resources/Local-Report-Cards"],
     ["TX", "https://tea.texas.gov/school-and-district-leaders/accountability/academic-accountability/performance-reporting/school-report-cards", "https://tea.texas.gov/school-and-district-leaders/accountability/academic-accountability/performance-reporting/school-report-cards"]
