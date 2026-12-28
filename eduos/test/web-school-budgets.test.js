@@ -14,7 +14,7 @@ const { tabsFor, ROLE_TABS } = runInNewContext(
   `${tabsSrc}\nconst state={me:{role:'principal',membershipRole:'vice_principal'}};\n${tabsForSrc}\n;({tabsFor,ROLE_TABS})`, {});
 const helperSrc = app.slice(app.indexOf("const BUDGET_STATUS"), app.indexOf("VIEWS.budgets ="));
 const money = (c, cur = "USD") => `${c < 0 ? "-" : ""}${cur === "USD" ? "$" : cur + " "}${(Math.abs(Number(c)) / 100).toFixed(2)}`;
-const helpers = runInNewContext(`${helperSrc}\n;({ BUDGET_STATUS, BUDGET_ERR, budgetErr, validBudgetYear, budgetMoney, budgetState, omitNulls, budgetAvailability, BUDGET_AVAILABILITY_LIMIT })`, { encodeURIComponent, money });
+const helpers = runInNewContext(`${helperSrc}\n;({ BUDGET_STATUS, BUDGET_ERR, budgetErr, validBudgetYear, budgetMoney, budgetUse, budgetState, omitNulls, budgetAvailability, BUDGET_AVAILABILITY_LIMIT })`, { encodeURIComponent, money });
 const viewSrc = app.slice(app.indexOf("VIEWS.budgets ="), app.indexOf("VIEWS.payables ="));
 
 // A minimal DOM for rendering the budgets view in more than one test.
@@ -540,4 +540,31 @@ it("OPS-15: only a district superintendent gets the district report, read from i
     assert.ok(district.text.some(t => t.includes(cell)), `${cell} in ${JSON.stringify(district.text)}`);
   for (const me of [{ role: "principal", schoolId: "s1", userId: "u2" }, { role: "superintendent", schoolId: "s1", userId: "u3" }])
     assert.deepEqual((await render(me)).asked, [], `${me.role} of one school must not ask`);
+});
+
+it("OPS-15: budget against spending gives the share used and flags over budget in plain words", () => {
+  const use = (budgetedCents, committedCents) => ({ ...helpers.budgetUse({ budgetedCents, committedCents }) });
+  assert.deepEqual(use(100000, 40000), { used: "40%", check: "Within budget", over: false });
+  assert.deepEqual(use(100000, 99999), { used: "99%", check: "Within budget", over: false }, "never rounds up to full");
+  assert.deepEqual(use(100000, 100000), { used: "100%", check: "Within budget", over: false });
+  assert.deepEqual(use(100000, 100001), { used: "100%", check: "Over budget by $0.01", over: true });
+  assert.deepEqual(use(100000, 250000), { used: "250%", check: "Over budget by $1500.00", over: true });
+  assert.deepEqual(use(100000, 1), { used: "Less than 1%", check: "Within budget", over: false });
+  assert.deepEqual(use(0, 0), { used: "No approved budget", check: "No approved budget", over: false });
+  assert.deepEqual(use(0, 500), { used: "No approved budget", check: "Over budget by $5.00", over: true });
+});
+
+it("OPS-15: the district report shows used, the budget check and how many schools are over", async () => {
+  const row = (schoolId, schoolName, budgetedCents, committedCents) => ({ schoolId, schoolName, budgetedCents, committedCents,
+    invoicedCents: 0, remainingCents: budgetedCents - committedCents, budgetStatusCounts: { draft: 0, submitted: 0, approved: 1, returned: 0 } });
+  const schools = [row("s1", "Lincoln", 100000, 40000), row("s2", "Maple", 50000, 60000)];
+  const api = { get: async path => path.includes("district-budget-report")
+    ? { data: { fiscalYear: "2026-27", schools, districtTotal: row(null, null, 150000, 100000) } } : { data: [] } };
+  const { env, walkAll } = budgetViewHarness({ state: { me: { role: "superintendent", schoolId: null, userId: "u1" }, budgetsYear: "2026-27", budgetId: null, prevTab: "budgets" }, api });
+  const view = await env.VIEWS.budgets();
+  const nodes = walkAll({ kids: view }, () => true);
+  const text = nodes.flatMap(n => (n.kids || []).filter(k => typeof k === "string"));
+  for (const cell of ["Used", "Budget check", "40%", "Within budget", "120%", "66%", "1 school is over budget.", "Committed is purchases on approved budgets"])
+    assert.ok(text.some(t => t === cell || (cell.length > 20 && t.startsWith(cell))), `${cell} in ${JSON.stringify(text)}`);
+  assert.deepEqual(nodes.filter(n => n.tag === "chip" && n.tone === "absent").map(n => n.label), ["Over budget by 10000"], "the harness money() prints raw cents");
 });

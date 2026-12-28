@@ -1160,6 +1160,13 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "sb1", schoolId: "s1", fiscalYear: "2026-27", status: role === "superintendent" ? "submitted" : "draft", totalCents: 125000, lineCount: 2 },
       { id: "sb2", schoolId: "s1", fiscalYear: "2026-27", status: "draft", totalCents: 50000, lineCount: 1 }
     ] } : null;
+    // OPS-15: budget against spending; Maple is over budget, Oak is within it.
+    case "/api/finance/district-budget-report": return role === "superintendent" ? { data: { fiscalYear: "2026-27", schools: [
+      { schoolId: "s1", schoolName: "Maple", budgetedCents: 125000, committedCents: 130000, invoicedCents: 90000, remainingCents: -5000,
+        budgetStatusCounts: { draft: 0, submitted: 0, approved: 1, returned: 0 } },
+      { schoolId: "s2", schoolName: "Oak", budgetedCents: 50000, committedCents: 10000, invoicedCents: 0, remainingCents: 40000,
+        budgetStatusCounts: { draft: 0, submitted: 0, approved: 1, returned: 0 } }],
+      districtTotal: { budgetedCents: 175000, committedCents: 140000, invoicedCents: 90000, remainingCents: 35000 } } } : null;
     case "/api/finance/school-budgets/sb1": return ["principal", "superintendent"].includes(role) ? { data: {
       id: "sb1", schoolId: "s1", fiscalYear: "2026-27", status: role === "superintendent" ? "submitted" : "draft",
       totalCents: 125000, lineCount: 2, preparedBy: "u3", preparedAt: now,
@@ -9081,6 +9088,16 @@ test("FIN-02: budget detail names the school and shows the right actions by role
   assert.match(text, /Return for changes/);
   assert.doesNotMatch(text, /Add a line|Submit budget|Save line/, "the district approver does not build or submit the school's budget");
   await axeScan(supt.page, "superintendent budget detail", a11y);
+
+  // OPS-15: the district report for the year in the filter shows budget against spending.
+  await supt.page.eval(`(() => { const i = document.getElementById("budget-year"); i.value = "2026-27"; i.form.requestSubmit(); })()`);
+  assert.ok(await until(supt.page, `document.getElementById("main")?.innerText?.includes("Budget check")`), "the district report did not load");
+  text = await supt.text();
+  assert.match(text, /Maple.*\$1250\.00.*\$1300\.00.*\$900\.00.*-\$50\.00.*104%.*Over budget by \$50\.00/s, "Maple is flagged over budget");
+  assert.match(text, /Oak.*\$500\.00.*\$100\.00.*20%.*Within budget/s);
+  assert.match(text, /District total.*80%.*Within budget/s);
+  assert.match(text, /1 school is over budget\./);
+  await axeScan(supt.page, "superintendent district report", a11y);
 
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), [], "accessibility violations on the budget detail");
 });
