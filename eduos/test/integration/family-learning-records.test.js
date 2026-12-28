@@ -3,6 +3,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
+import { readFileSync } from "node:fs";
 import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 describe("LRN-09 to LRN-12 family reads against real PostgreSQL", { skip: !PG_URL && "set EDUOS_TEST_PG_URL" }, () => {
@@ -32,12 +33,24 @@ describe("LRN-09 to LRN-12 family reads against real PostgreSQL", { skip: !PG_UR
 
     const course = await add("INSERT INTO courses (district_id,school_id,teacher_user_id,title,subject,grade_level) VALUES ($1,$2,$3,'Welding 1','CTE','3')", [ID.d1, ID.s1, T1]);
     const course2 = await add("INSERT INTO courses (district_id,school_id,teacher_user_id,title,subject,grade_level) VALUES ($1,$2,$3,'Welding 2','CTE','3')", [ID.d1, ID.s1, T1]);
+    const course3 = await add("INSERT INTO courses (district_id,school_id,teacher_user_id,title,subject,grade_level) VALUES ($1,$2,$3,'Welding 3','CTE','3')", [ID.d1, ID.s1, T1]);
+    const course5 = await add("INSERT INTO courses (district_id,school_id,teacher_user_id,title,subject,grade_level) VALUES ($1,$2,$3,'Welding 5','CTE','3')", [ID.d1, ID.s1, T1]);
+    const course6 = await add("INSERT INTO courses (district_id,school_id,teacher_user_id,title,subject,grade_level) VALUES ($1,$2,$3,'Welding 6','CTE','3')", [ID.d1, ID.s1, T1]);
+    const course4 = await add("INSERT INTO courses (district_id,school_id,teacher_user_id,title,subject,grade_level) VALUES ($1,$2,$3,'Welding 4','CTE','3')", [ID.d1, ID.s1, T1]);
     const program = await add("INSERT INTO cte_programs (district_id,title,career_cluster,created_by) VALUES ($1,'Welding','advanced_manufacturing',$2)", [ID.d1, SUPT]);
-    await admin.query("INSERT INTO cte_program_courses (district_id,program_id,course_id,sequence_position,course_role,added_by) VALUES ($1,$2,$3,1,'introductory',$5),($1,$2,$4,2,'concentrator',$5)", [ID.d1, program, course, course2, SUPT]);
+    await admin.query("INSERT INTO cte_program_courses (district_id,program_id,course_id,sequence_position,course_role,added_by) VALUES ($1,$2,$3,1,'introductory',$7),($1,$2,$4,2,'concentrator',$7),($1,$2,$5,3,'concentrator',$7),($1,$2,$6,4,'capstone',$7),($1,$2,$8,5,'capstone',$7),($1,$2,$9,6,'capstone',$7)", [ID.d1, program, course, course2, course3, course4, SUPT, course5, course6]);
     await admin.query("UPDATE cte_programs SET status='published',published_by=$2 WHERE id=$1", [program, SUPT]);
     const part = await add("INSERT INTO cte_program_participants (district_id,school_id,student_id,program_id,started_on,started_by) VALUES ($1,$2,$3,$4,'2025-09-01',$5)", [ID.d1, ID.s1, ID.alice, program, P1]);
     await admin.query("UPDATE cte_program_participants SET status='withdrawn', ended_by=$2, end_reason='Private staff note' WHERE id=$1", [part, P1]);
     await admin.query("INSERT INTO course_final_grades (district_id,school_id,course_id,student_id,percent,letter,posted_by) VALUES ($1,$2,$3,$4,91,'A-',$5)", [ID.d1, ID.s1, course, ID.alice, T1]);
+    // Only a current grade of A to D completes a course: an F does not, a C that a later F replaced does not, an F that a later B replaced does, and a current D- or C+ does.
+    const grade = async (courseId, letter, supersedes = null) => add("INSERT INTO course_final_grades (district_id,school_id,course_id,student_id,percent,letter,supersedes,reason,posted_by) VALUES ($1,$2,$3,$4,60,$5,$6,$7,$8)",
+      [ID.d1, ID.s1, courseId, ID.alice, letter, supersedes, supersedes && "Corrected after review", T1]);
+    await grade(course2, "F");
+    await grade(course3, "F", await grade(course3, "C"));
+    await grade(course4, "B", await grade(course4, "F"));
+    await grade(course5, "D-");
+    await grade(course6, "C+");
 
     const milestone = await add("INSERT INTO readiness_milestones (district_id,code,grade_min,grade_max,created_by) VALUES ($1,'career_fair_attended','K','12',$2)", [ID.d1, SUPT]);
     await admin.query("UPDATE readiness_milestones SET status='published',published_by=$2 WHERE id=$1", [milestone, SUPT]);
@@ -53,10 +66,21 @@ describe("LRN-09 to LRN-12 family reads against real PostgreSQL", { skip: !PG_UR
 
   const expected = {
     reading: [{ on: "2025-09-10", band: "At benchmark", window: "fall", program: "Early reading", screener: "Synthetic screener", schoolYear: "2025-2026" }],
-    careerPrograms: [{ title: "Welding", status: "withdrawn", cluster: "advanced_manufacturing", startedOn: "2025-09-01", coursesCompleted: 1 }],
+    careerPrograms: [{ title: "Welding", status: "withdrawn", cluster: "advanced_manufacturing", startedOn: "2025-09-01", coursesCompleted: 4 }],
     readiness: [{ on: "2025-10-02", code: "career_fair_attended", label: "Attended a career fair", schoolYear: "2025-2026" }],
     industryCredentials: [{ on: "2025-11-03", code: "cpr_first_aid_aed", label: "CPR, First Aid and AED", expiresOn: "2027-11-03", schoolYear: "2025-2026" }]
   };
+
+  it("every milestone and credential code the database allows has a label, so no family's page can fail on a missing one", async () => {
+    // The page looks the label up by code; a code the table allows but the map lacks would be a server error for that family.
+    const allowed = async (table, column) => (await admin.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = $1::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ~ $2`, [table, `\\m${column}\\M.*ANY`]))
+      .rows.flatMap(r => [...r.d.matchAll(/'([a-z0-9_]+)'/g)].map(m => m[1])).sort();
+    // The route files read the database settings when imported, so the map's keys are read from the source.
+    const labelled = (file, name) => [...readFileSync(new URL(`../../src/${file}`, import.meta.url), "utf8").split(`export const ${name} = {`)[1].split("\n};")[0]
+      .matchAll(/^  ([a-z0-9_]+): \{ category/gm)].map(m => m[1]).sort();
+    assert.deepEqual(await allowed("readiness_milestones", "code"), labelled("readiness-routes.js", "milestonesByCode"));
+    assert.deepEqual(await allowed("workforce_credentials", "credential_code"), labelled("workforce-credential-routes.js", "credentialsByCode"));
+  });
 
   it("a guardian sees their child's records, with no voided result, staff name or staff note", async () => {
     assert.deepEqual(await records("pa"), expected);

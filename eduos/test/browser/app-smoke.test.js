@@ -6320,7 +6320,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (JSON.stringify(palette) !== JSON.stringify({ value: "gold", options: ["gold", "midnight"] })) failures.push(`pupil theme: unexpected picker ${JSON.stringify(palette)}`);
       if (palette) {
         await page.eval(`(() => { const s = document.querySelector("#pref-palette"); s.value = "midnight"; s.form.requestSubmit(); })()`);
-        if (!(await waitFor(`document.documentElement.dataset.theme === "midnight"`))) failures.push("pupil theme: did not render confirmed Midnight");
+        if (!(await waitFor(`document.documentElement?.dataset.theme === "midnight"`))) failures.push("pupil theme: did not render confirmed Midnight");
         const colours = await page.eval(`(() => { const s = getComputedStyle(document.documentElement); return [s.getPropertyValue("--bg").trim(), s.getPropertyValue("--school").trim()]; })()`);
         if (JSON.stringify(colours) !== JSON.stringify(["#0b1020", "#1f4e79"])) failures.push(`pupil theme: palette or school colours wrong ${JSON.stringify(colours)}`);
         if (themeFixture.selected !== "midnight") failures.push("pupil theme: preference was not saved");
@@ -6338,7 +6338,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       appearance = "light";
       themeFixture.forced = "gold";
       await page.send("Page.reload", {});
-      if (!(await waitFor(`document.documentElement.dataset.theme === "gold" && document.documentElement.dataset.appearance === "light" && document.querySelector("#pref-palette")?.disabled === true`)))
+      if (!(await waitFor(`document.documentElement?.dataset.theme === "gold" && document.documentElement.dataset.appearance === "light" && document.querySelector("#pref-palette")?.disabled === true`)))
         failures.push("pupil theme: forced Gold/light did not lock the picker");
       await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "more" }] });
       const hc = await page.eval(`getComputedStyle(document.documentElement).getPropertyValue("--muted").trim()`);
