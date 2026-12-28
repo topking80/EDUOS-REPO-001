@@ -238,7 +238,7 @@ async function loadVisitorDesk() {
   const secretary = state.me?.role === "school_secretary";
   const may = secretary || VISITOR_DESK_ROLES.includes(state.me?.role) ? (await safe(api.get("/api/visitors/me")))?.data : null;
   state.visitorRoster = may?.readsRoster === true;
-  state.visitorDesk = !secretary && (may?.worksDesk === true || may?.decides === true); // an officer or safety contact decides on a waiting visitor
+  state.visitorDesk = !secretary && (may?.worksDesk === true || may?.decides === true || may?.viewsIds === true); // an officer or safety contact decides on a waiting visitor
 }
 const onDismissalCrew = () => api.get("/api/dismissal-crew/me").then(r => r.data?.onCrew === true, () => false);
 
@@ -8088,31 +8088,42 @@ const VISIT_ERRORS = { visits_suspended: "New visits are paused during the lockd
   visit_not_found: "That visit isn't on the list any more.", not_eligible: "That person isn't active staff at this school.", already_named: "That person is already added for this.", not_found: "That person was already taken off the desk." };
 VIEWS.visitors = async () => {
   const may = (await api.get("/api/visitors/me")).data;
-  if (!may.worksDesk && !may.decides) return h("section", { class: "card" }, h("h2", {}, "Visitor desk"), h("p", {}, "Your principal chooses who works the visitor desk. Ask them to add you."));
+  if (!may.worksDesk && !may.decides && !may.viewsIds) return h("section", { class: "card" }, h("h2", {}, "Visitor desk"), h("p", {}, "Your principal chooses who works the visitor desk. Ask them to add you."));
   const load = (ok, path) => ok ? api.get(path).then(r => r.data) : null;
-  const [d, staff, checks, noEntry, warned] = await Promise.all([load(may.worksDesk, "/api/visitors"), load(may.namesStaff, "/api/visitors/staff"), load(may.decides, "/api/visitors/checks"), load(may.keepsList, "/api/visitors/no-entry"), load(may.decides, "/api/visitors/warnings")]);
+  const [d, staff, checks, noEntry, warned, ids] = await Promise.all([load(may.worksDesk, "/api/visitors"), load(may.namesStaff, "/api/visitors/staff"), load(may.decides, "/api/visitors/checks"), load(may.keepsList, "/api/visitors/no-entry"), load(may.decides, "/api/visitors/warnings"), load(may.viewsIds, "/api/visitors/id-images")]);
   const redraw = () => go("visitors", { push: false });
   const send = async (path, body, done, fallback, method = "POST") => {
-    try { const r = await api.req(method, path, body); toast(typeof done === "function" ? done(r.data) : done); await redraw(); return true; }
+    try { const r = await api.req(method, path, body); toast(typeof done === "function" ? await done(r.data) : done); await redraw(); return true; }
     catch (e) { toast(VISIT_ERRORS[e.body?.error] || fallback); return false; }
+  };
+  // The desk adds a scan of the ID as a file; only the people the principal chose can open it afterwards.
+  const addImage = async (v, file) => {
+    const done = await sendIdImage(v.id, file); toast(done === true ? "The ID image is saved." : done); redraw();
+  };
+  const idImage = v => {
+    if (!d.idImages || v.hasIdImage || v.idType === "none" || v.signedOutAt) return v.hasIdImage ? h("p", { class: "small muted" }, "ID image added") : null;
+    const file = h("input", { id: `vis-img-${v.id}`, type: "file", accept: ID_IMAGE_ACCEPT, onchange: () => { if (file.files[0]) { file.disabled = true; addImage(v, file.files[0]); } } });
+    return h("div", { class: "stack" }, h("label", { class: "small", for: file.id }, `Add an image of ${v.visitorName}'s ID`), file);
   };
   const visit = v => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName),
       h("p", { class: "small muted" }, [VISITOR_TYPES[v.visitorType], VISIT_REASONS[v.reason], v.hostName ? `to see ${v.hostName}` : null, v.destination ? VISIT_PLACES[v.destination] : null].filter(Boolean).join(" · ")),
       h("p", { class: "small muted" }, `In ${v.earlierDay ? `${fmtDay(v.signedInAt)}, ` : ""}${fmtTime(v.signedInAt)} by ${v.signedInBy}${v.signedOutAt ? ` · Out ${fmtTime(v.signedOutAt)} by ${v.signedOutBy}` : ""}`),
       v.volunteerCheck && VOLUNTEER_CHECK[v.volunteerCheck] ? h("p", { class: "small" }, VOLUNTEER_CHECK[v.volunteerCheck]) : null,
       v.badgeNumber && !v.signedOutAt && d.badge !== "none" ? h("p", { class: "small" }, `Badge ${v.badgeNumber}`) : null,
+      idImage(v),
       v.earlierDay && !v.signedOutAt ? h("p", { class: "small" }, "Never signed out. Sign them out once you know they left.") : null),
     v.badgeNumber && !v.signedOutAt && d.badge === "printed" ? h("button", { class: "btn small", type: "button", "aria-label": `Print badge for ${v.visitorName}`, onclick: () => visitorBadge(v) }, "Print badge") : null,
     v.signedOutAt ? null : h("button", { class: "btn small", type: "button", "aria-label": `Sign out ${v.visitorName}`, onclick: e => { e.currentTarget.disabled = true; send(`/api/visitors/${v.id}/sign-out`, {}, `${v.visitorName} is signed out.`, "Couldn't sign them out. Try again.").then(ok => { if (!ok) redraw(); }); } }, "Sign out"));
   // The desk is told only to wait or what the office decided, never why.
   const waiting = v => v.officeCheck === "refused" ? h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, `The office said no. Decided by ${v.decidedBy}.`)))
-    : h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, "Please wait for the office. They aren't signed in yet.")),
+    : h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small" }, "Please wait for the office. They aren't signed in yet."), idImage(v)),
       h("button", { class: "btn small", type: "button", "aria-label": `They left: ${v.visitorName}`, onclick: () => send(`/api/visitors/${v.id}/sign-out`, {}, `${v.visitorName} is marked as left.`, "Couldn't mark them as left. Try again.") }, "They left"));
   const visits = (list, none) => list.length ? h("ul", { class: "list" }, list.map(visit)) : empty(none);
   return [
     checks ? visitorChecksCard(checks, send) : null,
     warned?.length ? visitorWarningsCard(warned) : null,
-    ...(d ? [h("section", { class: "card stack", "aria-label": "Sign in a visitor" }, h("h2", {}, "Sign in a visitor"), d.suspended ? h("p", { class: "notice", role: "status" }, "New visits are paused while a lockdown or lockdown drill is on. You can still sign people out.") : visitorForm(send)),
+    ids?.length ? visitorIdsCard(ids) : null,
+    ...(d ? [h("section", { class: "card stack", "aria-label": "Sign in a visitor" }, h("h2", {}, "Sign in a visitor"), d.suspended ? h("p", { class: "notice", role: "status" }, "New visits are paused while a lockdown or lockdown drill is on. You can still sign people out.") : visitorForm(send, d.idImages)),
     d.waiting.length ? h("section", { class: "card", "aria-label": "Waiting for the office" }, h("h2", {}, "Waiting for the office"), h("ul", { class: "list" }, d.waiting.map(waiting))) : null,
     h("section", { class: "card", "aria-label": "On site now" }, h("h2", {}, `On site now (${d.onSite.length})`), visits(d.onSite, "No visitors are on site.")),
     h("section", { class: "card", "aria-label": "Left today" }, h("h2", {}, "Left today"), visits(d.left, "Nobody has signed out today."))] : []),
@@ -8121,12 +8132,25 @@ VIEWS.visitors = async () => {
     may.namesStaff ? visitorBadgeCard(d.badge, send) : null
   ];
 };
-function visitorForm(send) {
+const ID_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
+// true, or what to tell the desk. The file goes as it is; EduOS scans it and keeps a clean copy.
+async function sendIdImage(id, file) {
+  try {
+    if (!api.csrf) api.csrf = (await api.get("/api/csrf")).csrfToken;
+    const r = await fetch(`/api/visitors/${id}/id-image`, { method: "POST", credentials: "same-origin", headers: { "content-type": file.type || "application/octet-stream", "x-csrf-token": api.csrf }, body: file });
+    if (r.ok) return true;
+    const code = (await r.json().catch(() => ({}))).error;
+    return { unsupported_media_type: "Use a JPEG, PNG or WebP picture.", not_a_valid_image: "That file isn't a picture EduOS can read.", image_type_mismatch: "That file isn't a picture EduOS can read.", file_too_large: "That picture is too large. The limit is 20 MB.",
+      file_failed_virus_scan: "That file didn't pass the safety scan, so it wasn't saved.", already_added: "This visit already has an ID image." }[code] || "The ID image wasn't saved. Try again from the list.";
+  } catch { return "The ID image wasn't saved. Try again from the list."; }
+}
+function visitorForm(send, images) {
   const options = map => Object.entries(map).map(([v, l]) => h("option", { value: v }, l));
   const requestId = crypto.randomUUID(); // one visit however often Sign in is pressed
   const f = { name: h("input", { id: "vis-name", required: true, minlength: 2, maxlength: 120, autocomplete: "off" }), type: h("select", { id: "vis-type" }, options(VISITOR_TYPES)), reason: h("select", { id: "vis-reason" }, options(VISIT_REASONS)),
     place: h("select", { id: "vis-place" }, options(VISIT_PLACES)), id: h("select", { id: "vis-idtype", required: true }, h("option", { value: "" }, "Choose the ID you checked"), options(VISIT_IDS)),
     q: h("input", { id: "vis-host", maxlength: 100, autocomplete: "off" }) };
+  const image = images ? h("input", { id: "vis-image", type: "file", accept: ID_IMAGE_ACCEPT }) : null;
   let host = null;
   const found = h("div", { class: "stack", role: "status" });
   const chose = x => { host = x; found.replaceChildren(h("p", { class: "row wrap" }, h("span", { class: "grow" }, `Seeing ${x.displayName}. They'll get a notice.`), h("button", { class: "btn small", type: "button", onclick: () => { host = null; found.replaceChildren(); f.q.focus(); } }, "Change"))); };
@@ -8139,12 +8163,17 @@ function visitorForm(send) {
   const button = h("button", { class: "btn primary", type: "submit" }, "Sign in");
   return h("form", { class: "stack", onsubmit: async e => {
       e.preventDefault(); if (button.disabled) return; button.disabled = true;
-      const ok = await send("/api/visitors", { requestId, visitorName: f.name.value.trim(), visitorType: f.type.value, reason: f.reason.value, destination: f.place.value, idType: f.id.value, ...(host ? { hostUserId: host.userId } : {}) }, v => v.officeCheck === "waiting" ? "Please wait for the office." : `${v.visitorName} is signed in.`, "Couldn't sign them in. Try again.");
+      const file = f.id.value === "none" ? null : image?.files[0];
+      const ok = await send("/api/visitors", { requestId, visitorName: f.name.value.trim(), visitorType: f.type.value, reason: f.reason.value, destination: f.place.value, idType: f.id.value, ...(host ? { hostUserId: host.userId } : {}) }, async v => {
+        const saved = file ? await sendIdImage(v.id, file) : true, said = v.officeCheck === "waiting" ? "Please wait for the office." : `${v.visitorName} is signed in.`;
+        return saved === true ? said : `${said} ${saved}`;
+      }, "Couldn't sign them in. Try again.");
       if (!ok) button.disabled = false;
     } },
     h("label", { for: "vis-name" }, "Visitor's name"), f.name, h("label", { for: "vis-type" }, "Kind of visitor"), f.type, h("label", { for: "vis-reason" }, "Reason"), f.reason, h("label", { for: "vis-place" }, "Where they're going"), f.place,
     h("label", { for: "vis-host" }, "Staff member they're seeing (optional)"), h("div", { class: "row wrap" }, f.q, h("button", { class: "btn small", type: "button", onclick: find }, "Find staff")), found,
-    h("label", { for: "vis-idtype" }, "ID checked"), f.id, h("p", { class: "small muted" }, "Visiting doesn't allow anyone to collect a child. Use the pick-up desk for that."), button);
+    h("label", { for: "vis-idtype" }, "ID checked"), f.id,
+    image ? [h("label", { for: "vis-image" }, "Image of their ID (optional)"), image, h("p", { class: "small muted" }, "A scan or picture file. Only the people your principal chose can open it, and it's deleted with the visit.")] : null, h("p", { class: "small muted" }, "Visiting doesn't allow anyone to collect a child. Use the pick-up desk for that."), button);
 }
 // The principal, a vice principal, the school officer and the named safety contact: a person decides, EduOS only says two names are close.
 function visitorChecksCard(list, send) {
@@ -8169,6 +8198,21 @@ const visitorWarningsCard = list => h("section", { class: "card stack", "aria-la
   h("p", { class: "small muted" }, "EduOS compares names only, and two people can share a name."),
   h("ul", { class: "list" }, list.map(v => h("li", { class: "stack" }, h("b", {}, v.visitorName), v.warnings.map(k => h("p", {}, VISITOR_WARNINGS[k])),
     h("p", { class: "small muted" }, `${VISITOR_TYPES[v.visitorType]} · ${VISIT_REASONS[v.reason]} · In ${fmtTime(v.signedInAt)}${v.signedOutAt ? ` · Out ${fmtTime(v.signedOutAt)}` : ""}`)))));
+const visitorIdsCard = list => h("section", { class: "card stack", "aria-label": "ID images" }, h("h2", {}, "ID images"),
+  h("p", { class: "small muted" }, "Your name is recorded each time you open one."),
+  h("ul", { class: "list" }, list.map(v => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, v.visitorName), h("p", { class: "small muted" }, `${VISIT_IDS[v.idType]} · ${fmtDay(v.signedInAt)}`)),
+    h("button", { class: "btn small", type: "button", "aria-label": `Open ID: ${v.visitorName}`, onclick: e => openIdImage(v, e.currentTarget) }, "Open ID")))));
+async function openIdImage(v, button) {
+  button.disabled = true;
+  try {
+    const r = await fetch(`/api/visitors/${v.id}/id-image`, { credentials: "same-origin", cache: "no-store" });
+    if (!r.ok) throw new Error();
+    const url = URL.createObjectURL(await r.blob()); // in memory only, and dropped when the dialog closes
+    await dialogForm(`ID shown by ${v.visitorName}`, () => ({ fields: [h("img", { src: url, alt: `The ID ${v.visitorName} showed`, style: "max-width:100%" })], value: () => undefined }), null);
+    URL.revokeObjectURL(url);
+  } catch { toast("Couldn't open it. Try again."); }
+  button.disabled = false; button.focus();
+}
 // The same print rules as a room's door poster: only the badge reaches the paper.
 const visitorBadge = v => dialogForm(`Badge for ${v.visitorName}`, () => ({ fields: [
   h("div", { class: "print-qr" }, h("h3", {}, "Visitor"), h("p", {}, h("b", {}, v.visitorName)), h("p", {}, `Badge ${v.badgeNumber} · ${fmtDay(v.signedInAt)}`), h("p", { class: "small" }, "Return this badge to the front office when you leave.")),
@@ -8191,7 +8235,7 @@ function noEntryCard(list, send) {
       h("label", { for: "ne-name" }, "Person's full name"), name, h("label", { for: "ne-others" }, "Other names they use (optional)"), others, h("p", { class: "small muted", id: "ne-others-hint" }, "Up to five, separated by commas. Short names like Bob for Robert are already checked."),
       h("button", { class: "btn", type: "submit" }, "Add to the list")));
 }
-const VISITOR_DUTIES = { desk: "Works the desk", safety_contact: "Safety contact", roster: "Sees visitors in an emergency" };
+const VISITOR_DUTIES = { desk: "Works the desk", safety_contact: "Safety contact", roster: "Sees visitors in an emergency", id_viewer: "Opens ID images" };
 function visitorStaffCard(d, send) {
   const pick = h("select", { id: "vis-staff" }, d.eligible.map(x => h("option", { value: x.userId }, x.displayName)));
   const duty = h("select", { id: "vis-duty" }, Object.entries(VISITOR_DUTIES).map(([v, l]) => h("option", { value: v }, l)));
@@ -8200,7 +8244,7 @@ function visitorStaffCard(d, send) {
     h("p", { class: "small muted" }, d.staff.some(x => x.duty === "roster") ? "In an emergency, only you, your vice principals and the people you added for that see who is on site. Add your school officer and desk staff too if they should."
       : "In an emergency, your school officer and the desk staff see who is on site. Once you add someone for that, only you, your vice principals and the people you add do."),
     d.staff.length ? h("ul", { class: "list" }, d.staff.map(x => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, x.displayName), h("p", { class: "small muted" }, VISITOR_DUTIES[x.duty])), h("button", { class: "btn small danger", type: "button", "aria-label": `Take off ${x.displayName}: ${VISITOR_DUTIES[x.duty].toLowerCase()}`,
-      onclick: async () => { if (await ask({ title: `Take ${x.displayName} off the visitor desk?`, text: { desk: "They lose the visitor list straight away.", safety_contact: "They stop being warned about possible matches.", roster: "They stop seeing who is on site in an emergency." }[x.duty], confirm: "Take off", danger: true })) send(`/api/visitors/staff/${x.id}/remove`, {}, `${x.displayName} is taken off.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody else works the desk yet."),
+      onclick: async () => { if (await ask({ title: `Take ${x.displayName} off the visitor desk?`, text: { desk: "They lose the visitor list straight away.", safety_contact: "They stop being warned about possible matches.", roster: "They stop seeing who is on site in an emergency.", id_viewer: "They stop being able to open ID images." }[x.duty], confirm: "Take off", danger: true })) send(`/api/visitors/staff/${x.id}/remove`, {}, `${x.displayName} is taken off.`, "Couldn't take them off. Try again."); } }, "Take off")))) : empty("Nobody else works the desk yet."),
     d.eligible.length ? h("form", { class: "stack", onsubmit: e => { e.preventDefault(); send("/api/visitors/staff", { userId: pick.value, duty: duty.value }, `${pick.selectedOptions[0].textContent} is added.`, "Couldn't add them. Try again."); } },
       h("label", { for: "vis-staff" }, "Staff member"), pick, h("label", { for: "vis-duty" }, "What they do"), duty, h("button", { class: "btn", type: "submit" }, "Add")) : null);
 }
