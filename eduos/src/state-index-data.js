@@ -63,6 +63,18 @@ const STATE_AGENCY_DATA = {
 };
 // Supplemental public school data and directory links, alongside federal contacts.
 const STATE_SCHOOL_DATA = {
+  ID: { category: "agency", title: "Idaho Report Card",
+    url: "https://www.idahoreportcard.org/",
+    description: "Search for a school to view its progress measures.",
+    source: "https://www.idahoreportcard.org/", checked: "2026-12-28" },
+  KS: { category: "agency", title: "Kansas Building Report Card",
+    url: "https://ksreportcard.ksde.gov/",
+    description: "Find a district or school building to view its report card.",
+    source: "https://ksreportcard.ksde.gov/", checked: "2026-12-28" },
+  LA: { category: "agency", title: "Louisiana Department of Education: School and Early Childhood Center Performance",
+    url: "https://doe.louisiana.gov/data-and-reports/performance-scores",
+    description: "Find school and district performance scores and links to report cards.",
+    source: "https://doe.louisiana.gov/data-and-reports/performance-scores", checked: "2026-12-28" },
   AK: { category: "agency", title: "Alaska Department of Education & Early Development: Public Schools Database",
     url: "https://education.alaska.gov/DOE_Rolodex/SchoolCalendar",
     description: "Search for public schools by name, city or district; includes enrollment and contact details.",
