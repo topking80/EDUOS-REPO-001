@@ -510,7 +510,7 @@ class _DraftScreenState extends State<_DraftScreen> {
       if (!mounted) return;
       if (courses.isEmpty) return offerNewCourse(context, 'copy into it');
       final picked = await showDialog<Map<String, Object?>>(
-          context: context, builder: (_) => _CopyTargetDialog(kind: _kind, title: str(_d?['title']), courses: courses));
+          context: context, builder: (_) => CopyTargetDialog(kind: _kind, title: str(_d?['title']), courses: courses));
       if (picked == null || !mounted) return;
       target = picked;
     }
@@ -848,16 +848,18 @@ class _ColleaguePickerState extends State<ColleaguePicker> {
 }
 
 /// Which of the writer's courses (and, for a lesson, which unit) a draft is copied into.
-class _CopyTargetDialog extends StatefulWidget {
-  const _CopyTargetDialog({required this.kind, required this.title, required this.courses});
+/// Which course (and, for a lesson, which unit) to copy into. Pops {courseId, unitId}.
+/// My work (TEACH-05) copies library items with it too.
+class CopyTargetDialog extends StatefulWidget {
+  const CopyTargetDialog({super.key, required this.kind, required this.title, required this.courses});
   final String kind, title;
   final List<Json> courses;
 
   @override
-  State<_CopyTargetDialog> createState() => _CopyTargetDialogState();
+  State<CopyTargetDialog> createState() => _CopyTargetDialogState();
 }
 
-class _CopyTargetDialogState extends State<_CopyTargetDialog> {
+class _CopyTargetDialogState extends State<CopyTargetDialog> {
   late String _course = str(widget.courses.first['id']);
   String? _unit;
   List<Json>? _units; // null while loading a lesson's units
