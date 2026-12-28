@@ -3092,7 +3092,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push("teacher #/activities: today's roll list is missing");
         if (!problem && role === "principal" && tab === "activities" && !text.includes("Val Helper"))
           failures.push("principal #/activities: the certified volunteer is missing");
-        // Backlog 2.11 (a), db/425: the certify form's photo ID box, and a certification from before the check.
+        // Backlog 2.11 (a), db/426: the certify form's photo ID box, and a certification from before the check.
         if (!problem && role === "principal" && tab === "activities" && !(text.includes("I saw photo ID showing this volunteer is an adult") && text.includes("Needs ID check")))
           failures.push("principal #/activities: the volunteer ID check is missing");
         if (!problem && tab === "volunteering" && !text.includes("Homework club"))

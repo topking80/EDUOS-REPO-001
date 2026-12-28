@@ -70,7 +70,7 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     const yes = { adultIdSeen: true };
     for (const bad of [{ userId: "x", expiresOn: soon, ...yes }, { userId: vol, expiresOn: "2030-02-30", ...yes }, { userId: vol, expiresOn: "soon", ...yes }, { userId: vol, ...yes },
       { userId: vol, expiresOn: soon, note: "x", ...yes }, { userId: vol, expiresOn: soon, schoolId: ID.s1, ...yes },
-      // The checked-adult mark (db/425): exactly true, and nothing about the ID or a birth date.
+      // The checked-adult mark (db/426): exactly true, and nothing about the ID or a birth date.
       { userId: vol, expiresOn: soon }, { userId: vol, expiresOn: soon, adultIdSeen: false }, { userId: vol, expiresOn: soon, adultIdSeen: "true" },
       { userId: vol, expiresOn: soon, adultIdSeen: 1 }, { userId: vol, expiresOn: soon, adultIdSeen: null }, { userId: vol, expiresOn: soon, birthDate: "2000-01-01", ...yes }])
       assert.equal((await as("p1")("POST", "/api/volunteers/certifications", bad)).body.error, "invalid_certification", JSON.stringify(bad));
@@ -146,10 +146,10 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
   });
 
   it("a certification from before the ID check takes no new assignment; the assignments it has stay live", async () => {
-    // Backlog 2.11 (a), db/425 (owner, 28 December): rows certified before the column are false.
+    // Backlog 2.11 (a), db/426 (owner, 28 December): rows certified before the column are false.
     const old = await account("p1", "vol4", "volunteer", ID.s1);
     const garden = (await admin.query("INSERT INTO school_activities(district_id,school_id,kind,title,description,status,created_by) VALUES($1,$2,'program','Garden Club','','published',$3) RETURNING id", [ID.d1, ID.s1, USERS.p1[0]])).rows[0].id;
-    // As the owner, the way a certification and an assignment made before db/425 look now.
+    // As the owner, the way a certification and an assignment made before db/426 look now.
     const cert = (await admin.query("INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by) VALUES($1,$2,$3,($4)::date,$5) RETURNING id, adult_id_seen", [ID.d1, ID.s1, old, soon, USERS.p1[0]])).rows[0];
     assert.equal(cert.adult_id_seen, false, "the column's default for earlier rows");
     const before = (await admin.query("INSERT INTO activity_volunteers(district_id,school_id,activity_id,user_id,assigned_by) VALUES($1,$2,$3,$4,$5) RETURNING id", [ID.d1, ID.s1, garden, old, USERS.p1[0]])).rows[0].id;

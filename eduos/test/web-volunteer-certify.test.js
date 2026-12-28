@@ -1,4 +1,4 @@
-// OPS-11 backlog 2.11 (a), db/425: the coordinator certifies a volunteer only
+// OPS-11 backlog 2.11 (a), db/426: the coordinator certifies a volunteer only
 // after seeing photo ID showing an adult, and only that yes is sent. A
 // certification from before the check reads "Needs ID check" and is not
 // offered for a new assignment. The API enforces both

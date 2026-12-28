@@ -288,7 +288,7 @@ class _VolunteersCardState extends State<VolunteersCard> {
   List<Json>? _log;
   String? _who;
   DateTime? _until;
-  // The only thing kept is this yes: no birth date, age or ID details (db/425).
+  // The only thing kept is this yes: no birth date, age or ID details (db/426).
   bool _adult = false;
   bool _busy = false;
 

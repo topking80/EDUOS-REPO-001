@@ -5,7 +5,7 @@
 // activity. Slice 5b gives them their limited view. db/259 holds the same rules.
 //
 //   GET  /api/volunteers?schoolId=                    the school's certified volunteers (leads)
-//   POST /api/volunteers/certifications               {userId, expiresOn: YYYY-MM-DD, adultIdSeen: true, schoolId?}  (leads; they saw photo ID showing an adult, db/425)
+//   POST /api/volunteers/certifications               {userId, expiresOn: YYYY-MM-DD, adultIdSeen: true, schoolId?}  (leads; they saw photo ID showing an adult, db/426)
 //   POST /api/volunteers/certifications/:id/end       (leads)
 //   GET  /api/activities/:id/volunteers               the activity's volunteers (leads and the activity's staff)
 //   POST /api/activities/:id/volunteers               {userId}  (leads; the volunteer needs a live certification with the ID check)

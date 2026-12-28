@@ -4844,7 +4844,7 @@ const volunteerDo = async (request, done, after) => {
 async function volunteerPanel(activity, box) {
   const [res, certified] = await Promise.all([safe(api.get(`/api/activities/${activity.id}/volunteers`), { data: [] }), liveVolunteers()]);
   const assigned = actList(res?.data), again = () => volunteerPanel(activity, box);
-  // A certification from before the ID check (db/425) takes no new assignment.
+  // A certification from before the ID check (db/426) takes no new assignment.
   const free = certified.filter(v => !v.expired && v.adultIdSeen && !assigned.some(x => x.userId === v.userId));
   const pick = h("select", { "aria-label": `Volunteer to add to ${activity.title}` }, free.map(v => h("option", { value: v.userId }, v.name)));
   box.replaceChildren(...[
@@ -4863,7 +4863,7 @@ async function volunteersCard() {
   const waiting = actList(accounts?.data).filter(u => u.status === "active" && !certified.some(v => v.userId === u.id));
   const who = h("select", { id: "volunteer-who", required: true }, waiting.map(u => h("option", { value: u.id }, u.displayName)));
   const until = h("input", { id: "volunteer-until", type: "date", required: true, min: localDay(1), max: localDay(1095) });
-  // The only thing kept is this yes: no birth date, age or ID details (db/425).
+  // The only thing kept is this yes: no birth date, age or ID details (db/426).
   const adult = h("input", { id: "volunteer-adult", type: "checkbox", required: true });
   const log = h("div", { class: "stack" });
   const reads = async () => {
