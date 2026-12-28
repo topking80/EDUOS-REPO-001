@@ -24,13 +24,13 @@ school news), **My work** (a cross-course assignment planner grouped into
 to-do, turned-in/awaiting-review and graded work, sorted by due date), Courses
 (grades, standards mastery, lessons with primary sources, quizzes with a timer
 and answers saved as you go, results and classwork feedback), Christie practice
-chats, My path, My library and News. See
+chats, My path, My library and News. Remote lessons are joined from Home. See
 `docs/STUDENT-APP-EXPANSION-ROADMAP.md` for the next student-app phases.
 Quiz answers are never queued offline; the app says when one isn't saved.
 
 **Phase 5** adds teachers: Classes (offline-safe attendance and a native daily
-lesson planner for warm-ups, lesson blocks, assignments, timers, instructions
-and links), School day (classroom and media-center connections, roster-scoped
+lesson planner for warm-ups, lesson blocks, assignments, timers, instructions,
+links and the day's remote lesson), School day (classroom and media-center connections, roster-scoped
 bus riders, bus/car arrival handoffs, the school pick-up duty queue, library and
 lunchroom shifts/checklists, and staff handoffs), and Colleagues (district
 educator directory, direct messages and discoverable professional groups).

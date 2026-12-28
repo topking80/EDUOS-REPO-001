@@ -21,6 +21,7 @@ import 'messages_screen.dart';
 import 'officials_screen.dart';
 import 'participation_report_screen.dart';
 import 'question_bank_screen.dart';
+import 'remote_lessons.dart';
 import 'rulebooks_screen.dart';
 import 'safety_board.dart';
 import 'standard_resources_screen.dart';
@@ -315,9 +316,13 @@ class TeacherDashboardScreen extends StatelessWidget {
       };
 
   @override
-  Widget build(BuildContext context) => Loader<_TeacherDashboardData>(
-        load: () => _load(context),
-        builder: (context, data, reload) {
+  Widget build(BuildContext context) => Loader<(_TeacherDashboardData, List<Json>)>(
+        load: () async {
+          final remote = loadRemoteLessons(AppScope.read(context).api);
+          return (await _load(context), await remote);
+        },
+        builder: (context, loaded, reload) {
+          final (data, remote) = loaded;
           final hasAlerts = data.safetyIncidents.isNotEmpty || data.unreadNotifications > 0 || data.waitingArrivals > 0 || data.weatherAdvisories.isNotEmpty;
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -392,6 +397,7 @@ class TeacherDashboardScreen extends StatelessWidget {
                     ),
                   ]),
                 ]),
+              if (remote.isNotEmpty) RemoteLessonsCard(remote, learner: false, onChanged: reload),
               SectionCard(title: 'Your day at a glance', children: [
                 LayoutBuilder(builder: (context, constraints) {
                   final columns = constraints.maxWidth >= 560 ? 4 : 2;
