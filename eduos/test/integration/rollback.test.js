@@ -60,18 +60,24 @@ describe(`rollback rehearsal: ${FROM.slice(0, 12)} on this schema`, { skip, time
       for (const [, route] of source.matchAll(/\bapp\.get\(\s*["'`](\/api\/[^"'`$:*?]+)["'`]/g)) routes.add(route);
     }
     assert.ok(routes.size > 100, `only ${routes.size} routes found`);
+    assert.ok(routes.has("/api/me"), "the previous release has no identity route to verify");
 
     const failed = new Map();
     let answered = 0;
     for (const sub of Object.keys(USERS)) {
-      const { cookie } = await login(server.base, idp, sub);
+      const { status, cookie } = await login(server.base, idp, sub);
+      assert.equal(status, 303, `${sub}: sign-in failed`);
+      assert.ok(cookie, `${sub}: no session cookie`);
       for (const route of routes) {
-        // Only the status is read unless it failed: event streams never finish their body.
+        // Read identity only; event streams never finish their body.
         const response = await fetch(server.base + route, { headers: { cookie }, signal: AbortSignal.timeout(30_000) })
           .catch(error => { throw new Error(`${sub} GET ${route}: ${error.name}`); });
         if (response.status === 200) answered++;
-        if (response.status === 500) failed.set(route, `${sub}: ${await response.text()}`);
-        else await response.body?.cancel();
+        if (response.status >= 500) failed.set(`${sub} ${route}`, `HTTP ${response.status}`);
+        if (route === "/api/me") {
+          assert.equal(response.status, 200, `${sub}: identity route failed`);
+          assert.ok((await response.json()).userId === USERS[sub][0], `${sub}: wrong session identity`);
+        } else await response.body?.cancel();
       }
     }
     const errors = server.log().split("\n").filter(l => /does not exist|permission denied/i.test(l));

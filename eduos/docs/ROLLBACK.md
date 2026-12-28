@@ -30,7 +30,9 @@ running in production.
 
 The rehearsal migrates a new database with this release, runs the previous release's migrator on it
 (as redeploying that release would), starts the previous server as the runtime role, and requests
-its parameterless `/api` GET routes as each test account. It fails on a migrator error or any 500.
+its parameterless `/api` GET routes as each test account. Every test account must sign in and
+return its expected identity from `/api/me`. The rehearsal fails on a migrator or sign-in error,
+an identity mismatch, or any 5xx response.
 
 ## If the rehearsal passes
 
