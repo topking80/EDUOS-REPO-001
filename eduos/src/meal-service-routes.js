@@ -33,6 +33,13 @@
 // learner's category, and a void charges it back. The balance may go negative.
 // When a served meal takes the balance below zero, the learner's parents and
 // guardians get a neutral notice: no name, amount or category (db/235).
+//
+// OPS-10 slice 4: claim counts, served meals counted by category.
+//   GET /api/meal-service/claim-counts?from=&to=&schoolId=   the district (all schools, or one); a principal, their school
+// Counts only, per school and service, for a date range (default: this month
+// to the school's today; at most 366 days). A meal counts under the learner's
+// category in force on the meal's day (no period means paid). Never a learner
+// name, id, or how a category was decided: that can reveal a family's income.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
@@ -227,6 +234,40 @@ export function registerMealServiceRoutes(app) {
           AND service_date=coalesce($3::date, eduos_school_today($2))
         GROUP BY school_id, meal_service ORDER BY school_id, meal_service`, [req.actor.districtId, school, date]);
     return list.map(r => ({ schoolId: r.school_id, service: r.meal_service, served: r.served, voided: r.voided }));
+  }));
+
+  app.get("/api/meal-service/claim-counts", requireSession, limit, wrap(async (c, req) => {
+    // Lunch staff read the line's daily counts, never counts by category.
+    if (req.actor.role === "lunch_staff") throw new HttpError(403, "forbidden");
+    const school = readScope(req, { schoolOptional: true });
+    for (const key of ["from", "to"]) {
+      if (req.query[key] !== undefined && !validDate(req.query[key])) throw new HttpError(400, "invalid_date");
+    }
+    if (school && !await one(c, "SELECT 1 FROM schools WHERE id=$1 AND district_id=$2", [school, req.actor.districtId]))
+      throw new HttpError(404, "school_not_found");
+    // Without a school, "today" is UTC's: schools' days differ district-wide.
+    const range = await one(c, `SELECT to_char(f, 'YYYY-MM-DD') AS "from", to_char(t, 'YYYY-MM-DD') AS "to", (t - f) AS span
+        FROM (SELECT coalesce($2::date, date_trunc('month', coalesce($3::date, eduos_school_today($1)))::date) AS f,
+                     coalesce($3::date, eduos_school_today($1)) AS t) r`, [school, req.query.from ?? null, req.query.to ?? null]);
+    if (range.span < 0 || range.span > 365) throw new HttpError(400, "invalid_range", { hint: "from on or before to, at most 366 days" });
+    const list = await rows(c, `SELECT m.school_id, sc.name AS school_name, m.meal_service,
+          count(*) FILTER (WHERE e.category = 'free')::int AS free,
+          count(*) FILTER (WHERE e.category = 'reduced')::int AS reduced,
+          count(*) FILTER (WHERE e.category IS NULL OR e.category = 'paid')::int AS paid
+        FROM meal_service_records m
+        JOIN schools sc ON sc.id = m.school_id AND sc.district_id = m.district_id
+        LEFT JOIN LATERAL (SELECT category FROM meal_eligibility p
+          WHERE p.district_id = m.district_id AND p.student_id = m.student_id
+            AND p.starts_on <= m.service_date AND (p.ended_on IS NULL OR p.ended_on > m.service_date)
+          ORDER BY p.starts_on DESC, p.recorded_at DESC LIMIT 1) e ON true
+        WHERE m.district_id = $1 AND m.status = 'served' AND ($2::uuid IS NULL OR m.school_id = $2)
+          AND m.service_date BETWEEN $3::date AND $4::date
+        GROUP BY m.school_id, sc.name, m.meal_service ORDER BY sc.name, m.school_id, m.meal_service`,
+    [req.actor.districtId, school, range.from, range.to]);
+    await audit(c, req, "read", "meal_claim_counts", school, `days=${range.span + 1};rows=${list.length}`);
+    return { from: range.from, to: range.to, schoolId: school,
+      counts: list.map(r => ({ schoolId: r.school_id, schoolName: r.school_name, service: r.meal_service,
+        free: r.free, reduced: r.reduced, paid: r.paid, total: r.free + r.reduced + r.paid })) };
   }));
 
   app.get("/api/meal-service/eligibility/:studentId", requireSession, limit, wrap(async (c, req) => {

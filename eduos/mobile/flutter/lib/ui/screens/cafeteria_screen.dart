@@ -55,7 +55,7 @@ class CafeteriaScreen extends StatefulWidget {
 }
 
 class _CafeteriaScreenState extends State<CafeteriaScreen> {
-  bool _operations = false, _accounts = false;
+  bool _operations = false, _accounts = false, _claims = false;
   // Keep an unfinished work item when staff return to the register.
   OperationsScreen? _queue;
   @override
@@ -74,8 +74,9 @@ class _CafeteriaScreenState extends State<CafeteriaScreen> {
           ? const _Register(accounts: true, family: true)
           : const SizedBox.shrink();
     }
+    final leader = role == 'principal' || district;
     return Column(children: [
-      if (!_operations)
+      if (!_operations && !_claims)
         OutlinedButton(
             onPressed: () => setState(() => _accounts = !_accounts),
             child: Text(_accounts ? 'Back to meal service' : 'Meal accounts')),
@@ -86,13 +87,19 @@ class _CafeteriaScreenState extends State<CafeteriaScreen> {
                   _operations = !_operations;
                 }),
             child: Text(_operations ? 'Back to register' : 'Meal operations')),
+      if (!_accounts && leader)
+        OutlinedButton(
+            onPressed: () => setState(() => _claims = !_claims),
+            child: Text(_claims ? 'Back to meal counts' : 'Claim counts')),
       Expanded(
           child: Stack(fit: StackFit.expand, children: [
         if (_queue != null)
           Offstage(
               offstage: !_operations,
               child: ExcludeFocus(excluding: !_operations, child: _queue!)),
-        if (active && !_operations)
+        if (active && _claims)
+          _ClaimCounts(district: district)
+        else if (active && !_operations)
           _Register(
               key: ValueKey(_accounts),
               staff: role == 'lunch_staff',
@@ -748,4 +755,171 @@ class _RegisterState extends State<_Register> {
               ]);
         });
   }
+}
+
+// OPS-10 claim counts: served meals by category per school and meal, for a date
+// range. Counts only; how a learner's category was decided is never shown.
+class _ClaimCounts extends StatefulWidget {
+  const _ClaimCounts({required this.district});
+  final bool district;
+  @override
+  State<_ClaimCounts> createState() => _ClaimCountsState();
+}
+
+class _ClaimCountsState extends State<_ClaimCounts> {
+  final _from = TextEditingController(
+      text: isoDate(DateTime(DateTime.now().year, DateTime.now().month)));
+  final _to = TextEditingController(text: isoDate(DateTime.now()));
+  String _school = '', _status = '';
+  List<Json>? _schools;
+  Json? _data;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.district) {
+      _run(() async {
+        _schools = objs(
+            (await AppScope.read(context).api.get('/api/schools'))['data']);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _from.dispose();
+    _to.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _status = '';
+    });
+    try {
+      await action();
+    } on ApiException catch (e) {
+      _status = switch (e.error) {
+        'invalid_range' =>
+          'Choose dates at most 366 days apart, From on or before To.',
+        'invalid_date' => 'Enter valid dates (YYYY-MM-DD).',
+        _ => switch (e.status) {
+            403 => _refused,
+            429 => 'Too many requests. Try again in a minute.',
+            _ => 'Couldn’t load the claim counts. Try again.',
+          }
+      };
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  bool _valid(String day) {
+    final parsed = DateTime.tryParse(day);
+    return parsed != null && isoDate(parsed) == day;
+  }
+
+  void _show() => _run(() async {
+        _data = null;
+        final from = _from.text.trim(), to = _to.text.trim();
+        if (!_valid(from) || !_valid(to)) {
+          throw const ApiException(400, 'invalid_date');
+        }
+        if (from.compareTo(to) > 0) {
+          _status = 'Choose a From date on or before the To date.';
+          return;
+        }
+        final path =
+            Uri(path: '/api/meal-service/claim-counts', queryParameters: {
+          'from': from,
+          'to': to,
+          if (_school.isNotEmpty) 'schoolId': _school
+        }).toString();
+        _data = obj((await AppScope.read(context).api.get(path))['data']);
+        _status = 'Claim counts loaded.';
+      });
+
+  String _line(String label, Map<String, int> n) =>
+      '$label · ${n['free']} free · ${n['reduced']} reduced · ${n['paid']} paid · ${n['total']} total';
+
+  List<Widget> _schoolCards() {
+    final data = _data;
+    if (data == null) return const [];
+    final bySchool = <String, List<Json>>{};
+    for (final r in objs(data['counts'])) {
+      bySchool.putIfAbsent(str(r['schoolId']), () => []).add(r);
+    }
+    if (bySchool.isEmpty) {
+      return const [
+        EmptyState('No served meals in these dates. Try a wider range.')
+      ];
+    }
+    const keys = ['free', 'reduced', 'paid', 'total'];
+    return [
+      for (final list in bySchool.values)
+        SectionCard(
+            title:
+                '${str(list.first['schoolName'])} · ${str(data['from'])} to ${str(data['to'])}',
+            children: [
+              for (final r in list)
+                Text(_line(_services[r['service']] ?? str(r['service']),
+                    {for (final k in keys) k: integer(r[k])})),
+              Text(_line('All meals', {
+                for (final k in keys)
+                  k: list.fold(0, (n, r) => n + integer(r[k]))
+              })),
+            ]),
+    ];
+  }
+
+  Widget _date(TextEditingController c, String label) => TextField(
+      controller: c,
+      enabled: !_busy,
+      decoration: InputDecoration(labelText: label, hintText: 'YYYY-MM-DD'),
+      onChanged: (_) => setState(() {
+            _data = null;
+            _status = '';
+          }));
+
+  @override
+  Widget build(BuildContext context) =>
+      ListView(padding: const EdgeInsets.all(16), children: [
+        SectionCard(title: 'Meal claim counts', children: [
+          const Text(
+              'Served meals by category, per school and meal. Counts only: no learner is named.'),
+          if (_busy) const LinearProgressIndicator(),
+          if (_status.isNotEmpty)
+            Semantics(liveRegion: true, child: Text(_status)),
+          if (widget.district)
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: _school,
+              decoration: const InputDecoration(labelText: 'School'),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('All schools')),
+                for (final s in _schools ?? <Json>[])
+                  DropdownMenuItem(
+                      value: str(s['id']),
+                      child: Text(str(s['name']),
+                          overflow: TextOverflow.ellipsis, maxLines: 1)),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (v) => setState(() {
+                        _school = v!;
+                        _data = null;
+                        _status = '';
+                      }),
+            ),
+          _date(_from, 'From'),
+          _date(_to, 'To'),
+          OutlinedButton(
+              onPressed: _busy ? null : _show,
+              child: const Text('Show claim counts')),
+        ]),
+        ..._schoolCards(),
+      ]);
 }
