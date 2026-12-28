@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- WATCH-01: viewer pass refunds on the phone. The principal confirms or declines requests and names or removes refund helpers; a named helper sees the school's viewer sales and asks for a refund. No server change.
 - I18N-01: the phone's Account screen has the Language card the web has. It stays hidden while English is the only language on offer.
 - APP-06: the superintendent can add a follow-up and start, finish, cancel or reopen one on the phone (`district_followups_screen.dart`, no server change).
 
