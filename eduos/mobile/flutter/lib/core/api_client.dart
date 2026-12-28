@@ -79,6 +79,9 @@ class ApiClient {
 
   Uri _uri(String path) => _session().serverUrl.resolve(path);
 
+  /// The server's own address for a path it handed back, such as an invitation link.
+  Uri link(String path) => _uri(path);
+
   Map<String, String> _headers({bool write = false, String? csrf}) {
     final s = _session();
     return {

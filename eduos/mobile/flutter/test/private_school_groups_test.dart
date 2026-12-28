@@ -96,10 +96,56 @@ void main() {
     });
   }
 
+  testWidgets('the owner invites, cancels and removes people; a removal is confirmed first', (tester) async {
+    final fake = fakeSchool('school_admin');
+    fake.routes['GET $path'] = (_) => {'data': [group('op1', 'Northstar', 'operator_owner'), group('op2', 'Audit Group', 'group_auditor')]};
+    fake.routes['GET $path/op1/schools'] = (_) => {'data': <Object>[]};
+    fake.routes['GET $path/op2/schools'] = (_) => {'data': <Object>[]};
+    final people = [
+      {'membershipId': 'm1', 'name': 'Ona Owner', 'email': 'ona@north.test', 'role': 'operator_owner'},
+      {'membershipId': 'm2', 'name': 'Gil Admin', 'email': 'gil@north.test', 'role': 'group_admin'},
+    ];
+    final invitations = [{'id': 'i1', 'email': 'new@north.test', 'role': 'group_auditor', 'expiresAt': '2030-01-01T00:00:00Z'}];
+    fake.routes['GET $path/op1/people'] = (_) => {'data': {'people': people, 'invitations': invitations}};
+    fake.routes['DELETE $path/op1/people/m2'] = (_) {
+      people.removeLast();
+      return {'data': {'removed': true}};
+    };
+    fake.routes['POST $path/op1/invitations/i1/revoke'] = (_) {
+      invitations.clear();
+      return {'data': {'revoked': true}};
+    };
+    fake.routes['POST $path/op1/invitations'] = (_) => {'data': {'link': '/app/#/private-school-group-invite/abc'}};
+    await start(tester, fake);
+    expect(fake.sent('GET', '$path/op2/people'), isEmpty, reason: 'only an owner asks who is in a group');
+
+    await tap(tester, find.text('People in Northstar'));
+    expect(find.text('Gil Admin · gil@north.test · Group administrator'), findsOneWidget);
+    expect(find.text('new@north.test · Auditor · invited, not joined yet'), findsOneWidget);
+    expect(find.text('Remove Ona Owner'), findsNothing);
+
+    await tap(tester, find.text('Remove Gil Admin'));
+    await tap(tester, find.text('Cancel'));
+    expect(fake.sent('DELETE', '$path/op1/people/m2'), isEmpty);
+    await tap(tester, find.text('Remove Gil Admin'));
+    await tap(tester, find.text('Remove'));
+    expect(fake.sent('DELETE', '$path/op1/people/m2'), hasLength(1));
+
+    await tap(tester, find.text('Cancel invitation for new@north.test'));
+    expect(fake.sent('POST', '$path/op1/invitations/i1/revoke'), hasLength(1));
+
+    await tester.enterText(find.widgetWithText(TextField, 'Their email'), ' pat@north.test ');
+    await tap(tester, find.text('Create invitation link'));
+    expect(bodyOf(fake.sent('POST', '$path/op1/invitations').single), {'email': 'pat@north.test', 'role': 'group_admin'});
+    expect(find.textContaining('/app/#/private-school-group-invite/abc'), findsOneWidget);
+  });
+
   test('no group change is queued offline', () {
     const id = '11111111-2222-4333-8444-555555555555';
     expect(OfflineQueue.isQueueable('POST', path), isFalse);
     expect(OfflineQueue.isQueueable('POST', '$path/$id/schools'), isFalse);
     expect(OfflineQueue.isQueueable('DELETE', '$path/$id/schools/$id'), isFalse);
+    expect(OfflineQueue.isQueueable('POST', '$path/$id/invitations'), isFalse);
+    expect(OfflineQueue.isQueueable('DELETE', '$path/$id/people/$id'), isFalse);
   });
 }
