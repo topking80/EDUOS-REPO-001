@@ -147,6 +147,16 @@ void main() {
     expect(find.text('Sam Fixit is signed out.'), findsOneWidget);
   });
 
+  testWidgets('a volunteer certified before the photo ID check reads "Needs ID check" at the desk', (tester) async {
+    final fake = FakeServer({
+      ...me({'worksDesk'}),
+      'GET /api/visitors': (_) => list(onSite: [{...visit('Vera Volunteer'), 'visitorType': 'volunteer', 'volunteerCheck': 'needs_id_check'}]),
+    }, role: 'school_secretary');
+    await launch(tester, fake);
+    await openTab(tester, 'Visitors');
+    expect(find.textContaining('Needs ID check: certified before the photo ID check.'), findsOneWidget);
+  });
+
   testWidgets('the desk checks the ID of someone who signed in on the tablet', (tester) async {
     final fake = FakeServer({
       ...me({'worksDesk'}),

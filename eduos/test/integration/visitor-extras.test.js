@@ -12,6 +12,7 @@ const CUSTOM = {
   coun1: ["a0000000-0000-4000-8000-0000000000c3", "extra-counselor", "counselor", ID.s1],
   vol: ["a0000000-0000-4000-8000-0000000000c6", "Vera Certified", "volunteer", ID.s1],
   volOld: ["a0000000-0000-4000-8000-0000000000c7", "Otto Lapsed", "volunteer", ID.s1],
+  volUnchecked: ["a0000000-0000-4000-8000-0000000000c8", "Nell Unchecked", "volunteer", ID.s1],
   sro2: ["a0000000-0000-4000-8000-0000000000c4", "extra-sro-s2", "sro", ID.s2],
   chief: ["a0000000-0000-4000-8000-0000000000c5", "extra-chief", "chief_of_staff", null]
 };
@@ -75,10 +76,16 @@ describe("VISIT-01 badges and warnings", { skip: !PG_URL && "EDUOS_TEST_PG_URL n
   });
 
   it("the desk sees a volunteer's certification; an expired one warns the deciders and still signs in", async () => {
-    await admin.query("INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by,adult_id_seen) VALUES ($1,$2,$3,current_date+90,$5,true),($1,$2,$4,current_date-3,$5,true)", [ID.d1, ID.s1, CUSTOM.vol[0], CUSTOM.volOld[0], USERS.p1[0]]);
+    // Otto's expired certification has no checked-adult mark (db/426): expired still wins. Nell's live one has none either (db/427).
+    await admin.query("INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by,adult_id_seen) VALUES ($1,$2,$3,current_date+90,$6,true),($1,$2,$4,current_date-3,$6,false),($1,$2,$5,current_date+90,$6,false)",
+      [ID.d1, ID.s1, CUSTOM.vol[0], CUSTOM.volOld[0], CUSTOM.volUnchecked[0], USERS.p1[0]]);
     const extra = { visitorType: "volunteer", reason: "volunteering" };
-    const ok = await signIn("Vera Certified", extra), old = await signIn("Otto Lapsed", extra), unknown = await signIn("Uma Unknown", extra);
-    assert.deepEqual([ok, old, unknown].map(v => v.volunteerCheck), ["current", "expired", "not_found"]);
+    const ok = await signIn("Vera Certified", extra), old = await signIn("Otto Lapsed", extra), unknown = await signIn("Uma Unknown", extra), unchecked = await signIn("Nell Unchecked", extra);
+    assert.deepEqual([ok, old, unknown, unchecked].map(v => v.volunteerCheck), ["current", "expired", "not_found", "needs_id_check"]);
+    // Owner, 28 December, "Flag at the desk only": the desk reads it; the deciders get no warning and no notice.
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM school_visit_warnings WHERE visit_id=$1", [unchecked.id])).rows[0].n, 0);
+    assert.equal((await notices(unchecked.id)).length, 0);
+    assert.equal((await list("sec1")).onSite.find(v => v.id === unchecked.id).volunteerCheck, "needs_id_check");
     assert.equal((await signIn("Otto Lapsed")).volunteerCheck, null, "only when they come as a volunteer");
     assert.equal(old.officeCheck, "clear");
     assert.deepEqual((await notices(old.id)).map(n => n.recipient_user_id).sort(), [USERS.p1[0], USERS.vp1[0], CUSTOM.sro1[0]].sort());
