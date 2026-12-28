@@ -14116,6 +14116,8 @@ const ASSET_CONDITIONS = ["good", "fair", "poor"];
 async function assetRegisterPanel(page, manager) {
   const assets = page.data, profile = state.me;
   let next = page.nextOffset;
+  // OPS-06: tags repeat across schools, so district rows name their school. A failed list leaves the name out.
+  const schoolName = new Map(manager ? [] : ((await safe(api.get("/api/schools")))?.data || []).map(s => [s.id, s.name]));
   const refresh = () => go(state.tab, { push: false });
   const tagIn = h("input", { maxlength: 40, required: true, placeholder: "Asset tag", "aria-label": "Asset tag" });
   const nameIn = h("input", { maxlength: 120, required: true, placeholder: "Asset name", "aria-label": "Asset name" });
@@ -14160,7 +14162,7 @@ async function assetRegisterPanel(page, manager) {
     }
     return h("li", { class: "stack" }, h("div", { class: "row wrap" },
       h("div", { class: "grow" }, h("b", {}, asset.name + " · " + asset.tag),
-        h("p", { class: "small muted" }, [opsWords(asset.category), asset.location, opsWords(asset.condition)].filter(Boolean).join(" · "))),
+        h("p", { class: "small muted" }, [schoolName.get(asset.school_id), opsWords(asset.category), asset.location, opsWords(asset.condition)].filter(Boolean).join(" · "))),
       chip(asset.status === "retired" ? "none" : asset.status === "in_repair" ? "absent" : "present", opsWords(asset.status))),
       actions.length ? h("div", { class: "btns wrap" }, actions) : null);
   };

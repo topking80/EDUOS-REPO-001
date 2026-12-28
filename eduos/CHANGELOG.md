@@ -16,6 +16,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- The equipment and asset register now names each asset's school for the superintendent and the IT administrator, on the web and on the phone, so two assets with the same tag at different schools no longer look the same. If the school list can't be loaded, the register still shows without the names. School staff, who only see their own school, see no change.
 - Messages on the web now has a heading above its list of conversations and announcements, so screen-reader users moving by heading no longer skip a level.
 - Several form fields had a format rule the browser could not read, so it silently checked nothing: the identity-provider ID on "Create account", and the short-name fields on six web screens. The server's own checks were not affected.
 

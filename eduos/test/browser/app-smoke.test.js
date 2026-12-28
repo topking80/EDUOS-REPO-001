@@ -1403,6 +1403,16 @@ function startServer() {
   const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://x");
+    // OPS-06: the same asset tag at two schools; state.assetSchools counts who read the school list.
+    if (state.assetSchools && req.method === "GET" && (pathname === "/api/facilities/assets" || pathname === "/api/schools")) {
+      res.setHeader("Content-Type", "application/json");
+      if (pathname === "/api/schools") {
+        state.assetSchools.push(state.role);
+        return res.end(JSON.stringify({ data: [{ id: "s1", name: "Maple", status: "active" }, { id: "s2", name: "Oak", status: "active" }] }));
+      }
+      const cart = { name: "Projector cart", tag: "AV-1", category: "audio_visual", condition: "good", status: "in_service" };
+      return res.end(JSON.stringify({ data: [{ ...cart, id: "a1", school_id: "s1" }, ...(state.role === "maintenance" ? [] : [{ ...cart, id: "a2", school_id: "s2" }])], nextOffset: null }));
+    }
     if (pathname === "/api/facilities/assets" && req.method === "GET" && state.role === "maintenance") {
       res.setHeader("Content-Type","application/json");
       const later = searchParams.get("offset") === "50";
@@ -6596,6 +6606,35 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       }
       if (page.errors.length) failures.push(`superintendent facilities: ${page.errors[0].split("\n")[0]}`);
     } finally { page?.close(); facilitySent = []; }
+  }
+  // OPS-06: a superintendent sees which school each of two same-tag assets belongs to;
+  // maintenance sees its own school's rows without a school name and never reads the school list.
+  {
+    let page;
+    const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+    const open = async (role, tab) => { state.role = role; page = await Page.open(chrome.port); await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/${tab}` }); await page.mainText(); };
+    const rowText = `[...document.querySelectorAll('section[aria-label="Equipment and asset register"] li')].map(li => li.textContent)`;
+    state.assetSchools = [];
+    try {
+      await open("superintendent", "facilities");
+      if (!(await waitFor(`${rowText}.length === 2`))) failures.push("superintendent: the register has no two asset rows");
+      else {
+        const rows = await page.eval(`JSON.stringify(${rowText})`);
+        for (const school of ["Maple", "Oak"]) if (JSON.parse(rows).filter(t => t.includes("Projector cart · AV-1") && t.includes(school + " · audio visual")).length !== 1) failures.push(`superintendent: no asset row names ${school}: ${rows}`);
+        await axeScan(page, "superintendent: equipment register", a11y);
+      }
+      if (page.errors.length) failures.push(`superintendent equipment: ${page.errors[0].split("\n")[0]}`);
+      page.close(); page = null;
+
+      await open("maintenance", "facilities");
+      if (!(await waitFor(`${rowText}.length === 1`))) failures.push("maintenance: the register has no asset row");
+      else {
+        const rows = await page.eval(`JSON.stringify(${rowText})`);
+        if (/Maple|Oak/.test(rows)) failures.push(`maintenance: an asset row names a school: ${rows}`);
+      }
+      if (state.assetSchools.includes("maintenance")) failures.push("maintenance: the register read the school list");
+      if (page.errors.length) failures.push(`maintenance equipment: ${page.errors[0].split("\n")[0]}`);
+    } finally { page?.close(); state.assetSchools = null; }
   }
   // APP-13 (1.4): a principal receives stock and assigns a work order to maintenance at the school only;
   // maintenance keeps parts and gets no assignment card; a superintendent reads both and changes neither. All pass axe.
