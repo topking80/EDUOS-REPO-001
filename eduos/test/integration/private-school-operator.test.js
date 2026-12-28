@@ -3,6 +3,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
+import { createHash, randomBytes } from "node:crypto";
 import { PG_URL, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
@@ -117,6 +118,46 @@ describe("HSP-03b private-school operator registry", {skip}, () => {
     const bob=people.find(x=>x.role==="group_admin").membershipId;
     ok(await as("pa")("DELETE",`/api/private-school/operators/${op}/people/${bob}`));
     assert.equal((await as("pb")("GET",`/api/private-school/operators/${op}`)).status,403);
+  });
+
+  it("replacement wins while acceptance waits for the operator lock", {timeout:30000}, async()=>{
+    const op=await group("Lock Order Group"), email=USERS.pb[2];
+    const first=ok(await invite("pa",op,email),201);
+    const owner=new pg.Client(db.appUrl), joining=new pg.Client(db.appUrl);
+    const sha256=value=>createHash("sha256").update(value).digest("hex");
+    const issue=(address,token)=>owner.query(
+      "SELECT eduos_ps_operator_invite($1,$2,'group_admin',$3)",[op,address,sha256(token)]);
+    const replacement=randomBytes(32).toString("base64url");
+    try {
+      for(const [session,user] of [[owner,USERS.pa],[joining,USERS.pb]]){
+        await session.connect();
+        await session.query("BEGIN; SET LOCAL lock_timeout='8s'; SET LOCAL statement_timeout='10s'");
+        await session.query("SELECT set_config('app.user_id',$1,true)",[user[0]]);
+      }
+      // Hold the operator via a different address, leaving the first invitation untouched.
+      await issue("other@d1.test","other-lock-order-test-only");
+      const pending=joining.query("SELECT eduos_ps_operator_accept($1,$2,$3) AS result",
+        [USERS.pb[0],email,sha256(first.token)]).then(r=>r.rows[0].result,err=>err);
+
+      // Observe the wait before replacing. In 428 the waiter already holds the invitation.
+      const deadline=Date.now()+5000;
+      while(true){
+        const {rows}=await owner.query("SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS blocked",[joining.processID]);
+        if(rows[0].blocked) break;
+        assert.ok(Date.now()<deadline,"acceptance never waited for the owner");
+      }
+      await issue(email,replacement);
+      await owner.query("COMMIT");
+      const result=await pending;
+      if(result instanceof Error) throw result;
+      assert.deepEqual(result,{ok:false,error:"invitation_not_valid"});
+      await joining.query("COMMIT");
+    } finally {
+      await Promise.all([owner.end(),joining.end()]);
+    }
+    assert.equal((await accept("pb",first.token)).body.error,"invitation_not_valid");
+    assert.equal(ok(await accept("pb",replacement)).operatorId,op);
+    assert.equal((await accept("pb",replacement)).body.error,"invitation_not_valid");
   });
 
   it("an expired link is refused",async()=>{
