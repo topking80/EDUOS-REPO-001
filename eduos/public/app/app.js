@@ -14289,14 +14289,110 @@ const PART_ERRORS = { part_exists: "This school already has a part with that nam
   work_order_not_found: "That work order isn't open at your school.", assignee_not_active_in_school: "That person isn't active maintenance staff at your school.",
   invalid_due_date: "Pick a due date that isn't in the past.", work_item_not_found: "That work order is closed or isn't at your school." };
 const partError = (err, fallback) => PART_ERRORS[err?.body?.error] || fallback;
+// OPS-01: offsets describe an unchanged list. Keep the loaded prefix and
+// pending form selections on retry. A filter change starts a new request.
+function workScope() {
+  const { me, navSeq, tab } = state;
+  const { role, schoolId, districtId, membershipId } = me;
+  return () => state.me === me && state.navSeq === navSeq && state.tab === tab &&
+    me.role === role && me.schoolId === schoolId && me.districtId === districtId && me.membershipId === membershipId;
+}
+
+function workFeed(current, append, label) {
+  let generation = 0, offset = 0, busy = false, query;
+  const ids = new Set(), controls = [];
+  function control() {
+    const live = h("p", { class: "small muted", role: "status", tabindex: -1 });
+    const more = h("button", { class: "btn small", type: "button", onclick: () => load() });
+    controls.push({ live, more });
+    return h("div", {}, live, more);
+  }
+  function show(message, action = "") {
+    for (const { live, more } of controls) {
+      live.textContent = message;
+      // .btn sets display: inline-flex, so hidden alone can leave a blank tab stop.
+      if (!action) {
+        if (document.activeElement === more) live.focus();
+        more.disabled = true;
+        more.remove();
+        continue;
+      }
+      more.disabled = false;
+      more.setAttribute("aria-disabled", String(busy));
+      more.textContent = action;
+      if (!more.parentNode) live.after(more);
+    }
+  }
+  async function load(first) {
+    if (!current() || busy || offset === null) return;
+    const token = generation;
+    const { center, domain, status } = query;
+    busy = true;
+    show(`Loading ${label}…`, "Loading…");
+    try {
+      const params = new URLSearchParams({ status, limit: "50", offset: String(offset) });
+      if (center && domain) params.set("domain", domain);
+      const path = center ? "/api/school-operations/command-center" : `/api/school-operations/${domain}`;
+      const result = first === undefined ? await api.get(path + "?" + params) : first;
+      if (!current() || token !== generation) return;
+      const rows = center ? result.data.work : result.data;
+      const page = result.page, legacy = page === undefined && offset === 0;
+      if (!Array.isArray(rows) || (!legacy && (page.limit !== 50 || page.offset !== offset ||
+          page.returned !== rows.length || rows.length > 50 ||
+          (page.nextOffset !== null && (rows.length !== 50 || page.nextOffset !== offset + 50))))) throw Error();
+      const batch = rows.filter(w => (!domain || w.domain === domain) &&
+        (status === "active" ? ["open", "in_progress"].includes(w.status) : w.status === status));
+      if ((!legacy && batch.length !== rows.length) || new Set(batch.map(w => w.id)).size !== batch.length ||
+          batch.some(w => !w.id || ids.has(w.id) || (center && !FAC_DISTRICT.includes(state.me.role) &&
+            (!legacy || w.school_id) && w.school_id !== state.me.schoolId))) throw Error();
+      append(batch, false);
+      batch.forEach(w => ids.add(w.id));
+      offset = legacy ? null : page.nextOffset;
+      busy = false;
+      const count = `${label[0].toUpperCase() + label.slice(1)} loaded: ${ids.size}.`;
+      if (legacy) show(count + " List may be incomplete.");
+      else if (offset !== null) show(count, "Load more " + label);
+      else show(ids.size ? count + " End of list." : "No matching " + label + ".");
+    } catch {
+      if (!current() || token !== generation) return;
+      busy = false;
+      show(`Couldn't load ${label}. ${ids.size} loaded. List incomplete.`, "Retry loading " + label);
+    }
+  }
+  function start(filters, first) {
+    if (!current()) return;
+    generation++;
+    query = filters;
+    offset = 0;
+    busy = false;
+    ids.clear();
+    append([], true);
+    return load(first);
+  }
+  return { control, start };
+}
+
 async function facilityPartsPanels() {
+  const current = workScope();
   const role = state.me.role, district = FAC_DISTRICT.includes(role), keeper = INSPECTORS.includes(role), lead = role === "principal";
   if (!district && !keeper) return [];
   const refresh = () => go(state.tab, { push: false });
-  const [partsRes, workRes, staffRes, schools] = await Promise.all([safe(api.get("/api/facilities/parts")), safe(api.get("/api/school-operations/command-center")),
+  const [partsRes, staffRes, schools] = await Promise.all([safe(api.get("/api/facilities/parts")),
     lead ? safe(api.get("/api/substitute-coverage/staff")) : null, district ? safe(api.get("/api/schools")) : null]);
   const schoolName = id => (schools?.data || []).find(x => x.id === id)?.name;
-  const parts = partsRes?.data, work = workRes?.data?.work?.filter(w => w.domain === "facilities");
+  if (!current()) return [];
+  const parts = partsRes?.data;
+  const order = h("select", { "aria-label": "Work order", hidden: true });
+  const assignments = h("ul", { class: "list" });
+  const orders = workFeed(current, rows => {
+    order.append(...rows.map(w => h("option", { value: w.id }, w.summary)));
+    order.hidden = !order.length;
+    if (lead || district) assignments.append(...rows.map(w => h("li", { class: "stack" },
+      h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, w.summary), h("br"), h("span", { class: "small muted" },
+        [opsWords(w.priority), w.due_at ? `due ${fmtDay(w.due_at)}` : null, w.assigned_to ? `assigned to ${who(w.assigned_to)}` : "not assigned", district ? schoolName(w.school_id) : null].filter(Boolean).join(" · "))),
+        chip(w.assigned_to ? "present" : "expected", w.assigned_to ? "Assigned" : "Open")),
+      lead && crew.length ? assignForm(w) : null)));
+  }, "open facilities work orders");
   const crew = [...new Map((staffRes?.data || []).filter(p => p.role === "maintenance" && p.schoolId === state.me.schoolId).map(p => [p.userId, p])).values()];
   const who = id => crew.find(p => p.userId === id)?.displayName || "a maintenance staff member";
   const out = [];
@@ -14306,8 +14402,7 @@ async function facilityPartsPanels() {
     const part = h("select", { "aria-label": "Part" }, parts.map(p => h("option", { value: p.id }, `${p.name} (${p.on_hand} on hand)`)));
     const reason = h("select", { "aria-label": "What happened" }, h("option", { value: "received" }, "Received"), h("option", { value: "used" }, "Used on a work order"), h("option", { value: "correction" }, "Counted on hand"));
     const amount = h("input", { type: "number", min: 0, max: 100000, step: 1, required: true, "aria-label": "How many" });
-    const order = h("select", { "aria-label": "Work order" }, (work || []).map(w => h("option", { value: w.id }, w.summary)));
-    const orderRow = h("div", { hidden: true }, (work || []).length ? order : h("p", { class: "small muted" }, "No open facilities work orders."));
+    const orderRow = h("div", { hidden: true }, order, orders.control());
     const note = h("input", { type: "text", maxlength: 200, "aria-label": "Note (optional)", placeholder: "Note (optional)" });
     reason.addEventListener("change", () => { orderRow.hidden = reason.value !== "used"; amount.setAttribute("aria-label", reason.value === "correction" ? "How many you counted" : "How many"); });
     return h("form", { class: "stack", "aria-label": "Record stock", onsubmit: async e => {
@@ -14380,23 +14475,23 @@ async function facilityPartsPanels() {
   if (lead || district) out.push(h("section", { class: "card stack", "aria-label": "Facilities work orders" }, h("h2", {}, "Facilities work orders"),
     h("p", { class: "small muted" }, lead ? (crew.length ? "Assign open work to your maintenance staff. Leaving the due date blank clears it." : "No active maintenance staff at your school to assign work to.")
       : "Every school's open facilities work."),
-    !work ? empty("Work orders couldn't load.") : work.length ? h("ul", { class: "list" }, work.map(w => h("li", { class: "stack" },
-      h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, w.summary), h("br"), h("span", { class: "small muted" },
-        [opsWords(w.priority), w.due_at ? `due ${fmtDay(w.due_at)}` : null, w.assigned_to ? `assigned to ${who(w.assigned_to)}` : "not assigned", district ? schoolName(w.school_id) : null].filter(Boolean).join(" · "))),
-        chip(w.assigned_to ? "present" : "expected", w.assigned_to ? "Assigned" : "Open")),
-      lead && crew.length ? assignForm(w) : null))) : empty("No open facilities work orders.")));
-  return out;
+    orders.control(), assignments));
+  await orders.start({ center: true, domain: "facilities", status: "active" });
+  return current() ? out : [];
 }
 async function specializedOpsView() {
   const assetProfile = state.me;
   const tab = state.tab, lead = ["principal", "vice_principal", "superintendent", "it_admin"].includes(state.me.role);
   const domain = OPS_TABS[tab] || null; // null: the vice principal's operations view across every domain
-  const [center, list] = await Promise.all([api.get("/api/school-operations/command-center"), domain ? api.get(`/api/school-operations/${domain}`) : Promise.resolve(null)]);
+  const current = workScope();
+  const center = await safe(api.get("/api/school-operations/command-center?status=active&limit=50&offset=0"));
+  if (!current()) return [];
   const canReadAssets = domain === "facilities" && ["principal", "vice_principal", "maintenance", "superintendent", "it_admin"].includes(state.me.role);
   const assets = canReadAssets ? await api.get("/api/facilities/assets?limit=50") : null;
-  const summary = center.data.summary || [];
+  if (!current()) return [];
+  const summary = center?.data?.summary || [];
   const sum = (k) => summary.filter(r => !domain || r.domain === domain).reduce((n, r) => n + (k === "active" ? (["open", "in_progress"].includes(r.status) ? r.count : 0) : r[k] || 0), 0);
-  const items = domain ? list.data : center.data.work;
+
   const creatable = domain ? [domain] : ["facilities", "meal_service"];
   const refresh = () => go(tab, { push: false });
   const setStatus = async (it, status) => {
@@ -14430,15 +14525,10 @@ async function specializedOpsView() {
     OPS_SENSITIVE.includes(creatable[0]) && creatable.length === 1 ? h("p", { class: "small muted" }, "Routing only. Never enter student names, health details or counseling notes here; use the approved student health or counseling system.") : null,
     h("button", { class: "btn primary", type: "submit" }, "Add work item"));
   const canCreate = creatable.some(d => ({ facilities: ["maintenance", "principal", "vice_principal"], health_office: ["nurse"], counseling: ["counselor"], meal_service: ["lunch_staff", "principal", "vice_principal"] })[d].includes(state.me.role));
-  return [
-    h("section", { class: "card hero" }, h("p", { class: "small muted" }, "SCHOOL OPERATIONS"), heroIcon("ops-campus-settings"), h("h2", {}, OPS_ROLE[state.me.membershipRole || state.me.role]?.[0] || (domain ? OPS_TEXT[domain] : "Operations")),
-      h("p", { class: "muted" }, OPS_ROLE[state.me.membershipRole || state.me.role]?.[1] || (domain ? "Your team's work queue." : "Work queues for facilities, meal service, counseling and the health office."))),
-    h("div", { class: "stats" }, stat(sum("active"), "open"), stat(sum("urgent"), "urgent", true), stat(sum("overdue"), "overdue", true)),
-    canCreate ? form : null,
-    canReadAssets && state.me === assetProfile ? await assetRegisterPanel(assets, ["principal", "vice_principal", "maintenance"].includes(state.me.role)) : null,
-    ...(domain === "facilities" ? [...await facilityPlanningPanels(), ...await facilityPartsPanels()] : []),
-    h("section", { class: "card", "aria-label": "Work items" }, h("h2", {}, domain ? "Work queue" : "Open work"),
-      items.length ? h("ul", { class: "list" }, items.map(it => h("li", {},
+  const items = h("ul", { class: "list" });
+  const feed = workFeed(current, (rows, reset) => {
+    if (reset) items.replaceChildren();
+    items.append(...rows.map(it => h("li", {},
         h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", {}, it.summary),
           h("p", { class: "small muted" }, `${domain ? "" : `${OPS_TEXT[it.domain]} · `}${opsWords(it.kind)} · ${it.priority}${it.escalation_level ? ` · escalated ×${it.escalation_level}` : ""} · ${ago(it.created_at)}${it.due_at ? ` · due ${fmtDay(it.due_at)}` : ""}`)),
           chip(OPS_STATUS_CHIP[it.status] || "expected", opsWords(it.status))),
@@ -14446,8 +14536,27 @@ async function specializedOpsView() {
           it.status === "open" ? h("button", { class: "btn small", type: "button", "aria-label": `Start: ${it.summary}`, onclick: () => setStatus(it, "in_progress") }, "Start") : null,
           h("button", { class: "btn primary small", type: "button", "aria-label": `Complete: ${it.summary}`, onclick: () => setStatus(it, "completed") }, "Complete"),
           h("button", { class: "btn small", type: "button", "aria-label": `Cancel: ${it.summary}`, onclick: () => setStatus(it, "cancelled") }, "Cancel"),
-          lead ? h("button", { class: "btn danger small", type: "button", "aria-label": `Escalate: ${it.summary}`, onclick: () => escalate(it) }, "Escalate") : null) : null))) : empty("Nothing in the queue.")),
+          lead ? h("button", { class: "btn danger small", type: "button", "aria-label": `Escalate: ${it.summary}`, onclick: () => escalate(it) }, "Escalate") : null) : null)));
+  }, "work items");
+  const filter = h("select", { "aria-label": domain ? "Work status" : "Work area" },
+    domain ? ["active", "open", "in_progress", "completed", "cancelled"].map(s => h("option", { value: s }, opsWords(s)))
+      : [h("option", { value: "" }, "All areas"), Object.entries(OPS_TEXT).map(([value, name]) => h("option", { value }, name))]);
+  const controls = feed.control();
+  const filters = () => ({ center: !domain, domain: domain || filter.value, status: domain ? filter.value : "active" });
+  filter.addEventListener("change", () => feed.start(filters()));
+  await feed.start(filters(), domain ? undefined : center);
+  if (!current()) return [];
+  const panels = [
+    h("section", { class: "card hero" }, h("p", { class: "small muted" }, "SCHOOL OPERATIONS"), heroIcon("ops-campus-settings"), h("h2", {}, OPS_ROLE[state.me.membershipRole || state.me.role]?.[0] || (domain ? OPS_TEXT[domain] : "Operations")),
+      h("p", { class: "muted" }, OPS_ROLE[state.me.membershipRole || state.me.role]?.[1] || (domain ? "Your team's work queue." : "Work queues for facilities, meal service, counseling and the health office."))),
+    !center ? h("div", {}, empty("Queue totals unavailable."), h("button", { class: "btn small", type: "button", onclick: refresh }, "Retry queue totals")) : h("div", { class: "stats" }, stat(sum("active"), "open"), stat(sum("urgent"), "urgent", true), stat(sum("overdue"), "overdue", true)),
+    canCreate ? form : null,
+    canReadAssets && state.me === assetProfile ? await assetRegisterPanel(assets, ["principal", "vice_principal", "maintenance"].includes(state.me.role)) : null,
+    ...(domain === "facilities" ? [...await facilityPlanningPanels(), ...await facilityPartsPanels()] : []),
+    h("section", { class: "card", "aria-label": "Work items" }, h("h2", {}, domain ? "Work queue" : "Open work"),
+      h("label", {}, domain ? "Work status " : "Work area ", filter), controls, items),
   ];
+  return current() ? panels : [];
 }
 VIEWS.operations = specializedOpsView;
 VIEWS.guidance = specializedOpsView;
