@@ -10062,7 +10062,7 @@ test("VISIT-01: a possible match waits; the desk hears only to wait, and the off
   // The superintendent's switch is on Safety, and says when the last copy didn't work.
   state.visitors = null; state.role = "superintendent";
   const page = await Page.open(chrome.port); t.after(() => page.close());
-  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/safety` });
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/sos` });
   for (let i = 0; i < 80 && !(await page.eval(`Boolean(${card("State offender lists")})`)); i++) await new Promise(r => setTimeout(r, 100));
   assert.deepEqual(await page.eval(`(c => [c.querySelector("input").checked, c.innerText.includes("Nothing about a visitor is sent to the state."), c.innerText.includes("The state's site didn't answer. EduOS keeps trying.")])(${card("State offender lists")})`), [true, true, true]);
   await axeScan(page, "state offender lists", a11y);
