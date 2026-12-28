@@ -86,6 +86,9 @@ html:not([data-eduos-mode="demo"]) .eduos-demo-only{display:none}
 #eduos-api-data .api-check{display:inline-flex;align-items:center;gap:6px;margin-right:12px;font-weight:400;white-space:nowrap;width:auto}
 #eduos-api-data .api-check input{width:auto;min-width:24px;height:24px;margin:0}
 #eduos-api-data .api-grades{display:flex;flex-wrap:wrap;gap:6px 8px}
+/* Don't overlay the first visible roster row when Student sign-ins refreshes below it. */
+body:has(#eduos-api-content [data-action="roster-remove"]) #eduos-api-bridge{position:static}
+#eduos-api-data button[data-action="roster-remove"]{min-width:44px;min-height:44px}
 #eduos-api-data .api-table td:last-child>button,#eduos-api-data .api-table td:last-child .api-row button{white-space:nowrap}
 #eduos-api-data .api-welcome p{max-width:760px}
 #eduos-api-data .api-notices{display:grid;gap:8px;margin:12px 0}
