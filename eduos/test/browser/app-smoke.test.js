@@ -3895,13 +3895,14 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"]')`)) failures.push("athletic director: sees Approve on a placement");
       await axeScan(page, "athletic director: conferences and leagues", a11y);
       await page.eval(`(() => { for (const [id, v] of [["cp-from", "2026-08-01"], ["cp-to", "2027-06-30"], ["cp-evidence", "UIL alignment 2026"]]) document.getElementById(id).value = v;
-        document.getElementById("cp-evidence").form.querySelector("button[type=submit]").click(); })()`);
+        const form = document.getElementById("cp-evidence").form; window.__ath04PreviousPlacementForm = form; form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(1);
       if (JSON.stringify(placementSent[0]) !== JSON.stringify({ path: "/api/athletics/competition-placements", schoolId: "s1", groupingId: "g1", activityId: "a1",
         effectiveFrom: "2026-08-01", effectiveTo: "2027-06-30", basis: "alignment", basisEvidence: "UIL alignment 2026" })) failures.push(`athletic director placement: ${JSON.stringify(placementSent[0])}`);
-      await waitFor(`!!${card}?.querySelectorAll('button[aria-label="Withdraw: Falcons Soccer in District 12-4A"]')[1]`);
+      // The POST is captured before its refresh replaces the old list and form.
+      if (!(await waitFor(`!window.__ath04PreviousPlacementForm.isConnected && !!${card}?.querySelectorAll('button[aria-label="Withdraw: Falcons Soccer in District 12-4A"]')[1]`))) throw new Error("athletic director: placement list did not reload after request");
       await page.eval(`${card}.querySelectorAll('button[aria-label="Withdraw: Falcons Soccer in District 12-4A"]')[1].click()`);
-      await waitFor(`!!document.querySelector('input[aria-label="Why withdraw this placement?"]')`);
+      if (!(await waitFor(`!!document.querySelector('input[aria-label="Why withdraw this placement?"]')`))) throw new Error("athletic director: withdraw reason form did not appear");
       await page.eval(confirm("Why withdraw this placement?", "Moved up a division"));
       await sentCount(2);
       if (JSON.stringify(placementSent[1]) !== JSON.stringify({ path: "/api/athletics/competition-placements/p2/withdraw", reason: "Moved up a division" })) failures.push(`athletic director placement withdraw: ${JSON.stringify(placementSent[1])}`);
