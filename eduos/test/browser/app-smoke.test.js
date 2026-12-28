@@ -7585,6 +7585,62 @@ test("OPS-09: lunch staff search, serve and void while leaders see counts only",
   }
 });
 
+test("OPS-10 claim counts show served meals by category, counts only, for leaders", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
+  const chrome = await startChrome(t);
+  for (const role of ["lunch_staff", "principal", "superintendent"]) {
+    const { server, state, port } = await startServer();
+    t.after(() => { server.closeAllConnections?.(); server.close(); });
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/meals` });
+    assert.match(await page.mainText(), /Lunch · 0 served/);
+    const hasCard = await page.eval('!!document.querySelector(\'section[aria-label="Meal claim counts"]\')');
+    assert.equal(hasCard, role !== "lunch_staff", role);
+    if (!hasCard) { page.close(); continue; }
+    const result = await page.eval(`(async () => {
+      const card = document.querySelector('section[aria-label="Meal claim counts"]'), calls = [], original = window.fetch;
+      window.fetch = async (path, init) => {
+        if (!String(path).startsWith("/api/meal-service/claim-counts")) return original(path, init);
+        calls.push(path);
+        if (path.includes("from=2026-12-05")) return Response.json({ error: "invalid_range" }, { status: 400 });
+        return Response.json({ data: { from: "2026-12-01", to: "2026-12-20", schoolId: null, counts: [
+          { schoolId: "s1", schoolName: "Maple", service: "breakfast", free: 2, reduced: 1, paid: 0, total: 3 },
+          { schoolId: "s1", schoolName: "Maple", service: "lunch", free: 4, reduced: 2, paid: 7, total: 13 }] } });
+      };
+      const wait = async () => { for (let i = 0; i < 100; i++) { await new Promise(r => setTimeout(r, 10)); if (!card.inert) return; } throw Error("busy"); };
+      const [from, to] = card.querySelectorAll("input[type=date]");
+      from.value = "2026-12-01"; to.value = "2026-12-20";
+      card.querySelector("form").requestSubmit();
+      await wait();
+      const shown = card.innerText;
+      from.value = "2026-12-21";
+      card.querySelector("form").requestSubmit();
+      await wait();
+      const backwards = card.querySelector('[role="status"]').textContent;
+      from.value = "2026-12-05";
+      card.querySelector("form").requestSubmit();
+      await wait();
+      return { calls, shown, backwards, refused: card.querySelector('[role="status"]').textContent, focused: document.activeElement?.getAttribute("role") };
+    })()`);
+    assert.match(result.shown, /Maple · 2026-12-01 to 2026-12-20/);
+    assert.match(result.shown, /Lunch\s+4\s+2\s+7\s+13/);
+    assert.match(result.shown, /All meals\s+6\s+3\s+7\s+16/);
+    assert.match(result.backwards, /on or before/);
+    assert.match(result.refused, /at most 366 days/);
+    assert.equal(result.focused, "status");
+    // The date check runs before any request; the refused range is one request.
+    assert.deepEqual(result.calls, ["/api/meal-service/claim-counts?from=2026-12-01&to=2026-12-20", "/api/meal-service/claim-counts?from=2026-12-05&to=2026-12-20"]);
+    const checks = [];
+    await axeScan(page, role + " claim counts", checks);
+    await focusScan(page, role + " claim counts", checks);
+    await layoutScan(page, role + " claim counts", checks);
+    assert.deepEqual([...checks], []);
+    assert.deepEqual(page.errors, []);
+    page.close();
+  }
+});
+
 test("OPS-10 meal accounts respect role boundaries and show signed activity", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
   const chrome = await startChrome(t);
   for (const role of ["lunch_staff", "principal", "superintendent", "parent"]) {
