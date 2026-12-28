@@ -251,4 +251,73 @@ describe("PHOTO-01 student profile photos against real PostgreSQL", { skip }, ()
     assert.equal((await wd("pa", false)).status, 200);
     assert.equal((await photo("photo-secretary", approved)).status, 302, "restored");
   });
+
+  it("an alert past its expiry stops lifting a withdrawal, a live one still does", async () => {
+    const approved = (await status("pa")).body.data.approved.assetId;
+    const wd = (who, on) => as(who)("PUT", `/api/students/${ID.alice}/profile-photo/withdrawal`, { withdrawn: on });
+    assert.equal((await wd("pa", true)).status, 200);
+    assert.equal((await photo("photo-secretary", approved)).status, 404, "withdrawn, no alert");
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const weather = (await as("supt1")("POST", "/api/district-alerts", { code: "weather", isDrill: false, expiresAt })).body.data.id;
+    assert.equal((await photo("photo-secretary", approved)).status, 302, "a live weather alert lifts the withdrawal");
+    // Nothing marks an alert cleared when it expires, so age it in place (the triggers stay off for this one transaction).
+    const age = async set => { await admin.query("BEGIN"); await admin.query("SET LOCAL session_replication_role = replica"); await admin.query(`UPDATE district_safety_alerts SET ${set} WHERE id=$1`, [weather]); await admin.query("COMMIT"); };
+    await age("started_at = now() - interval '2 hours', expires_at = now() - interval '1 minute'");
+    assert.equal((await photo("photo-secretary", approved)).status, 404, "an expired alert no longer lifts it, though its status is still active");
+    await age("status = 'cleared', cleared_by = started_by, cleared_at = clock_timestamp()");
+    assert.equal((await wd("pa", false)).status, 200);
+  });
+
+  it("two guardians withdrawing at the same moment both succeed", async () => {
+    await admin.query("DELETE FROM student_photo_withdrawals WHERE student_id=$1", [ID.alice]);
+    const guardian = "a0000000-0000-4000-8000-000000000006";
+    const open = async () => {
+      const c = new pg.Client(db.appUrl); await c.connect();
+      await c.query(`SELECT set_config('app.district_id',$1,false), set_config('app.school_id',$2,false), set_config('app.role','parent',false),
+        set_config('app.membership_role','parent',false), set_config('app.user_id',$3,false)`, [ID.d1, ID.s1, guardian]);
+      return c;
+    };
+    const [first, second] = [await open(), await open()];
+    try {
+      await first.query("BEGIN");
+      assert.equal((await first.query("SELECT eduos_student_photo_withdraw($1, true) AS ok", [ID.alice])).rows[0].ok, true);
+      await second.query("BEGIN");
+      const late = second.query("SELECT eduos_student_photo_withdraw($1, true) AS ok", [ID.alice]).then(r => ({ ok: r.rows[0].ok }), e => ({ error: e.code }));
+      // wait until the second call is stuck behind the first one's uncommitted row
+      for (let i = 0; i < 100; i++) {
+        if ((await admin.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND state = 'active'")).rowCount) break;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      await first.query("COMMIT");
+      assert.deepEqual(await late, { ok: true }, "the second withdrawal updates the row instead of failing on the primary key");
+      await second.query("COMMIT");
+    } finally { await first.end(); await second.end(); }
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM student_photo_withdrawals WHERE student_id=$1", [ID.alice])).rows[0].n, 1);
+    await admin.query("DELETE FROM student_photo_withdrawals WHERE student_id=$1", [ID.alice]);
+  });
+
+  it("the runtime role cannot read or write a photo's file record directly, other media is unaffected", async () => {
+    const approved = (await status("pa")).body.data.approved.assetId;
+    // an ordinary (activity) media row needs its activity asset first
+    const club = (await as("p1")("POST", "/api/activities", { kind: "club", title: "Photo test club", status: "published" })).body.data;
+    const other = (await admin.query(`INSERT INTO activity_media_assets(district_id,school_id,activity_id,media_kind,storage_key,mime_type,byte_size,uploaded_by)
+      VALUES($1,$2,$3,'image','k/1.jpg','image/jpeg',1000,'a0000000-0000-4000-8000-000000000003') RETURNING id`, [ID.d1, ID.s1, club.id])).rows[0].id;
+    await admin.query(`INSERT INTO private_media_objects(asset_id,district_id,school_id,storage_key,media_kind,mime_type,byte_size)
+      VALUES ($1,$2,$3,'activity/other','image','image/jpeg',10)`, [other, ID.d1, ID.s1]);
+    const runtime = new pg.Client(db.appUrl); await runtime.connect();
+    try {
+      await runtime.query(`SELECT set_config('app.district_id',$1,false), set_config('app.school_id',$2,false), set_config('app.role','principal',false),
+        set_config('app.membership_role','principal',false)`, [ID.d1, ID.s1]);
+      const count = id => runtime.query("SELECT count(*)::int AS n FROM private_media_objects WHERE asset_id=$1", [id]).then(r => r.rows[0].n);
+      assert.equal(await count(other), 1, "an ordinary media row is still visible");
+      assert.equal((await runtime.query("UPDATE private_media_objects SET byte_size = 11 WHERE asset_id=$1", [other])).rowCount, 1, "and writable");
+      assert.equal(await count(approved), 0, "a profile photo's record is hidden from the runtime role");
+      assert.equal((await runtime.query("UPDATE private_media_objects SET scan_status = 'blocked' WHERE asset_id=$1", [approved])).rowCount, 0);
+      await assert.rejects(runtime.query(`INSERT INTO private_media_objects(asset_id,district_id,school_id,storage_key,media_kind,mime_type,byte_size,purpose)
+        VALUES ($1,$2,$3,'profile/x','image','image/jpeg',10,'profile')`, [crypto.randomUUID(), ID.d1, ID.s1]), { code: "42501" });
+    } finally { await runtime.end(); }
+    assert.equal((await admin.query("SELECT scan_status FROM private_media_objects WHERE asset_id=$1", [approved])).rows[0].scan_status, "clean", "the record was not changed");
+    await admin.query("DELETE FROM private_media_objects WHERE asset_id=$1", [other]);
+    await admin.query("DELETE FROM activity_media_assets WHERE id=$1", [other]);
+  });
 });

@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- PHOTO-01 hardening (`db/428`): an alert past its expiry no longer lifts a family's photo withdrawal or a school's photo restriction (a weather alert's expiry was stored but ignored there); two guardians withdrawing at the same moment both succeed; a photo's file record in `private_media_objects` can be read or written only by the owner-run functions, as history photos already are. No change for a normal day.
 - Family read of learning records (`db/424`): a career program's "courses completed" now counts a course only when its current final grade is A to D. An F, or an old grade that a correction replaced, no longer counts as a finished course. The test suite also checks that every milestone and credential code the database allows has a label.
 - ATH-14 slice 2 hardening (`db/423`): a score message whose numbers are text, fractions or huge values is refused as a mismatch instead of failing with a database error, and the retention purge scopes its score delete to the district. No change for a normal send.
 - OPS-06 navigation (web): superintendents, district IT admins, principals and vice principals get a Facilities tab, so they reach the equipment and asset register without typing its address. Principals and vice principals keep the register; superintendents and district IT admins read it only, as the server already allowed. On that tab a vice principal sees the Facilities heading rather than their Operations queue's title. The phone app already reached the register.
