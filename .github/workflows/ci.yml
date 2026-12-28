@@ -172,6 +172,15 @@ jobs:
         env:
           EDUOS_TEST_PG_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/postgres
           EDUOS_TEST_RESTORE_PG_URL: postgres://postgres:ci-restore-only-password@127.0.0.1:5433/postgres
+      # INF-16: every change must still allow a rollback to the oldest supported release (eduos/docs/ROLLBACK.md).
+      - name: Rehearse a rollback to the oldest supported release
+        if: matrix.shard == 1
+        run: |
+          git fetch --no-tags --depth=1 origin "$EDUOS_ROLLBACK_FROM"
+          npm run rollback:rehearsal
+        env:
+          EDUOS_ROLLBACK_FROM: 765344ca49a89e6b73bb11469cb979315888b39d
+          EDUOS_TEST_PG_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/postgres
 
   integration:
     if: always()

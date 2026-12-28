@@ -64,7 +64,7 @@ The previous snapshot was 273 on 26 December at `194bcf90` (merge #1068).
 
 **AUD-02 follow-up at `fc018569` through #1238.** All seven previously open PRs merged. Of #1148–#1227, 78 merged and two closed without merging (#1175 and #1192). #1228–#1230, #1232, #1235, #1236 and #1238 also merged. Across the 91 PRs, 85 merged, two closed without merging and four remained open (#1231, #1233, #1234 and #1237).
 
-#1197 replaced #1175 after the owner decisions in #1196. #1192 depended on #1175. #1203 consolidated learner and family reads for LRN-09–12 in `db/414` and retired the readiness-only function. #1208 corrected the documentation. Mixed-version rollback compatibility remains unresolved. Independent review and acceptance gates still apply. Release remains on HOLD.
+#1197 replaced #1175 after the owner decisions in #1196. #1192 depended on #1175. #1203 consolidated learner and family reads for LRN-09–12 in `db/414` and retired the readiness-only function. #1208 corrected the documentation. Mixed-version rollback compatibility remains unresolved. (Follow-up, 28 December: releases from #1203 (`765344ca`) on start and serve their list routes on the current schema, and CI now rehearses that on every change ([ROLLBACK.md](ROLLBACK.md)). Releases before it cannot be redeployed. Writes and by-id routes under an older release are still not rehearsed.) Independent review and acceptance gates still apply. Release remains on HOLD.
 
 These three audit rows also have new merged reports; leave the conservative count intact until independent review and the scope of each corrective slice are settled:
 
