@@ -6392,17 +6392,18 @@ VIEWS.arrival = async () => {
 
 // ---------------- school & district leaders ----------------
 // OPS-16: operations counts exactly as GET /api/operations-analytics returns them. The server
-// applies each school's supply-request minimum and leaves out health and counseling; nothing is added up here.
+// applies each school's supply-request minimum and the library's weekly minimum, and leaves out health and
+// counseling; nothing is added up here.
 const OPS_ANALYTICS_ROLES = ["principal", "superintendent"]; // a vice principal acts as "principal"
-const OPS_DOMAIN = { facilities: "Facilities", meal_service: "Meal service", supply_requests: "Supply requests" };
+const OPS_DOMAIN = { facilities: "Facilities", meal_service: "Meal service", supply_requests: "Supply requests", library_checkouts: "Library checkouts" };
 VIEWS.opsanalytics = async () => {
   if (!OPS_ANALYTICS_ROLES.includes(state.me?.role)) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
   const schools = new Map();
   for (const r of (await api.get("/api/operations-analytics")).data || []) schools.set(r.schoolId, [...(schools.get(r.schoolId) || []), r]);
   return [h("h2", {}, "Operations counts"),
-    h("p", { class: "notice" }, "Counts of work, never people or item text. Health office and counseling are left out. A school's supply requests show only once it has at least its minimum number of requests."),
+    h("p", { class: "notice" }, "Counts of work, never people or item text. Health office and counseling are left out. A school's supply requests show only once it has at least its minimum number of requests. Library checkouts show by week, and only for a week with at least 5, never who borrowed or what."),
     schools.size ? [...schools.values()].map(rs => h("section", { class: "card", "aria-label": rs[0].schoolName }, h("h3", {}, rs[0].schoolName),
-      rs.map(r => [h("h4", {}, OPS_DOMAIN[r.domain] || r.domain), h("div", { class: "stats" },
+      rs.map(r => [h("h4", {}, OPS_DOMAIN[r.domain] || r.domain), r.weeks ? h("div", { class: "stats" }, r.weeks.map(w => stat(w.checkouts, `week of ${fmtDay(w.weekStart)}`))) : h("div", { class: "stats" },
         stat(r.open, "open"), stat(r.inProgress, r.domain === "supply_requests" ? "approved" : "in progress"), stat(r.completedLast30Days, "done (30 days)"),
         "highPriorityOpen" in r ? stat(r.highPriorityOpen, "high or urgent", true) : null,
         "oldestOpenDays" in r ? stat(r.oldestOpenDays, "days, oldest open") : null)])))
