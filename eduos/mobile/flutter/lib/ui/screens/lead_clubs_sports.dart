@@ -288,6 +288,8 @@ class _VolunteersCardState extends State<VolunteersCard> {
   List<Json>? _log;
   String? _who;
   DateTime? _until;
+  // The only thing kept is this yes: no birth date, age or ID details (db/425).
+  bool _adult = false;
   bool _busy = false;
 
   static const _errors = {
@@ -322,6 +324,7 @@ class _VolunteersCardState extends State<VolunteersCard> {
       _data = next;
       _who = null;
       _until = null;
+      _adult = false;
     });
     await next;
   }
@@ -349,7 +352,8 @@ class _VolunteersCardState extends State<VolunteersCard> {
   Future<void> _certify() async {
     final who = _who, until = _until;
     if (who == null || until == null) return toast(context, 'Choose a volunteer account and the date the certification ends.');
-    await _run(() => activityWrite(context, () => AppScope.read(context).api.post('/api/volunteers/certifications', {'userId': who, 'expiresOn': isoDate(until)}),
+    if (!_adult) return toast(context, 'See the volunteer\'s photo ID and tick the box first.');
+    await _run(() => activityWrite(context, () => AppScope.read(context).api.post('/api/volunteers/certifications', {'userId': who, 'expiresOn': isoDate(until), 'adultIdSeen': true}),
         done: 'Certified.', fail: 'Couldn\'t save that.', noun: 'certification', reread: _reread, errors: _errors));
   }
 
@@ -385,7 +389,13 @@ class _VolunteersCardState extends State<VolunteersCard> {
                 title: Text(str(v['name'])),
                 subtitle: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   Text('Certified until ${fmtDate(v['expiresOn'])}'),
-                  v['expired'] == true ? const StatusChip('absent', text: 'Expired') : const StatusChip('present', text: 'Certified'),
+                  v['expired'] == true
+                      ? const StatusChip('absent', text: 'Expired')
+                      : v['adultIdSeen'] == true
+                          ? const StatusChip('present', text: 'Certified')
+                          : const StatusChip('pending', text: 'Needs ID check'),
+                  if (v['expired'] != true && v['adultIdSeen'] != true)
+                    const Text('Certified before the ID check. To add them to an activity, see their photo ID, end this certification and certify them again.'),
                 ]),
                 trailing: TextButton(onPressed: _busy ? null : () => _end(v), child: Text('End', semanticsLabel: 'End certification: ${str(v['name'])}')),
               ),
@@ -407,6 +417,13 @@ class _VolunteersCardState extends State<VolunteersCard> {
                   icon: const Icon(Icons.event_outlined),
                   label: Text(_until == null ? 'Certified until: pick a date' : 'Certified until ${fmtDate(isoDate(_until!))}'),
                 ),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _adult,
+                title: const Text('I saw photo ID showing this volunteer is an adult'),
+                onChanged: _busy ? null : (v) => setState(() => _adult = v == true),
               ),
               const SizedBox(height: 8),
               FilledButton(onPressed: _busy ? null : _certify, child: const Text('Certify')),

@@ -4844,7 +4844,8 @@ const volunteerDo = async (request, done, after) => {
 async function volunteerPanel(activity, box) {
   const [res, certified] = await Promise.all([safe(api.get(`/api/activities/${activity.id}/volunteers`), { data: [] }), liveVolunteers()]);
   const assigned = actList(res?.data), again = () => volunteerPanel(activity, box);
-  const free = certified.filter(v => !v.expired && !assigned.some(x => x.userId === v.userId));
+  // A certification from before the ID check (db/425) takes no new assignment.
+  const free = certified.filter(v => !v.expired && v.adultIdSeen && !assigned.some(x => x.userId === v.userId));
   const pick = h("select", { "aria-label": `Volunteer to add to ${activity.title}` }, free.map(v => h("option", { value: v.userId }, v.name)));
   box.replaceChildren(...[
     assigned.length ? h("ul", { class: "list small" }, assigned.map(v => h("li", { class: "row wrap" }, h("span", { class: "grow" }, v.name),
@@ -4852,7 +4853,7 @@ async function volunteerPanel(activity, box) {
         onclick: () => volunteerDo(() => api.post(`/api/activities/volunteers/${v.id}/end`, {}), "Removed.", again) }, "Remove")))) : empty("No volunteers assigned."),
     free.length ? h("div", { class: "row wrap" }, pick, h("button", { class: "btn small primary", type: "button",
       onclick: () => volunteerDo(() => api.post(`/api/activities/${activity.id}/volunteers`, { userId: pick.value }), "Added.", again) }, "Add volunteer"))
-      : certified.some(v => !v.expired) ? null : h("p", { class: "small muted" }, "Certify a volunteer below to add one.")].filter(Boolean));
+      : certified.some(v => !v.expired && v.adultIdSeen) ? null : h("p", { class: "small muted" }, "Certify a volunteer below to add one.")].filter(Boolean));
 }
 const volunteersButton = (activity, box) => h("button", { class: "btn small", type: "button", "aria-label": `Volunteers: ${activity.title}`, onclick: () => volunteerPanel(activity, box) }, "Volunteers");
 
@@ -4862,6 +4863,8 @@ async function volunteersCard() {
   const waiting = actList(accounts?.data).filter(u => u.status === "active" && !certified.some(v => v.userId === u.id));
   const who = h("select", { id: "volunteer-who", required: true }, waiting.map(u => h("option", { value: u.id }, u.displayName)));
   const until = h("input", { id: "volunteer-until", type: "date", required: true, min: localDay(1), max: localDay(1095) });
+  // The only thing kept is this yes: no birth date, age or ID details (db/425).
+  const adult = h("input", { id: "volunteer-adult", type: "checkbox", required: true });
   const log = h("div", { class: "stack" });
   const reads = async () => {
     const list = actList((await safe(api.get("/api/volunteers/access-log"), { data: [] }))?.data);
@@ -4869,16 +4872,19 @@ async function volunteersCard() {
   };
   return h("section", { class: "card stack", "aria-label": "Volunteers" }, h("h3", {}, "Volunteers"),
     certified.length ? h("ul", { class: "list" }, certified.map(v => h("li", { class: "row wrap" },
-      h("span", { class: "grow" }, h("b", {}, v.name), h("p", { class: "small muted" }, `Certified until ${fullDay(v.expiresOn)}`)),
-      v.expired ? chip("absent", "Expired") : chip("present", "Certified"),
+      h("span", { class: "grow" }, h("b", {}, v.name), h("p", { class: "small muted" }, `Certified until ${fullDay(v.expiresOn)}`),
+        v.expired || v.adultIdSeen ? null : h("p", { class: "small muted" }, "Certified before the ID check. To add them to an activity, see their photo ID, end this certification and certify them again.")),
+      v.expired ? chip("absent", "Expired") : v.adultIdSeen ? chip("present", "Certified") : chip("pending", "Needs ID check"),
       h("button", { class: "btn small", type: "button", "aria-label": `End certification: ${v.name}`, onclick: async () => {
         if (await ask({ title: `End ${v.name}'s certification?`, text: "They lose access to their rosters now.", confirm: "End certification", cancel: "Keep it", danger: true }))
           volunteerDo(() => api.post(`/api/volunteers/certifications/${v.id}/end`, {}), "Ended.", again);
       } }, "End")))) : empty("No certified volunteers."),
     waiting.length ? h("form", { class: "stack", "aria-label": "Certify a volunteer", onsubmit: e => {
       e.preventDefault();
-      volunteerDo(() => api.post("/api/volunteers/certifications", { userId: who.value, expiresOn: until.value }), "Certified.", again);
+      if (!adult.checked) return toast("See the volunteer's photo ID and tick the box first.");
+      volunteerDo(() => api.post("/api/volunteers/certifications", { userId: who.value, expiresOn: until.value, adultIdSeen: true }), "Certified.", again);
     } }, h("label", { for: "volunteer-who" }, "Volunteer account"), who, h("label", { for: "volunteer-until" }, "Certified until"), until,
+      h("label", { class: "inline", for: "volunteer-adult" }, adult, h("span", {}, "I saw photo ID showing this volunteer is an adult")),
       h("button", { class: "btn small primary", type: "submit" }, "Certify")) : null,
     h("div", {}, h("button", { class: "btn small", type: "button", onclick: reads }, "Who opened rosters")), log);
 }

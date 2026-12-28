@@ -2312,3 +2312,5 @@ GRANT INSERT (district_id, school_id, code_hash, made_by) ON school_visitor_tabl
 GRANT UPDATE (removed_by) ON school_visitor_tablets TO eduos_app;
 GRANT UPDATE (id_type, host_user_id, id_checked_by) ON school_visits TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_visitor_tablet_pair(text, text), eduos_visitor_tablet(text), eduos_visitor_tablet_sign_in(text, uuid, text, text, text, text) TO eduos_app;
+-- 425 (OPS-11): the coordinator's mark that they saw photo ID showing a volunteer is an adult, written once when certifying.
+GRANT INSERT (adult_id_seen) ON volunteer_certifications TO eduos_app;
