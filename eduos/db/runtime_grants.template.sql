@@ -2319,3 +2319,6 @@ GRANT SELECT, INSERT ON district_offender_list_settings TO eduos_app;
 GRANT UPDATE (enabled, set_by, set_at) ON district_offender_list_settings TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_visit_state_matches(uuid), eduos_offender_list_status(), eduos_offender_lists_due(), eduos_offender_list_store(text, jsonb),
   eduos_offender_list_failed(text, text) TO eduos_app;
+
+-- 426 (OPS-11): the coordinator's mark that they saw photo ID showing a volunteer is an adult, written once when certifying.
+GRANT INSERT (adult_id_seen) ON volunteer_certifications TO eduos_app;
