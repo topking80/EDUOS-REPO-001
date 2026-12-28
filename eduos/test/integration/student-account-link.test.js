@@ -58,6 +58,16 @@ describe("student account link", { skip }, () => {
     assert.ok((await as("p1")("GET", "/api/student-accounts")).body.data.some(l => l.user_id === bobAccount && l.student_id === ID.bob));
     assert.ok(!(await as("p2")("GET", "/api/student-accounts")).body.data.length, "another school sees none");
     assert.ok(!(await as("supt2")("GET", "/api/student-accounts")).body.data.length, "another district sees none");
+    const filter = `/api/student-accounts?schoolId=${ID.s1}&ids=${bobAccount}&q=bob-account&limit=1`;
+    const matching = await as("supt1")("GET", filter);
+    assert.deepEqual(matching.body.data.map(row => row.student_id), [ID.bob]);
+    assert.equal(matching.body.page.nextOffset, null);
+    for (const who of ["p2", "supt2"])
+      assert.deepEqual((await as(who)("GET", filter)).body.data, []);
+    assert.equal((await as("t1")("GET", filter)).status, 403);
+    assert.deepEqual((await as("p1")("GET", filter.replace(ID.s1, ID.s2))).body.data, []);
+    assert.deepEqual((await as("p1")("GET", filter.replace("bob-account", "unmatched"))).body.data, []);
+    assert.equal((await as("p1")("GET", "/api/student-accounts?ids=bad")).status, 400);
     const audit = await admin.query("SELECT 1 FROM audit_events WHERE action='link_student_account' AND resource_id=$1", [ID.bob]);
     assert.equal(audit.rowCount, 1);
   });
