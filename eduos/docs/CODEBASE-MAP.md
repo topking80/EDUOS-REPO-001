@@ -30,7 +30,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
 | Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal, durable local task queue, local AI model (`offline-model.sh`, `edos-model.service`) and offline coding agent (`offline-worker.py`, `edos-agent.service`); made-up data only |
 | Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
-| Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; [operator guide](PRIVATE-STAGING.md) |
+| Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; optional Keycloak test sign-in (`docker-compose.staging-idp.yml`, `deploy/staging-idp/`), checked by the `staging-signin` CI job; [operator guide](PRIVATE-STAGING.md) |
 | School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
 | Tests and CI | `eduos/test/`, `.github/workflows/` | Unit, integration on real PostgreSQL, browser, Flutter and security checks |
 | Rules and plans | `AGENTS.md`, `DESIGN.md`, `eduos/docs/`, `skills/`, `agent-skills/` with `.agent/skills/`, `.cursor/skills/verify-eduos/` | How work is done and what comes next |
@@ -623,6 +623,7 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 | unit | `eduos/test/*.test.js` | Server logic, route inventory, limiter order, migration grants |
 | integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL; CI runs the same test files across four parallel shards and keeps one aggregate required check. Shard 1 also rehearses a rollback to the oldest supported release ([ROLLBACK.md](ROLLBACK.md)) |
 | e2e | `dev/browser-smoke.mjs`, `scripts/smoke.sh` | The whole stack in Docker, each role's screens in headless Chrome, accessibility (axe) and the security policy |
+| staging-signin | `scripts/staging-signin-check.mjs` | The private staging profile with its test sign-in provider: setup check, start, district bootstrap, sign-in, and refusal of an account that was never set up |
 | flutter-mobile | `mobile/flutter/test/`, `mobile/flutter/tool/` | `flutter analyze`, `flutter test`, that the app connects with quantum-safe key exchange, and the Android build |
 | edge, roku-channel | `edge-platform/`, `clients/roku/` | The school device OS (enrollment, update agents, container images) and the Roku channel |
 | ios-simulator | CI only | Runs only when iOS files change |

@@ -65,3 +65,7 @@ Neither is in this repository. `eduos/deploy/coding-server/offline-model.sh` dow
 ## Flutter packages
 
 The EduOS phone app (`eduos/mobile/flutter/`) uses three packages from Baseflow's geolocator family, MIT licence, https://github.com/Baseflow/flutter-geolocator, for TRN-GPS: the assigned driver's phone sends the bus's position while the driver's own run is open (owner approved 24 December 2026). Only the Android and Apple parts are used: `geolocator_android`, `geolocator_apple` and `geolocator_platform_interface`. Each package's own `LICENSE` file carries its copyright notice and ships with the app's licence list.
+
+## Keycloak (rehearsal only)
+
+`docker-compose.staging-idp.yml` runs the unmodified `keycloak/keycloak` container image, https://github.com/keycloak/keycloak, licensed under the Apache License 2.0, as a test sign-in provider for the private rehearsal. It is not part of the EduOS app image and is not redistributed.

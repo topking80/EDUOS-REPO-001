@@ -3,6 +3,10 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+// The optional test sign-in provider (docker-compose.staging-idp.yml): these two must match it.
+const IDP_ISSUER = "https://idp.localhost:8443/realms/eduos-rehearsal";
+const IDP_IMAGE = /^keycloak\/keycloak:[\d.]+@sha256:[0-9a-f]{64}$/;
+
 export function checkPrivateStaging(model) {
   const errors = [];
   const fail = message => errors.push(message);
@@ -14,12 +18,20 @@ export function checkPrivateStaging(model) {
   }
   for (const [name, service] of Object.entries(s)) {
     if (!service || typeof service !== "object") { fail("Invalid service"); continue; }
-    const allowed = ["db", "migrate", "app", "edge", "retention", "notify", "webhooks", "arrival-alerts"];
+    const allowed = ["db", "migrate", "app", "edge", "retention", "notify", "webhooks", "arrival-alerts", "idp"];
     if (!allowed.includes(name)) fail("Unexpected service");
     if (["retention", "notify", "webhooks", "arrival-alerts"].includes(name) &&
         (service.profiles?.length !== 1 || service.profiles[0] !== "ops")) fail("Operator jobs must be opt-in");
     if (service.network_mode || service.privileged || service.container_name) fail("Unsafe service isolation");
     if (name !== "edge" && (service.ports?.length || service.ports && !Array.isArray(service.ports))) fail("Non-edge published port");
+  }
+  if (s.idp) {
+    if (!IDP_IMAGE.test(s.idp.image)) fail("Test sign-in provider must be the pinned Keycloak image");
+    if (Object.keys(s.idp.networks || {}).join(",") !== "idp_net" || model.networks?.idp_net?.internal !== true)
+      fail("Test sign-in provider must stay on its own internal network");
+    for (const name of ["app", "migrate"]) {
+      if (s[name]?.environment?.OIDC_ISSUER !== IDP_ISSUER) fail("App and bootstrap must use the test sign-in provider");
+    }
   }
   const ports = s.edge?.ports;
   const p = Array.isArray(ports) && ports[0];
