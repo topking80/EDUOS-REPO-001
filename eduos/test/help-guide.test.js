@@ -9,7 +9,10 @@ const player = app.slice(app.indexOf("// HD-01:"), app.indexOf("VIEWS.me ="));
 function fixture(profile = {}, edit = () => {}) {
   const state = { tab: "me", me: { role: "teacher", membershipRole: "teacher", schoolId: "s1", districtId: "d1", helpGuideVersion: 1, ...profile } };
   const buttons = new Map();
-  const document = { documentElement: { dataset: {} }, addEventListener() {}, removeEventListener() {} };
+  const document = { documentElement: { dataset: {} },
+    addEventListener(type, fn) { this[type] = fn; },
+    removeEventListener(type, fn) { if (this[type] === fn) delete this[type]; }
+  };
   function h(tag, attrs, ...children) {
     const node = {
       ...attrs, children, isConnected: true, classList: { add() {}, remove() {} },
@@ -27,7 +30,15 @@ function fixture(profile = {}, edit = () => {}) {
   const view = context.staffHelp();
   if (!view) return null;
   const [controls, panel] = view;
-  const click = name => buttons.get(name).onclick();
+  function click(name) {
+    if (name === "Find accessibility settings") {
+      // A user must reveal the guide before choosing it.
+      const menu = panel.children[2];
+      if (menu.hidden) buttons.get("Help").onclick();
+      menu.children[1].open = true;
+    }
+    buttons.get(name).onclick();
+  }
   click("Help");
   click("Find accessibility settings");
   if (buttons.has("Start") && panel.isConnected) click("Start");
@@ -150,3 +161,25 @@ test("HD-01 discards pending work on sign-out, role, school, district, route or 
   for (const name of ["go", "useMembership", "renderSignIn", "boot"])
     assert.match(app, new RegExp(`function ${name}\\([^\\n]*\\) \\{\\s*state\\.discardGuide\\?\\.\\(\\)`));
 });
+
+for (const action of ["Cancel", "Escape"]) {
+  for (const mode of ["expanded", "collapsed", "closed menu", "removed"]) {
+    test(`HD-01 preview ${action} returns focus only to a visible control (${mode})`, () => {
+      const { state, panel, click, buttons, document } = fixture();
+      click("Stop");
+      click("Help");
+      const [, list, preview] = panel.children[2].children;
+      const guide = buttons.get("Find accessibility settings");
+      click("Find accessibility settings");
+      assert.equal(document.activeElement, preview);
+      const cancel = action === "Cancel" ? buttons.get("Cancel").onclick : document.keydown;
+      if (mode === "collapsed") list.open = false;
+      if (mode === "closed menu") click("Help");
+      if (mode === "removed") state.discardGuide();
+      document.activeElement = null;
+      cancel({ key: "Escape" });
+      assert.equal(preview.hidden, true);
+      assert.equal(document.activeElement, mode === "expanded" ? guide : mode === "collapsed" ? list.children[0] : null);
+    });
+  }
+}
