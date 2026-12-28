@@ -328,8 +328,28 @@ const C = [
     policy: "https://www.postgresql.org/about/licence/",
     description: "Read a fictional table and predict query results without a database.",
   },
+  {
+    id: "ocw-rate",
+    title: "Single Variable Calculus",
+    org: "MIT OpenCourseWare",
+    subject: "Mathematics",
+    kind: "18.01SC · Fall 2010 · checked 2026-12-28",
+    rights: "Link only · CC BY-NC-SA 4.0 unless otherwise noted. Check individual credits.",
+    url: "https://ocw.mit.edu/courses/18-01sc-single-variable-calculus-fall-2010/",
+    policy: "https://ocw.mit.edu/pages/privacy-and-terms-of-use/",
+    description: "Grade 12 calculus: preview differentiation before leading a paper or spoken activity on changing slopes.",
+  },
 ];
 const samples = {
+  "ocw-rate": {
+    title: "How fast does a square grow?",
+    grade: "12",
+    objective: "Estimate the instantaneous rate of change of area as a square’s side length increases.",
+    plan: "Model area as side length squared. Read each interval aloud or print the directions. Ask pairs to compare their estimates and explain the units. No website or account needed.",
+    student: "Start with a square of side 3 cm. On paper or aloud, compare increasing the side to 4, 3.5 and 3.1 cm. For each change, divide the increase in area by the increase in side length. What rate do the results approach as the increase shrinks toward zero?",
+    exit: "Predict the instantaneous rate for a side of 5 cm. Explain your reasoning.",
+    key: "The average rates are 7, 6.5 and 6.1 square centimetres per centimetre. At side 3, the rate approaches 6. For side s and positive increase h, the ratio simplifies to 2s + h, so the rate at side 5 is 10.",
+  },
   magi: {
     title: "When both gifts surprise us",
     grade: "8",
