@@ -2296,5 +2296,5 @@ GRANT UPDATE (badge, set_by, set_at) ON school_visitor_settings TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_save_custody_visitor_desk(uuid, boolean), eduos_visit_warnings(), eduos_visit_warned(uuid) TO eduos_app;
 
 -- 419 (VISIT-01 slice 5): the runtime role can't read school_visit_id_images; each function checks who is asking.
-GRANT EXECUTE ON FUNCTION eduos_visit_id_viewer(uuid), eduos_visit_takes_id_image(uuid), eduos_add_visit_id_image(uuid, text, integer, text),
+GRANT EXECUTE ON FUNCTION eduos_visit_id_viewer(uuid), eduos_visit_takes_id_image(uuid), eduos_visit_id_image_sending(uuid), eduos_add_visit_id_image(uuid, text, integer, text),
   eduos_visit_id_image(uuid), eduos_visit_id_images() TO eduos_app;
