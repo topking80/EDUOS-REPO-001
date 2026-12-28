@@ -350,8 +350,16 @@ await step("Student sign-ins: principal links and revokes, teacher and vice prin
   await tab(principal, "rosters");
   const form = content(principal).locator('form[data-form="student-account-link"]');
   const user = form.getByLabel("Student account"), record = form.getByLabel("Student record");
-  await selectByText(user, account.name);
-  await selectByText(record, "Liam Patel");
+  // The pickers fetch pages asynchronously and exclude already-linked entries.
+  async function findCandidate(kind, query, select, label) {
+    const picker = content(principal).locator(`form[data-picker="${kind}"]`);
+    await picker.locator("input[type=search]").fill(query);
+    await picker.getByRole("button", { name: / search$/i }).click();
+    await select.locator("option").filter({ hasText: label }).first().waitFor({ state: "attached" });
+    await selectByText(select, label);
+  }
+  await findCandidate("userId", account.email, user, account.name);
+  await findCandidate("studentId", "Liam Patel", record, "Liam Patel");
   const userId = await user.inputValue(), studentId = await record.inputValue();
   const vp = await newPage(), student = await newPage();
   try {
@@ -398,6 +406,8 @@ await step("Student sign-ins: principal links and revokes, teacher and vice prin
     const dialog = principal.getByRole("dialog", { name: "Unlink this student account?" });
     await dialog.getByLabel("Reason").fill("End of synthetic sign-in check");
     await dialog.getByRole("button", { name: "Unlink", exact: true }).click();
+    await unlink.waitFor({ state: "detached" });
+    await findCandidate("userId", account.email, user, account.name);
     await user.locator(`option[value="${userId}"]`).waitFor({ state: "attached" });
     check(await unlink.count() === 0, "link still listed");
     check((await records()).length === 0, "same student session retained a record after unlink");
