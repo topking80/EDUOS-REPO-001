@@ -21,7 +21,9 @@
 // appeal's reference, the sanction and version, filed (with its grounds) or
 // withdrawn (with a reason); and association_appeal_update, back to the
 // district: hearing_set (the hearing date), decided (upheld, reduced or
-// overturned, with a reason) or superseded by an amendment. None names a student.
+// overturned, with a reason) or superseded by an amendment; and ATH-14 slice 2's
+// game_score, from the host district to the visiting one: the verified home and
+// away score and the outcome. None names a student.
 import { parsePublicKey, signBody, checkBody } from "./policy-bundle.js";
 
 export const CHALLENGE_FORMAT = "eduos-athletic-challenge-1";
@@ -35,6 +37,8 @@ export const KINDS = {
   decision: [[...ROUTE, "decision"], ["reasonCode"]],
   district_approval: [[...ROUTE], []],
   eligibility_roster: [[...ROUTE, "asOf", "athletes"], []],
+  // ATH-14 slice 2: the host school's verified result, to the visiting district. A team score, never a student.
+  game_score: [[...ROUTE, "homeScore", "awayScore", "outcome"], []],
   medical_card: [[...ROUTE, "cardRef", "athleteName", "conditionName", "whatToDo"], ["medicineLocation", "whoToCall"]],
   association_roster: [["format", "kind", "gameRef", "fromDistrictId", "associationId", "sentAt", "school", "athletes"], []],
   association_official: [["format", "kind", "gameRef", "associationId", "sentAt", "officialName", "role", "change"], []],
@@ -56,6 +60,7 @@ export const APPEAL_UPDATES = ["hearing_set", "decided", "superseded"];
 export const APPEAL_DECISIONS = ["upheld", "reduced", "overturned"];
 export const MEMBER_SCHOOL_KEYS = ["name", "schoolRef", "sports", "teams"];
 export const MEMBER_TEAM_KEYS = ["from", "level", "sport", "teamRef", "to"];
+export const SCORE_OUTCOMES = ["final", "forfeit_by_host", "forfeit_by_opponent", "no_contest"];
 export const OFFICIAL_ROLES = ["referee", "umpire", "judge", "line", "other"];
 export const OFFICIAL_CHANGES = ["assigned", "removed"];
 /** Each medical_card text field and its longest length (the HO-02 card's own limits). */
@@ -113,6 +118,8 @@ export function shapeError(body, kind) {
       || (body.decision !== undefined && !APPEAL_DECISIONS.includes(body.decision)) || (body.note !== undefined && !text(body.note, 500))
       || (body.hearingOn !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(body.hearingOn)))) return "malformed";
   if (body.kind === "decision" && !["confirm", "decline"].includes(body.decision)) return "malformed";
+  if (body.kind === "game_score" && (![body.homeScore, body.awayScore].every(n => Number.isInteger(n) && n >= 0 && n <= 999)
+      || !SCORE_OUTCOMES.includes(body.outcome))) return "malformed";
   return null;
 }
 

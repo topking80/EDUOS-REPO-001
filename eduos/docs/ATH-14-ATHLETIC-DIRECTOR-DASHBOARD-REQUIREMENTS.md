@@ -188,8 +188,13 @@ migration `345_ath14b_cross_district_challenges.sql`).
 
 Left for later slices:
 
-- Slice 2: the score message to the other district, and the retention purge of
-  closed and expired challenges.
+- Slice 2 (built, `db/421`): the score message to the other district, and the
+  retention purge of closed and expired challenges. The host school's athletic
+  director sends the result once its district's superintendent has verified it
+  (ATH-10); the visiting district's athletic director, principal and
+  superintendent read two numbers and an outcome. The purge uses the district's
+  own `closed_retention_days`, removes closed challenges and declined games, and
+  leaves scheduled games alone; a legal hold stops it.
 - Slice 3: the cross-district roster of `name` and `eligible` (decided below;
   built, section 7c).
 - Slice 4: districts on other EduOS deployments.

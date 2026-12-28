@@ -13,6 +13,8 @@
 //   POST /api/athletics/cross-district-games/:id/confirm | decline {reasonCode} | schedule {eventId, contestKind}
 //   POST /api/athletics/cross-district-games/:id/roster  share this team's roster (name and eligible) for an agreed game
 //   GET  /api/athletics/cross-district-games/:id/roster  the other team's roster, or {shared:false}
+//   POST /api/athletics/cross-district-games/:id/score   the host school sends its district-verified result to the other district
+//   GET  /api/athletics/cross-district-games/:id/score   the verified score the host sent, or {received:false}
 //   GET  /api/athletics/cross-district-games/:id/oversight  the overseeing state association and the choices both districts link to
 //   POST /api/athletics/cross-district-games/:id/oversight  {associationId, playoff} the host side marks a scheduled game state-overseen (playoff defaults to false)
 //   GET  /api/athletics/cross-district-games/:id/association-officials  the officials the association assigned to this playoff game (name, role, assignedAt)
@@ -405,6 +407,37 @@ export function registerAthleticChallengeRoutes(app, { keys = () => exchangeKeys
   // ---- State-overseen games and the association roster (state association slice 2) ----
   const answer = out => { if (out.error) throw new HttpError(deliverStatus[out.error] || 409, out.error); return out; };
   const emptyBody = b => { if (!keysOnly(b, [])) throw new HttpError(400, "invalid_body"); return null; };
+
+  // ---- The verified score (slice 2): two team numbers and an outcome, never a student ----
+  const gameRead = async (c, id) => {
+    const g = await one(c, "SELECT * FROM athletic_cross_district_games WHERE id = $1", [id]);
+    if (!g) throw new HttpError(404, "game_not_found");
+    return g;
+  };
+  app.post("/api/athletics/cross-district-games/:id/score", requireSession, limiter, requireCsrf, run(emptyBody, async (c, req) => {
+    const g = await directorsGame(c, req);
+    const k = signer();
+    if (!g.is_host) throw new HttpError(403, "host_only");
+    if (g.status !== "scheduled") throw new HttpError(409, "not_scheduled");
+    // The contest's current result, only once the host's superintendent verified it (ATH-10).
+    const r = await one(c, "SELECT home_score, away_score, outcome FROM athletic_contest_results WHERE contest_id = $1 AND status = 'verified'", [g.contest_id]);
+    if (!r) throw new HttpError(409, "result_not_verified");
+    const signed = signChallengeMessage({ format: CHALLENGE_FORMAT, kind: "game_score", gameRef: g.game_ref, challengeRef: g.challenge_ref,
+      fromDistrictId: req.actor.districtId, toDistrictId: g.other_district_id, sentAt: new Date().toISOString(),
+      homeScore: r.home_score, awayScore: r.away_score, outcome: r.outcome }, k);
+    const v = verifyChallengeMessage(signed, k.public, "game_score");
+    if (!v.ok) throw new HttpError(500, "message_check_failed");
+    answer((await one(c, "SELECT eduos_athletic_score_deliver($1,$2,$3) AS out", [g.id, signed, v.sha256])).out);
+    await audit(c, req, "send_score", "athletic_cross_district_game", g.id, `to=${g.other_district_id};outcome=${r.outcome};sha256=${v.sha256}`);
+    return { homeScore: r.home_score, awayScore: r.away_score, outcome: r.outcome };
+  }, 201));
+
+  app.get("/api/athletics/cross-district-games/:id/score", requireSession, limiter, run(none, async (c, req) => {
+    const g = await gameRead(c, req.params.id);
+    const r = await one(c, "SELECT home_score, away_score, outcome, sent_at FROM athletic_cross_district_scores WHERE game_id = $1", [g.id]);
+    // Rebuilt from the stored numbers, whatever else the row holds.
+    return r ? { received: true, homeScore: r.home_score, awayScore: r.away_score, outcome: r.outcome, sentAt: r.sent_at } : { received: false };
+  }));
 
   app.get("/api/athletics/cross-district-games/:id/oversight", requireSession, limiter, run(none, async (c, req) => {
     await needDirector(c, req.actor);

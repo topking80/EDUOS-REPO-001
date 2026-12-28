@@ -388,4 +388,178 @@ describe("ATH-14 part B: challenges and games between districts", { skip }, () =
       assert.match(d.rows[0].detail, /share_eligibility=false;rosters_removed=1$/);
     });
   });
+
+  describe("slice 2: the host's verified score, and the retention purge", () => {
+    const score = id => `${games}/${id}/score`;
+    const contest = "/api/athletics/contests", result = "/api/athletics/contest-results";
+    const KEYS = ["awayScore", "homeScore", "outcome", "received", "sentAt"];
+    let contestA, resultA;
+
+    before(async () => {
+      await server.stop(); server = await startServer(serverEnv);
+      ok(await as("supt1")("PUT", setup, on));
+      ok(await as("supt2")("PUT", setup, on));
+      contestA = (await admin.query("SELECT contest_id FROM athletic_cross_district_games WHERE id = $1", [gameA])).rows[0].contest_id;
+      // A result can be reported once the event has ended: the game was played an hour ago.
+      await admin.query("BEGIN");
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("UPDATE school_events SET starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour' WHERE id = (SELECT event_id FROM athletic_contests WHERE id = $1)", [contestA]);
+      await admin.query("COMMIT");
+    });
+
+    it("nothing goes before the host's superintendent verifies the result", async () => {
+      await err(as("ad1")("POST", score(gameA), {}), 409, "result_not_verified");
+      resultA = (await ok(as("ad1")("POST", `${contest}/${contestA}/results`, { homeScore: 62, awayScore: 55, outcome: "final" }), 201)).id;
+      await err(as("ad1")("POST", score(gameA), {}), 409, "result_not_verified");
+      assert.deepEqual(await ok(as("ad2")("GET", score(gameB))), { received: false });
+      assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_scores"), 0);
+    });
+
+    it("only the host school's athletic director sends, and only for its own scheduled game", async () => {
+      // A correction is allowed until the superintendent verifies; the message carries the current result.
+      resultA = (await ok(as("ad1")("POST", `${result}/${resultA}/correct`, { homeScore: 62, awayScore: 58, outcome: "final", reason: "Score sheet recount" }), 201)).id;
+      ok(await as("supt1")("POST", `${result}/${resultA}/verify`, { verificationEvidence: "Score sheet checked" }));
+      for (const n of ["p1", "coach1", "t1", "supt1", "pa", "pu", "chief", "volunteer"]) await err(as(n)("POST", score(gameA), {}), 403);
+      await err(as("ad2")("POST", score(gameA), {}), 404, "game_not_found");
+      await err(as("ad2")("POST", score(gameB), {}), 403, "host_only");
+      await err(as("ad1")("POST", score(gameA), { homeScore: 99 }), 400, "invalid_body");
+      assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_scores"), 0);
+    });
+
+    it("the visiting district reads two numbers and an outcome, signed and audited", async () => {
+      assert.deepEqual(await ok(as("ad1")("POST", score(gameA), {}), 201), { homeScore: 62, awayScore: 58, outcome: "final" });
+      for (const n of ["ad2", "pd2", "supt2"]) {
+        const got = await ok(as(n)("GET", score(gameB)));
+        assert.deepEqual(Object.keys(got).sort(), KEYS, n);
+        assert.deepEqual([got.received, got.homeScore, got.awayScore, got.outcome], [true, 62, 58, "final"], n);
+      }
+      for (const n of ["coach2", "parent2", "chief2"]) await err(as(n)("GET", score(gameB)), 404, "game_not_found");
+      assert.deepEqual(await ok(as("ad1")("GET", score(gameA))), { received: false }, "the host's own side holds no copy");
+      const stored = (await admin.query("SELECT * FROM athletic_cross_district_scores")).rows;
+      assert.equal(stored.length, 1);
+      assert.equal(stored[0].district_id, ID.d2);
+      assert.ok(Math.abs(Date.now() - stored[0].sent_at.getTime()) < 120_000, "sent_at is when the database received it");
+      const text = withoutSignature(stored[0].envelope);
+      for (const w of ["Alice", "Bob", "S1-A", "roster", "athlete", "reason", "evidence", "Score sheet", uid("ad1"), uid("supt1")]) assert.ok(!text.includes(w), `the message holds ${w}`);
+      assert.deepEqual(Object.keys(stored[0].envelope).sort(), ["awayScore", "challengeRef", "format", "fromDistrictId", "gameRef", "homeScore", "kind", "outcome", "sentAt", "signature", "toDistrictId"]);
+      const a = await admin.query("SELECT actor_role, detail FROM audit_events WHERE district_id=$1 AND action='received_game_score'", [ID.d2]);
+      assert.deepEqual(a.rows.map(r => r.actor_role), ["other_district:teacher"]);
+      assert.match(a.rows[0].detail, /^from=D1;sha256=[0-9a-f]{64}$/);
+      assert.equal(await count("SELECT count(*)::int AS n FROM audit_events WHERE district_id=$1 AND action='send_score'", [ID.d1]), 1);
+    });
+
+    it("the database refuses a message that differs from the verified result, or isn't for this game", async () => {
+      const g = (await admin.query("SELECT game_ref, challenge_ref FROM athletic_cross_district_games WHERE id = $1", [gameA])).rows[0];
+      const sha = "a".repeat(64);
+      const env = (changes = {}) => JSON.stringify({ format: "eduos-athletic-challenge-1", kind: "game_score", gameRef: g.game_ref, challengeRef: g.challenge_ref,
+        fromDistrictId: ID.d1, toDistrictId: ID.d2, sentAt: new Date().toISOString(), homeScore: 62, awayScore: 58, outcome: "final", signature: { sha256: sha }, ...changes });
+      const call = (who, game, envelope, digest = sha) => sql(who, "SELECT eduos_athletic_score_deliver($1, $2::jsonb, $3) AS out", [game, envelope, digest]).then(r => r.rows[0].out);
+      // The same call with the right numbers goes through (and is rolled back by the helper), so the refusals below are about the message.
+      assert.deepEqual(await call("ad1", gameA, env()), { delivered: true });
+      for (const changes of [{ homeScore: 99 }, { awayScore: 1 }, { outcome: "forfeit_by_host" }, { toDistrictId: ID.d1 }, { fromDistrictId: ID.d2 }, { kind: "eligibility_roster" },
+        { gameRef: randomUUID() }, { athletes: [] }, { reason: "x" }, { format: "anything-else" }, { signature: { sha256: sha, note: "free text" } }, { signature: "text" }]) assert.deepEqual(await call("ad1", gameA, env(changes)), { error: "message_mismatch" }, JSON.stringify(changes));
+      assert.deepEqual(await call("ad1", gameA, env(), "b".repeat(64)), { error: "message_mismatch" }, "the signature digest must be the message's own");
+      // The stored time is the database's own, whatever date the message claims.
+      await admin.query("BEGIN");
+      try {
+        await admin.query("SELECT set_config('app.district_id',$1,true), set_config('app.school_id',$2,true), set_config('app.role','teacher',true), set_config('app.user_id',$3,true)", [ID.d1, ID.s1, uid("ad1")]);
+        assert.deepEqual((await admin.query("SELECT eduos_athletic_score_deliver($1, $2::jsonb, $3) AS out", [gameA, env({ sentAt: "2099-01-01T00:00:00.000Z" }), sha])).rows[0].out, { delivered: true });
+        assert.ok((await admin.query("SELECT sent_at FROM athletic_cross_district_scores")).rows[0].sent_at.getTime() < Date.now() + 120_000);
+      } finally { await admin.query("ROLLBACK"); }
+      // Not the host school's athletic director, or the visiting side's game.
+      for (const who of ["p1", "coach1", "supt1", "t1", "pa"]) assert.deepEqual(await call(who, gameA, env()), { error: "game_not_found" }, who);
+      assert.deepEqual(await call("ad2", gameA, env()), { error: "game_not_found" });
+      assert.deepEqual(await call("ad2", gameB, env()), { error: "host_only" });
+    });
+
+    it("only the receiving district's own leaders read it, and the runtime role can't write it", async () => {
+      assert.equal((await sql("ad2", "SELECT * FROM athletic_cross_district_scores")).rowCount, 1);
+      assert.equal((await sql("pd2", "SELECT * FROM athletic_cross_district_scores")).rowCount, 1);
+      assert.equal((await sql("supt2", "SELECT * FROM athletic_cross_district_scores")).rowCount, 1);
+      for (const n of ["coach2", "parent2", "chief2", "ad1", "p1", "supt1", "pa"]) assert.equal((await sql(n, "SELECT * FROM athletic_cross_district_scores")).rowCount, 0, n);
+      await assert.rejects(sql("ad2", "UPDATE athletic_cross_district_scores SET home_score = 99"), /permission denied/);
+      await assert.rejects(sql("ad2", "DELETE FROM athletic_cross_district_scores"), /permission denied/);
+      await assert.rejects(sql("ad1", "INSERT INTO athletic_cross_district_scores(district_id,game_id,school_id,other_district_id,home_score,away_score,outcome,sent_at,envelope,sha256) SELECT district_id,game_id,school_id,other_district_id,1,1,'final',now(),envelope,sha256 FROM athletic_cross_district_scores"), /permission denied/);
+      await assert.rejects(sql("ad1", "SELECT eduos_retention_feature_athletic_exchange('{}'::jsonb)"), /permission denied/);
+    });
+
+    it("a verified result is final, so sending again only repeats the same score", async () => {
+      await err(as("ad1")("POST", `${result}/${resultA}/correct`, { homeScore: 70, awayScore: 1, outcome: "final", reason: "Changed my mind" }), 409, "contest_result_not_reported");
+      ok(await as("ad1")("POST", score(gameA), {}), 201);
+      assert.deepEqual((await ok(as("ad2")("GET", score(gameB)))).awayScore, 58);
+      assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_scores"), 1, "only the latest is kept");
+    });
+
+    it("both districts must be opted in at send time", async () => {
+      ok(await as("supt2")("PUT", setup, off));
+      await err(as("ad1")("POST", score(gameA), {}), 409, "exchange_not_enabled");
+      ok(await as("supt2")("PUT", setup, on));
+      ok(await as("ad1")("POST", score(gameA), {}), 201);
+    });
+
+    describe("retention", () => {
+      const purge = async district => {
+        await admin.query("SELECT set_config('app.district_id', $1, false)", [district]);
+        try { return (await admin.query("SELECT eduos_retention_feature_athletic_exchange('{}'::jsonb) AS counts")).rows[0].counts; }
+        finally { await admin.query("SELECT set_config('app.district_id', '', false)"); }
+      };
+      it("keeps what is newer than the district's days, then removes closed challenges and declined games after them", async () => {
+        const before = await count("SELECT count(*)::int AS n FROM athletic_challenges WHERE district_id=$1", [ID.d1]);
+        const declined = await count("SELECT count(*)::int AS n FROM athletic_cross_district_games WHERE status='declined'");
+        assert.equal(declined, 2, "one declined game on each side");
+        assert.deepEqual(await purge(ID.d1), { athletic_games: 0, athletic_challenges: 0 }, "nothing is old enough");
+        assert.deepEqual(await purge(ID.d2), { athletic_games: 0, athletic_challenges: 0 });
+        await admin.query("BEGIN");
+        await admin.query("SET LOCAL session_replication_role = replica");
+        // A trainer assigned before a decline is only a user id on the game: it goes with the game and doesn't stop the purge.
+        await admin.query("INSERT INTO athletic_game_trainers(district_id,game_id,school_id,trainer_user_id,assigned_by) SELECT district_id,id,school_id,$1,$1 FROM athletic_cross_district_games WHERE status = 'declined' AND district_id = $2",
+          [uid("coach1"), ID.d1]);
+        assert.equal(await count("SELECT count(*)::int AS n FROM athletic_game_trainers"), 1);
+        // Every closed game is made old, the scheduled ones too: only declined ones may go.
+        await admin.query("UPDATE athletic_cross_district_games SET closed_at = now() - interval '400 days' WHERE closed_at IS NOT NULL");
+        await admin.query("UPDATE athletic_challenges SET closed_at = now() - interval '400 days' WHERE status = 'withdrawn'");
+        await admin.query("COMMIT");
+        // 400 days is past the 365 the districts set.
+        const withdrawn = await count("SELECT count(*)::int AS n FROM athletic_challenges WHERE status='withdrawn' AND district_id=$1", [ID.d1]);
+        assert.ok(withdrawn >= 1);
+        const d1 = await purge(ID.d1), d2 = await purge(ID.d2);
+        assert.equal(d1.athletic_games, 1);
+        assert.equal(d2.athletic_games, 1);
+        assert.equal(d1.athletic_challenges, withdrawn);
+        assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_games WHERE status='declined'"), 0);
+        assert.equal(await count("SELECT count(*)::int AS n FROM athletic_game_trainers"), 0);
+        assert.equal(await count("SELECT count(*)::int AS n FROM athletic_challenges WHERE district_id=$1", [ID.d1]), before - withdrawn);
+      });
+
+      it("never touches a scheduled game, its score or an open challenge, and a challenge a game still points at stays", async () => {
+        assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_games WHERE status='scheduled'"), 2);
+        assert.equal(await count("SELECT count(*)::int AS n FROM athletic_cross_district_scores"), 1);
+        assert.equal(await count("SELECT count(*)::int AS n FROM athletic_challenges WHERE id = $1", [first.id]), 1, "the matched challenge of the scheduled game");
+        assert.equal(await count("SELECT count(*)::int AS n FROM athletic_challenges WHERE status = 'open' AND district_id=$1", [ID.d1]), 1, "the one back on the board");
+        // Far past, even a year ago, is not enough while the district's own setting is 365 days: the open one's window is still ahead.
+        assert.deepEqual(await purge(ID.d1), { athletic_games: 0, athletic_challenges: 0 });
+      });
+
+      it("an unmatched challenge whose window ended more than the district's days ago goes; one that ended less ago stays", async () => {
+        const window = async (from, to) => {
+          await admin.query("BEGIN");
+          await admin.query("SET LOCAL session_replication_role = replica");
+          await admin.query("UPDATE athletic_challenges SET window_from = current_date - $1::int, window_to = current_date - $2::int WHERE id = $3", [from, to, third.id]);
+          await admin.query("COMMIT");
+        };
+        await window(200, 100);
+        assert.deepEqual(await purge(ID.d1), { athletic_games: 0, athletic_challenges: 0 }, "ended 100 days ago, inside 365");
+        await window(400, 364);
+        assert.deepEqual(await purge(ID.d1), { athletic_games: 0, athletic_challenges: 0 }, "ended 364 days ago, one day short");
+        await window(500, 450);
+        assert.deepEqual(await purge(ID.d1), { athletic_games: 0, athletic_challenges: 1 }, "ended 450 days ago");
+        assert.equal(await count("SELECT count(*)::int AS n FROM athletic_challenges WHERE id = $1", [third.id]), 0);
+        assert.deepEqual(await purge(ID.d2), { athletic_games: 0, athletic_challenges: 0 }, "the other district's purge touches only its own");
+      });
+
+      it("needs a district in scope", async () => {
+        await assert.rejects(admin.query("SELECT eduos_retention_feature_athletic_exchange('{}'::jsonb)"), /app\.district_id is required/);
+      });
+    });
+  });
 });
