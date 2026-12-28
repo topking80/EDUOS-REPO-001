@@ -31,6 +31,27 @@ const budgetErrorMessages = {
   'invalid_id': "This budget link isn't valid.",
 };
 final _yearPattern = RegExp(r'^\d{4}-\d{2}$');
+
+/// OPS-15: budget against spending for one school or the district total, from
+/// the report's own figures. Used and over budget are measured on committed
+/// cents, the same base as the report's remaining cents.
+({String used, String check, bool over}) budgetUse(Json row) {
+  final budgeted = integer(row['budgetedCents']), committed = integer(row['committedCents']);
+  final over = committed > budgeted;
+  final pct = budgeted > 0 ? committed * 100 ~/ budgeted : null;
+  final used = pct == null
+      ? 'No approved budget'
+      : pct == 0 && committed > 0
+          ? 'Less than 1%'
+          : '$pct%';
+  final check = over
+      ? 'Over budget by ${money(committed - budgeted)}'
+      : budgeted > 0
+          ? 'Within budget'
+          : 'No approved budget';
+  return (used: used, check: check, over: over);
+}
+
 final _moneyPattern = RegExp(r'^\d+(\.\d{1,2})?$');
 final _categoryPattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9 ._/-]*$');
 
@@ -692,8 +713,16 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
 
   Widget _districtCard() {
     final report = _report;
-    String amounts(Json row) => 'Budgeted ${money(row['budgetedCents'])} · Committed ${money(row['committedCents'])} · '
-        'Invoiced ${money(row['invoicedCents'])} · Remaining ${money(row['remainingCents'])}';
+    String amounts(Json row) {
+      final use = budgetUse(row);
+      return 'Budgeted ${money(row['budgetedCents'])} · Committed ${money(row['committedCents'])} · '
+          'Invoiced ${money(row['invoicedCents'])} · Remaining ${money(row['remainingCents'])}\n'
+          'Used ${use.used} · ${use.check}';
+    }
+    final error = Theme.of(context).colorScheme.error;
+    TextStyle? flagged(Json row) => budgetUse(row).over ? TextStyle(color: error, fontWeight: FontWeight.w600) : null;
+    final schools = report == null ? const <Json>[] : objs(report['schools']);
+    final overCount = schools.where((school) => budgetUse(school).over).length;
     String counts(Json row) {
       final found = obj(row['budgetStatusCounts']).entries.where((e) => integer(e.value) > 0);
       return found.isEmpty ? 'No budget' : found.map((e) => '${integer(e.value)} ${e.key}').join(', ');
@@ -704,19 +733,26 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         const Text('Enter a fiscal year above to compare every school.')
       else if (report == null)
         const EmptyState("Couldn't load the district report. Try again.")
-      else if (objs(report['schools']).isEmpty)
+      else if (schools.isEmpty)
         const EmptyState('No schools in this district yet.')
       else ...[
-        for (final school in objs(report['schools']))
+        Text(overCount == 0
+            ? 'No school is over budget.'
+            : '$overCount ${overCount == 1 ? 'school is' : 'schools are'} over budget.'),
+        for (final school in schools)
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(str(school['schoolName'])),
-            subtitle: Text('${amounts(school)}\n${counts(school)}'),
+            subtitle: Text('${amounts(school)}\n${counts(school)}', style: flagged(school)),
           ),
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('District total'),
-          subtitle: Text(amounts(obj(report['districtTotal']))),
+          subtitle: Text(amounts(obj(report['districtTotal'])), style: flagged(obj(report['districtTotal']))),
+        ),
+        const Text(
+          "Committed is purchases on approved budgets that weren't rejected or cancelled. "
+          'Invoiced is vendor invoices on those purchases. Remaining and Used compare committed with budgeted.',
         ),
       ],
     ]);
