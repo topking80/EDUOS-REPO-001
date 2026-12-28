@@ -63,6 +63,18 @@ const STATE_AGENCY_DATA = {
 };
 // Supplemental public school data and directory links, alongside federal contacts.
 const STATE_SCHOOL_DATA = {
+  DC: { category: "agency", title: "DC School Report Card Resource Library",
+    url: "https://osse.dc.gov/page/dc-school-report-card-resource-library",
+    description: "Find OSSE school report card resources, accountability data and aggregate enrollment figures.",
+    source: "https://osse.dc.gov/page/dc-school-report-card-resource-library", checked: "2026-12-28" },
+  OK: { category: "agency", title: "Oklahoma Public School Report Card guide",
+    url: "https://oklahoma.gov/education/oklaschools/public-school-report-card.html",
+    description: "Learn how to search and compare public school and district reports and open the state dashboard.",
+    source: "https://oklahoma.gov/education/oklaschools/public-school-report-card.html", checked: "2026-12-28" },
+  UT: { category: "agency", title: "Utah School Report Card",
+    url: "https://reportcard.schools.utah.gov/",
+    description: "View performance indicators for Utah schools, districts and the state.",
+    source: "https://reportcard.schools.utah.gov/", checked: "2026-12-28" },
   RI: { category: "agency", title: "Rhode Island Department of Education report cards",
     url: "https://reportcard.ride.ri.gov/",
     description: "Browse school, local education agency and state reports by year.",
