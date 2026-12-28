@@ -579,6 +579,48 @@ void main() {
     expect(find.textContaining('1 approved'), findsOneWidget);
   });
 
+  test('budget against spending gives the share used and flags over budget in plain words', () {
+    ({String used, String check, bool over}) use(int budgetedCents, int committedCents) =>
+        budgetUse({'budgetedCents': budgetedCents, 'committedCents': committedCents});
+    expect(use(100000, 40000), (used: '40%', check: 'Within budget', over: false));
+    expect(use(100000, 99999), (used: '99%', check: 'Within budget', over: false));
+    expect(use(100000, 100000), (used: '100%', check: 'Within budget', over: false));
+    expect(use(100000, 100001), (used: '100%', check: 'Over budget by \$0.01', over: true));
+    expect(use(100000, 250000), (used: '250%', check: 'Over budget by \$1500.00', over: true));
+    expect(use(100000, 1), (used: 'Less than 1%', check: 'Within budget', over: false));
+    expect(use(0, 0), (used: 'No approved budget', check: 'No approved budget', over: false));
+    expect(use(0, 500), (used: 'No approved budget', check: 'Over budget by \$5.00', over: true));
+  });
+
+  testWidgets('the district report shows used and flags a school over budget', (tester) async {
+    const reportPath = '/api/finance/district-budget-report';
+    Map<String, Object?> row(String? id, String? name, int budgeted, int committed) => {
+          'schoolId': id, 'schoolName': name, 'budgetedCents': budgeted, 'committedCents': committed,
+          'invoicedCents': 0, 'remainingCents': budgeted - committed,
+          'budgetStatusCounts': {'draft': 0, 'submitted': 0, 'approved': 1, 'returned': 0},
+        };
+    final fake = FakeServer({
+      'GET /api/me': (_) => districtMe(),
+      'GET /api/schools': (_) => {'data': [{'id': 's1', 'name': 'Lincoln'}, {'id': 's2', 'name': 'Maple'}]},
+      'GET $budgetPath': (_) => {'data': <Object?>[]},
+      'GET $reportPath': (_) => {'data': {'fiscalYear': '2026-27',
+        'schools': [row('s1', 'Lincoln', 100000, 40000), row('s2', 'Maple', 50000, 60000)],
+        'districtTotal': row(null, null, 150000, 100000)}},
+    }, role: 'superintendent');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await tester.enterText(find.byType(TextField).first, '2026-27');
+    await tester.tap(find.text('View budgets'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.textContaining('Remaining and Used compare committed with budgeted.'), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('1 school is over budget.'), findsOneWidget);
+    expect(find.textContaining('Used 40% · Within budget'), findsOneWidget);
+    expect(find.textContaining('Used 120% · Over budget by \$100.00'), findsOneWidget);
+    expect(find.textContaining('Used 66% · Within budget'), findsOneWidget);
+  });
+
   testWidgets('a principal never asks for the district report', (tester) async {
     final fake = FakeServer({'GET $budgetPath': (_) => {'data': <Object?>[]}}, role: 'principal');
     await launch(tester, fake);

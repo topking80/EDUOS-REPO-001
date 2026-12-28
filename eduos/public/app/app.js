@@ -6473,6 +6473,17 @@ const BUDGET_ERR = {
 const budgetErr = (e, fallback) => BUDGET_ERR[e?.body?.error] || fallback;
 const validBudgetYear = v => /^[0-9]{4}-[0-9]{2}$/.test(v) && Number(v.slice(5)) === (Number(v.slice(0, 4)) + 1) % 100;
 const budgetMoney = cents => money(Number(cents || 0), "USD");
+// OPS-15: budget against spending for one school or the district total, from
+// the report's own figures. Used and over budget are measured on committed
+// cents, the same base as the report's remaining cents.
+const budgetUse = row => {
+  const budgeted = Number(row?.budgetedCents || 0), committed = Number(row?.committedCents || 0);
+  const over = committed > budgeted;
+  const pct = budgeted > 0 ? Math.floor(committed * 100 / budgeted) : null;
+  const used = pct === null ? "No approved budget" : pct === 0 && committed > 0 ? "Less than 1%" : `${pct}%`;
+  const check = over ? `Over budget by ${budgetMoney(committed - budgeted)}` : budgeted > 0 ? "Within budget" : "No approved budget";
+  return { used, check, over };
+};
 const budgetState = (status, action) => {
   if (status === "approved") return "Approved budgets and their lines can't be changed.";
   if (status === "submitted") return action === "decide" ? "Review this budget, then approve it or return it for changes." : "This budget is waiting for a district decision.";
@@ -6715,16 +6726,20 @@ VIEWS.budgets = async () => {
         ? (await safe(api.get(`/api/finance/district-budget-report?fiscalYear=${encodeURIComponent(state.budgetsYear)}`)))?.data : null;
       const columns = [["Budgeted", "budgetedCents"], ["Committed", "committedCents"], ["Invoiced", "invoicedCents"], ["Remaining", "remainingCents"]];
       const amounts = row => columns.map(([, key]) => h("td", {}, budgetMoney(row[key])));
+      const use = row => { const u = budgetUse(row); return [h("td", {}, u.used), h("td", {}, u.over ? chip("absent", u.check) : u.check)]; };
+      const overCount = report ? report.schools.filter(r => budgetUse(r).over).length : 0;
       districtCard = h("section", { class: "card", "aria-label": "District report" }, h("h3", {}, "District report"),
         !state.budgetsYear ? h("p", { class: "muted" }, "Enter a fiscal year above to compare every school.")
           : !report ? empty("Couldn't load the district report. Try again.")
           : !report.schools.length ? empty("No schools in this district yet.")
           : h("div", { class: "tablewrap", role: "region", "aria-label": `District budget ${report.fiscalYear}`, tabindex: 0 },
             h("table", {}, h("caption", { class: "sr" }, `Budget by school for ${report.fiscalYear}`),
-              h("thead", {}, h("tr", {}, ["School", ...columns.map(([label]) => label), "Status"].map(x => h("th", { scope: "col" }, x)))),
-              h("tbody", {}, report.schools.map(r => h("tr", {}, h("th", { scope: "row" }, r.schoolName), amounts(r),
+              h("thead", {}, h("tr", {}, ["School", ...columns.map(([label]) => label), "Used", "Budget check", "Status"].map(x => h("th", { scope: "col" }, x)))),
+              h("tbody", {}, report.schools.map(r => h("tr", {}, h("th", { scope: "row" }, r.schoolName), amounts(r), use(r),
                 h("td", {}, Object.entries(r.budgetStatusCounts).filter(([, n]) => n).map(([status, n]) => `${n} ${status}`).join(", ") || "No budget")))),
-              h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "District total"), amounts(report.districtTotal), h("td", {}))))));
+              h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "District total"), amounts(report.districtTotal), use(report.districtTotal), h("td", {}))))),
+        report?.schools?.length ? h("p", {}, overCount ? `${overCount} ${overCount === 1 ? "school is" : "schools are"} over budget.` : "No school is over budget.") : null,
+        report?.schools?.length ? h("p", { class: "muted small" }, "Committed is purchases on approved budgets that weren't rejected or cancelled. Invoiced is vendor invoices on those purchases. Remaining and Used compare committed with budgeted.") : null);
     }
 
     const nodes = [
