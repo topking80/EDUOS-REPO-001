@@ -330,6 +330,84 @@ await step("principal manages rosters", async () => {
   await shot(principal, "11-rosters");
   await axe(principal, "principal rosters");
 });
+// LIVE-01: exercise the main site's People and Rosters forms in separate sessions.
+await step("Student sign-ins: principal links and revokes, teacher and vice principal denied", async () => {
+  async function provision(page, role, name) {
+    const sub = `browser-${role}-${RUN}`, email = `${sub}@riverside-usd.example`;
+    await tab(page, "admin");
+    const f = content(page).locator('form[data-form="user-create"]');
+    await f.locator("[name=displayName]").fill(name);
+    await f.locator("[name=email]").fill(email);
+    await f.locator("[name=oidcSubject]").fill(sub);
+    await f.locator("[name=role]").selectOption(role);
+    if (page === sup) await selectByText(f.locator("[name=schoolId]"), "Riverside Elementary");
+    await f.locator("button").click();
+    await content(page).locator("td", { hasText: email }).first().waitFor();
+    return { sub, email, name };
+  }
+  const vice = await provision(sup, "vice_principal", `Demo Deputy ${RUN}`);
+  const account = await provision(principal, "pupil", `Liam Demo ${RUN}`);
+  await tab(principal, "rosters");
+  const form = content(principal).locator('form[data-form="student-account-link"]');
+  const user = form.getByLabel("Student account"), record = form.getByLabel("Student record");
+  await selectByText(user, account.name);
+  await selectByText(record, "Liam Patel");
+  const userId = await user.inputValue(), studentId = await record.inputValue();
+  const vp = await newPage(), student = await newPage();
+  try {
+    await signIn(vp, vice.sub, vice);
+    await tab(vp, "rosters");
+    await content(vp).locator('form[data-form="roster-add"]').waitFor();
+    for (const [page, expected] of [[vp, "principal_only"], [teacher, "school_leaders_only"]]) {
+      check(await content(page).locator('form[data-form="student-account-link"]').count() === 0, "unexpected link control");
+      // Use a valid, still unlinked pair and the caller's own session and CSRF token.
+      const denial = await page.evaluate(async ({ studentId, userId }) => {
+        const { csrfToken } = await (await fetch("/api/csrf")).json();
+        const res = await fetch(`/api/students/${studentId}/account`, {
+          method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+          body: JSON.stringify({ userId })
+        });
+        return [res.status, (await res.json()).error];
+      }, { studentId, userId });
+      check(denial[0] === 403 && denial[1] === expected, `expected 403 ${expected}, got ${denial}`);
+    }
+    await form.getByRole("button", { name: "Link account" }).click();
+    const unlink = content(principal).locator(`[data-action="student-account-unlink"][data-id="${studentId}"][data-user="${userId}"]`);
+    await unlink.waitFor();
+    await axe(principal, "principal linked student sign-in");
+
+    const records = () => student.evaluate(async () => {
+      const res = await fetch("/api/students?limit=100", { cache: "no-store" });
+      if (!res.ok) throw new Error(`student records HTTP ${res.status}`);
+      return (await res.json()).data.map(row => row.id);
+    });
+    await signIn(student, account.sub, account);
+    const ids = await records();
+    check(ids.length === 1 && ids[0] === studentId, "student must see only the selected record");
+    await tab(student, "attendance");
+    const names = content(student).locator("tbody tr td:nth-child(2)");
+    await names.first().waitFor();
+    const displayed = await names.allTextContents();
+    check(displayed.length > 0 && displayed.every(name => name === "Liam Patel"), "another student's attendance");
+    await axe(student, "linked student attendance");
+
+    await unlink.click();
+    const dialog = principal.getByRole("dialog", { name: "Unlink this student account?" });
+    await dialog.getByLabel("Reason").fill("End of synthetic sign-in check");
+    await dialog.getByRole("button", { name: "Unlink", exact: true }).click();
+    await user.locator(`option[value="${userId}"]`).waitFor({ state: "attached" });
+    check(await unlink.count() === 0, "link still listed");
+    check((await records()).length === 0, "same student session retained a record after unlink");
+    await student.click("#eduos-api-refresh");
+    await waitText(student, "No attendance events available.");
+    check(await names.count() === 0 && !(await content(student).innerText()).includes("Liam Patel"),
+      "stale attendance after refresh");
+    await axe(student, "unlinked student attendance");
+  } finally {
+    await vp.context().close();
+    await student.context().close();
+  }
+});
 await step("principal sees school apps and requests a new one from the district", async () => {
   await tab(principal, "apps");
   await waitText(principal, "MathQuest");

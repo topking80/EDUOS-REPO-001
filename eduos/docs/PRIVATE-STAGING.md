@@ -25,6 +25,17 @@ A HOLD stops the rehearsal. The expected sole published port is TCP `127.0.0.1:8
 
 Only after the owner approves a disposable synthetic rehearsal and verifies the host, run the explicit service target `"${dc[@]}" up -d --build edge` (starts its dependencies, including the one-time migration). Do not enable the ops profile. Use the existing district bootstrap procedure with provider-issued synthetic subjects. Then verify HTTPS health and login/logout, teacher/guardian/student roles and two-district allow/deny, signed directory handoff separately when Master Control is available, and a separate database restore. Record exact commit, image digest, duration, peak RAM/CPU, disk growth, failures and rollback owner. Stop with `"${dc[@]}" down` (retains volumes); never delete volumes without explicit approval and verified recovery. No public rollout from this profile.
 
+## Restore drill
+
+The database publishes no port and the app image has no backup tools, so the drill runs on the host. The host needs Node 24 with the app's packages (`npm ci --omit=dev` in `eduos/`) and PostgreSQL 16 client tools. Both districts need at least one student, or the drill refuses to pass. From `eduos/`, with the stack running and `EDUOS_ENV_FILE` exported as above:
+
+```bash
+./scripts/compose-restore-drill.sh ~/eduos-drill-1 --env-file .env.staging -p eduos-private-staging \
+  -f docker-compose.yml -f docker-compose.staging.yml --profile edge
+```
+
+It snapshots the `eduos` database, restores it into a new `eduos_drill_…` database on the same server and writes `report.json`. It drops nothing: the copy and the dump stay, so keep the output directory private and use a new one each time. What the drill checks is in [MIGRATIONS.md](MIGRATIONS.md#restore-rehearsal-inf-05). CI runs the same script against the local development stack, not against this staging profile.
+
 ## Self-hosted tools: optional follow-ups, not runtime dependencies
 
 | Candidate | EdOS use / acceptance gate |
