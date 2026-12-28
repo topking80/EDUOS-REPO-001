@@ -5,10 +5,10 @@
 // activity. Slice 5b gives them their limited view. db/259 holds the same rules.
 //
 //   GET  /api/volunteers?schoolId=                    the school's certified volunteers (leads)
-//   POST /api/volunteers/certifications               {userId, expiresOn: YYYY-MM-DD, schoolId?}  (leads)
+//   POST /api/volunteers/certifications               {userId, expiresOn: YYYY-MM-DD, adultIdSeen: true, schoolId?}  (leads; they saw photo ID showing an adult, db/426)
 //   POST /api/volunteers/certifications/:id/end       (leads)
 //   GET  /api/activities/:id/volunteers               the activity's volunteers (leads and the activity's staff)
-//   POST /api/activities/:id/volunteers               {userId}  (leads; the volunteer needs a live certification)
+//   POST /api/activities/:id/volunteers               {userId}  (leads; the volunteer needs a live certification with the ID check)
 //   POST /api/activities/volunteers/:id/end           (leads)
 //   GET  /api/volunteers/my-activities                (the volunteer: their own assignments)
 //   GET  /api/activities/:id/volunteer-roster         (the assigned, certified volunteer: names, grade levels, forms on file; each read is logged)
@@ -41,11 +41,11 @@ export function registerVolunteerRoutes(app) {
     try {
       const data = await withTenantTransaction(a, async c => {
         const list = await rows(c, `SELECT v.id, v.user_id, u.display_name AS name, to_char(v.expires_on,'YYYY-MM-DD') AS expires_on,
-            v.expires_on < eduos_school_today(v.school_id) AS expired
+            v.expires_on < eduos_school_today(v.school_id) AS expired, v.adult_id_seen
           FROM volunteer_certifications v JOIN users u ON u.id=v.user_id
           WHERE v.school_id=$1 AND v.district_id=$2 AND v.ended_at IS NULL ORDER BY u.display_name LIMIT 500`, [school, a.districtId]);
         await audit(c, req, "read", "volunteer_certifications", school, `count=${list.length}`);
-        return list.map(v => ({ id: v.id, userId: v.user_id, name: v.name, expiresOn: v.expires_on, expired: v.expired }));
+        return list.map(v => ({ id: v.id, userId: v.user_id, name: v.name, expiresOn: v.expires_on, expired: v.expired, adultIdSeen: v.adult_id_seen }));
       });
       res.setHeader("Cache-Control", "no-store"); res.json({ data });
     } catch (e) { sendError(res, next, e); }
@@ -54,12 +54,13 @@ export function registerVolunteerRoutes(app) {
   app.post("/api/volunteers/certifications", requireSession, limit, requireCsrf, async (req, res, next) => {
     const a = req.actor, b = req.body || {}, school = schoolOf(a, b.schoolId);
     if (!lead(a)) return res.status(403).json({ error: "volunteer_forbidden" });
-    if (!validId(b.userId) || !date(b.expiresOn) || !validId(school) || Object.keys(b).length !== (b.schoolId === undefined ? 2 : 3)
+    // Only the yes that a coordinator saw photo ID showing an adult is kept: no birth date, age or ID details (owner, 28 December).
+    if (!validId(b.userId) || !date(b.expiresOn) || b.adultIdSeen !== true || !validId(school) || Object.keys(b).length !== (b.schoolId === undefined ? 3 : 4)
       || (a.role !== "superintendent" && b.schoolId !== undefined)) return res.status(400).json({ error: "invalid_certification" });
     try {
       const data = await withTenantTransaction(a, async c => {
-        const v = await one(c, `INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by)
-          VALUES($1,$2,$3,$4::date,$5) RETURNING id`, [a.districtId, school, b.userId, b.expiresOn, a.userId]);
+        const v = await one(c, `INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by,adult_id_seen)
+          VALUES($1,$2,$3,$4::date,$5,true) RETURNING id`, [a.districtId, school, b.userId, b.expiresOn, a.userId]);
         await audit(c, req, "certify", "volunteer_certifications", v.id, `school=${school}`);
         return { id: v.id };
       });

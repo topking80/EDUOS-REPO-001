@@ -75,7 +75,7 @@ describe("VISIT-01 badges and warnings", { skip: !PG_URL && "EDUOS_TEST_PG_URL n
   });
 
   it("the desk sees a volunteer's certification; an expired one warns the deciders and still signs in", async () => {
-    await admin.query("INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by) VALUES ($1,$2,$3,current_date+90,$5),($1,$2,$4,current_date-3,$5)", [ID.d1, ID.s1, CUSTOM.vol[0], CUSTOM.volOld[0], USERS.p1[0]]);
+    await admin.query("INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by,adult_id_seen) VALUES ($1,$2,$3,current_date+90,$5,true),($1,$2,$4,current_date-3,$5,true)", [ID.d1, ID.s1, CUSTOM.vol[0], CUSTOM.volOld[0], USERS.p1[0]]);
     const extra = { visitorType: "volunteer", reason: "volunteering" };
     const ok = await signIn("Vera Certified", extra), old = await signIn("Otto Lapsed", extra), unknown = await signIn("Uma Unknown", extra);
     assert.deepEqual([ok, old, unknown].map(v => v.volunteerCheck), ["current", "expired", "not_found"]);

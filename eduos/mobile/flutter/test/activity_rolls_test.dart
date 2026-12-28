@@ -37,6 +37,8 @@ void main() {
     await tester.tap(find.text('Open list'));
     await tester.pumpAndSettle();
     expect(find.text('Grade 4 · No sports physical on file · 1 of 2 slips signed'), findsOneWidget);
+    // No pick-up by a volunteer (owner, 27 December): only guardians and adults the family named, released by staff.
+    expect(find.textContaining(RegExp('pick', caseSensitive: false)), findsNothing);
     await mark(tester, 'Late');
     expect(jsonDecode(fake.sent('PUT', '/api/activities/a1/volunteer-roll').single.body), {
       'marks': [
@@ -46,6 +48,7 @@ void main() {
     await tester.tap(find.text('Dropped off'));
     await tester.pumpAndSettle();
     expect(find.text('That is already recorded.'), findsOneWidget);
+    expect(fake.requests.where((r) => r.url.path.contains('pick')), isEmpty);
   });
 
   testWidgets("a teacher sees who is missing and saves today's roll", (tester) async {
