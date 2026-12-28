@@ -272,6 +272,57 @@ jobs:
         if: always()
         run: make down-volumes
 
+  # INF-03: the private staging profile with its test sign-in provider, on made-up data.
+  staging-signin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24 }
+      - name: Settings, certificate and setup check
+        run: |
+          (umask 077
+           { echo NODE_ENV=production
+             for name in POSTGRES_PASSWORD EDUOS_OWNER_PASSWORD EDUOS_APP_PASSWORD OIDC_CLIENT_SECRET EDUOS_REHEARSAL_PASSWORD; do
+               echo "$name=$(openssl rand -hex 24)"
+             done
+           } > .env.staging)
+          ./scripts/staging-idp-certs.sh
+          export EDUOS_ENV_FILE=.env.staging
+          docker compose --env-file .env.staging -p eduos-private-staging -f docker-compose.yml -f docker-compose.staging.yml \
+            -f docker-compose.staging-idp.yml --profile edge config --format json | node scripts/private-staging-preflight.js
+      - name: Start the staging profile
+        run: |
+          export EDUOS_ENV_FILE=.env.staging
+          docker compose --env-file .env.staging -p eduos-private-staging -f docker-compose.yml -f docker-compose.staging.yml \
+            -f docker-compose.staging-idp.yml --profile edge up -d --build edge
+          for i in $(seq 1 30); do curl -ksf https://localhost:8443/health >/dev/null && break; sleep 2; done
+      - name: Set up district A and sign in through the test provider
+        run: |
+          export EDUOS_ENV_FILE=.env.staging
+          dc="docker compose --env-file .env.staging -p eduos-private-staging -f docker-compose.yml -f docker-compose.staging.yml -f docker-compose.staging-idp.yml --profile edge"
+          $dc run --rm migrate node src/bootstrap-district.js --district "Rehearsal District A" \
+            --sub a0000000-0000-4000-8000-000000000001 --name "Superintendent A" --email superintendent-a@example.test \
+            --location "Riverside, CA, US" --time-zone America/Los_Angeles --time-server off
+          ca="$RUNNER_TEMP/rehearsal-cas.pem"
+          $dc cp edge:/data/caddy/pki/authorities/local/root.crt "$ca"
+          cat .staging-idp/ca.crt >> "$ca"
+          EDUOS_REHEARSAL_PASSWORD="$(grep '^EDUOS_REHEARSAL_PASSWORD=' .env.staging | cut -d= -f2-)" \
+            NODE_EXTRA_CA_CERTS="$ca" node scripts/staging-signin-check.mjs
+      - name: Logs on failure
+        if: failure()
+        run: |
+          export EDUOS_ENV_FILE=.env.staging
+          docker compose --env-file .env.staging -p eduos-private-staging -f docker-compose.yml -f docker-compose.staging.yml \
+            -f docker-compose.staging-idp.yml --profile edge logs --tail 200
+      - name: Stop
+        if: always()
+        run: |
+          export EDUOS_ENV_FILE=.env.staging
+          docker compose --env-file .env.staging -p eduos-private-staging -f docker-compose.yml -f docker-compose.staging.yml \
+            -f docker-compose.staging-idp.yml --profile edge down -v
+
   flutter-mobile:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

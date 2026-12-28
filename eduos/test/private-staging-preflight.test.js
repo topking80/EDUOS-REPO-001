@@ -65,6 +65,45 @@ for (const [name, mutate, expected] of [
     assert.match(checkPrivateStaging(m).join("\n"), expected);
   });
 }
+function idpFixture() {
+  const m = fixture();
+  const issuer = "https://idp.localhost:8443/realms/eduos-rehearsal";
+  m.networks.idp_net = { internal: true };
+  m.services.idp = { image: "keycloak/keycloak:26.8.4@sha256:" + "a".repeat(64), networks: { idp_net: null } };
+  m.services.app.environment.OIDC_ISSUER = issuer;
+  m.services.migrate.environment.OIDC_ISSUER = issuer;
+  return m;
+}
+test("the bundled test sign-in provider passes", () => assert.deepEqual(checkPrivateStaging(idpFixture()), []));
+for (const [name, mutate, expected] of [
+  ["unpinned provider image", m => m.services.idp.image = "keycloak/keycloak:latest", /pinned Keycloak image/],
+  ["the dev provider under the provider's name", m => m.services.idp.image = "eduos-devtools:local", /pinned Keycloak image/],
+  ["provider near the database", m => m.services.idp.networks.backend = null, /own internal network/],
+  ["provider with a way out", m => m.networks.idp_net.internal = false, /own internal network/],
+  ["published provider port", m => m.services.idp.ports = [{ published: "8080", target: 8080 }], /Non-edge published/],
+  ["app trusting another provider", m => m.services.app.environment.OIDC_ISSUER = "https://idp.example", /test sign-in provider/],
+  ["bootstrap on another provider", m => delete m.services.migrate.environment.OIDC_ISSUER, /test sign-in provider/]
+]) {
+  test("rejects " + name, () => {
+    const m = idpFixture();
+    mutate(m);
+    assert.match(checkPrivateStaging(m).join("\n"), expected);
+  });
+}
+test("the rehearsal realm commits no secret and matches the staging address", async () => {
+  const { readFileSync } = await import("node:fs");
+  const realm = JSON.parse(readFileSync(new URL("../deploy/staging-idp/realm.json", import.meta.url)));
+  const [client] = realm.clients;
+  assert.equal(client.secret, "${OIDC_CLIENT_SECRET}");
+  assert.deepEqual(client.redirectUris, ["https://localhost:8443/auth/callback"]);
+  assert.equal(client.directAccessGrantsEnabled, false);
+  assert.equal(realm.registrationAllowed, false);
+  for (const user of realm.users) {
+    assert.match(user.email, /@example\.test$/);
+    assert.deepEqual(user.credentials.map(c => c.value), ["${EDUOS_REHEARSAL_PASSWORD}"]);
+  }
+});
+
 test("CLI fails closed without printing rejected input or secrets", () => {
   const script = fileURLToPath(new URL("../scripts/private-staging-preflight.js", import.meta.url));
   for (const input of ["not-json SECRET-FIXTURE", JSON.stringify({ ...fixture(), name: "SECRET-FIXTURE" })]) {
@@ -89,7 +128,7 @@ test("actual Compose merge removes public bindings and retains separate storage"
   const dir = mkdtempSync(join(tmpdir(), "eduos-compose-fixture-"));
   try {
     const envFile = join(dir, "fixture.env");
-    writeFileSync(envFile, "POSTGRES_PASSWORD=fixture-admin\nEDUOS_OWNER_PASSWORD=fixture-owner\nEDUOS_APP_PASSWORD=fixture-app\nSIS_SYNC_DISPATCH_ENABLED=true\nAI_ALLOW_EXTERNAL_PROVIDER=true\n", { mode: 0o600 });
+    writeFileSync(envFile, "POSTGRES_PASSWORD=fixture-admin\nEDUOS_OWNER_PASSWORD=fixture-owner\nEDUOS_APP_PASSWORD=fixture-app\nSIS_SYNC_DISPATCH_ENABLED=true\nAI_ALLOW_EXTERNAL_PROVIDER=true\nOIDC_CLIENT_SECRET=fixture-client\nEDUOS_REHEARSAL_PASSWORD=fixture-person\n", { mode: 0o600 });
     const cwd = fileURLToPath(new URL("../", import.meta.url));
     const env = { PATH: process.env.PATH, HOME: process.env.HOME, EDUOS_ENV_FILE: envFile };
     const result = spawnSync(binary, [...prefix, "--env-file", envFile, "-p", "eduos-private-staging",
@@ -97,6 +136,14 @@ test("actual Compose merge removes public bindings and retains separate storage"
       { cwd, env, encoding: "utf8" });
     assert.equal(result.status, 0, "Compose rendering failed");
     assert.deepEqual(checkPrivateStaging(JSON.parse(result.stdout)), []);
+    const withIdp = spawnSync(binary, [...prefix, "--env-file", envFile, "-p", "eduos-private-staging",
+      "-f", "docker-compose.yml", "-f", "docker-compose.staging.yml", "-f", "docker-compose.staging-idp.yml", "--profile", "edge", "config", "--format", "json"],
+      { cwd, env, encoding: "utf8" });
+    assert.equal(withIdp.status, 0, "Compose rendering with the test sign-in provider failed");
+    const rendered = JSON.parse(withIdp.stdout);
+    assert.deepEqual(checkPrivateStaging(rendered), []);
+    assert.ok(rendered.services.idp, "the overlay adds the provider");
+    assert.deepEqual(rendered.services.edge.networks.edge_net.aliases, ["idp.localhost"]);
     const unsafe = spawnSync(binary, [...prefix, "--env-file", envFile, "-p", "eduos-private-staging",
       "-f", "docker-compose.yml", "--profile", "edge", "config", "--format", "json"],
       { cwd, env, encoding: "utf8" });

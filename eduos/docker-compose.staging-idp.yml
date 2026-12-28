@@ -1,0 +1,54 @@
+# INF-03: a Keycloak test sign-in provider for the private rehearsal. Apply after
+# docker-compose.yml and docker-compose.staging.yml; setup is in docs/PRIVATE-STAGING.md.
+name: eduos-private-staging
+x-signin: &signin
+  OIDC_ISSUER: https://idp.localhost:8443/realms/eduos-rehearsal
+  OIDC_CLIENT_ID: eduos
+services:
+  idp:
+    # shortcut: pinned by hand (Dependabot doesn't read this file); raise it with Keycloak patch releases.
+    image: keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    # shortcut: start-dev keeps nothing and re-reads realm.json on each new container; made-up accounts only.
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: https://idp.localhost:8443
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set OIDC_CLIENT_SECRET}
+      EDUOS_REHEARSAL_PASSWORD: ${EDUOS_REHEARSAL_PASSWORD:?set EDUOS_REHEARSAL_PASSWORD}
+    volumes:
+      - ./deploy/staging-idp/realm.json:/opt/keycloak/data/import/realm.json:ro
+    networks: [idp_net]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+    restart: unless-stopped
+  migrate: # also runs the district bootstrap; it loads the same required settings as the app
+    environment:
+      <<: *signin
+      PUBLIC_ORIGIN: https://localhost:8443
+      OIDC_REDIRECT_URI: https://localhost:8443/auth/callback
+  app:
+    environment:
+      <<: *signin
+      NODE_EXTRA_CA_CERTS: /pki/ca.crt
+    volumes:
+      - { type: bind, source: ./.staging-idp/ca.crt, target: /pki/ca.crt, read_only: true, bind: { create_host_path: false } }
+  edge:
+    volumes:
+      - ./deploy/staging-idp/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile:/etc/caddy/Caddyfile.base:ro
+      - { type: bind, source: ./.staging-idp/idp.crt, target: /pki/idp.crt, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.staging-idp/idp.key, target: /pki/idp.key, read_only: true, bind: { create_host_path: false } }
+    networks:
+      edge_net:
+        aliases: [idp.localhost]
+      idp_net: {}
+    depends_on:
+      idp:
+        condition: service_healthy
+networks:
+  idp_net:
+    internal: true # the provider has no route out

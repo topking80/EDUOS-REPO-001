@@ -12,3 +12,4 @@ demo
 Dockerfile
 docker-compose.yml
 .dockerignore
+.staging-idp

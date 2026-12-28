@@ -5,7 +5,7 @@ This is a **synthetic-data-only**, opt-in district Compose profile for an older 
 ## Before starting
 
 - Record CPU architecture and virtualization support, total/available RAM, disk health and free space. Use a supported 64-bit Linux host with current security updates, Docker Engine 28+ (older engines had a localhost publishing caveat), and Compose supporting [`!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value). Eight GB RAM is a preliminary single-service planning target; 16 GB for the district stack is a suggested starting point, **not** a verified minimum. Use a dedicated disposable host or VM, never an existing school installation.
-- Copy `.env.example` to an untracked, owner-readable-only `.env.staging`; generate distinct non-production database passwords and use an isolated test IdP with HTTPS and exact callback `https://localhost:8443/auth/callback`. Do not copy a school environment or production database. Supply every other required setting from the existing production preflight. Do not use live messaging, webhooks, payments, AI, SIS, Mux, or other provider credentials. Keep non-test outbound traffic blocked by an operator-managed firewall; the override disables background webhook dispatch, live commerce, notification adapters, SIS sync dispatch, the weather-alert fetch and external AI (an env file naming an external AI provider then stops the app from starting), but is not an exhaustive provider firewall.
+- Copy `.env.example` to an untracked, owner-readable-only `.env.staging`; generate distinct non-production database passwords and use an isolated test IdP with HTTPS and exact callback `https://localhost:8443/auth/callback` (the bundled one is described under [Test sign-in provider](#test-sign-in-provider)). Do not copy a school environment or production database. Supply every other required setting from the existing production preflight. Do not use live messaging, webhooks, payments, AI, SIS, Mux, or other provider credentials. Keep non-test outbound traffic blocked by an operator-managed firewall; the override disables background webhook dispatch, live commerce, notification adapters, SIS sync dispatch, the weather-alert fetch and external AI (an env file naming an external AI provider then stops the app from starting), but is not an exhaustive provider firewall.
 - No public port-forwarding. Use local console or an operator-only SSH tunnel over a private network; never enable Tailscale Funnel or publish the database. Confirm the server-side firewall denies non-loopback access to 8443 from LAN and internet including Docker-forwarded traffic. Verify from a second machine, not just from the host. The operator must trust the local Caddy CA on the isolated test browser and confirm the exact HTTPS origin, not bypass TLS verification.
 
 ## Render and validate
@@ -24,6 +24,29 @@ dc=(docker compose --env-file .env.staging -p eduos-private-staging
 A HOLD stops the rehearsal. The expected sole published port is TCP `127.0.0.1:8443 -> edge:443`; no HTTP/QUIC, direct app or PostgreSQL port. The named project owns new volumes, the database uses an internal network, and the app/migrator use a distinct image tag and distinct existing roles. Never point this project at another stack's volumes. The base production Compose ports are unchanged. Do not combine this overlay with dev, EDEN, ops or production overlays. The static gate checks only the listed properties; it is not a Docker/firewall security certification.
 
 Only after the owner approves a disposable synthetic rehearsal and verifies the host, run the explicit service target `"${dc[@]}" up -d --build edge` (starts its dependencies, including the one-time migration). Do not enable the ops profile. Use the existing district bootstrap procedure with provider-issued synthetic subjects. Then verify HTTPS health and login/logout, teacher/guardian/student roles and two-district allow/deny, signed directory handoff separately when Master Control is available, and a separate database restore. Record exact commit, image digest, duration, peak RAM/CPU, disk growth, failures and rollback owner. Stop with `"${dc[@]}" down` (retains volumes); never delete volumes without explicit approval and verified recovery. No public rollout from this profile.
+
+## Test sign-in provider
+
+`docker-compose.staging-idp.yml` adds Keycloak on the same machine, for this rehearsal only: made-up accounts, no sign-up with any company and no route out. EduOS's own practice provider stays refused in production mode. It serves `https://idp.localhost:8443/realms/eduos-rehearsal` through the same loopback port; the admin console is not reachable. It needs `openssl` on the host, and used about 750 MB of memory on a test run.
+
+1. In `.env.staging` add `OIDC_CLIENT_SECRET` and `EDUOS_REHEARSAL_PASSWORD` (the one password of every made-up account), each from `openssl rand -hex 24`. The overlay sets the issuer and client ID itself.
+2. Run `./scripts/staging-idp-certs.sh` once. It writes `.staging-idp/`, good for 90 days; move that folder away before making a new one.
+3. Add `-f docker-compose.staging-idp.yml` after the staging file in every `docker compose` command here, including the setup check and the restore drill.
+4. On the test browser (Chrome or Firefox, which resolve `*.localhost` themselves) trust both `.staging-idp/ca.crt` and Caddy's local authority.
+
+Accounts, with the subject to give EduOS when creating each one:
+
+| Sign-in name | Email | Subject |
+|---|---|---|
+| superintendent-a | superintendent-a@example.test | `a0000000-0000-4000-8000-000000000001` |
+| principal-a | principal-a@example.test | `a0000000-0000-4000-8000-000000000002` |
+| teacher-a | teacher-a@example.test | `a0000000-0000-4000-8000-000000000003` |
+| parent-a | parent-a@example.test | `a0000000-0000-4000-8000-000000000004` |
+| student-a | student-a@example.test | `a0000000-0000-4000-8000-000000000005` |
+| superintendent-b | superintendent-b@example.test | `b0000000-0000-4000-8000-000000000001` |
+| not-provisioned | not-provisioned@example.test | never set up: it must be refused |
+
+Signing out of EduOS does not sign out of the provider, so use a new private window for each account. To check sign-in without a browser, after the bootstrap of district A, give Node both authorities in one file as `NODE_EXTRA_CA_CERTS`, set `EDUOS_REHEARSAL_PASSWORD` and run `node scripts/staging-signin-check.mjs`. CI does this on every pull request.
 
 ## Restore drill
 

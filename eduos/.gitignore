@@ -11,3 +11,6 @@ artifacts/
 
 # Generated dependency audit evidence
 artifacts/dependency-audit/
+
+# INF-03: the rehearsal sign-in certificate and key (scripts/staging-idp-certs.sh)
+.staging-idp/

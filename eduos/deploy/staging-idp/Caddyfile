@@ -1,0 +1,16 @@
+# The private rehearsal edge plus its test sign-in provider (docker-compose.staging-idp.yml).
+# The import comes first so the base file's global options stay at the top.
+import /etc/caddy/Caddyfile.base
+
+# 8443 is for the app container, which reaches this name inside Docker on the browser's port.
+https://idp.localhost, https://idp.localhost:8443 {
+	tls /pki/idp.crt /pki/idp.key
+	# Sign-in pages only: the admin console and master realm are not reachable.
+	@signin path /realms/eduos-rehearsal/* /resources/*
+	handle @signin {
+		reverse_proxy idp:8080
+	}
+	handle {
+		respond 404
+	}
+}

@@ -1,0 +1,143 @@
+{
+  "realm": "eduos-rehearsal",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "clients": [
+    {
+      "clientId": "eduos",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "https://localhost:8443/auth/callback"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ],
+  "users": [
+    {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "username": "superintendent-a",
+      "enabled": true,
+      "email": "superintendent-a@example.test",
+      "emailVerified": true,
+      "firstName": "Superintendent",
+      "lastName": "A",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${EDUOS_REHEARSAL_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000002",
+      "username": "principal-a",
+      "enabled": true,
+      "email": "principal-a@example.test",
+      "emailVerified": true,
+      "firstName": "Principal",
+      "lastName": "A",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${EDUOS_REHEARSAL_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000003",
+      "username": "teacher-a",
+      "enabled": true,
+      "email": "teacher-a@example.test",
+      "emailVerified": true,
+      "firstName": "Teacher",
+      "lastName": "A",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${EDUOS_REHEARSAL_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000004",
+      "username": "parent-a",
+      "enabled": true,
+      "email": "parent-a@example.test",
+      "emailVerified": true,
+      "firstName": "Parent",
+      "lastName": "A",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${EDUOS_REHEARSAL_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000005",
+      "username": "student-a",
+      "enabled": true,
+      "email": "student-a@example.test",
+      "emailVerified": true,
+      "firstName": "Student",
+      "lastName": "A",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${EDUOS_REHEARSAL_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "username": "superintendent-b",
+      "enabled": true,
+      "email": "superintendent-b@example.test",
+      "emailVerified": true,
+      "firstName": "Superintendent",
+      "lastName": "B",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${EDUOS_REHEARSAL_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000001",
+      "username": "not-provisioned",
+      "enabled": true,
+      "email": "not-provisioned@example.test",
+      "emailVerified": true,
+      "firstName": "Nobody",
+      "lastName": "Provisioned",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${EDUOS_REHEARSAL_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}
