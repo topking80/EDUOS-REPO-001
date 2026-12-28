@@ -2312,3 +2312,10 @@ GRANT INSERT (district_id, school_id, code_hash, made_by) ON school_visitor_tabl
 GRANT UPDATE (removed_by) ON school_visitor_tablets TO eduos_app;
 GRANT UPDATE (id_type, host_user_id, id_checked_by) ON school_visits TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_visitor_tablet_pair(text, text), eduos_visitor_tablet(text), eduos_visitor_tablet_sign_in(text, uuid, text, text, text, text) TO eduos_app;
+
+-- 422 (VISIT-01, the state offender list): the superintendent's switch. The runtime role can't read the state's copy or a match:
+-- the deciders read theirs through eduos_visit_state_matches(), and the last three functions are the server's daily copy.
+GRANT SELECT, INSERT ON district_offender_list_settings TO eduos_app;
+GRANT UPDATE (enabled, set_by, set_at) ON district_offender_list_settings TO eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_visit_state_matches(uuid), eduos_offender_list_status(), eduos_offender_lists_due(), eduos_offender_list_store(text, jsonb),
+  eduos_offender_list_failed(text, text) TO eduos_app;

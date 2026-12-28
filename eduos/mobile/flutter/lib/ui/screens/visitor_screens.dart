@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
@@ -71,12 +72,19 @@ class _Desk {
   final List<Json>? checks, warned, noEntry;
 }
 
+/// The national site has no connection for software and bars automatic searches, so a person types the name there.
+/// The web app links to the same address (a test keeps them in step).
+const nationalSearch = 'https://www.nsopw.gov/';
+
 /// VISIT-01 (db/415 to db/420): the front-office visitor desk. The principal
 /// names who works it; the API decides every rule, this screen only asks.
 /// Online only: a visit is never kept on the phone. Badges, sign-in tablets
 /// and ID images stay on the web.
 class VisitorDeskScreen extends StatefulWidget {
   const VisitorDeskScreen({super.key});
+
+  /// Opens a link in the device's browser. Tests replace it.
+  static Future<bool> Function(Uri) opener = (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
 
   @override
   State<VisitorDeskScreen> createState() => _VisitorDeskScreenState();
@@ -188,10 +196,15 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       for (final m in objs(v['matches']))
         '${str(m['personName'])}${m['otherNames'] is List && (m['otherNames'] as List).isNotEmpty ? ' (also ${(m['otherNames'] as List).join(', ')})' : ''}',
     ];
+    final onState = [
+      for (final m in objs(v['stateMatches'])) '${str(m['personName'])}, ${m['birthYear'] == null ? 'birth year not given' : 'born ${m['birthYear']}'} (${str(m['state'])})',
+    ];
     final open = v['officeCheck'] == 'waiting' && v['signedOutAt'] == null;
     return _row(_name(v), [
       '${_types[v['visitorType']] ?? 'Visitor'} · ${_reasons[v['reason']] ?? 'Other'} · ${_idTypes[v['idType']] ?? 'ID not checked yet'} · Came at ${_cameAt(v)}',
-      'Close to ${near.isEmpty ? 'an entry that was taken off the list' : near.join('; ')} on the no-entry list.',
+      if (near.isNotEmpty || onState.isEmpty) 'Close to ${near.isEmpty ? 'an entry that was taken off the list' : near.join('; ')} on the no-entry list.',
+      if (onState.isNotEmpty) 'Close to a name on a state\'s public offender list. Compare the birth year with their ID.',
+      ...onState,
       if (v['officeCheck'] != 'waiting')
         '${v['officeCheck'] == 'admitted' ? 'Let in' : 'Not let in'} by ${str(v['decidedBy'], 'the office')}, ${_when(v, 'decidedAt')}'
       else if (!open)
@@ -265,6 +278,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 for (final x in left) _visit(x, badge, reload),
               ]),
             ],
+            if (v != null || checks != null)
+              SectionCard(title: 'National offender search', children: [
+                const Text('The U.S. Department of Justice\'s public site searches every state\'s offender list. You type the name there yourself: EduOS sends the site nothing and doesn\'t record what you find. The site says when a state\'s list is down. A name alone doesn\'t prove who someone is.'),
+                OutlinedButton(
+                  onPressed: () async {
+                    var ok = false;
+                    try { ok = await VisitorDeskScreen.opener(Uri.parse(nationalSearch)); } catch (_) {}
+                    if (!ok && context.mounted) toast(context, 'Couldn\'t open that link.');
+                  },
+                  child: const Text('Open the national search'),
+                ),
+              ]),
             if (noEntry != null)
               SectionCard(title: 'No-entry list', children: [
                 const Text('Only you, your principals and your school officer can read this list. Don\'t add a student, and keep reasons in your own office records: EduOS doesn\'t store them.'),

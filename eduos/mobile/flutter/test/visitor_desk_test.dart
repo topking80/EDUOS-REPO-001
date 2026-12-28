@@ -7,6 +7,7 @@ import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/core/offline_queue.dart';
 import 'package:eduos_mobile_branding/ui/screens/account_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/alerts_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/visitor_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -97,6 +98,18 @@ void main() {
     expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Visitor\'s name')).controller!.text, isEmpty);
   });
 
+  testWidgets('the desk opens the national search in the browser, and the address carries nothing', (tester) async {
+    final opened = <Uri>[];
+    final before = VisitorDeskScreen.opener;
+    VisitorDeskScreen.opener = (u) async { opened.add(u); return true; };
+    addTearDown(() => VisitorDeskScreen.opener = before);
+    final fake = FakeServer({...me({'worksDesk'}), 'GET /api/visitors': (_) => list()}, role: 'school_secretary');
+    await launch(tester, fake);
+    await openTab(tester, 'Visitors');
+    await tapOn(tester, find.text('Open the national search'));
+    expect(opened, [Uri.parse('https://www.nsopw.gov/')]);
+  });
+
   testWidgets('a refused sign-in keeps what the desk typed, and the same request goes again', (tester) async {
     final fake = FakeServer({
       ...me({'worksDesk'}),
@@ -167,7 +180,7 @@ void main() {
     final fake = FakeServer({
       ...me({'decides', 'keepsList'}),
       'GET /api/comms/announcements': (_) => {'data': []},
-      'GET /api/visitors/checks': (_) => {'data': [{...visit('Rob Smith', officeCheck: 'waiting'), 'matches': [{'personName': 'Robert Smith', 'otherNames': ['Bobby Smith']}]}]},
+      'GET /api/visitors/checks': (_) => {'data': [{...visit('Rob Smith', officeCheck: 'waiting'), 'matches': [{'personName': 'Robert Smith', 'otherNames': ['Bobby Smith']}], 'stateMatches': [{'state': 'Georgia', 'personName': 'SMITH, ROBERT', 'birthYear': 1961}]}]},
       'GET /api/visitors/warnings': (_) => {'data': [{'id': 'w1', 'visitorName': 'Vic Volunteer', 'visitorType': 'volunteer', 'reason': 'volunteering', 'signedInAt': now, 'signedOutAt': null, 'warnings': ['volunteer_expired']}]},
       'GET /api/visitors/no-entry': (_) => {'data': []},
       'POST /api/visitors/$visitId/decision': (_) => {'data': {'id': visitId}},
@@ -176,6 +189,7 @@ void main() {
     await push(tester, const AlertsScreen());
     await tapOn(tester, find.text('Visitor desk'));
     expect(find.text('Close to Robert Smith (also Bobby Smith) on the no-entry list.'), findsOneWidget);
+    expect(find.text('SMITH, ROBERT, born 1961 (Georgia)'), findsOneWidget);
     expect(find.text('Their volunteer certification has expired.'), findsOneWidget);
     expect(find.text('Who works the desk'), findsNothing);
     await tapOn(tester, find.text('Don\'t let them in'));

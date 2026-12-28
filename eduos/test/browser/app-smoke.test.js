@@ -888,6 +888,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/visitors/me": return { data: { worksDesk: role === "principal", namesStaff: role === "principal", keepsList: role === "principal", decides: role === "principal", readsRoster: role === "principal", viewsIds: role === "principal" } };
     case "/api/visitors": return { data: { suspended: false, badge: "none", onSite: [], waiting: [], left: [] } };
     case "/api/visitors/checks": case "/api/visitors/no-entry": case "/api/visitors/warnings": case "/api/visitors/id-images": case "/api/visitors/tablets": return { data: [] };
+    case "/api/visitors/state-lists": return { data: { canChange: role === "superintendent", running: true, lists: [{ state: "GA", name: "Georgia", agency: "Georgia Bureau of Investigation", enabled: true, loadedAt: "2026-12-01T09:00:00Z", entries: 4, problem: "unreachable" }] } };
     case "/api/visitors/staff": return { data: { staff: [], eligible: [] } };
     case "/api/safety/incidents/inc1/visitors": return { data: { canMark: role !== "superintendent", visitors: [], totals: { visitors: 0, accounted: 0, notFound: 0, left: 0, unmarked: 0 } } };
     case "/api/dismissal-crew/me": return { data: { onCrew: ["sro", "counselor", "school_secretary"].includes(role) } };
@@ -1525,7 +1526,8 @@ function startServer() {
       if (pathname === "/api/visitors/id-images") return reply(200, { data: v.visits.filter(x => x.hasIdImage) });
       if (pathname === "/api/visitors/no-entry") return reply(200, { data: v.list });
       if (pathname === "/api/visitors/warnings") return reply(200, { data: v.visits.filter(x => x.warnings).map(x => ({ ...x })) });
-      if (pathname === "/api/visitors/checks") return reply(200, { data: v.visits.filter(x => x.officeCheck !== "clear").map(x => ({ ...x, matches: [{ personName: "Robert Marchetti", otherNames: ["Rocco Bell"] }] })) });
+      if (pathname === "/api/visitors/checks") return reply(200, { data: v.visits.filter(x => x.officeCheck !== "clear").map(x => ({ ...x, matches: [{ personName: "Robert Marchetti", otherNames: ["Rocco Bell"] }], stateMatches: [{ state: "Georgia", personName: "MARCHETTI, ROBERT", birthYear: 1961 }] })) });
+      if (pathname === "/api/visitors/state-lists") return reply(200, { data: { canChange: false, running: true, lists: [{ state: "GA", name: "Georgia", agency: "Georgia Bureau of Investigation", enabled: true, loadedAt: "2026-12-01T09:00:00Z", entries: 4, problem: null }] } });
       if (pathname === "/api/visitors/hosts") return reply(200, { data: [{ userId: "u-t1", displayName: "Tess Teacher" }] });
       if (pathname === "/api/visitors/staff") return reply(200, { data: { staff: v.staff, eligible: v.staff.length ? [] : [{ userId: "u-sec", displayName: "Sam Secretary" }] } });
       return reply(200, { data: { suspended: v.suspended, badge: v.badge || "none", idImages: v.idImages === true, onSite: v.visits.filter(x => !x.signedOutAt && ["clear", "admitted"].includes(x.officeCheck)), waiting: v.visits.filter(x => !x.signedOutAt && ["waiting", "refused"].includes(x.officeCheck)), left: v.visits.filter(x => x.signedOutAt) } });
@@ -7648,6 +7650,62 @@ test("OPS-09: lunch staff search, serve and void while leaders see counts only",
   }
 });
 
+test("OPS-10 claim counts show served meals by category, counts only, for leaders", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
+  const chrome = await startChrome(t);
+  for (const role of ["lunch_staff", "principal", "superintendent"]) {
+    const { server, state, port } = await startServer();
+    t.after(() => { server.closeAllConnections?.(); server.close(); });
+    state.role = role;
+    const page = await Page.open(chrome.port);
+    t.after(() => page.close());
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/meals` });
+    assert.match(await page.mainText(), /Lunch · 0 served/);
+    const hasCard = await page.eval('!!document.querySelector(\'section[aria-label="Meal claim counts"]\')');
+    assert.equal(hasCard, role !== "lunch_staff", role);
+    if (!hasCard) { page.close(); continue; }
+    const result = await page.eval(`(async () => {
+      const card = document.querySelector('section[aria-label="Meal claim counts"]'), calls = [], original = window.fetch;
+      window.fetch = async (path, init) => {
+        if (!String(path).startsWith("/api/meal-service/claim-counts")) return original(path, init);
+        calls.push(path);
+        if (path.includes("from=2026-12-05")) return Response.json({ error: "invalid_range" }, { status: 400 });
+        return Response.json({ data: { from: "2026-12-01", to: "2026-12-20", schoolId: null, counts: [
+          { schoolId: "s1", schoolName: "Maple", service: "breakfast", free: 2, reduced: 1, paid: 0, total: 3 },
+          { schoolId: "s1", schoolName: "Maple", service: "lunch", free: 4, reduced: 2, paid: 7, total: 13 }] } });
+      };
+      const wait = async () => { for (let i = 0; i < 100; i++) { await new Promise(r => setTimeout(r, 10)); if (!card.inert) return; } throw Error("busy"); };
+      const [from, to] = card.querySelectorAll("input[type=date]");
+      from.value = "2026-12-01"; to.value = "2026-12-20";
+      card.querySelector("form").requestSubmit();
+      await wait();
+      const shown = card.innerText;
+      from.value = "2026-12-21";
+      card.querySelector("form").requestSubmit();
+      await wait();
+      const backwards = card.querySelector('[role="status"]').textContent;
+      from.value = "2026-12-05";
+      card.querySelector("form").requestSubmit();
+      await wait();
+      return { calls, shown, backwards, refused: card.querySelector('[role="status"]').textContent, focused: document.activeElement?.getAttribute("role") };
+    })()`);
+    assert.match(result.shown, /Maple · 2026-12-01 to 2026-12-20/);
+    assert.match(result.shown, /Lunch\s+4\s+2\s+7\s+13/);
+    assert.match(result.shown, /All meals\s+6\s+3\s+7\s+16/);
+    assert.match(result.backwards, /on or before/);
+    assert.match(result.refused, /at most 366 days/);
+    assert.equal(result.focused, "status");
+    // The date check runs before any request; the refused range is one request.
+    assert.deepEqual(result.calls, ["/api/meal-service/claim-counts?from=2026-12-01&to=2026-12-20", "/api/meal-service/claim-counts?from=2026-12-05&to=2026-12-20"]);
+    const checks = [];
+    await axeScan(page, role + " claim counts", checks);
+    await focusScan(page, role + " claim counts", checks);
+    await layoutScan(page, role + " claim counts", checks);
+    assert.deepEqual([...checks], []);
+    assert.deepEqual(page.errors, []);
+    page.close();
+  }
+});
+
 test("OPS-10 meal accounts respect role boundaries and show signed activity", { skip: !CHROME && !required && "Chrome not installed" }, async t => {
   const chrome = await startChrome(t);
   for (const role of ["lunch_staff", "principal", "superintendent", "parent"]) {
@@ -10061,6 +10119,7 @@ test("VISIT-01: the desk signs a visitor in and out, the principal names who wor
   const { requestId, ...sent } = signIns[0][1];
   assert.match(requestId, /^[0-9a-f-]{36}$/);
   assert.deepEqual(sent, { visitorName: "Casey Boiler", visitorType: "contractor", reason: "repair", destination: "front_office", idType: "work_id", hostUserId: "u-t1" });
+  assert.deepEqual(await desk.page.eval(`(a => [a.href, a.target, a.rel])(${card("National offender search")}.querySelector("a"))`), ["https://www.nsopw.gov/", "_blank", "noopener noreferrer"]);
   await axeScan(desk.page, "visitor desk", a11y);
   await desk.page.eval(`${card("On site now")}.querySelector("button").click()`);
   await desk.until(`${card("Left today")}?.innerText.includes("Casey Boiler") && ${card("On site now")}.innerText.includes("No visitors are on site.")`);
@@ -10076,6 +10135,7 @@ test("VISIT-01: the desk signs a visitor in and out, the principal names who wor
   const outsider = await open("teacher", false);
   await outsider.until(`Boolean(document.querySelector('#tabs a'))`);
   assert.equal(await outsider.page.eval(`Boolean(document.querySelector('#tabs a[href="#/visitors"]'))`), false);
+  assert.equal(await unnamed.page.eval(`Boolean(${card("National offender search")})`), false, "only the desk and the deciders are offered it");
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   for (const { page } of [lead, desk, locked, unnamed]) assert.deepEqual(page.errors, []);
 });
@@ -10110,6 +10170,7 @@ test("VISIT-01: a possible match waits; the desk hears only to wait, and the off
 
   const decider = await open("sro");
   await decider.until(`${card("Possible matches")}?.innerText.includes("Close to Robert Marchetti (also Rocco Bell) on the no-entry list.")`);
+  assert.ok(await decider.page.eval(`${card("Possible matches")}.innerText.includes("MARCHETTI, ROBERT, born 1961 (Georgia)") && ${card("Possible matches")}.innerText.includes("Georgia's public offender list: checked against 4 names")`));
   await axeScan(decider.page, "possible matches", a11y);
   await decider.page.eval(`[...${card("Possible matches")}.querySelectorAll("button")].find(b => b.textContent === "Don't let them in").click()`);
   await decider.until(`Boolean(document.querySelector("dialog[open]"))`);
@@ -10118,8 +10179,16 @@ test("VISIT-01: a possible match waits; the desk hears only to wait, and the off
   assert.deepEqual(state.visitors.sent.at(-1), ["/api/visitors/v1/decision", { admit: false }]);
   const told = await open("school_secretary", true);
   await told.until(`${card("Waiting for the office")}?.innerText.includes("The office said no. Decided by Smoke Test.")`);
+
+  // The superintendent's switch is on Safety, and says when the last copy didn't work.
+  state.visitors = null; state.role = "superintendent";
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/sos` });
+  for (let i = 0; i < 80 && !(await page.eval(`Boolean(${card("State offender lists")})`)); i++) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(await page.eval(`(c => [c.querySelector("input").checked, c.innerText.includes("Nothing about a visitor is sent to the state."), c.innerText.includes("The state's site didn't answer. EduOS keeps trying.")])(${card("State offender lists")})`), [true, true, true]);
+  await axeScan(page, "state offender lists", a11y);
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
-  for (const { page } of [officer, desk, decider, told]) assert.deepEqual(page.errors, []);
+  for (const p of [officer.page, desk.page, decider.page, told.page, page]) assert.deepEqual(p.errors, []);
 });
 
 test("VISIT-01: during an alert the desk marks each visitor, the superintendent only reads, and a teacher sees nothing of it", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {

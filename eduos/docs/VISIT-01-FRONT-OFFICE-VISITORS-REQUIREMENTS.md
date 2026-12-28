@@ -1,6 +1,6 @@
 # VISIT-01: front-office visitor sign-in and the visitor roster in an emergency (ENG-04 brief)
 
-Status: **owner answered 11 and 12 December 2026 (sections 9 to 11); the build was approved 27 December 2026. One question remains open (section 11), so nothing checks the state offender list.** Slice 1 is built: the desk signs visitors in and out on the web (`db/415_visitor_desk.sql`, `src/visitor-routes.js`). Slice 2 is built: each school's no-entry list, the name check and the office's decision (`db/416_visitor_no_entry_list.sql`). The check is a fixed set of spelling and nickname rules in the database. Slice 3 is built: the emergency roster, its readers and marks (`db/417_visitor_emergency_roster.sql`). Slice 4 is built: badges, and the volunteer and custody warnings (`db/418_visitor_badges_warnings.sql`). Slice 5 is built: ID images as uploaded files (`db/419_visitor_id_images.sql`). Slice 6 is built: the self sign-in tablet (`db/420_visitor_tablet.sql`, `public/visit/`). Slice 7 is built: the desk and the roster on the phone (`mobile/flutter/lib/ui/screens/visitor_screens.dart`). Section 1 describes the code before it. The owner picked visitor management on 11 December 2026 after school secretaries got their phone tabs (#589).
+Status: **owner answered 11 and 12 December 2026 (sections 9 to 11); the build was approved 27 December 2026. The state offender list was answered 28 December 2026 (section 11) and works for Georgia.** Slice 1 is built: the desk signs visitors in and out on the web (`db/415_visitor_desk.sql`, `src/visitor-routes.js`). Slice 2 is built: each school's no-entry list, the name check and the office's decision (`db/416_visitor_no_entry_list.sql`). The check is a fixed set of spelling and nickname rules in the database. Slice 3 is built: the emergency roster, its readers and marks (`db/417_visitor_emergency_roster.sql`). Slice 4 is built: badges, and the volunteer and custody warnings (`db/418_visitor_badges_warnings.sql`). Slice 5 is built: ID images as uploaded files (`db/419_visitor_id_images.sql`). Slice 6 is built: the self sign-in tablet (`db/420_visitor_tablet.sql`, `public/visit/`). Slice 7 is built: the desk and the roster on the phone (`mobile/flutter/lib/ui/screens/visitor_screens.dart`). The state offender list is built for Georgia (`db/422_state_offender_list.sql`, `src/offender-lists.js`). Section 1 describes the code before it. The owner picked visitor management on 11 December 2026 after school secretaries got their phone tabs (#589).
 
 VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front office. It does not replace the guest-speaker brief (`TEACHER-GUEST-SPEAKER-REQUIREMENTS.md`, backlog rows 5.1 to 5.4). Instead it builds the visitor list and the emergency roster that brief asks for (row 5.4, TEACH-VISITOR), so that a guest speaker's pass checks in at the same desk.
 
@@ -44,7 +44,7 @@ VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front o
 - Contractor onboarding, vendor access to EduOS, and background checks. Screening belongs to the district, as the guest-speaker brief already records.
 - Texting or emailing visitors.
 
-**Dependencies:** SAFE-01 to SAFE-05 (incidents, roll call and the board); the guest-speaker brief (rows 5.1 to 5.4) for passes; OPS-11 volunteers (`db/259` to `db/261`); custody settings (`db/202`); `historyMedia()` storage and ClamAV for ID images; the state's sex-offender list getting into EduOS (section 11); the separate camera change (section 10, follow-up 2) for capturing ID images with a camera.
+**Dependencies:** SAFE-01 to SAFE-05 (incidents, roll call and the board); the guest-speaker brief (rows 5.1 to 5.4) for passes; OPS-11 volunteers (`db/259` to `db/261`); custody settings (`db/202`); `historyMedia()` storage and ClamAV for ID images; the state's own public offender file (section 11); the separate camera change (section 10, follow-up 2) for capturing ID images with a camera.
 
 ## 3. Authority
 
@@ -67,7 +67,7 @@ VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front o
 
 ## 4. Watch lists and the AI cross-check
 
-- **Lists:** a no-entry list that the SRO and principal at each school enter and keep, and the sex-offender list the state provides (answer 2, watch-list answer 1). How the state's list gets into EduOS is still open (section 11).
+- **Lists:** a no-entry list that the SRO and principal at each school enter and keep, and the sex-offender list the state provides (answer 2, watch-list answer 1). Section 11 says how the state's list gets into EduOS.
 - **When:** at every sign-in, by staff or by self sign-in, before the visit is shown as on site.
 - **How:** an AI cross-check compares the visitor's name with the lists, catching spelling variations and nicknames. It returns "possible match" or "no match", with the list entry it matched.
 - **What happens on a match:** the principal and the safety contact get an in-app warning at once. The desk sees "Please wait for the office", never the list entry or a reason. A person decides whether the visitor may come in, and that decision is recorded with their name.
@@ -165,7 +165,26 @@ VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front o
 1. **Who keeps the lists:** "The sro and principal at each school… the sate provides offender list." Each school's SRO and principal enter and keep its no-entry list. The state provides the sex-offender list.
 2. **Where the AI check runs:** "through a Edos." The check runs inside EduOS.
 
-**Still open:** how the state's sex-offender list gets into EduOS. One option is a file the district or school uploads on a schedule; the other is an automatic feed from the state. The watch-list check against the state list waits on this answer. The check against the school's no-entry list, and the rest of VISIT-01, don't.
+3. **How the state's list gets in (28 December 2026):** "Connect to the state." The server copies the state's own public file once a day. It is off until the superintendent turns it on.
+
+What that means state by state, from the states' own pages as read on 28 December 2026:
+
+| Source | Can EduOS copy it by itself? |
+| --- | --- |
+| Georgia (Georgia Bureau of Investigation) | Yes. It publishes the whole list as one file at a fixed address. Built. |
+| Iowa | Partly. It has a public search service limited to 50 requests an hour, with copies kept no longer than 14 days. Not built. |
+| Florida | No. The download asks for contact details and a human check. |
+| Virginia | No list file. A school can ask the State Police for notices about nearby addresses. |
+| Texas, North Carolina | No file or service found. |
+| The national public site (NSOPW) | No. Its terms bar automated searching, and its own answers say the browser is the only way to search. |
+
+4. **The national site (28 December 2026):** the owner sent its address and then said "Add the button." The Visitors page links to it for the desk and the people who decide. It covers every state. A person types the name there; EduOS adds nothing to the address and records nothing about the search. The site says it encourages and permits such links.
+
+Add a state only when its own agency publishes the whole list at a fixed address with no sign-in, form or human check, and its terms allow an automatic copy.
+
+What is kept: each person's name and birth year. Addresses, photos and offences aren't. The copy is replaced daily and deleted once no district uses it; a visit keeps the entries it was close to and loses them when it is deleted. The list can be wrong or out of date, and many people share a name, so a person always compares the visitor's ID and decides.
+
+Not verified: Georgia's file has not been opened by EduOS. The build environment can't reach the state's site, so the column names it accepts are the usual ones. If they differ, the screens say the file couldn't be read and nobody is checked against it.
 
 ## 12. Ready-to-implement check
 
@@ -173,7 +192,7 @@ VISIT-01 is a proposed roadmap ID. It covers the everyday visitor at the front o
 - [x] Affected roles and authority are identified.
 - [x] Scope, non-goals and dependencies are stated.
 - [x] Acceptance criteria are testable.
-- [ ] Data lifecycle and governance are addressed: retention and the watch-list keepers are settled; how the state's list gets in is open, and camera capture needs its own change (sections 10 and 11).
+- [ ] Data lifecycle and governance are addressed: retention, the watch-list keepers and the state's list are settled; camera capture needs its own change (section 10).
 - [x] Verification evidence is identified.
 
 ## 13. What was not verified

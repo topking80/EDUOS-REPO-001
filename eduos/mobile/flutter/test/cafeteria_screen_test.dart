@@ -544,4 +544,83 @@ void main() {
     expect(fake.sent('GET', '$base/prices'), hasLength(2));
     expect(find.text(r'Lunch · reduced · $1.50'), findsOneWidget);
   });
+
+  for (final role in ['lunch_staff', 'principal', 'it_admin']) {
+    testWidgets('$role claim counts: counts by category only, for leaders',
+        (t) async {
+      final fake = server(role);
+      fake.routes['GET $base/claim-counts'] = (r) =>
+          r.url.queryParameters['from'] == '2026-12-05'
+              ? http.Response('{"error":"invalid_range"}', 400)
+              : {
+                  'data': {
+                    'from': '2026-12-01',
+                    'to': '2026-12-20',
+                    'schoolId': null,
+                    'counts': [
+                      {
+                        'schoolId': 's1',
+                        'schoolName': 'Maple',
+                        'service': 'breakfast',
+                        'free': 2,
+                        'reduced': 1,
+                        'paid': 0,
+                        'total': 3
+                      },
+                      {
+                        'schoolId': 's1',
+                        'schoolName': 'Maple',
+                        'service': 'lunch',
+                        'free': 4,
+                        'reduced': 2,
+                        'paid': 7,
+                        'total': 13
+                      }
+                    ]
+                  }
+                };
+      await launch(t, fake);
+      if (role == 'lunch_staff') {
+        expect(find.text('Claim counts'), findsNothing);
+        expect(fake.sent('GET', '$base/claim-counts'), isEmpty);
+        return;
+      }
+      await openTab(t, 'Meal counts');
+      await tap(t, 'Claim counts');
+      expect(find.text('Meal accounts'), findsNothing);
+      final district = role == 'it_admin';
+      if (district) {
+        await tap(t, 'All schools');
+        await tap(t, 'Maple');
+      }
+      final from = find.widgetWithText(TextField, 'From');
+      final to = find.widgetWithText(TextField, 'To');
+      await t.enterText(from, '2026-12-21');
+      await t.enterText(to, '2026-12-20');
+      await tap(t, 'Show claim counts');
+      expect(find.textContaining('on or before'), findsOneWidget);
+      await t.enterText(from, '2026-02-30');
+      await tap(t, 'Show claim counts');
+      expect(find.textContaining('Enter valid dates'), findsOneWidget);
+      expect(fake.sent('GET', '$base/claim-counts'), isEmpty);
+      await t.enterText(from, '2026-12-01');
+      await tap(t, 'Show claim counts');
+      expect(fake.sent('GET', '$base/claim-counts').single.url.queryParameters, {
+        'from': '2026-12-01',
+        'to': '2026-12-20',
+        if (district) 'schoolId': 's1'
+      });
+      expect(find.text('Maple · 2026-12-01 to 2026-12-20'), findsOneWidget);
+      expect(find.text('Lunch · 4 free · 2 reduced · 7 paid · 13 total'),
+          findsOneWidget);
+      expect(find.text('All meals · 6 free · 3 reduced · 7 paid · 16 total'),
+          findsOneWidget);
+      await t.enterText(from, '2026-12-05');
+      await tap(t, 'Show claim counts');
+      expect(find.textContaining('at most 366 days'), findsOneWidget);
+      expect(find.textContaining('Lunch · 4 free'), findsNothing);
+      await tap(t, 'Back to meal counts');
+      expect(find.text('Meal accounts'), findsOneWidget);
+    });
+  }
 }

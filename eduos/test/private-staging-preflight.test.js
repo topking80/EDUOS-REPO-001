@@ -22,7 +22,7 @@ function fixture() {
         NOTIFY_EMAIL_ADAPTER: "off", NOTIFY_SMS_ADAPTER: "off", NOTIFY_PUSH_ADAPTER: "off",
         WEBHOOK_DISPATCH_INTERVAL_SECONDS: "0", COMMERCE_LIVE_PAYMENTS_ENABLED: "false",
         COMMERCE_RECONCILE_INTERVAL_SECONDS: "0", SIS_SYNC_DISPATCH_ENABLED: "false",
-        WEATHER_ALERTS_INTERVAL_SECONDS: "0", AI_ALLOW_EXTERNAL_PROVIDER: "false",
+        WEATHER_ALERTS_INTERVAL_SECONDS: "0", OFFENDER_LIST_CHECK_SECONDS: "0", AI_ALLOW_EXTERNAL_PROVIDER: "false",
         CHRISTIE_ALLOW_EXTERNAL_PROVIDER: "false"
       } },
       edge: { environment: { EDUOS_SITE_ADDRESS: "localhost", EDUOS_UPSTREAM: "app:8080" },
@@ -50,6 +50,7 @@ for (const [name, mutate, expected] of [
   ["live payments", m => m.services.app.environment.COMMERCE_LIVE_PAYMENTS_ENABLED = "true", /COMMERCE_LIVE_PAYMENTS_ENABLED/],
   ["webhook dispatch", m => m.services.app.environment.WEBHOOK_DISPATCH_INTERVAL_SECONDS = "60", /WEBHOOK_DISPATCH_INTERVAL_SECONDS/],
   ["SIS sync", m => delete m.services.app.environment.SIS_SYNC_DISPATCH_ENABLED, /SIS_SYNC_DISPATCH_ENABLED/],
+  ["state offender list fetch", m => delete m.services.app.environment.OFFENDER_LIST_CHECK_SECONDS, /OFFENDER_LIST_CHECK_SECONDS/],
   ["weather fetch", m => delete m.services.app.environment.WEATHER_ALERTS_INTERVAL_SECONDS, /WEATHER_ALERTS_INTERVAL_SECONDS/],
   ["external AI", m => m.services.app.environment.AI_ALLOW_EXTERNAL_PROVIDER = "true", /AI_ALLOW_EXTERNAL_PROVIDER/],
   ["external Christie", m => m.services.app.environment.CHRISTIE_ALLOW_EXTERNAL_PROVIDER = "true", /CHRISTIE_ALLOW/],
