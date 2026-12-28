@@ -13,6 +13,7 @@ import 'device_approval_screen.dart';
 import 'district_pages_screen.dart';
 import 'district_place_screen.dart';
 import 'language_card.dart';
+import 'my_work_screen.dart';
 import 'notification_settings_screen.dart';
 import 'privacy_screen.dart';
 import 'state_artwork_screens.dart';
@@ -59,6 +60,8 @@ class AccountScreen extends StatelessWidget {
             ]),
           // VISIT-01: staff the principal named for the visitor desk; leaders and secretaries have a tab.
           if (VisitorDeskLink.shownTo(me?.role) && !app.readOnly) const VisitorDeskLink(),
+          // TEACH-05: the teacher's portable work.
+          const MyWorkEntry(),
           SectionCard(title: 'Screens and privacy', children: [
             // Only a phone, tablet or browser approves other screens, never a TV or PC signed in by code.
             if (!app.isDeviceSession)
