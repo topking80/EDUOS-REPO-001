@@ -16704,9 +16704,10 @@ function guidePanel(allowed) {
       result.hidden = !words.every(word => index.includes(word));
       count.textContent = result.hidden ? "No matching guides. Try another word or clear the search." : "1 guide";
     } });
-  const menu = h("div", { hidden: true }, display,
-    h("details", {}, h("summary", { class: "btn" }, "Show me how"),
-      h("label", { for: "guide-search" }, "Search guides and steps"), search, count, result), preview, settings);
+  const summary = h("summary", { class: "btn" }, "Show me how");
+  const list = h("details", {}, summary,
+    h("label", { for: "guide-search" }, "Search guides and steps"), search, count, result);
+  const menu = h("div", { hidden: true }, display, list, preview, settings);
   const help = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => {
     menu.hidden = !menu.hidden;
     help.setAttribute("aria-expanded", String(!menu.hidden));
@@ -16726,8 +16727,11 @@ function guidePanel(allowed) {
     document.removeEventListener("keydown", previewEscape);
   }
   function cancelPreview() {
+    if (preview.hidden) return;
     closePreview();
-    start.focus();
+    if (menu.hidden || !panel.isConnected) return;
+    const target = list.open ? start : summary;
+    if (target.isConnected) target.focus();
   }
   // The person reads the registered steps first; nothing is highlighted, moved or changed until Start.
   function openPreview() {
