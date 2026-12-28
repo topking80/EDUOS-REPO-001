@@ -7,6 +7,7 @@ import 'package:eduos_mobile_branding/app/role_tabs.dart';
 import 'package:eduos_mobile_branding/core/offline_queue.dart';
 import 'package:eduos_mobile_branding/ui/screens/account_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/alerts_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/visitor_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
