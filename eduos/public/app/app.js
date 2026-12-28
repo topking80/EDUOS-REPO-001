@@ -14310,10 +14310,17 @@ function workFeed(current, append, label) {
   function show(message, action = "") {
     for (const { live, more } of controls) {
       live.textContent = message;
-      if (!action && document.activeElement === more) live.focus();
-      more.hidden = !action;
+      // .btn sets display: inline-flex, so hidden alone can leave a blank tab stop.
+      if (!action) {
+        if (document.activeElement === more) live.focus();
+        more.disabled = true;
+        more.remove();
+        continue;
+      }
+      more.disabled = false;
       more.setAttribute("aria-disabled", String(busy));
       more.textContent = action;
+      if (!more.parentNode) live.after(more);
     }
   }
   async function load(first) {

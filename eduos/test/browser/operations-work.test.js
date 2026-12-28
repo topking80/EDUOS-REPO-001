@@ -19,6 +19,10 @@ test("OPS-01 Web filters before limits, retries and preserves the selected work 
   const chrome = await startChrome(t);
   const page = await Page.open(chrome.port);
   t.after(() => page.close());
+  for (const file of ["eduos-tokens.css", "app.css", "eduos-visual-system.css"]) {
+    const css = fs.readFileSync(new URL("../../public/app/" + file, import.meta.url), "utf8");
+    await page.eval(`document.head.appendChild(document.createElement("style")).textContent = ${JSON.stringify(css)}; void 0`);
+  }
   await page.eval(views + `
     const state = { tab: "operations", navSeq: 1, me: { schoolId: "s1", role: "principal" } };
     const rlToday = () => "2026-01-01", STATUS_ICON = {}, ago = () => "", heroIcon = () => null, assetRegisterPanel = () => null, facilityPlanningPanels = () => [];
@@ -61,8 +65,13 @@ test("OPS-01 Web filters before limits, retries and preserves the selected work 
   assert.equal(await page.eval("work().querySelector('li h3').textContent"), "Gate latch");
   await run("choose('Work status','completed'); choose('What happened','used')");
   assert.equal(await page.eval("work().querySelectorAll('li').length"), 50);
-  await run("work().querySelector('button').click()");
+  await page.eval("const more = work().querySelector('button'); more.focus()");
+  assert.equal(await page.eval("more.innerText"), "Load more work items");
+  assert.ok(await page.eval("more.getClientRects().length && document.activeElement === more"));
+  await run("more.click()");
   assert.equal(await page.eval("work().querySelectorAll('li').length"), 100);
+  assert.ok(await page.eval("!more.isConnected && more.disabled && !more.getClientRects().length"));
+  assert.ok(await page.eval("document.activeElement === work().querySelector('[role=status]')"));
   await run("choose('Work status','cancelled')");
   assert.match(await page.eval("work().textContent"), /No matching work items/);
   await run("find('Work order').value='c2'; fail=true; find('Facilities work orders').querySelector('button').click()");
