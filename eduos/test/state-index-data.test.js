@@ -28,6 +28,7 @@ test("every curated link is https, sourced, dated, in a known category and a kno
       AK: "education.alaska.gov", AL: "www.alabamaachieves.org", AR: "myschoolinfo.arkansas.gov",
       AZ: "www.azed.gov", CA: "www.cde.ca.gov", CT: "portal.ct.gov",
       FL: "edudata.fldoe.org", GA: "goews.georgia.gov", IL: "irc.isbe.net", MA: "www.doe.mass.edu",
+      MS: "msrc.mdek12.org", VT: "schoolsnapshot.vermont.gov", WY: "edu.wyoming.gov",
       DC: "osse.dc.gov", OK: "oklahoma.gov", UT: "reportcard.schools.utah.gov",
       RI: "reportcard.ride.ri.gov", SC: "screportcards.ed.sc.gov", SD: "doe.sd.gov",
       NH: "my.doe.nh.gov", NM: "web.ped.nm.gov", ND: "insights.nd.gov",
