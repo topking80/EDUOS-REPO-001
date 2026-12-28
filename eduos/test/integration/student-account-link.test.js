@@ -73,6 +73,15 @@ describe("student account link", { skip }, () => {
   it("unlinking needs a reason and ends the view at once; linking again restores it", async () => {
     const unlink = body => as("p1")("POST", `/api/students/${ID.bob}/account/${bobAccount}/unlink`, body);
     assert.equal((await as("vp1")("POST", `/api/students/${ID.bob}/account/${bobAccount}/unlink`, { reason: "test" })).body.error, "principal_only");
+    for (const n of ["t1", "pa", "bob"])
+      assert.equal((await as(n)("POST", `/api/students/${ID.bob}/account/${bobAccount}/unlink`, { reason: "test" })).body.error, "school_leaders_only", n);
+    for (const n of ["p2", "supt2"])
+      assert.equal((await as(n)("POST", `/api/students/${ID.bob}/account/${bobAccount}/unlink`, { reason: "test" })).status, 404, n);
+    assert.equal((await as("bob")("GET", `/api/students/${ID.bob}`)).status, 200, "refused unlinks change nothing");
+    // A vice principal can't link or unlink, but can read their school's list.
+    const seen = await as("vp1")("GET", "/api/student-accounts");
+    assert.equal(seen.status, 200, JSON.stringify(seen.body));
+    assert.ok(seen.body.data.some(l => l.user_id === bobAccount && l.student_id === ID.bob), "a vice principal reads the list");
     assert.equal((await unlink({})).body.error, "reason_required");
     assert.equal((await unlink({ reason: "Linked to the wrong child" })).status, 200);
     assert.equal((await as("bob")("GET", `/api/students/${ID.bob}`)).status, 404);
