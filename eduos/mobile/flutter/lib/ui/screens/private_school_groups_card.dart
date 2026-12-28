@@ -9,7 +9,8 @@ import '../widgets.dart';
 /// (src/private-school-operator-routes.js), the same words and rules as
 /// psGroupsCard() in the web app. The list is the person's own memberships and
 /// the server decides every change; this only adds or removes the school they
-/// are in now. Nothing here is queued offline.
+/// are in now. A group's owner also invites and removes its people; the link is
+/// accepted on the web, like a school invitation. Nothing here is queued offline.
 
 const _base = '/api/private-school/operators';
 const _roles = {'operator_owner': 'Owner', 'group_admin': 'Group administrator', 'group_finance_viewer': 'Finance viewer', 'group_auditor': 'Auditor'};
@@ -22,6 +23,10 @@ const _errors = {
   'school_association_not_found': 'That school is no longer in the group.',
   'invalid_operator': _invalidNames,
   'verified_email_required': 'Your sign-in needs a verified email for this.',
+  'operator_owner_required': 'Only the group\'s owner can do that.',
+  'invalid_invitation': 'Enter an email address and pick a role.',
+  'invitation_not_found': 'That invitation is no longer open.',
+  'person_not_found': 'That person is no longer in the group.',
 };
 
 String _enc(Object? id) => Uri.encodeComponent(str(id));
@@ -40,6 +45,8 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
   final _legal = TextEditingController(), _name = TextEditingController();
   int _reloads = 0;
   bool _busy = false;
+  // The group whose people were just changed, and the new link to show for it.
+  String? _open, _link;
 
   @override
   void dispose() {
@@ -48,15 +55,20 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
     super.dispose();
   }
 
-  /// Each group with its schools, or null schools when that list couldn't be read.
-  Future<List<(Json, List<Json>?)>> _load() async {
+  /// Each group with its schools and, for its owner, its people; null when a list couldn't be read.
+  Future<List<(Json, List<Json>?, Json?)>> _load() async {
     final api = AppScope.read(context).api;
-    Future<(Json, List<Json>?)> withSchools(Json g) async {
+    Future<(Json, List<Json>?, Json?)> withSchools(Json g) async {
+      final base = '$_base/${_enc(g['operator_id'])}';
+      List<Json>? schools;
+      Json? people;
       try {
-        return (g, objs((await api.get('$_base/${_enc(g['operator_id'])}/schools'))['data']));
+        schools = objs((await api.get('$base/schools'))['data']);
+        if (str(g['role']) == 'operator_owner') people = obj((await api.get('$base/people'))['data']);
       } on ApiException {
-        return (g, null);
+        // Each list says for itself that it couldn't be loaded.
       }
+      return (g, schools, people);
     }
 
     return Future.wait(objs((await api.get(_base))['data']).map(withSchools));
@@ -90,6 +102,60 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
     );
   }
 
+  Future<void> _removePerson(Json g, Json p) async {
+    final api = AppScope.read(context).api, name = str(p['name']);
+    if (!await confirm(context, title: 'Remove $name from ${str(g['operator_name'])}?', text: 'They lose access to this group.', action: 'Remove', danger: true)) return;
+    if (!mounted) return;
+    _open = str(g['operator_id']);
+    _link = null;
+    await _write(() => api.delete('$_base/${_enc(g['operator_id'])}/people/${_enc(p['membershipId'])}'), '$name was removed.', 'Couldn\'t change the group.');
+  }
+
+  Future<void> _cancelInvitation(Json g, Json i) async {
+    final api = AppScope.read(context).api;
+    _open = str(g['operator_id']);
+    _link = null;
+    await _write(() => api.post('$_base/${_enc(g['operator_id'])}/invitations/${_enc(i['id'])}/revoke', const {}), 'Invitation cancelled.', 'Couldn\'t change the group.');
+  }
+
+  Future<void> _invite(Json g, String email, String role) async {
+    final api = AppScope.read(context).api;
+    _open = str(g['operator_id']);
+    _link = null;
+    await _write(() async {
+      final r = obj((await api.post('$_base/${_enc(g['operator_id'])}/invitations', {'email': email.trim(), 'role': role})).data);
+      _link = api.link(str(r['link'])).toString();
+    }, 'Invitation link created.', 'Couldn\'t create the invitation.');
+  }
+
+  Widget _people(Json g, Json? data) {
+    final open = _open == str(g['operator_id']);
+    return ExpansionTile(
+      title: Text('People in ${str(g['operator_name'])}'),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 8),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      initiallyExpanded: open,
+      children: data == null
+          ? const [Text('Couldn\'t load this group\'s people.')]
+          : [
+              for (final p in objs(data['people'])) ...[
+                Text('${str(p['name'])} · ${str(p['email'])} · ${_roles[str(p['role'])] ?? str(p['role'])}'),
+                if (str(p['role']) != 'operator_owner') TextButton(onPressed: _busy ? null : () => _removePerson(g, p), child: Text('Remove ${str(p['name'])}')),
+              ],
+              for (final i in objs(data['invitations'])) ...[
+                Text('${str(i['email'])} · ${_roles[str(i['role'])] ?? str(i['role'])} · invited, not joined yet'),
+                TextButton(onPressed: _busy ? null : () => _cancelInvitation(g, i), child: Text('Cancel invitation for ${str(i['email'])}')),
+              ],
+              _InviteForm(busy: _busy, onInvite: (email, role) => _invite(g, email, role)),
+              if (open && _link != null) ...[
+                const Text('Send this link to that person only (shown once, works for 7 days):'),
+                SelectableText(_link!),
+              ],
+            ],
+    );
+  }
+
   Future<void> _start() async {
     final legal = _legal.text.trim(), name = _name.text.trim();
     if (legal.length < 2 || name.length < 2) return toast(context, _invalidNames);
@@ -102,14 +168,14 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
   }
 
   @override
-  Widget build(BuildContext context) => InlineLoader<List<(Json, List<Json>?)>>(
+  Widget build(BuildContext context) => InlineLoader<List<(Json, List<Json>?, Json?)>>(
         key: ValueKey(_reloads),
         load: _load,
         builder: (context, groups) => SectionCard(title: 'School groups', children: [
           Text('A group lets one organization see which of its schools are in EduOS. It doesn\'t share any school\'s records.', style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 8),
           if (groups.isEmpty) const Text('You don\'t belong to a school group.'),
-          for (final (g, schools) in groups) ...[
+          for (final (g, schools, people) in groups) ...[
             Text('${str(g['operator_name'])} · ${_roles[str(g['role'])] ?? str(g['role'])}', style: const TextStyle(fontWeight: FontWeight.w600)),
             if (schools == null)
               const Text('Couldn\'t load this group\'s schools.')
@@ -118,6 +184,7 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
               for (final s in schools) Text('${str(s['school_name'])} · ${_schoolStatus[str(s['school_status'])] ?? str(s['school_status'])}'),
               if (const ['operator_owner', 'group_admin'].contains(str(g['role']))) _changeButton(g, schools.any((s) => str(s['school_id']) == widget.schoolId)),
             ],
+            if (str(g['role']) == 'operator_owner') _people(g, people),
             const SizedBox(height: 12),
           ],
           ExpansionTile(
@@ -139,4 +206,39 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
         onPressed: _busy ? null : () => _change(g, remove: mine),
         child: Text(mine ? 'Remove this school from ${str(g['operator_name'])}' : 'Add this school to ${str(g['operator_name'])}'),
       );
+}
+
+class _InviteForm extends StatefulWidget {
+  const _InviteForm({required this.busy, required this.onInvite});
+
+  final bool busy;
+  final void Function(String email, String role) onInvite;
+
+  @override
+  State<_InviteForm> createState() => _InviteFormState();
+}
+
+class _InviteFormState extends State<_InviteForm> {
+  final _email = TextEditingController();
+  String _role = 'group_admin';
+
+  @override
+  void dispose() {
+    _email.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TextField(controller: _email, keyboardType: TextInputType.emailAddress, maxLength: 254, decoration: const InputDecoration(labelText: 'Their email')),
+        DropdownButtonFormField<String>(
+          initialValue: _role,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Role in the group'),
+          items: [for (final e in _roles.entries) if (e.key != 'operator_owner') DropdownMenuItem(value: e.key, child: Text(e.value))],
+          onChanged: widget.busy ? null : (v) => setState(() => _role = v ?? _role),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.tonal(onPressed: widget.busy ? null : () => widget.onInvite(_email.text, _role), child: const Text('Create invitation link')),
+      ]);
 }

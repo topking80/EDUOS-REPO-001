@@ -93,6 +93,7 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       "tenants",
       // HSP-03b.1 (migration 291): operator data is read only through membership-checking SECURITY DEFINER functions.
       "private_school_operators", "private_school_operator_memberships", "private_school_operator_schools", "private_school_operator_audit_events",
+      "private_school_operator_invitations", // HSP-03b (db/428): invitations are made and accepted by definer functions.
       // HSP-05 (migration 164): invoice and receipt numbers come only from eduos_ps_next_number().
       "ps_invoice_counters", "ps_receipt_counters",
       // SEC-01 (migration 179): redaction reads the token index through eduos_student_identifiers_match().

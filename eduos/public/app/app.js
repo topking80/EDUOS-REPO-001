@@ -869,14 +869,38 @@ async function privateSchoolEntryCard() {
 // decides every change; this only adds or removes the school they are in now.
 const PS_GROUP_ROLE = { operator_owner: "Owner", group_admin: "Group administrator", group_finance_viewer: "Finance viewer", group_auditor: "Auditor" };
 const psGroupErrors = { school_already_associated: "This school is already in that group.", school_admin_and_operator_admin_required: "Only this school's administrator who also manages the group can add it.",
-  operator_admin_required: "Only a group owner or administrator can remove a school.", school_association_not_found: "That school is no longer in the group.", invalid_operator: "Enter both names (2 characters or more)." };
+  operator_admin_required: "Only a group owner or administrator can remove a school.", operator_owner_required: "Only the group's owner can do that.",
+  invalid_invitation: "Enter an email address and pick a role.", invitation_not_found: "That invitation is no longer open.", person_not_found: "That person is no longer in the group.",
+  school_association_not_found: "That school is no longer in the group.", invalid_operator: "Enter both names (2 characters or more)." };
+// HSP-03b: the owner's view of a group's people. `open` keeps the section (and a new link) across a redraw.
+function psGroupPeople(g, got, open, act) {
+  const base = `/api/private-school/operators/${g.operator_id}`;
+  const sure = (label, yes, run) => { const b = h("button", { class: "btn small", type: "button", onclick: () => {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = yes; return; }
+    run();
+  } }, label); return b; };
+  const f = { email: h("input", { id: `psg-i-email-${g.operator_id}`, type: "email", required: true, maxlength: 254 }),
+    role: h("select", { id: `psg-i-role-${g.operator_id}` }, ["group_admin", "group_finance_viewer", "group_auditor"].map(v => h("option", { value: v }, PS_GROUP_ROLE[v]))) };
+  return h("details", { open: open ? true : null }, h("summary", {}, `People in ${g.operator_name}`),
+    !got ? h("p", { class: "small", role: "alert" }, "Couldn't load this group's people.") : h("div", { class: "stack" },
+      h("ul", { class: "list small" }, got.data.people.map(p => h("li", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, p.name), ` · ${p.email} · ${PS_GROUP_ROLE[p.role] || p.role}`),
+        p.role === "operator_owner" ? null : sure(`Remove ${p.name}`, `Yes, remove ${p.name}`, () => act(() => api.del(`${base}/people/${p.membershipId}`), `${p.name} was removed.`)))),
+        got.data.invitations.map(i => h("li", { class: "row wrap" }, h("span", { class: "grow" }, `${i.email} · ${PS_GROUP_ROLE[i.role] || i.role} · invited, not joined yet`),
+          h("button", { class: "btn small", type: "button", onclick: () => act(() => api.post(`${base}/invitations/${i.id}/revoke`, {}), "Invitation cancelled.") }, `Cancel invitation for ${i.email}`)))),
+      h("form", { class: "stack", "aria-label": `Invite someone to ${g.operator_name}`, onsubmit: e => { e.preventDefault();
+        act(() => api.post(`${base}/invitations`, { email: f.email.value.trim(), role: f.role.value }), "Invitation link created."); } },
+        h("label", { for: f.email.id }, "Their email"), f.email, h("label", { for: f.role.id }, "Role in the group"), f.role, h("button", { class: "btn small", type: "submit" }, "Create invitation link")),
+      h("div", { role: "status" }, open?.link ? h("p", { class: "notice" }, "Send this link to that person only (shown once, works for 7 days): ", h("code", { class: "wrap" }, `${location.origin}${open.link}`)) : null)));
+}
 async function psGroupsCard(sch) {
   const card = h("section", { class: "card", "aria-label": "School groups" });
   const failed = (e, fallback) => toast(psGroupErrors[e?.body?.error] || PS_ERRORS[e?.body?.error] || fallback);
+  let opened = null; // { id, link } of the group whose people were just changed
   const draw = async () => {
     const got = await safe(api.get("/api/private-school/operators"));
     if (!got) return card.replaceChildren(h("h3", {}, "School groups"), h("p", { role: "alert" }, "Couldn't load your school groups."));
-    const groups = await Promise.all(got.data.map(async g => ({ ...g, schools: (await safe(api.get(`/api/private-school/operators/${g.operator_id}/schools`)))?.data })));
+    const groups = await Promise.all(got.data.map(async g => ({ ...g, schools: (await safe(api.get(`/api/private-school/operators/${g.operator_id}/schools`)))?.data,
+      people: g.role === "operator_owner" ? await safe(api.get(`/api/private-school/operators/${g.operator_id}/people`)) : undefined })));
     const f = { legal: h("input", { id: "psg-legal", required: true, minlength: 2, maxlength: 200 }), name: h("input", { id: "psg-name", required: true, minlength: 2, maxlength: 120 }) };
     const item = g => {
       const manages = ["operator_owner", "group_admin"].includes(g.role);
@@ -892,7 +916,11 @@ async function psGroupsCard(sch) {
         !g.schools ? h("p", { class: "small", role: "alert" }, "Couldn't load this group's schools.")
           : g.schools.length ? h("ul", { class: "list small", "aria-label": `Schools in ${g.operator_name}` }, g.schools.map(s => h("li", {}, `${s.school_name} · ${PS_STATUS[s.school_status] || s.school_status}`)))
           : h("p", { class: "small muted" }, "No schools yet."),
-        manages && g.schools ? h("div", { class: "btns" }, change) : null);
+        manages && g.schools ? h("div", { class: "btns" }, change) : null,
+        g.role === "operator_owner" ? psGroupPeople(g, g.people, opened?.id === g.operator_id ? opened : null, async (call, done) => {
+          try { const r = await call(); opened = { id: g.operator_id, link: r?.data?.link }; toast(done); await draw(); }
+          catch (e) { failed(e, "Couldn't change the group."); }
+        }) : null);
     };
     card.replaceChildren(h("h3", {}, "School groups"),
       h("p", { class: "small muted" }, "A group lets one organization see which of its schools are in EduOS. It doesn't share any school's records."),
@@ -914,6 +942,18 @@ async function renderPrivateSchoolInvite(token) {
         try { const r = (await api.post("/api/private-school/invitations/accept", { token })).data;
           await switchContextTo({ kind: "private_school", membershipId: r.membershipId }, "You've joined the school."); } catch (e) { psErr(e, "Couldn't accept the invitation."); } } }, "Accept"),
       h("button", { class: "btn", type: "button", onclick: () => { location.hash = ""; boot(); } }, "Not now"))));
+}
+
+function renderPrivateSchoolGroupInvite(token) {
+  document.getElementById("top").replaceChildren(h("div", { class: "who" }, h("h1", {}, "School group invitation")));
+  document.getElementById("tabs")?.replaceChildren();
+  const leave = () => { location.hash = ""; boot(); };
+  put(h("section", { class: "card" }, h("h2", {}, "Join a school group"),
+    h("p", {}, "Accepting adds you to the group with the role it chose. It doesn't open any school's records."),
+    h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: async () => {
+        try { const r = (await api.post("/api/private-school/operator-invitations/accept", { token })).data; toast(`You've joined ${r.operatorName}.`); leave(); }
+        catch (e) { if (e?.body?.error === "already_a_member") toast("You're already in this group."); else psErr(e, "Couldn't accept the invitation."); } } }, "Accept"),
+      h("button", { class: "btn", type: "button", onclick: leave }, "Not now"))));
 }
 
 // ---- HSP-04: admissions, classes, attendance, report cards -----------------------
@@ -19625,6 +19665,9 @@ async function boot() {
   budgetCacheReset();
   // The previous district's palette must not carry into a new context.
   delete document.documentElement.dataset.theme;
+  // HSP-03b: a school group link works from any context; a group isn't a school.
+  const psGroupInvite = /^#\/private-school-group-invite\/([A-Za-z0-9_-]{30,100})$/.exec(location.hash);
+  if (psGroupInvite) return renderPrivateSchoolGroupInvite(psGroupInvite[1]);
   // HSP-01: a homeschool family session has its own workspace and no district data.
   if (state.me.tenantKind === "homeschool_family") return renderHomeschool();
   if (state.me.tenantKind === "private_school") return renderPrivateSchool();
