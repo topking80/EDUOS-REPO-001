@@ -1,6 +1,6 @@
 ---
 name: eduos-castle-defense
-description: Guide Castle and authorized EdOS engineers in defensive investigation of ARTEX-like autonomous attacks, isolated passive deception, incident evidence correlation, and independently validated detection-rule learning. Use for FED-08 security operations and synthetic evaluation, not offensive testing, live deployment, or physical school emergencies.
+description: Guide Castle and authorized EdOS engineers in defensive investigation of ARTEX-like autonomous attacks, isolated passive deception, incident evidence correlation, and independently validated detection-rule learning. Use for optional read-only ENG-02 threat modeling of an exact EdOS change, FED-08 security operations and synthetic evaluation, not offensive testing, live deployment, or physical school emergencies.
 ---
 
 # Castle — adaptive cyber defense
@@ -8,6 +8,10 @@ description: Guide Castle and authorized EdOS engineers in defensive investigati
 Castle is the owner-designated self-learning, extensible security interface for EdOS and Master Control. Its purpose is to detect and contain attacks against authorized EdOS assets, reconstruct incidents and improve defensive knowledge. This is a first-party skill and an integration contract, not proof of an enabled agent, service account, security-monitoring deployment or autonomous response capability.
 
 Read [AGENTS.md](../../AGENTS.md), [ENG-04](../../eduos/docs/ENG-04-REQUIREMENTS.md), [agent supervision](../../eduos/docs/ENG-06-AGENT-SUPERVISION.md) and [evaluation](../../eduos/docs/ENG-06-AGENT-EVALUATION.md). Use [security review](../eduos-security-review/SKILL.md) for privacy and authorization changes. Use [research and acceptance cases](references/DEFENSE-REVIEW.md) when designing or evaluating a candidate. Do not install or execute ARTEX, ArtexPot or other offensive agent tooling.
+
+## Optional Castle change review (ENG-02)
+
+Use this path when asked to threat-model one repository change. Read the [audit template](../../eduos/docs/AUDIT-TEMPLATE.md) and [Castle review worksheet](references/CHANGE-REVIEW.md). Return the worksheet in the authorized conversation and stop here. The incident steps and incident return format below apply only to a separately scoped incident. All authority limits and stop conditions still apply.
 
 ## 1. Establish defensive authority
 
