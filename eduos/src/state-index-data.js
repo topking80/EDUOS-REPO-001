@@ -63,6 +63,18 @@ const STATE_AGENCY_DATA = {
 };
 // Supplemental public school data and directory links, alongside federal contacts.
 const STATE_SCHOOL_DATA = {
+  RI: { category: "agency", title: "Rhode Island Department of Education report cards",
+    url: "https://reportcard.ride.ri.gov/",
+    description: "Browse school, local education agency and state reports by year.",
+    source: "https://reportcard.ride.ri.gov/", checked: "2026-12-28" },
+  SC: { category: "agency", title: "South Carolina School Report Cards",
+    url: "https://screportcards.ed.sc.gov/",
+    description: "View and compare school and district report cards.",
+    source: "https://screportcards.ed.sc.gov/", checked: "2026-12-28" },
+  SD: { category: "agency", title: "South Dakota Department of Education report card resources",
+    url: "https://doe.sd.gov/reportcard/",
+    description: "Find school and district report card resources from the state education department.",
+    source: "https://doe.sd.gov/reportcard/", checked: "2026-12-28" },
   NH: { category: "agency", title: "New Hampshire Department of Education: iPlatform Public Reports",
     url: "https://my.doe.nh.gov/iplatform",
     description: "Find school directory information and district and school calendars.",
