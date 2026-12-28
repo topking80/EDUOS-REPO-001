@@ -15,6 +15,7 @@ const _places = {'front_office': 'Front office', 'health_office': 'Health office
 const _idTypes = {'drivers_license': 'Driver\'s license', 'state_id': 'State ID card', 'passport': 'Passport', 'military_id': 'Military ID', 'work_id': 'Work ID', 'other': 'Other ID', 'none': 'No ID shown'};
 const _volunteer = {
   'current': 'Volunteer certification is current.',
+  'needs_id_check': 'Needs ID check: certified before the photo ID check. They can keep their current activities; a lead certifies them again before new ones.',
   'expired': 'Volunteer certification has expired. The principal has been told.',
   'not_found': 'No volunteer certification was found under this name.',
 };

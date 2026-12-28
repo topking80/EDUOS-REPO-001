@@ -8263,7 +8263,7 @@ async function stateListsCard() {
     h("p", { class: "small muted" }, "A state can be added here when it publishes its whole list as a file EduOS may copy by itself."),
     !d.running ? h("p", { class: "small muted" }, "This server doesn't copy state lists: district IT set OFFENDER_LIST_CHECK_SECONDS to 0.") : null);
 }
-const VOLUNTEER_CHECK = { current: "Volunteer certification is current.", expired: "Volunteer certification has expired. The principal has been told.", not_found: "No volunteer certification was found under this name." };
+const VOLUNTEER_CHECK = { current: "Volunteer certification is current.", needs_id_check: "Needs ID check: certified before the photo ID check. They can keep their current activities; a lead certifies them again before new ones.", expired: "Volunteer certification has expired. The principal has been told.", not_found: "No volunteer certification was found under this name." };
 // A warning never says why beyond where to look; the records stay with the people who may open them.
 const VISITOR_WARNINGS = { volunteer_expired: "Their volunteer certification has expired.", custody: "Check your school's own records for this name before they are near students." };
 const visitorWarningsCard = list => h("section", { class: "card stack", "aria-label": "Visitors to check on" }, h("h2", {}, "Visitors to check on"),
