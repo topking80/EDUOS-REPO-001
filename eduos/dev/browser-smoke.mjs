@@ -358,8 +358,11 @@ await step("Student sign-ins: principal links and revokes, teacher and vice prin
     await signIn(vp, vice.sub, vice);
     await tab(vp, "rosters");
     await content(vp).locator('form[data-form="roster-add"]').waitFor();
+    check(await content(vp).locator('form[data-form="student-account-link"]').count() === 0, "vice principal sees the link form");
+    // Teachers reach the link form only through Rosters, so check the tab on a rendered tab bar.
+    check(await content(teacher).locator('[data-tab="assignments"]').count() === 1 &&
+      await content(teacher).locator('[data-tab="rosters"]').count() === 0, "teacher has a Rosters tab");
     for (const [page, expected] of [[vp, "principal_only"], [teacher, "school_leaders_only"]]) {
-      check(await content(page).locator('form[data-form="student-account-link"]').count() === 0, "unexpected link control");
       // Use a valid, still unlinked pair and the caller's own session and CSRF token.
       const denial = await page.evaluate(async ({ studentId, userId }) => {
         const { csrfToken } = await (await fetch("/api/csrf")).json();
