@@ -8550,9 +8550,9 @@ VIEWS.messages = async () => {
   const [threads, news] = await Promise.all([api.get("/api/comms/threads"), safe(api.get("/api/comms/announcements"))]);
   const view = state.msgView || "threads";
   return [seg([["threads", "Conversations"], ["news", "Announcements"]], view, v => { state.msgView = v; go("messages", { push: false }); }),
-    view === "news" ? h("section", { class: "card" }, announcementsCard(news?.data)) : [
+    view === "news" ? h("section", { class: "card" }, h("h2", { class: "sr" }, "Announcements"), announcementsCard(news?.data)) : [
       h("button", { class: "btn primary block", type: "button", onclick: () => compose() }, icon("send"), "New message"),
-      h("section", { class: "card", "aria-label": "Conversations" }, threads.data.length ? h("ul", { class: "list" }, threads.data.map(t => h("li", {},
+      h("section", { class: "card", "aria-label": "Conversations" }, h("h2", { class: "sr" }, "Conversations"), threads.data.length ? h("ul", { class: "list" }, threads.data.map(t => h("li", {},
         h("a", { href: `#/thread/${t.id}`, class: "row", onclick: (e) => { e.preventDefault(); openThread(t.id); } },
           h("div", { class: "grow" }, h("h3", {}, t.subject), h("p", { class: "small muted" }, `${t.with_names || ""}${t.student_name ? ` · about ${first(t.student_name)}` : ""} · ${ago(t.last_message_at)}`),
             h("p", { class: "small" }, t.last_body || "(message hidden by a moderator)")),
@@ -14113,7 +14113,9 @@ const OPS_STATUS_CHIP = { open: "expected", in_progress: "boarded", completed: "
 const opsWords = (v) => String(v || "").replaceAll("_", " ");
 const ASSET_CATEGORIES = ["furniture", "audio_visual", "sports", "instructional", "kitchen", "grounds", "other"];
 const ASSET_CONDITIONS = ["good", "fair", "poor"];
-async function assetRegisterPanel(assets, manager) {
+async function assetRegisterPanel(page, manager) {
+  const assets = page.data, profile = state.me;
+  let next = page.nextOffset;
   const refresh = () => go(state.tab, { push: false });
   const tagIn = h("input", { maxlength: 40, required: true, placeholder: "Asset tag", "aria-label": "Asset tag" });
   const nameIn = h("input", { maxlength: 120, required: true, placeholder: "Asset name", "aria-label": "Asset name" });
@@ -14129,7 +14131,7 @@ async function assetRegisterPanel(assets, manager) {
     } catch (err) { toast(err.body?.error === "asset_tag_exists" ? "That asset tag is already in use at this school." : "Couldn't add that asset."); }
   } }, h("h3", {}, "Add an asset"), tagIn, nameIn, category, location, condition,
     h("button", { class: "btn primary", type: "submit" }, "Add asset"));
-  const rows = assets.length ? h("ul", { class: "list" }, assets.map(asset => {
+  const renderAsset = asset => {
     const actions = [];
     if (manager && asset.status !== "retired") {
       const setCondition = h("select", { "aria-label": "Condition for " + asset.tag }, ASSET_CONDITIONS.map(v => h("option", { value: v, selected: v === asset.condition }, opsWords(v))));
@@ -14161,12 +14163,42 @@ async function assetRegisterPanel(assets, manager) {
         h("p", { class: "small muted" }, [opsWords(asset.category), asset.location, opsWords(asset.condition)].filter(Boolean).join(" · "))),
       chip(asset.status === "retired" ? "none" : asset.status === "in_repair" ? "absent" : "present", opsWords(asset.status))),
       actions.length ? h("div", { class: "btns wrap" }, actions) : null);
-  })) : empty("No assets have been registered.");
+  };
+  const rows = assets.length ? h("ul", { class: "list" }, assets.map(renderAsset)) : empty("No assets have been registered.");
+  const counts = h("p", { role: "status", class: "small muted" });
+  const more = h("button", { type: "button", class: "btn", onclick: async () => {
+    if (more.disabled || state.me !== profile || next == null) return;
+    more.disabled = true;
+    counts.textContent = "Loading more equipment…";
+    try {
+      const result = await api.get(`/api/facilities/assets?limit=50&offset=${next}`);
+      if (!rows.isConnected || state.me !== profile) return;
+      if (!Array.isArray(result.data) || result.nextOffset !== null && result.nextOffset !== next + 50) throw Error();
+      const additions = result.data.map(renderAsset);
+      rows.append(...additions);
+      assets.push(...result.data);
+      next = result.nextOffset;
+      more.textContent = "Load more equipment";
+      updateCounts();
+    } catch {
+      if (!rows.isConnected || state.me !== profile) return;
+      updateCounts();
+      counts.textContent += " Could not load the next page.";
+      more.textContent = "Retry loading equipment";
+    } finally { more.disabled = false; }
+  } }, "Load more equipment");
+  function updateCounts() {
+    more.hidden = next == null;
+    counts.textContent = assets.length + " assets loaded · " + assets.filter(a => a.status === "in_repair").length +
+      " in repair · " + assets.filter(a => a.status === "retired").length + " retired" +
+      (next != null ? " · More available" : next === undefined ? " · List may be incomplete" : "");
+  }
+  updateCounts();
   return h("section", { class: "card stack", "aria-label": "Equipment and asset register" },
     h("div", { class: "row wrap" }, h("h2", { class: "grow" }, "Equipment and assets"),
-      h("span", { class: "small muted" }, assets.length + " assets · " + assets.filter(a => a.status === "in_repair").length + " in repair · " + assets.filter(a => a.status === "retired").length + " retired")),
+      counts),
     h("p", { class: "small muted" }, manager ? "Tags are unique within this school. Retired assets remain in history and cannot be changed." : "District read-only view. School staff maintain asset records."),
-    manager ? add : null, rows,
+    manager ? add : null, rows, more,
     h("p", { class: "small muted" }, "Classroom devices managed by EduOS remain in the device registry, not this general equipment register."));
 }
 
@@ -14356,11 +14388,12 @@ async function facilityPartsPanels() {
   return out;
 }
 async function specializedOpsView() {
+  const assetProfile = state.me;
   const tab = state.tab, lead = ["principal", "vice_principal", "superintendent", "it_admin"].includes(state.me.role);
   const domain = OPS_TABS[tab] || null; // null: the vice principal's operations view across every domain
   const [center, list] = await Promise.all([api.get("/api/school-operations/command-center"), domain ? api.get(`/api/school-operations/${domain}`) : Promise.resolve(null)]);
   const canReadAssets = domain === "facilities" && ["principal", "vice_principal", "maintenance", "superintendent", "it_admin"].includes(state.me.role);
-  const assets = canReadAssets ? (await api.get("/api/facilities/assets")).data : null;
+  const assets = canReadAssets ? await api.get("/api/facilities/assets?limit=50") : null;
   const summary = center.data.summary || [];
   const sum = (k) => summary.filter(r => !domain || r.domain === domain).reduce((n, r) => n + (k === "active" ? (["open", "in_progress"].includes(r.status) ? r.count : 0) : r[k] || 0), 0);
   const items = domain ? list.data : center.data.work;
@@ -14402,7 +14435,7 @@ async function specializedOpsView() {
       h("p", { class: "muted" }, OPS_ROLE[state.me.membershipRole || state.me.role]?.[1] || (domain ? "Your team's work queue." : "Work queues for facilities, meal service, counseling and the health office."))),
     h("div", { class: "stats" }, stat(sum("active"), "open"), stat(sum("urgent"), "urgent", true), stat(sum("overdue"), "overdue", true)),
     canCreate ? form : null,
-    canReadAssets ? await assetRegisterPanel(assets, ["principal", "vice_principal", "maintenance"].includes(state.me.role)) : null,
+    canReadAssets && state.me === assetProfile ? await assetRegisterPanel(assets, ["principal", "vice_principal", "maintenance"].includes(state.me.role)) : null,
     ...(domain === "facilities" ? [...await facilityPlanningPanels(), ...await facilityPartsPanels()] : []),
     h("section", { class: "card", "aria-label": "Work items" }, h("h2", {}, domain ? "Work queue" : "Open work"),
       items.length ? h("ul", { class: "list" }, items.map(it => h("li", {},
