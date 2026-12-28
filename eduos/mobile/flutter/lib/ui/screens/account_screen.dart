@@ -18,6 +18,7 @@ import 'privacy_screen.dart';
 import 'state_artwork_screens.dart';
 import 'student_photo.dart' show MyPhotoCard;
 import 'support_screen.dart';
+import 'viewer_refunds_screen.dart';
 import 'web_fallback_screen.dart';
 
 /// Account: who's signed in, switch profile, send saved changes, sign out.
@@ -105,6 +106,17 @@ class AccountScreen extends StatelessWidget {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DistrictPagesScreen())),
             ),
           ]),
+          // WATCH-01: viewer pass refunds. The principal decides; named helpers ask.
+          if (me != null && me.inDistrict && !app.readOnly && const {'principal', 'vice_principal', 'teacher', 'school_secretary'}.contains(me.membershipRole))
+            SectionCard(title: 'Stream passes', children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.currency_exchange),
+                title: const Text('Viewer refunds'),
+                subtitle: Text(me.membershipRole == 'principal' ? 'Refund requests and who may ask' : 'For refund helpers your principal named'),
+                onTap: () => ViewerRefundsScreen.open(context),
+              ),
+            ]),
           // HD-03: the person's own support requests.
           if (me != null && !supportClosedRoles.contains(me.membershipRole))
             SectionCard(title: 'Help', children: [
