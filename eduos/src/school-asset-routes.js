@@ -26,14 +26,23 @@ export function registerSchoolAssetRoutes(app) {
     if (!(district || keeper(a)) || (schoolId !== undefined && !district)) return res.status(403).json({ error: "assets_forbidden" });
     if ((schoolId !== undefined && !validId(schoolId)) || (status !== undefined && !STATUSES.includes(status)))
       return res.status(400).json({ error: "invalid_asset_query" });
+    const { limit, offset } = req.query;
+    const bounded = (v, max) => typeof v === "string" && /^(0|[1-9][0-9]{0,9})$/.test(v) && Number(v) <= max;
+    if ((limit !== undefined && (!bounded(limit, 200) || limit === "0")) ||
+        (offset !== undefined && (!bounded(offset, 2147483647) || limit === undefined)))
+      return res.status(400).json({ error: "invalid_asset_query" });
+    // Legacy callers retain their 2,000-row array. Pages describe a live list, not a snapshot.
+    const size = limit === undefined ? 2000 : Number(limit), start = Number(offset ?? 0);
     try {
       const data = await withTenantTransaction(a, async c => {
         const list = await rows(c, `SELECT ${COLUMNS} FROM school_assets WHERE district_id=$1 AND ($2::uuid IS NULL OR school_id=$2)
-          AND ($3::text IS NULL OR status=$3) ORDER BY school_id, lower(tag) LIMIT 2000`, [a.districtId, district ? schoolId ?? null : a.schoolId, status ?? null]);
+          AND ($3::text IS NULL OR status=$3) ORDER BY school_id, lower(tag) LIMIT $4 OFFSET $5`, [a.districtId, district ? schoolId ?? null : a.schoolId, status ?? null, size + 1, start]);
+        const more = list.length > size;
+        if (more) list.pop();
         await audit(c, req, "read", "school_assets", null, `count=${list.length}`);
-        return list.map(present);
+        return { data: list.map(present), nextOffset: more ? start + size : null };
       });
-      res.setHeader("Cache-Control", "no-store"); res.json({ data });
+      res.setHeader("Cache-Control", "no-store"); res.json(data);
     } catch (e) { sendError(res, next, e); }
   });
 

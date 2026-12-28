@@ -1403,6 +1403,19 @@ function startServer() {
   const state = { role: "parent", calendarRequests: [], calendarError: false, endpointOps: { issued: 0, revoked: 0, urls: [] } };
   const server = http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://x");
+    if (pathname === "/api/facilities/assets" && req.method === "GET" && state.role === "maintenance") {
+      res.setHeader("Content-Type","application/json");
+      const later = searchParams.get("offset") === "50";
+      if (later && !state.assetRetry) {
+        state.assetRetry = true;
+        res.statusCode = 400;
+        return res.end("{}");
+      }
+      const item = { name:"Projector", category:"other", condition:"good", status:"in_service" };
+      return res.end(JSON.stringify(later
+        ? {data:[{...item,id:"last",tag:"Final",status:"in_repair"}],nextOffset:null}
+        : {data:Array.from({length:50},(_,id)=>({...item,id:String(id),tag:"T"+id,status:"retired"})),nextOffset:50}));
+    }
     // UI-EDOS-THEMES-01: the district's theme policy, refused for other roles the way the API refuses it.
     const tt = state.themeTest;
     if (tt && pathname === "/api/district/theme-policy") {
@@ -6557,6 +6570,12 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       page.close(); page = null;
 
       await open("maintenance", "facilities");
+      const equipmentButton = label => `[...document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)} && !b.hidden)`;
+      for (const label of ["Load more equipment","Retry loading equipment"]) {
+        if (!await waitFor("!!"+equipmentButton(label))) failures.push("Missing "+label);
+        else await page.eval(equipmentButton(label)+".click()");
+      }
+      if (!await waitFor("document.body.innerText.includes('51 assets loaded · 1 in repair · 50 retired')")) failures.push("equipment page counts");
       if (!(await waitFor(`!!document.querySelector('section[aria-label="Facilities inspections"] li')`))) failures.push("maintenance: no inspections");
       else {
         if (!(await has('form[aria-label="Record an inspection"]'))) failures.push("maintenance: no inspection form");
