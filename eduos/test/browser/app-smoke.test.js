@@ -1142,6 +1142,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     // OPS-16: operations counts; only school leaders and the superintendent are answered.
     case "/api/operations-analytics": return ["principal", "superintendent"].includes(role) ? { data: [
       { schoolId: "s1", schoolName: "Maple", domain: "facilities", open: 3, inProgress: 1, completedLast30Days: 4, highPriorityOpen: 2, oldestOpenDays: 9 },
+      { schoolId: "s1", schoolName: "Maple", domain: "library_checkouts", weeks: [{ weekStart: "2026-12-14", checkouts: 7 }, { weekStart: "2026-11-30", checkouts: 5 }] },
       { schoolId: "s1", schoolName: "Maple", domain: "meal_service", open: 0, inProgress: 0, completedLast30Days: 1, highPriorityOpen: 0 },
       { schoolId: "s1", schoolName: "Maple", domain: "supply_requests", open: 5, inProgress: 2, completedLast30Days: 0, oldestOpenDays: 3 },
       ...(role === "superintendent" ? [{ schoolId: "s2", schoolName: "Oak", domain: "facilities", open: 1, inProgress: 0, completedLast30Days: 0, highPriorityOpen: 0, oldestOpenDays: 1 }] : [])] } : null;
@@ -7944,6 +7945,9 @@ test("OPS-16: operations counts open for school and district leaders only, as th
     assert.equal(await page.eval(`[...document.querySelectorAll("main .stat span")].filter(s => s.textContent === "days, oldest open").length`), role === "superintendent" ? 3 : 2, role);
     assert.equal(await page.eval(`[...document.querySelectorAll("main .stat span")].filter(s => s.textContent === "high or urgent").length`), role === "superintendent" ? 3 : 2, role);
     if (role === "superintendent") assert.match(text, /Oak/); else assert.doesNotMatch(text, /Oak/);
+    // Library checkouts (slice 4): one count per week the API sends; the hidden weeks and any total are not made up.
+    assert.match(text, /Library checkouts/, role);
+    assert.deepEqual(await page.eval(`[...document.querySelectorAll("main .stat")].filter(s => s.querySelector("span").textContent.startsWith("week of ")).map(s => s.querySelector("b").textContent)`), ["7", "5"], role);
     await axeScan(page, `${role} #/opsanalytics`, a11y);
     await layoutScan(page, `${role} #/opsanalytics`, a11y);
   }
