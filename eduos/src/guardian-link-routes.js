@@ -104,11 +104,19 @@ export function registerGuardianLinkRoutes(app) {
   app.get("/api/student-accounts", requireSession, async (req, res, next) => {
     try {
       allow(req, ACCOUNT_LINKERS);
+      const { schoolId = null, q = "", ids } = req.query;
+      const filter = typeof ids === "string" ? ids.split(",") : null;
+      if ((schoolId !== null && !validId(schoolId)) || typeof q !== "string" || q.length > 100 ||
+          (ids !== undefined && (!filter || filter.length > 25 || !filter.every(id => validId(id)))))
+        throw new HttpError(400, "invalid_account_filter");
       const pgn = pageOf(req);
       const found = await withTenantTransaction(req.actor, c => rows(c, `SELECT l.student_id, st.display_name AS student_name, l.user_id, u.display_name AS account_name
           FROM student_user_links l JOIN students st ON st.id=l.student_id JOIN users u ON u.id=l.user_id
          WHERE l.relationship='pupil' AND l.status='active' AND st.records_deleted_at IS NULL AND ($1='superintendent' OR st.school_id=$2)
-         ORDER BY st.display_name, st.id ${pageSql(pgn)}`, [req.actor.role, req.actor.schoolId]));
+           AND ($3::uuid IS NULL OR st.school_id=$3)
+           AND ($4='' OR strpos(lower(st.display_name),lower($4))>0 OR strpos(lower(u.display_name),lower($4))>0)
+           AND ($5::uuid[] IS NULL OR l.user_id=ANY($5) OR l.student_id=ANY($5))
+         ORDER BY st.display_name, st.id, l.user_id ${pageSql(pgn)}`, [req.actor.role, req.actor.schoolId, schoolId, q.trim(), filter]));
       res.setHeader("Cache-Control", "no-store"); res.json(paged(found, pgn));
     } catch (e) { sendError(res, next, e); }
   });
