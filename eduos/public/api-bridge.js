@@ -584,7 +584,7 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
   // session expiry) and every value rendered is escaped.
   // ---------------------------------------------------------------------------
   const EXT_TABS=["admin","rosters","guardians","sis","webhooks","arrival","command"];
-  const ext={users:[],roles:[],rosters:[],invitations:[],lastInviteUrl:"",sisRuns:[],sisResult:null,webhooks:{enabled:false,eventTypes:[],data:[]},webhookSecret:null,deliveries:null,arrival:{handoffs:[],students:[],teachers:[],transport:null},command:{handoffs:[],transport:null,teachers:[]}};
+  const ext={users:[],roles:[],rosters:[],pupils:[],studentAccounts:[],invitations:[],lastInviteUrl:"",sisRuns:[],sisResult:null,webhooks:{enabled:false,eventTypes:[],data:[]},webhookSecret:null,deliveries:null,arrival:{handoffs:[],students:[],teachers:[],transport:null},command:{handoffs:[],transport:null,teachers:[]}};
   function fmtDate(v){if(!v)return "—";const d=new Date(v);return Number.isNaN(d.getTime())?String(v):d.toLocaleString([], {dateStyle:"medium",timeStyle:/T00:00:00/.test(String(v))?undefined:"short"})}
   async function openTab(tab){
     if(tab!=="webhooks")ext.deliveries=null;
@@ -592,7 +592,7 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     if(!data.errors)data.errors={};
     if(window.EduOSMesh.TABS.includes(tab)){await window.EduOSMesh.load(tab,meshCtx());render(tab);return;}
     if(tab==="admin")await load("users","/api/users",r=>{ext.roles=r?.roles||[];return r?.data||[]});
-    if(tab==="rosters"){await load("rosters","/api/rosters");await load("users","/api/users?role=teacher");}
+    if(tab==="rosters"){await load("rosters","/api/rosters");await load("users","/api/users?role=teacher");await load("pupils","/api/users?role=pupil");await load("studentAccounts","/api/student-accounts");}
     if(tab==="guardians"&&role!=="parent")await load("invitations","/api/guardian-invitations");
     if(tab==="sis")await load("sisRuns","/api/integrations/sis/runs");
     if(tab==="webhooks")await load("webhooks","/api/webhooks",r=>r||{enabled:false,eventTypes:[],data:[]});
@@ -657,8 +657,12 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     if(tab==="rosters"){
       const teachers=ext.users.filter(u=>u.memberships.some(m=>m.role==="teacher"&&m.status==="active"));
       const byTeacher=new Map();for(const r of ext.rosters){if(!byTeacher.has(r.teacher_user_id))byTeacher.set(r.teacher_user_id,{name:r.teacher_name,rows:[]});byTeacher.get(r.teacher_user_id).rows.push(r);}
+      // shortcut: the pickers hold the first page of students and accounts, as the roster picker does; add search when a school outgrows a page.
+      const linked=new Set(ext.studentAccounts.map(l=>l.user_id));
+      const pupils=ext.pupils.filter(u=>!linked.has(u.id)&&u.memberships.some(m=>m.role==="pupil"&&m.status==="active"));
+      const accounts=`<div class="api-card" style="margin-top:10px"><b>Student sign-ins</b><p class="api-muted">Link a student account to its own record, so the student sees their attendance and work. Check that both are the same child. Changes are audited.</p><form data-form="student-account-link"><label>Student account</label><select name="userId" required><option value="">Choose an account</option>${opts(pupils,"id","displayName")}</select><label>Student record</label><select name="studentId" required><option value="">Choose a student</option>${studentOptions}</select><button class="primary">Link account</button></form><table class="api-table"><thead><tr><th>Student</th><th>Account</th><th></th></tr></thead><tbody>${ext.studentAccounts.map(l=>`<tr><td>${esc(l.student_name)}</td><td>${esc(l.account_name)}</td><td><button data-action="student-account-unlink" data-id="${esc(l.student_id)}" data-user="${esc(l.user_id)}">Unlink</button></td></tr>`).join("")||'<tr><td colspan="3">No student accounts linked yet.</td></tr>'}</tbody></table></div>`;
       return `<div class="api-card"><b>Assign a student to a teacher</b><p class="api-muted">Teachers only see students on their roster. Changes are audited.</p><form data-form="roster-add"><label>Teacher</label><select name="teacherUserId" required>${opts(teachers,"id","displayName")}</select><label>Student</label><select name="studentId" required>${studentOptions}</select><button class="primary">Add to roster</button></form></div>
-      ${[...byTeacher.entries()].map(([teacherId,t])=>`<div class="api-card" style="margin-top:10px"><b>${esc(t.name)}</b> <span class="api-muted">${t.rows.length} student${t.rows.length===1?"":"s"}</span><table class="api-table"><thead><tr><th>Student</th><th>Since</th><th></th></tr></thead><tbody>${t.rows.map(r=>`<tr><td>${esc(r.student_name)}</td><td>${esc(fmtDate(r.created_at))}</td><td><button data-action="roster-remove" data-teacher="${esc(teacherId)}" data-id="${esc(r.student_id)}">Remove</button></td></tr>`).join("")}</tbody></table></div>`).join("")||'<div class="api-card" style="margin-top:10px">No roster entries yet.</div>'}`;
+      ${[...byTeacher.entries()].map(([teacherId,t])=>`<div class="api-card" style="margin-top:10px"><b>${esc(t.name)}</b> <span class="api-muted">${t.rows.length} student${t.rows.length===1?"":"s"}</span><table class="api-table"><thead><tr><th>Student</th><th>Since</th><th></th></tr></thead><tbody>${t.rows.map(r=>`<tr><td>${esc(r.student_name)}</td><td>${esc(fmtDate(r.created_at))}</td><td><button data-action="roster-remove" data-teacher="${esc(teacherId)}" data-id="${esc(r.student_id)}">Remove</button></td></tr>`).join("")}</tbody></table></div>`).join("")||'<div class="api-card" style="margin-top:10px">No roster entries yet.</div>'}${API.actor?.membershipRole==="vice_principal"?"":accounts}`;
     }
     if(tab==="guardians"){
       if(role==="parent"){
@@ -784,6 +788,7 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     if(kind==="user-create"){const body={displayName:v.displayName,email:v.email,oidcSubject:v.oidcSubject,role:v.role,schoolId:role==="principal"?API.actor.schoolId:(v.schoolId||null)};await post("/api/users",body);notify(`${v.displayName} can now sign in as ${v.role}.`);await openTab("admin");return true;}
     if(kind==="membership-add"){await post(`/api/users/${encodeURIComponent(v.userId)}/memberships`,{role:v.role,schoolId:v.schoolId||null});notify("Role granted.");await openTab("admin");return true;}
     if(kind==="roster-add"){await post("/api/rosters",{teacherUserId:v.teacherUserId,studentId:v.studentId});notify("Student added to roster.");await openTab("rosters");return true;}
+    if(kind==="student-account-link"){await post(`/api/students/${encodeURIComponent(v.studentId)}/account`,{userId:v.userId});notify("Student account linked.");await openTab("rosters");return true;}
     if(kind==="invite-create"){const r=await post("/api/guardian-invitations",{studentId:v.studentId,email:v.email,relationship:v.relationship});ext.lastInviteUrl=new URL(r.invitationUrl,location.origin).href;notify("Invitation created. Copy the one-time link now.");await openTab("guardians");return true;}
     if(kind==="invite-accept"){await post("/api/guardian-invitations/accept",{token:String(v.token||"").trim()});try{sessionStorage.removeItem("eduos.guardianInvite")}catch{}notify("Invitation accepted. Your child's records are now linked.");activeTab="home";await loadAll();return true;}
     if(kind==="sis-import"){
@@ -817,6 +822,7 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     if(a==="membership-status"){await post(`/api/memberships/${id}`,{status:b.dataset.status},"PATCH");notify(b.dataset.status==="active"?"Role enabled.":"Role disabled; it stops working immediately.");await openTab("admin");return true;}
     if(a==="user-status"){if(b.dataset.status==="disabled"&&!(await ask({title:"Disable this account?",text:"The person is signed out of EduOS immediately.",confirm:"Disable account",danger:true})))return true;await post(`/api/users/${id}`,{status:b.dataset.status},"PATCH");notify("Account updated.");await openTab("admin");return true;}
     if(a==="roster-remove"){await API.request(`/api/rosters/${b.dataset.teacher}/${id}`,{method:"DELETE"});notify("Removed from roster.");await openTab("rosters");return true;}
+    if(a==="student-account-unlink"){const r=await ask({title:"Unlink this student account?",text:"The student stops seeing this record at once.",fields:[{name:"reason",label:"Reason",required:true,minlength:3,maxlength:500}],confirm:"Unlink",danger:true});if(!r)return true;await post(`/api/students/${id}/account/${b.dataset.user}/unlink`,{reason:r.reason});notify("Student account unlinked.");await openTab("rosters");return true;}
     if(a==="invite-revoke"){await post(`/api/guardian-invitations/${id}/revoke`,{});notify("Invitation revoked.");await openTab("guardians");return true;}
     if(a==="webhook-test"){const r=await post(`/api/webhooks/${id}/test`,{});notify(`Test delivery: ${r.outcome}${r.statusCode?` (HTTP ${r.statusCode})`:""}.`);await openTab("webhooks");return true;}
     if(a==="webhook-deliveries"){
