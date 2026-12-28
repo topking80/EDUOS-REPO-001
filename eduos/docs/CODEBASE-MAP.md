@@ -319,6 +319,7 @@ installs on a phone from `/app/`.
 - **Meal service (OPS-09 and OPS-10):** Web `VIEWS.meals` and Flutter `cafeteria_screen.dart` use `src/meal-service-routes.js`.
   Lunch staff record and void meals at their school and can open the existing operations queue.
   Principals (including vice principals), superintendents and IT administrators see daily counts.
+  The same leaders see claim counts (served meals by free, reduced or paid, per school and meal, for a date range): a principal their own school, the district every school. Counts only.
   Web `VIEWS.mealaccounts` and the same Flutter screen show school prices and learner accounts.
   Families see only linked accounts. Lunch staff and district leads can deposit, and only district leads can correct entries.
 - **Payables (FIN-05):** `VIEWS.payables` in the principal and superintendent tabs shows the accounts-payable
