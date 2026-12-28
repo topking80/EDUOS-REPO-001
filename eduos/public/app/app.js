@@ -12199,7 +12199,7 @@ async function jurisdictionRulesCard() {
 async function associationAgreementsCard() {
   const d = (await safe(api.get("/api/district/athletic-associations")))?.data;
   if (!d || !Array.isArray(d.agreements)) return null;
-  const f = { ref: h("input", { id: "aa-ref", placeholder: "e.g. uil-tx", pattern: "[a-z0-9][a-z0-9-]{1,79}", required: true }), name: h("input", { id: "aa-name", required: true }),
+  const f = { ref: h("input", { id: "aa-ref", placeholder: "e.g. uil-tx", pattern: "[a-z0-9][a-z0-9\\-]{1,79}", required: true }), name: h("input", { id: "aa-name", required: true }),
     basis: h("input", { id: "aa-basis", required: true }), to: h("input", { id: "aa-to", type: "date", required: true }) };
   const tokenBox = h("div", {});
   return h("section", { class: "card", "aria-label": "Athletic associations" }, h("h2", {}, "Athletic associations"),
@@ -12250,7 +12250,7 @@ function associationMembershipsPanel(box, schoolId, { director = false, sports =
       (supt || director) && m.status !== "withdrawn" ? h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Withdraw: ${m.associationName}`, onclick: act(m, "withdraw") }, "Withdraw")) : null));
   const requestForm = () => {
     if (!sports.length) return h("p", { class: "small muted" }, "Add a sports team at this school first, then ask for a membership for it.");
-    const f = { ref: h("input", { id: "am-ref", placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}", required: true }), name: h("input", { id: "am-name", required: true, minlength: 2, maxlength: 200 }),
+    const f = { ref: h("input", { id: "am-ref", placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9\\-]{1,79}", required: true }), name: h("input", { id: "am-name", required: true, minlength: 2, maxlength: 200 }),
       cls: h("input", { id: "am-class", maxlength: 100 }), from: h("input", { id: "am-from", type: "date", required: true }), to: h("input", { id: "am-to", type: "date", required: true }),
       picks: sports.map(s => h("input", { type: "checkbox", value: s.id })) };
     return h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
@@ -12419,7 +12419,7 @@ async function districtCompetitionGroupingsCard() {
   const schoolName = new Map(list.map(s => [s.id, s.name]));
   const sports = actList(acts?.data).filter(a => a.kind === "sport"), teamName = new Map(sports.map(s => [s.id, `${s.title} (${schoolName.get(s.schoolId) || "another school"})`]));
   const path = "/api/athletics/competition-groupings";
-  const groupsBox = h("div", { class: "stack", "aria-live": "polite" }), ref = h("input", { id: "cg-ref", placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}" });
+  const groupsBox = h("div", { class: "stack", "aria-live": "polite" }), ref = h("input", { id: "cg-ref", placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9\\-]{1,79}" });
   const showGroups = async () => {
     const assoc = ref.value.trim();
     if (!/^[a-z0-9][a-z0-9-]{1,79}$/.test(assoc)) return groupsBox.replaceChildren(h("p", { class: "small muted" }, "Type an association id, like us-tx-uil, to see and record its groupings."));
@@ -12502,7 +12502,7 @@ function rulebooksPanel(box, team, { director = false } = {}) {
       h("label", { for: `${id}-why` }, "Why"), f.why, h("button", { class: "btn small", type: "submit" }, "Propose change"));
   };
   const recordForm = () => {
-    const f = { ref: h("input", { id: "rb-ref", required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}" }), season: h("input", { id: "rb-season", required: true, maxlength: 100, placeholder: "e.g. 2026-27" }),
+    const f = { ref: h("input", { id: "rb-ref", required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9\\-]{1,79}" }), season: h("input", { id: "rb-season", required: true, maxlength: 100, placeholder: "e.g. 2026-27" }),
       title: h("input", { id: "rb-title", required: true, maxlength: 200 }), edition: h("input", { id: "rb-edition", required: true, maxlength: 100 }),
       from: h("input", { id: "rb-from", type: "date", required: true }), to: h("input", { id: "rb-to", type: "date", required: true }), url: h("input", { id: "rb-url", type: "url", placeholder: "https://" }) };
     return h("form", { class: "stack", onsubmit: e => { e.preventDefault();
@@ -12633,7 +12633,7 @@ async function districtOfficialsCard() {
     o.status === "active" ? h("div", { class: "btns" }, h("span", {}, h("button", { class: "btn small", type: "button", "aria-label": `Retire: ${o.displayName}`,
       onclick: e => reasonForm(e.target.parentNode, "Why retire this official?", async reason => {
         try { await api.post(`${path}/${o.id}/retire`, { reason }); toast("Retired. They can't be put on new games."); go(state.tab, { push: false }); } catch (err) { offErr(err, "Couldn't retire it."); } }) }, "Retire"))) : null);
-  const f = { ref: h("input", { id: "of-ref", required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}" }), reg: h("input", { id: "of-reg", required: true, maxlength: 100 }),
+  const f = { ref: h("input", { id: "of-ref", required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9\\-]{1,79}" }), reg: h("input", { id: "of-reg", required: true, maxlength: 100 }),
     name: h("input", { id: "of-name", required: true, maxlength: 200 }), from: h("input", { id: "of-from", type: "date", required: true }), to: h("input", { id: "of-to", type: "date", required: true }),
     evidence: h("input", { id: "of-evidence", required: true, minlength: 3, maxlength: 500 }), picks: sports.map(s => h("input", { type: "checkbox", value: s.id })) };
   const form = h("form", { class: "stack", onsubmit: async e => { e.preventDefault();
@@ -12849,7 +12849,7 @@ function championshipsPanel(box, { teams = new Map(), writer = false, national =
   let picked = null;
   const post = async (url, body, done, failed) => { try { await api.post(url, body); toast(done); load(); } catch (err) { champErr(err, failed); } };
   const recordForm = () => {
-    const f = { ref: h("input", { id: q("ch-ref"), required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9-]{1,79}" }), sport: h("input", { id: q("ch-sport"), required: true, minlength: 2, maxlength: 160 }),
+    const f = { ref: h("input", { id: q("ch-ref"), required: true, placeholder: "e.g. us-tx-uil", pattern: "[a-z0-9][a-z0-9\\-]{1,79}" }), sport: h("input", { id: q("ch-sport"), required: true, minlength: 2, maxlength: 160 }),
       level: h("select", { id: q("ch-level") }, Object.entries(TEAM_LEVELS).map(([v, t]) => h("option", { value: v }, t))), cls: h("input", { id: q("ch-class"), maxlength: 100 }),
       name: h("input", { id: q("ch-name"), required: true, maxlength: 200 }), format: h("select", { id: q("ch-format") }, Object.entries(CHAMP_FORMATS).map(([v, t]) => h("option", { value: v }, t))),
       from: h("input", { id: q("ch-from"), type: "date", required: true }), to: h("input", { id: q("ch-to"), type: "date", required: true }),

@@ -33,12 +33,12 @@ describe("VISIT-01 ID images", { skip: !PG_URL && "EDUOS_TEST_PG_URL not set", c
     } finally { await runtime.query("ROLLBACK"); }
   };
 
-  const files = new Map(); let failPut = false, picture;
+  const files = new Map(); let failPut = false, loseAnswer = false, picture;
   const clam = net.createServer(sock => { let buf = Buffer.alloc(0); sock.on("data", d => { buf = Buffer.concat([buf, d]);
     if (buf.length >= 14 && buf.subarray(-4).equals(Buffer.alloc(4))) sock.end(buf.includes("infected") ? "stream: test FOUND\0" : buf.includes("scannerdown") ? "ERROR\0" : "stream: OK\0"); }); });
   const bucket = http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c);
-    if (req.method === "PUT") { if (failPut) res.statusCode = 500; else files.set(req.url, Buffer.concat(chunks)); return res.end(); }
+    if (req.method === "PUT") { if (failPut || loseAnswer) res.statusCode = 500; if (!failPut) files.set(req.url, Buffer.concat(chunks)); return res.end(); }
     if (req.method === "DELETE") { files.delete(req.url); return res.end(); }
     res.end(files.get(req.url));
   });
@@ -117,15 +117,39 @@ describe("VISIT-01 ID images", { skip: !PG_URL && "EDUOS_TEST_PG_URL not set", c
     assert.ok(seen.every(x => !x.detail));
   });
 
+  const past60Days = async id => {
+    await owner.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
+    await owner.query("UPDATE school_visits SET signed_in_at=now()-interval '61 days', service_date=current_date-61 WHERE id=$1", [id]);
+    const r = await run(["src/retention.js"], { ...env, DATABASE_URL: db.ownerUrl });
+    assert.equal(r.code, 0, r.out);
+  };
+  const stored = id => [...files.keys()].filter(k => k.toLowerCase().includes(id));
+
   it("the file goes when the visit's 60 days are over", async () => {
     const v = await signIn("Olden Days");
     expect(await upload("sec1", v.id), 201);
-    const key = [...files.keys()].find(k => k.includes(v.id)), before = files.size;
-    await owner.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
-    await owner.query("UPDATE school_visits SET signed_in_at=now()-interval '61 days', service_date=current_date-61 WHERE id=$1", [v.id]);
-    const r = await run(["src/retention.js"], { ...env, DATABASE_URL: db.ownerUrl });
-    assert.equal(r.code, 0, r.out);
+    const before = files.size;
+    await past60Days(v.id);
     assert.equal((await admin.query("SELECT 1 FROM school_visit_id_images WHERE visit_id=$1", [v.id])).rowCount, 0);
-    assert.ok(!files.has(key)); assert.equal(files.size, before - 1);
+    assert.deepEqual(stored(v.id), []); assert.equal(files.size, before - 1);
+  });
+
+  it("an id sent in capitals is the same file, so it opens and is deleted", async () => {
+    const v = await signIn("Cap Itals");
+    expect(await upload("sec1", v.id.toUpperCase()), 201);
+    assert.ok(stored(v.id)[0].includes(v.id));
+    assert.equal((await open("p1", v.id)).status, 200);
+    assert.equal((await open("p1", v.id.toUpperCase())).status, 200);
+    await past60Days(v.id);
+    assert.deepEqual(stored(v.id), []);
+  });
+
+  it("a file kept by storage although the upload failed still goes with the visit, and nobody can open it", async () => {
+    const v = await signIn("Lost Answer");
+    loseAnswer = true; try { expect(await upload("sec1", v.id), 503, "storage_unavailable"); } finally { loseAnswer = false; }
+    assert.equal(stored(v.id).length, 1);
+    assert.equal((await open("p1", v.id)).status, 404);
+    await past60Days(v.id);
+    assert.deepEqual(stored(v.id), []);
   });
 });

@@ -96,7 +96,7 @@ const wrap = (allowed, fn) => async (req, res, next) => {
 };
 
 const sha256 = body => crypto.createHash("sha256").update(body).digest("hex");
-const imageKey = (req, id) => `visitors/${req.actor.districtId}/${id}`;
+const imageKey = (req, id) => `visitors/${req.actor.districtId}/${id.toLowerCase()}`; // as the database writes it: the deletion queue uses its spelling
 // The tablet's key lives in a cookie that page scripts and other sites can't read or send. Its writes also need a
 // header a form or another site can't add, because there is no session and so no CSRF token.
 const TABLET_COOKIE = "eduos_visitor_tablet", TABLET_DAYS = 365;
@@ -179,8 +179,8 @@ export function registerVisitorRoutes(app, providers = historyMedia()) {
 
   const imageBody = express.raw({ type: Object.keys(HISTORY_IMAGE_TYPES), limit: "20mb", inflate: false });
   app.post("/api/visitors/:id/id-image", ...write, async (req, res, next) => {
-    const takes = async c => {
-      const state = (await one(c, "SELECT eduos_visit_takes_id_image($1) AS s", [req.params.id])).s;
+    const takes = async (c, sql = "SELECT eduos_visit_takes_id_image($1) AS s", more = []) => {
+      const state = (await one(c, sql, [req.params.id, ...more])).s;
       if (state !== "ok") throw new HttpError(IMAGE_REFUSED[state] || 404, state || "visit_not_found");
     };
     try {
@@ -201,9 +201,10 @@ export function registerVisitorRoutes(app, providers = historyMedia()) {
       await clean(file);
       const image = await processHistoryImage(file, mime).catch(e => { throw new HttpError(e.status || 422, e.status ? e.message : "not_a_valid_image"); });
       await clean(image.buffer);
+      // On its own first: storage can keep a file whose answer or commit is then lost, and the visit must still delete it.
+      await withTenantTransaction(req.actor, c => takes(c, "SELECT eduos_visit_id_image_sending($1) AS s"));
       await withTenantTransaction(req.actor, async c => {
-        const state = (await one(c, "SELECT eduos_add_visit_id_image($1,$2,$3,$4) AS s", [req.params.id, image.mimeType, image.buffer.length, sha256(image.buffer)])).s;
-        if (state !== "ok") throw new HttpError(IMAGE_REFUSED[state] || 404, state || "visit_not_found");
+        await takes(c, "SELECT eduos_add_visit_id_image($1,$2,$3,$4) AS s", [image.mimeType, image.buffer.length, sha256(image.buffer)]);
         await audit(c, req, "upload", "visitor_id_image", req.params.id, null);
         await storage.put(imageKey(req, req.params.id), image.buffer, image.mimeType).catch(() => { throw new HttpError(503, "storage_unavailable"); });
       });
