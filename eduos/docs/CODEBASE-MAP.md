@@ -25,6 +25,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Web app | `eduos/public/app/` | Plain JavaScript, installable on a phone at `/app/`; includes artwork-backed state/territory picker, territory home and Select a District screens (sheets 132-144) routed to closest real pages |
 | Flutter app | `eduos/mobile/flutter/` | Native app for Android, iOS and Windows |
 | Artwork design references | `eduos/artwork/chatgpt-library/`, `eduos/artwork/batch-e/` | Existing source sheets and proposed editable artwork designs; [Batch E registry](../artwork/batch-e/ART-ROADMAP.md). Reference-only, not runtime screens. |
+| Synthetic browser evidence | [ENG-06 screenshot index](screen-evidence/2026-12-28/README.md) | Original web captures grouped by CI run, with dimensions and checksums. |
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
 | Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal, durable local task queue, local AI model (`offline-model.sh`, `edos-model.service`) and offline coding agent (`offline-worker.py`, `edos-agent.service`); made-up data only |
@@ -239,7 +240,7 @@ uploads it; every state's Select a District screen lists and searches that state
 the list published as https.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, the synthetic
-[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`), the [rollback rehearsal](ROLLBACK.md)
+[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`; `scripts/compose-restore-drill.sh` runs it against a running Compose stack), the [rollback rehearsal](ROLLBACK.md)
 (`test/integration/rollback.test.js`, skipped unless given the previous release's commit), the
 [load run](PERFORMANCE.md#load-many-sessions-at-once) (`test/integration/load.test.js`, skipped unless asked for), retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
