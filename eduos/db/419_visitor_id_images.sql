@@ -5,7 +5,8 @@
 
 ALTER TABLE school_visitor_staff DROP CONSTRAINT school_visitor_staff_duty_check,
   ADD CONSTRAINT school_visitor_staff_duty_check CHECK (duty IN ('desk','safety_contact','roster','id_viewer'));
-ALTER TABLE school_visits ADD COLUMN id_image boolean NOT NULL DEFAULT false; -- set only by eduos_add_visit_id_image()
+ALTER TABLE school_visits ADD COLUMN id_image boolean NOT NULL DEFAULT false, -- set only by eduos_add_visit_id_image()
+  ADD COLUMN id_image_sent boolean NOT NULL DEFAULT false; -- set only by eduos_visit_id_image_sending(), before the file is
 ALTER TABLE storage_deletions DROP CONSTRAINT storage_deletions_reason_check,
   ADD CONSTRAINT storage_deletions_reason_check CHECK (reason IN ('learner_records_deleted','visitor_record_deleted'));
 
@@ -27,14 +28,15 @@ CREATE POLICY tenant_isolation ON school_visit_id_images
 CREATE POLICY owner_only ON school_visit_id_images AS RESTRICTIVE USING (eduos_is_table_owner()) WITH CHECK (eduos_is_table_owner());
 SELECT eduos_close_to_chief_of_staff('school_visit_id_images');
 
--- The file is removed after the row, by the same queue learner files use (204).
+-- The file is removed after the visit, by the same queue learner files use (204). It goes by id_image_sent, not the image row:
+-- storage can keep a file whose upload then failed here, and that file has no row.
 CREATE FUNCTION eduos_visit_id_image_deleted() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-  INSERT INTO storage_deletions(district_id, storage_key, reason) VALUES (OLD.district_id, 'visitors/' || OLD.district_id || '/' || OLD.visit_id, 'visitor_record_deleted');
+  INSERT INTO storage_deletions(district_id, storage_key, reason) VALUES (OLD.district_id, 'visitors/' || OLD.district_id || '/' || OLD.id, 'visitor_record_deleted');
   RETURN OLD;
 END $$;
-CREATE TRIGGER school_visit_id_images_deleted AFTER DELETE ON school_visit_id_images FOR EACH ROW EXECUTE FUNCTION eduos_visit_id_image_deleted();
+CREATE TRIGGER school_visits_id_image_deleted AFTER DELETE ON school_visits FOR EACH ROW WHEN (OLD.id_image_sent) EXECUTE FUNCTION eduos_visit_id_image_deleted();
 
 -- The principal, a vice principal and the people the principal names for it.
 CREATE FUNCTION eduos_visit_id_viewer(p_school uuid) RETURNS boolean
@@ -49,6 +51,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
               WHEN v.signed_out_at IS NOT NULL AND v.service_date < eduos_school_today(v.school_id) THEN 'visit_over' ELSE 'ok' END
     FROM school_visits v WHERE v.id = p_visit AND v.district_id = eduos_ctx_district() AND eduos_visitor_desk(v.school_id)
 $$;
+-- Committed before the file is sent, so no file can be in storage without the visit knowing.
+CREATE FUNCTION eduos_visit_id_image_sending(p_visit uuid) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE state text := eduos_visit_takes_id_image(p_visit);
+BEGIN
+  IF state = 'ok' THEN UPDATE school_visits SET id_image_sent = true WHERE id = p_visit; END IF;
+  RETURN state;
+END $$;
 CREATE FUNCTION eduos_add_visit_id_image(p_visit uuid, p_mime text, p_bytes integer, p_sha256 text) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE state text;
@@ -73,5 +83,5 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
    WHERE v.district_id = eduos_ctx_district() AND v.school_id = eduos_ctx_school() AND v.id_image AND eduos_visit_id_viewer(v.school_id)
    ORDER BY v.signed_in_at DESC, v.id LIMIT 200
 $$;
-REVOKE ALL ON FUNCTION eduos_visit_id_image_deleted(), eduos_visit_id_viewer(uuid), eduos_visit_takes_id_image(uuid), eduos_add_visit_id_image(uuid, text, integer, text),
-  eduos_visit_id_image(uuid), eduos_visit_id_images() FROM PUBLIC;
+REVOKE ALL ON FUNCTION eduos_visit_id_image_deleted(), eduos_visit_id_viewer(uuid), eduos_visit_takes_id_image(uuid), eduos_visit_id_image_sending(uuid),
+  eduos_add_visit_id_image(uuid, text, integer, text), eduos_visit_id_image(uuid), eduos_visit_id_images() FROM PUBLIC;
