@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../widgets.dart';
 import 'courses_screen.dart';
 import 'messages_screen.dart';
+import 'remote_lessons.dart';
 import 'student_attendance_screen.dart';
 import 'student_schedule_screen.dart';
 import 'wellbeing_screens.dart' show CrisisCard;
@@ -70,7 +71,7 @@ Future<void> startSkill(BuildContext context, String skillId) async {
 
 class _Home {
   const _Home({required this.path, required this.courses, required this.riders, required this.news, required this.young,
-      this.today, this.loans = const [], this.clubs = const [], this.attendance});
+      this.today, this.loans = const [], this.clubs = const [], this.attendance, this.remote = const []});
   final LearningPath? path;
   final List<LearnerCourse> courses;
   final List<Rider> riders;
@@ -82,6 +83,8 @@ class _Home {
   final List<String> clubs;
   // The learner's own attendance for the last 30 days (counts and today's mark).
   final Json? attendance;
+  // ROOM-02: remote lessons today and in the next week.
+  final List<Json> remote;
 }
 
 class _MyAttendanceCard extends StatelessWidget {
@@ -187,6 +190,7 @@ class LearnerHomeScreen extends StatelessWidget {
       }
     }
 
+    final remote = loadRemoteLessons(api);
     final r = await Future.wait([
       optional('/api/christie/path'),
       optional('/api/learning/courses'),
@@ -211,6 +215,7 @@ class LearnerHomeScreen extends StatelessWidget {
       loans: loans,
       clubs: objs(r[7]?['data']).where((a) => a['myStatus'] == 'active').map((a) => str(a['title'])).toList(),
       attendance: r[8] == null ? null : obj(r[8]!['data']),
+      remote: await remote,
     );
   }
 
@@ -246,6 +251,7 @@ class LearnerHomeScreen extends StatelessWidget {
               ),
             ],
           ]),
+          if (h.remote.isNotEmpty) RemoteLessonsCard(h.remote, learner: true, onChanged: reload),
           if (h.today != null || h.loans.isNotEmpty || h.clubs.isNotEmpty)
             _TodayCard(h, onWeek: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => Scaffold(appBar: AppBar(title: const Text('My schedule')), body: const StudentScheduleScreen())))),

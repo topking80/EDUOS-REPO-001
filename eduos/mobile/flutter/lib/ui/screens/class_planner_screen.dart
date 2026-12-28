@@ -5,11 +5,13 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'remote_lessons.dart';
 
 /// Native daily lesson planner backed by TEACH-04 class-plan APIs.
 class ClassPlannerScreen extends StatefulWidget {
-  const ClassPlannerScreen({super.key, this.today});
+  const ClassPlannerScreen({super.key, this.today, this.courseId});
   final DateTime? today;
+  final String? courseId;
 
   @override
   State<ClassPlannerScreen> createState() => _ClassPlannerScreenState();
@@ -17,7 +19,7 @@ class ClassPlannerScreen extends StatefulWidget {
 
 class _ClassPlannerScreenState extends State<ClassPlannerScreen> {
   late DateTime _day = DateUtils.dateOnly(widget.today ?? DateTime.now());
-  String? _courseId;
+  late String? _courseId = widget.courseId;
   Key _loaderKey = UniqueKey();
   bool _busy = false;
 
@@ -174,6 +176,7 @@ class _ClassPlannerScreenState extends State<ClassPlannerScreen> {
                             ),
                         ]),
                         if (p['updatedAt'] != null) Text('Last saved ${ago(DateTime.tryParse(str(p['updatedAt'])))}', style: Theme.of(context).textTheme.bodySmall),
+                        RemoteLessonPlan(courseId: str(c['course_id']), day: _date, lessons: objs(obj(d['choices'])['lessons'])),
                       ]);
                     },
                   ),
