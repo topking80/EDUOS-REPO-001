@@ -10021,6 +10021,21 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
     assert.equal(await progress(), "");
     assert.equal(await page.eval('!!helpPanel.querySelector(".guide-target") || !!document.querySelector(".guide-controls button")'), false);
     await axeScan(page, mode + " preview", violations);
+    for (const action of ["Cancel", "Escape"]) {
+      await page.eval('helpPanel.querySelector("summary").focus()');
+      await enter();
+      assert.equal(await page.eval('helpPanel.querySelector("details").open'), false);
+      if (action === "Cancel") await page.eval(`${preview}.querySelectorAll("button")[1].click()`);
+      else await key("Escape", 27);
+      assert.equal(await page.eval(`${preview}.hidden`), true);
+      assert.equal(await page.eval('document.activeElement === helpPanel.querySelector("summary")'), true);
+      await enter();
+      await tab();
+      await tab();
+      assert.equal(await page.eval("document.activeElement.textContent"), "Find accessibility settings");
+      await enter();
+      assert.equal(await page.eval(`document.activeElement === ${preview}`), true);
+    }
     await key("Escape", 27);
     assert.equal(await page.eval(`${preview}.hidden`), true);
     assert.equal(await page.eval("document.activeElement.textContent"), "Find accessibility settings");
