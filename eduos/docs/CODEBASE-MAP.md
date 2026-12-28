@@ -620,7 +620,7 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 | Check | Where | What it proves |
 | --- | --- | --- |
 | unit | `eduos/test/*.test.js` | Server logic, route inventory, limiter order, migration grants |
-| integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL; CI runs the same test files across four parallel shards and keeps one aggregate required check |
+| integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL; CI runs the same test files across four parallel shards and keeps one aggregate required check. Shard 1 also rehearses a rollback to the oldest supported release ([ROLLBACK.md](ROLLBACK.md)) |
 | e2e | `dev/browser-smoke.mjs`, `scripts/smoke.sh` | The whole stack in Docker, each role's screens in headless Chrome, accessibility (axe) and the security policy |
 | flutter-mobile | `mobile/flutter/test/`, `mobile/flutter/tool/` | `flutter analyze`, `flutter test`, that the app connects with quantum-safe key exchange, and the Android build |
 | edge, roku-channel | `edge-platform/`, `clients/roku/` | The school device OS (enrollment, update agents, container images) and the Roku channel |

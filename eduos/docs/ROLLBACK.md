@@ -4,6 +4,21 @@ Migrations only go forward. A rollback redeploys the previous release's code aga
 schema; it never reverses a migration or removes data. Whether that works depends on the two
 releases, so rehearse it for the exact pair **before** you upgrade.
 
+## Oldest release you can roll back to
+
+On this schema the floor is `765344ca` (the merge of #1203, 27 December 2026). CI rehearses a rollback
+to it on every change (the `integration-shards (1/4)` job in `.github/workflows/ci.yml`), so a change that
+would end that fails before it merges.
+
+Releases before it can't be redeployed: their runtime grants name `eduos_readiness_family_records(uuid)`,
+which `db/414` removed, so their migrator fails. No EduOS release has been deployed to production, so
+nothing running needs that rollback.
+
+When the check fails, keep the object the older release names (drop it in a later release, once the floor
+has passed it). Moving the floor forward gives up rollback to the releases before it: that is the owner's
+decision, recorded in the pull request. After the first production deployment, the floor is the commit
+running in production.
+
 ## Before an upgrade
 
 1. Record the commit running in production, and take a database backup
