@@ -28,7 +28,7 @@
   function friendly(code,status){return FRIENDLY[code]||(status>=500?FRIENDLY.internal_server_error:String(code).replace(/_/g," ").replace(/^./,c=>c.toUpperCase())+".")}
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const el=id=>document.getElementById(id);let data={schools:[],students:[],assignments:[],attendance:[],cases:[],audit:[],accessRequests:[],errors:{}};
-  let activeTab="home",loadingRecords=false,studentPage=null,studentQuery="",operationalStream=null,streamRefreshPending=false,operationalStreamState="disconnected";
+  let activeTab="home",loadingRecords=false,pupilGeneration=0,studentPage=null,studentQuery="",operationalStream=null,streamRefreshPending=false,operationalStreamState="disconnected";
   // 32.1.0: guardian invitation links (/#guardianInvite=<token>) are kept in
   // sessionStorage (never sent to the server until the signed-in parent accepts)
   // and removed from the address bar so they are not shared by accident.
@@ -345,8 +345,11 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     select.hidden=false;
   }catch{}}
   async function loadAll(){
-    if(loadingRecords)return;loadingRecords=true;state("Loading records…",true);
-    const role=API.actor?.role||"",tasks={};
+    const actor=API.actor,role=actor?.role||"",tasks={};
+    if(loadingRecords&&role!=="pupil")return;
+    const pupil=role==="pupil",generation=pupil?++pupilGeneration:0;
+    const superseded=()=>pupil&&generation!==pupilGeneration;
+    loadingRecords=true;state("Loading records…",true);
     el("eduos-api-content").setAttribute("aria-busy","true");
     if(!["parent","pupil"].includes(role))tasks.schools="/api/schools";
     // 32.2.0: IT administrators have no student-record access; don't ask for it.
@@ -358,12 +361,33 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     if(!["parent","pupil"].includes(role))tasks.accessRequests="/api/access-requests";
     try{
       const entries=Object.entries(tasks),results=await Promise.allSettled(entries.map(([,url])=>API.request(url)));
+      if(superseded())return;
       data.errors={};let successes=0;
-      results.forEach((result,index)=>{const key=entries[index][0];if(result.status==="fulfilled"){data[key]=result.value?.data||[];if(key==="students")studentPage=result.value?.page||null;successes++;}else{data.errors[key]=result.reason?.message||"Unable to load this section.";}});
+      results.forEach((result,index)=>{
+        const key=entries[index][0];
+        if(result.status==="fulfilled"&&(!pupil||(actor===API.actor&&Array.isArray(result.value?.data)))){
+          data[key]=result.value?.data||[];
+          if(key==="students")studentPage=result.value?.page||null;
+          successes++;
+        }else{
+          if(pupil)data[key]=[];
+          data.errors[key]=result.reason?.message||"Unable to load this section.";
+        }
+      });
+      // Both reads depend on the same pupil link, which can change between responses.
+      if(pupil&&(data.errors.students||data.errors.attendance||
+          data.attendance.some(row=>!data.students.some(student=>student.id===row.student_id)))){
+        data.students=[];data.attendance=[];studentPage=null;
+        data.errors.students||="Student record unavailable.";
+        data.errors.attendance||="Attendance unavailable.";
+      }
       if(successes===0&&entries.length){showError("No server records could be loaded. Check your session and connection, then retry.");return;}
       if(window.EduOSMesh.TABS.includes(activeTab))await window.EduOSMesh.load(activeTab,meshCtx());
+      if(superseded())return;
       render(activeTab);state(Object.keys(data.errors).length?"Some records unavailable":"Server records loaded",true);
-    }catch(e){showError(e.message)}finally{loadingRecords=false;el("eduos-api-content").removeAttribute("aria-busy");}
+    }catch(e){if(!superseded())showError(e.message)}finally{
+      if(!superseded()){loadingRecords=false;el("eduos-api-content").removeAttribute("aria-busy");}
+    }
   }
   function showError(m){el("eduos-api-content").innerHTML=`<p role="alert">${esc(m)}</p><button type="button" data-action="retry-load">Retry loading records</button>`;state("API error")}
   function hasGrant(resource,action){return data.accessRequests.some(a=>a.status==="approved"&&a.resource===resource&&a.action===action&&(!a.requested_expires_at||Date.parse(a.requested_expires_at)>Date.now()))}
@@ -458,7 +482,9 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     activeTab=tab;
     const role=API.actor?.role||"",schoolOptions=data.schools.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join(""),studentOptions=data.students.map(s=>`<option value="${esc(s.id)}">${esc(s.display_name)} · ${esc(s.grade_level||"Grade not set")}</option>`).join("");
     let body="";
-    if(tab==="students"){
+    if(role==="pupil"&&["students","assignments","attendance"].includes(tab)&&data.errors?.[tab]){
+      body='<p class="api-card">These records are currently unavailable. Use Retry to refresh them.</p>';
+    }else if(tab==="students"){
       const total=studentPage?.total??data.students.length;
       body=`<div class="api-grid"><div class="api-card"><b>${Number(total).toLocaleString()}</b><div>${studentQuery?"Matching students":"Students you can see"}</div></div><div class="api-card"><b>${data.schools.length}</b><div>Visible schools</div></div></div>
       <div class="api-card" style="margin-top:10px"><b>Student directory</b><form data-form="student-search" class="api-search" role="search"><label>Find a student<input name="q" type="search" value="${esc(studentQuery)}" placeholder="Name or student number" maxlength="100"></label><button type="submit">Search</button>${studentQuery?'<button type="button" data-action="student-search-clear">Clear</button>':""}</form>
