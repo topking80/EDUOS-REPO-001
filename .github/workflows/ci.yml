@@ -248,6 +248,20 @@ jobs:
           EDUOS_PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" EDUOS_SCREENSHOT_DIR=artifacts/screens CHROME_PATH=$(command -v google-chrome) node dev/browser-smoke.mjs
       - name: Live CSP through the edge (headers, every page and role screen in Chrome)
         run: EDUOS_PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" CHROME_PATH=$(command -v google-chrome) ./scripts/smoke.sh --csp
+      - name: Restore drill against the stack's closed database network (INF-05)
+        run: |
+          dc="docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml --profile edge"
+          export EDUOS_ENV_FILE=.env.dev
+          # The drill proves district isolation, so it needs a second district with a student.
+          $dc exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d eduos' <<'SQL'
+          WITH d AS (INSERT INTO districts(name) VALUES ('Drill second district') RETURNING id),
+               s AS (INSERT INTO schools(district_id,name) SELECT id, 'Drill school' FROM d RETURNING district_id, id)
+          INSERT INTO students(district_id,school_id,local_student_number,display_name)
+            SELECT district_id, id, 'DRILL-1', 'Drill Learner' FROM s;
+          SQL
+          npm ci --omit=dev
+          PG_BIN=/usr/lib/postgresql/16/bin ./scripts/compose-restore-drill.sh "$RUNNER_TEMP/drill" \
+            --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml --profile edge
       - name: Logs on failure
         if: failure()
         run: EDUOS_ENV_FILE=.env.dev docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml --profile edge logs --tail 200
