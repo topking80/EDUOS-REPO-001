@@ -112,3 +112,10 @@ test("the Flutter app's Arbiter links are the web app's", () => {
   assert.deepEqual(d.map(([l, u]) => [l.replace(/\\'/g, "'"), u]), w);
   for (const [, u] of w) assert.match(u, /^https:\/\/arbiter\.io\//);
 });
+
+test("the visitor desk's national search is one plain address, the same on the phone, with nothing of a visitor in it", () => {
+  const read = file => fs.readFileSync(path.join(ROOT, file), "utf8");
+  const web = /const NATIONAL_SEARCH = "([^"]*)";/.exec(read("public/app/app.js"))?.[1], dart = /const nationalSearch = '([^']*)';/.exec(read("mobile/flutter/lib/ui/screens/visitor_screens.dart"))?.[1];
+  assert.equal(web, "https://www.nsopw.gov/");
+  assert.equal(dart, web);
+});

@@ -8144,6 +8144,7 @@ VIEWS.visitors = async () => {
     d.waiting.length ? h("section", { class: "card", "aria-label": "Waiting for the office" }, h("h2", {}, "Waiting for the office"), h("ul", { class: "list" }, d.waiting.map(waiting))) : null,
     h("section", { class: "card", "aria-label": "On site now" }, h("h2", {}, `On site now (${d.onSite.length})`), visits(d.onSite, "No visitors are on site.")),
     h("section", { class: "card", "aria-label": "Left today" }, h("h2", {}, "Left today"), visits(d.left, "Nobody has signed out today."))] : []),
+    d || checks ? nationalSearchCard() : null,
     noEntry ? noEntryCard(noEntry, send) : null,
     staff ? visitorStaffCard(staff, send) : null,
     may.namesStaff ? visitorBadgeCard(d.badge, send) : null,
@@ -8234,6 +8235,12 @@ function visitorChecksCard(list, send, states) {
     states.map(l => h("p", { class: "small muted" }, `${l.name}'s public offender list: ${stateListState(l)}`)),
     list.length ? h("ul", { class: "list" }, list.map(row)) : empty("Nobody is waiting for a decision."));
 }
+// The national site covers every state but has no connection for software and bars automatic searches, so this is a plain
+// link and a person types the name there. The Flutter app opens the same address (a test keeps them in step).
+const NATIONAL_SEARCH = "https://www.nsopw.gov/";
+const nationalSearchCard = () => h("section", { class: "card stack", "aria-label": "National offender search" }, h("h2", {}, "National offender search"),
+  h("p", { class: "small muted" }, "The U.S. Department of Justice's public site searches every state's offender list. You type the name there yourself: EduOS sends the site nothing and doesn't record what you find. The site says when a state's list is down. A name alone doesn't prove who someone is."),
+  h("a", { class: "btn", href: NATIONAL_SEARCH, target: "_blank", rel: "noopener noreferrer" }, "Open the national search (new tab)"));
 const STATE_LIST_PROBLEMS = { unreachable: "The state's site didn't answer.", unreadable: "The state's file couldn't be read.", shrunk: "The state's newest file was much shorter than the last one, so EduOS didn't use it." };
 const stateListState = l => `${l.loadedAt ? `checked against ${l.entries.toLocaleString()} names, copied ${fmtDay(l.loadedAt)}.` : "not checked yet. The first copy hasn't arrived."}${l.problem ? ` ${STATE_LIST_PROBLEMS[l.problem]} EduOS keeps trying.` : ""}`;
 // The superintendent's switch, on Safety.
