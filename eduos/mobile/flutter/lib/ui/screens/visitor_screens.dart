@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
@@ -71,12 +72,19 @@ class _Desk {
   final List<Json>? checks, warned, noEntry;
 }
 
+/// The national site has no connection for software and bars automatic searches, so a person types the name there.
+/// The web app links to the same address (a test keeps them in step).
+const nationalSearch = 'https://www.nsopw.gov/';
+
 /// VISIT-01 (db/415 to db/420): the front-office visitor desk. The principal
 /// names who works it; the API decides every rule, this screen only asks.
 /// Online only: a visit is never kept on the phone. Badges, sign-in tablets
 /// and ID images stay on the web.
 class VisitorDeskScreen extends StatefulWidget {
   const VisitorDeskScreen({super.key});
+
+  /// Opens a link in the device's browser. Tests replace it.
+  static Future<bool> Function(Uri) opener = (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
 
   @override
   State<VisitorDeskScreen> createState() => _VisitorDeskScreenState();
@@ -270,6 +278,18 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
                 for (final x in left) _visit(x, badge, reload),
               ]),
             ],
+            if (v != null || checks != null)
+              SectionCard(title: 'National offender search', children: [
+                const Text('The U.S. Department of Justice\'s public site searches every state\'s offender list. You type the name there yourself: EduOS sends the site nothing and doesn\'t record what you find. The site says when a state\'s list is down. A name alone doesn\'t prove who someone is.'),
+                OutlinedButton(
+                  onPressed: () async {
+                    var ok = false;
+                    try { ok = await VisitorDeskScreen.opener(Uri.parse(nationalSearch)); } catch (_) {}
+                    if (!ok && context.mounted) toast(context, 'Couldn\'t open that link.');
+                  },
+                  child: const Text('Open the national search'),
+                ),
+              ]),
             if (noEntry != null)
               SectionCard(title: 'No-entry list', children: [
                 const Text('Only you, your principals and your school officer can read this list. Don\'t add a student, and keep reasons in your own office records: EduOS doesn\'t store them.'),
