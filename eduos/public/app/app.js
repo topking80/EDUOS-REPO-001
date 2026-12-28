@@ -14549,7 +14549,7 @@ async function specializedOpsView() {
   await feed.start(filters(), domain ? undefined : center);
   if (!current()) return [];
   // The vice principal's title belongs to their Operations queue; on a team's tab (Facilities) they see that team's name.
-  const opsRole = OPS_ROLE[domain && isVP() ? "" : state.me.membershipRole || state.me.role];
+  const opsRole = OPS_ROLE[domain && state.me.membershipRole === "vice_principal" ? "" : state.me.membershipRole || state.me.role];
   const panels = [
     h("section", { class: "card hero" }, h("p", { class: "small muted" }, "SCHOOL OPERATIONS"), heroIcon("ops-campus-settings"), h("h2", {}, opsRole?.[0] || (domain ? OPS_TEXT[domain] : "Operations")),
       h("p", { class: "muted" }, opsRole?.[1] || (domain ? "Your team's work queue." : "Work queues for facilities, meal service, counseling and the health office."))),

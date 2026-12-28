@@ -45,5 +45,5 @@ it("the view shows school keepers the editable register and district roles the r
   for (const role of DISTRICT) assert.ok(!managers.includes(role), `${role} must only read the register`);
   assert.match(app, /VIEWS\.facilities = specializedOpsView;/);
   // On the Facilities tab a vice principal sees the Facilities heading, not their Operations queue's title.
-  assert.match(view, /const opsRole = OPS_ROLE\[domain && isVP\(\) \? "" : state\.me\.membershipRole \|\| state\.me\.role\];/);
+  assert.match(view, /const opsRole = OPS_ROLE\[domain && state\.me\.membershipRole === "vice_principal" \? "" : state\.me\.membershipRole \|\| state\.me\.role\];/);
 });
