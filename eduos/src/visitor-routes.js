@@ -13,6 +13,8 @@
 //   GET  /api/visitors/checks               decider: possible matches waiting, and today's decisions
 //   POST /api/visitors/:id/decision         decider: { admit }
 //   GET  /api/visitors/warnings             decider: visits with an expired volunteer certification or a custody warning
+//   GET  /api/visitors/state-lists          superintendent: every state list there is; decider: the ones in use, and how fresh they are
+//   PUT  /api/visitors/state-lists          superintendent: { state, enabled }
 //   PUT  /api/visitors/settings             principal / vice principal: { badge }
 //   POST /api/visitors/:id/id-image         desk: the image file; scanned, re-encoded, stored privately
 //   GET  /api/visitors/:id/id-image         the people the principal chose: the image itself; every view is audited
@@ -40,6 +42,7 @@ import { config } from "./config.js";
 import { pool, withTenantTransaction } from "./db.js";
 import { enqueueNotifications, registerNotificationKind } from "./notify.js";
 import { historyMedia } from "./history-media-routes.js";
+import { OFFENDER_SOURCES } from "./offender-list-files.js";
 import { processHistoryImage, HISTORY_IMAGE_TYPES } from "./history-image.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 
@@ -162,6 +165,7 @@ export function registerVisitorRoutes(app, providers = historyMedia()) {
     const list = (await rows(c, `${VISIT} AND v.office_check <> 'clear' AND ((v.office_check = 'waiting' AND v.signed_out_at IS NULL) OR v.service_date = eduos_school_today($1))
         ORDER BY (v.office_check = 'waiting') DESC, v.signed_in_at DESC, v.id LIMIT 200`, [req.actor.schoolId])).map(visitRow);
     for (const v of list) v.matches = (await rows(c, "SELECT * FROM eduos_visit_matches($1)", [v.id])).map(m => ({ personName: m.person_name, otherNames: m.other_names }));
+    for (const v of list) v.stateMatches = (await rows(c, "SELECT * FROM eduos_visit_state_matches($1)", [v.id])).map(m => ({ state: OFFENDER_SOURCES[m.state_code]?.name ?? m.state_code, personName: m.person_name, birthYear: m.birth_year }));
     return { data: list };
   }));
 
@@ -233,6 +237,24 @@ export function registerVisitorRoutes(app, providers = historyMedia()) {
 
   app.get("/api/visitors/warnings", ...read, wrap(decides, async c => ({ data: (await rows(c, "SELECT * FROM eduos_visit_warnings()")).map(v => ({ id: v.id, visitorName: v.visitor_name, visitorType: v.visitor_type,
     reason: v.reason, signedInAt: v.signed_in_at, signedOutAt: v.signed_out_at, warnings: v.kinds })) })));
+
+  const sets = async (c, req) => req.actor.role === "superintendent" && req.actor.membershipRole === "superintendent";
+  app.get("/api/visitors/state-lists", ...read, wrap(async (c, req) => await sets(c, req) || decides(c, req), async (c, req) => {
+    const used = new Map((await rows(c, "SELECT * FROM eduos_offender_list_status()")).map(l => [l.state_code, l])), canChange = await sets(c, req);
+    return { data: { canChange, running: config.offenderListCheckSeconds > 0, lists: Object.entries(OFFENDER_SOURCES).filter(([state]) => canChange || used.has(state)).map(([state, x]) => {
+      const l = used.get(state);
+      return { state, name: x.name, agency: x.agency, enabled: Boolean(l), loadedAt: l?.loaded_at ?? null, entries: l?.entries ?? 0, problem: l?.problem ?? null };
+    }) } };
+  }));
+
+  app.put("/api/visitors/state-lists", ...write, wrap(sets, async (c, req) => {
+    const a = req.actor, { state, enabled } = req.body || {};
+    if (typeof state !== "string" || !Object.hasOwn(OFFENDER_SOURCES, state) || typeof enabled !== "boolean") throw new HttpError(400, "invalid_state_list");
+    await c.query(`INSERT INTO district_offender_list_settings(district_id,state_code,enabled,set_by) VALUES ($1,$2,$3,$4)
+        ON CONFLICT (district_id, state_code) DO UPDATE SET enabled=EXCLUDED.enabled, set_by=EXCLUDED.set_by, set_at=now()`, [a.districtId, state, enabled, a.userId]);
+    await audit(c, req, enabled ? "enable" : "disable", "state_offender_list", a.districtId, `state=${state}`);
+    return { data: { state, enabled } };
+  }));
 
   app.put("/api/visitors/settings", ...write, wrap(namesStaff, async (c, req) => {
     const a = req.actor, badge = req.body?.badge;

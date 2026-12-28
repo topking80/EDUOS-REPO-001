@@ -188,10 +188,15 @@ class _VisitorDeskScreenState extends State<VisitorDeskScreen> {
       for (final m in objs(v['matches']))
         '${str(m['personName'])}${m['otherNames'] is List && (m['otherNames'] as List).isNotEmpty ? ' (also ${(m['otherNames'] as List).join(', ')})' : ''}',
     ];
+    final onState = [
+      for (final m in objs(v['stateMatches'])) '${str(m['personName'])}, ${m['birthYear'] == null ? 'birth year not given' : 'born ${m['birthYear']}'} (${str(m['state'])})',
+    ];
     final open = v['officeCheck'] == 'waiting' && v['signedOutAt'] == null;
     return _row(_name(v), [
       '${_types[v['visitorType']] ?? 'Visitor'} · ${_reasons[v['reason']] ?? 'Other'} · ${_idTypes[v['idType']] ?? 'ID not checked yet'} · Came at ${_cameAt(v)}',
-      'Close to ${near.isEmpty ? 'an entry that was taken off the list' : near.join('; ')} on the no-entry list.',
+      if (near.isNotEmpty || onState.isEmpty) 'Close to ${near.isEmpty ? 'an entry that was taken off the list' : near.join('; ')} on the no-entry list.',
+      if (onState.isNotEmpty) 'Close to a name on a state\'s public offender list. Compare the birth year with their ID.',
+      ...onState,
       if (v['officeCheck'] != 'waiting')
         '${v['officeCheck'] == 'admitted' ? 'Let in' : 'Not let in'} by ${str(v['decidedBy'], 'the office')}, ${_when(v, 'decidedAt')}'
       else if (!open)

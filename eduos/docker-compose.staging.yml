@@ -20,6 +20,7 @@ services:
       # These reach outside providers; the env file must not be able to turn them on.
       SIS_SYNC_DISPATCH_ENABLED: "false"
       WEATHER_ALERTS_INTERVAL_SECONDS: "0"
+      OFFENDER_LIST_CHECK_SECONDS: "0"
       AI_ALLOW_EXTERNAL_PROVIDER: "false"
       CHRISTIE_ALLOW_EXTERNAL_PROVIDER: "false"
   edge:

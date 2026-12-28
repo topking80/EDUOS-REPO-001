@@ -888,6 +888,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/visitors/me": return { data: { worksDesk: role === "principal", namesStaff: role === "principal", keepsList: role === "principal", decides: role === "principal", readsRoster: role === "principal", viewsIds: role === "principal" } };
     case "/api/visitors": return { data: { suspended: false, badge: "none", onSite: [], waiting: [], left: [] } };
     case "/api/visitors/checks": case "/api/visitors/no-entry": case "/api/visitors/warnings": case "/api/visitors/id-images": case "/api/visitors/tablets": return { data: [] };
+    case "/api/visitors/state-lists": return { data: { canChange: role === "superintendent", running: true, lists: [{ state: "GA", name: "Georgia", agency: "Georgia Bureau of Investigation", enabled: true, loadedAt: "2026-12-01T09:00:00Z", entries: 4, problem: "unreachable" }] } };
     case "/api/visitors/staff": return { data: { staff: [], eligible: [] } };
     case "/api/safety/incidents/inc1/visitors": return { data: { canMark: role !== "superintendent", visitors: [], totals: { visitors: 0, accounted: 0, notFound: 0, left: 0, unmarked: 0 } } };
     case "/api/dismissal-crew/me": return { data: { onCrew: ["sro", "counselor", "school_secretary"].includes(role) } };
@@ -1515,7 +1516,8 @@ function startServer() {
       if (pathname === "/api/visitors/id-images") return reply(200, { data: v.visits.filter(x => x.hasIdImage) });
       if (pathname === "/api/visitors/no-entry") return reply(200, { data: v.list });
       if (pathname === "/api/visitors/warnings") return reply(200, { data: v.visits.filter(x => x.warnings).map(x => ({ ...x })) });
-      if (pathname === "/api/visitors/checks") return reply(200, { data: v.visits.filter(x => x.officeCheck !== "clear").map(x => ({ ...x, matches: [{ personName: "Robert Marchetti", otherNames: ["Rocco Bell"] }] })) });
+      if (pathname === "/api/visitors/checks") return reply(200, { data: v.visits.filter(x => x.officeCheck !== "clear").map(x => ({ ...x, matches: [{ personName: "Robert Marchetti", otherNames: ["Rocco Bell"] }], stateMatches: [{ state: "Georgia", personName: "MARCHETTI, ROBERT", birthYear: 1961 }] })) });
+      if (pathname === "/api/visitors/state-lists") return reply(200, { data: { canChange: false, running: true, lists: [{ state: "GA", name: "Georgia", agency: "Georgia Bureau of Investigation", enabled: true, loadedAt: "2026-12-01T09:00:00Z", entries: 4, problem: null }] } });
       if (pathname === "/api/visitors/hosts") return reply(200, { data: [{ userId: "u-t1", displayName: "Tess Teacher" }] });
       if (pathname === "/api/visitors/staff") return reply(200, { data: { staff: v.staff, eligible: v.staff.length ? [] : [{ userId: "u-sec", displayName: "Sam Secretary" }] } });
       return reply(200, { data: { suspended: v.suspended, badge: v.badge || "none", idImages: v.idImages === true, onSite: v.visits.filter(x => !x.signedOutAt && ["clear", "admitted"].includes(x.officeCheck)), waiting: v.visits.filter(x => !x.signedOutAt && ["waiting", "refused"].includes(x.officeCheck)), left: v.visits.filter(x => x.signedOutAt) } });
@@ -6285,7 +6287,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (JSON.stringify(palette) !== JSON.stringify({ value: "gold", options: ["gold", "midnight"] })) failures.push(`pupil theme: unexpected picker ${JSON.stringify(palette)}`);
       if (palette) {
         await page.eval(`(() => { const s = document.querySelector("#pref-palette"); s.value = "midnight"; s.form.requestSubmit(); })()`);
-        if (!(await waitFor(`document.documentElement.dataset.theme === "midnight"`))) failures.push("pupil theme: did not render confirmed Midnight");
+        if (!(await waitFor(`document.documentElement?.dataset.theme === "midnight"`))) failures.push("pupil theme: did not render confirmed Midnight");
         const colours = await page.eval(`(() => { const s = getComputedStyle(document.documentElement); return [s.getPropertyValue("--bg").trim(), s.getPropertyValue("--school").trim()]; })()`);
         if (JSON.stringify(colours) !== JSON.stringify(["#0b1020", "#1f4e79"])) failures.push(`pupil theme: palette or school colours wrong ${JSON.stringify(colours)}`);
         if (themeFixture.selected !== "midnight") failures.push("pupil theme: preference was not saved");
@@ -6303,7 +6305,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       appearance = "light";
       themeFixture.forced = "gold";
       await page.send("Page.reload", {});
-      if (!(await waitFor(`document.documentElement.dataset.theme === "gold" && document.documentElement.dataset.appearance === "light" && document.querySelector("#pref-palette")?.disabled === true`)))
+      if (!(await waitFor(`document.documentElement?.dataset.theme === "gold" && document.documentElement.dataset.appearance === "light" && document.querySelector("#pref-palette")?.disabled === true`)))
         failures.push("pupil theme: forced Gold/light did not lock the picker");
       await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "more" }] });
       const hc = await page.eval(`getComputedStyle(document.documentElement).getPropertyValue("--muted").trim()`);
@@ -10047,6 +10049,7 @@ test("VISIT-01: a possible match waits; the desk hears only to wait, and the off
 
   const decider = await open("sro");
   await decider.until(`${card("Possible matches")}?.innerText.includes("Close to Robert Marchetti (also Rocco Bell) on the no-entry list.")`);
+  assert.ok(await decider.page.eval(`${card("Possible matches")}.innerText.includes("MARCHETTI, ROBERT, born 1961 (Georgia)") && ${card("Possible matches")}.innerText.includes("Georgia's public offender list: checked against 4 names")`));
   await axeScan(decider.page, "possible matches", a11y);
   await decider.page.eval(`[...${card("Possible matches")}.querySelectorAll("button")].find(b => b.textContent === "Don't let them in").click()`);
   await decider.until(`Boolean(document.querySelector("dialog[open]"))`);
@@ -10055,8 +10058,16 @@ test("VISIT-01: a possible match waits; the desk hears only to wait, and the off
   assert.deepEqual(state.visitors.sent.at(-1), ["/api/visitors/v1/decision", { admit: false }]);
   const told = await open("school_secretary", true);
   await told.until(`${card("Waiting for the office")}?.innerText.includes("The office said no. Decided by Smoke Test.")`);
+
+  // The superintendent's switch is on Safety, and says when the last copy didn't work.
+  state.visitors = null; state.role = "superintendent";
+  const page = await Page.open(chrome.port); t.after(() => page.close());
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html#/sos` });
+  for (let i = 0; i < 80 && !(await page.eval(`Boolean(${card("State offender lists")})`)); i++) await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(await page.eval(`(c => [c.querySelector("input").checked, c.innerText.includes("Nothing about a visitor is sent to the state."), c.innerText.includes("The state's site didn't answer. EduOS keeps trying.")])(${card("State offender lists")})`), [true, true, true]);
+  await axeScan(page, "state offender lists", a11y);
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
-  for (const { page } of [officer, desk, decider, told]) assert.deepEqual(page.errors, []);
+  for (const p of [officer.page, desk.page, decider.page, told.page, page]) assert.deepEqual(p.errors, []);
 });
 
 test("VISIT-01: during an alert the desk marks each visitor, the superintendent only reads, and a teacher sees nothing of it", { skip: !CHROME && !required && "Chrome not installed", timeout: 120000 }, async t => {

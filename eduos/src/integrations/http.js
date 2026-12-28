@@ -45,7 +45,8 @@ export async function request(raw, { method = "GET", headers = {}, body = null, 
       timeout: options.timeoutMs || TIMEOUT_MS,
     }, (res) => {
       const chunks = []; let size = 0;
-      res.on("data", (c) => { size += c.length; if (size > MAX_RESPONSE_BYTES) { req.destroy(new IntegrationError("connector_response_too_large")); return; } chunks.push(c); });
+      // Too large: reject before destroy, or a small excess can still reach "end" and pass as a whole answer.
+      res.on("data", (c) => { size += c.length; if (size > (options.maxBytes || MAX_RESPONSE_BYTES)) { reject(new IntegrationError("connector_response_too_large")); req.destroy(); return; } chunks.push(c); });
       res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString("utf8") }));
       res.on("error", reject);
     });
