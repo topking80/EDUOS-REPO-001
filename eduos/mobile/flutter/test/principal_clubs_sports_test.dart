@@ -34,7 +34,8 @@ Map<String, Object? Function(http.Request)> leadSchool() => {
               {'userId': visitor, 'name': 'Jo Park', 'role': 'vice_principal'},
             ]}},
       'GET /api/volunteers': (_) => {'data': [
-            {'id': cert, 'userId': 'v1', 'name': 'Pat Lee', 'expiresOn': '2027-06-30', 'expired': false},
+            {'id': cert, 'userId': 'v1', 'name': 'Pat Lee', 'expiresOn': '2027-06-30', 'expired': false, 'adultIdSeen': true},
+            {'id': 'c-old', 'userId': 'v4', 'name': 'Old Helper', 'expiresOn': '2027-06-30', 'expired': false, 'adultIdSeen': false},
           ]},
       'GET /api/users': (_) => {'data': [
             {'id': 'v1', 'displayName': 'Pat Lee', 'status': 'active'},
@@ -82,6 +83,9 @@ void main() {
     expect(find.text('Trips and programs'), findsOneWidget);
     expect(find.text('Volunteers'), findsOneWidget);
     expect(find.text('Pat Lee'), findsOneWidget);
+    expect(find.descendant(of: find.widgetWithText(ListTile, 'Pat Lee'), matching: find.text('Certified')), findsOneWidget);
+    expect(find.descendant(of: find.widgetWithText(ListTile, 'Old Helper'), matching: find.text('Needs ID check')), findsOneWidget,
+        reason: 'certified before the ID check (db/426)');
     expect(find.text('Athletic directors'), findsOneWidget);
     expect(fake.requests.where((r) => r.method != 'GET'), isEmpty);
 
@@ -179,7 +183,7 @@ void main() {
     expect(fake.sent('POST', '/api/athletic-directors/$director/revoke'), hasLength(1));
   });
 
-  testWidgets('volunteers: certifying needs an account and a date; an answer that never came says so and reads the list again', (tester) async {
+  testWidgets('volunteers: certifying needs an account, a date and the photo ID box; an answer that never came says so and reads the list again', (tester) async {
     final fake = FakeServer({
       ...leadSchool(),
       'POST /api/volunteers/certifications': (_) => http.Response('{"error":"internal_error"}', 503),
@@ -201,12 +205,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Certify'));
+    await tester.pumpAndSettle();
+    expect(find.text('See the volunteer\'s photo ID and tick the box first.'), findsOneWidget);
+    expect(fake.sent('POST', '/api/volunteers/certifications'), isEmpty, reason: 'nothing is sent until the box is ticked');
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'I saw photo ID showing this volunteer is an adult'));
+    await tester.pumpAndSettle();
     final reads = fake.sent('GET', '/api/volunteers').length;
     await tester.tap(find.text('Certify'));
     await tester.pumpAndSettle();
     final body = jsonDecode(fake.sent('POST', '/api/volunteers/certifications').single.body) as Map;
-    expect(body.keys, unorderedEquals(['userId', 'expiresOn']), reason: 'the server refuses any other field');
+    expect(body.keys, unorderedEquals(['userId', 'expiresOn', 'adultIdSeen']), reason: 'the server refuses any other field; no birth date or ID details');
     expect(body['userId'], account);
+    expect(body['adultIdSeen'], isTrue);
     expect(find.text('We couldn\'t confirm whether that certification was saved. Check before trying again.'), findsOneWidget);
     expect(fake.sent('GET', '/api/volunteers').length, reads + 1);
 

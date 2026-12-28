@@ -28,7 +28,7 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     assert.equal(made.status, 201, JSON.stringify(made.body));
     return (await admin.query("SELECT id FROM users WHERE oidc_subject=$1", [sub])).rows[0].id;
   };
-  const certify = (who, userId, expiresOn, extra = {}) => as(who)("POST", "/api/volunteers/certifications", { userId, expiresOn, ...extra });
+  const certify = (who, userId, expiresOn, extra = {}) => as(who)("POST", "/api/volunteers/certifications", { userId, expiresOn, adultIdSeen: true, ...extra });
   const assign = (who, id, userId) => as(who)("POST", `/api/activities/${id}/volunteers`, { userId });
 
   before(async () => {
@@ -67,15 +67,25 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     assert.equal((await certify("p1", volOther, soon)).body.error, "volunteer_refused", "another school's volunteer");
     assert.equal((await certify("p2", vol, soon)).body.error, "volunteer_refused", "another school's principal");
     for (const who of ["t1", "pa"]) assert.equal((await certify(who, vol, soon)).status, 403, who);
-    for (const bad of [{ userId: "x", expiresOn: soon }, { userId: vol, expiresOn: "2030-02-30" }, { userId: vol, expiresOn: "soon" }, { userId: vol }, { userId: vol, expiresOn: soon, note: "x" }, { userId: vol, expiresOn: soon, schoolId: ID.s1 }])
-      assert.equal((await as("p1")("POST", "/api/volunteers/certifications", bad)).status, 400, JSON.stringify(bad));
+    const yes = { adultIdSeen: true };
+    for (const bad of [{ userId: "x", expiresOn: soon, ...yes }, { userId: vol, expiresOn: "2030-02-30", ...yes }, { userId: vol, expiresOn: "soon", ...yes }, { userId: vol, ...yes },
+      { userId: vol, expiresOn: soon, note: "x", ...yes }, { userId: vol, expiresOn: soon, schoolId: ID.s1, ...yes },
+      // The checked-adult mark (db/426): exactly true, and nothing about the ID or a birth date.
+      { userId: vol, expiresOn: soon }, { userId: vol, expiresOn: soon, adultIdSeen: false }, { userId: vol, expiresOn: soon, adultIdSeen: "true" },
+      { userId: vol, expiresOn: soon, adultIdSeen: 1 }, { userId: vol, expiresOn: soon, adultIdSeen: null }, { userId: vol, expiresOn: soon, birthDate: "2000-01-01", ...yes }])
+      assert.equal((await as("p1")("POST", "/api/volunteers/certifications", bad)).body.error, "invalid_certification", JSON.stringify(bad));
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM volunteer_certifications WHERE user_id=$1", [vol])).rows[0].n, 0, "nothing written");
+    await assert.rejects(asRole(P1, "INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by) VALUES($1,$2,$3,$4,$5)", [ID.d1, ID.s1, vol, soon, USERS.p1[0]]),
+      e => e.code === "23514" && /photo ID/.test(e.message), "direct SQL without the mark");
+    await assert.rejects(asRole(P1, "INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by,adult_id_seen) VALUES($1,$2,$3,$4,$5,false)", [ID.d1, ID.s1, vol, soon, USERS.p1[0]]),
+      e => e.code === "23514", "direct SQL with the mark false");
     const made = await certify("p1", vol, soon);
     assert.equal(made.status, 201, JSON.stringify(made.body));
     assert.equal((await certify("p1", vol, soon)).body.error, "volunteer_exists");
     const row = (await admin.query("SELECT * FROM volunteer_certifications WHERE id=$1", [made.body.data.id])).rows[0];
-    assert.equal(row.certified_by, USERS.p1[0]); assert.equal(row.ended_at, null);
+    assert.equal(row.certified_by, USERS.p1[0]); assert.equal(row.ended_at, null); assert.equal(row.adult_id_seen, true);
     const list = (await as("p1")("GET", "/api/volunteers")).body.data;
-    assert.deepEqual(list.map(v => [v.userId, v.expiresOn, v.expired]), [[vol, soon, false]]);
+    assert.deepEqual(list.map(v => [v.userId, v.expiresOn, v.expired, v.adultIdSeen]), [[vol, soon, false, true]]);
     assert.equal((await as("p2")("GET", "/api/volunteers")).body.data.length, 0, "another school sees none");
     for (const who of ["t1", "pa"]) assert.equal((await as(who)("GET", "/api/volunteers")).status, 403, who);
     // The superintendent names a school.
@@ -92,6 +102,7 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     assert.equal((await as("p2")("POST", `/api/volunteers/certifications/${id}/end`, {})).status, 404, "another school");
     assert.equal((await as("p1")("POST", `/api/volunteers/certifications/${id}/end`, { x: 1 })).status, 400);
     assert.equal((await as("p1")("POST", `/api/volunteers/certifications/${id}/end`, {})).status, 200);
+    assert.equal((await admin.query("SELECT adult_id_seen FROM volunteer_certifications WHERE id=$1", [id])).rows[0].adult_id_seen, true, "ending keeps the mark");
     assert.equal((await as("p1")("POST", `/api/volunteers/certifications/${id}/end`, {})).status, 404, "once");
     assert.equal((await assign("p1", programId, vol)).body.error, "volunteer_refused", "an ended certification");
     await assert.rejects(asRole(P1, "UPDATE volunteer_certifications SET ended_at=now() WHERE id=$1", [id]), e => e.code === "23514", "an ended certification stays as it was");
@@ -134,6 +145,36 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     assert.equal((await assign("p1", programId, vol)).status, 201, "assigned again after the end");
   });
 
+  it("a certification from before the ID check takes no new assignment; the assignments it has stay live", async () => {
+    // Backlog 2.11 (a), db/426 (owner, 28 December): rows certified before the column are false.
+    const old = await account("p1", "vol4", "volunteer", ID.s1);
+    const garden = (await admin.query("INSERT INTO school_activities(district_id,school_id,kind,title,description,status,created_by) VALUES($1,$2,'program','Garden Club','','published',$3) RETURNING id", [ID.d1, ID.s1, USERS.p1[0]])).rows[0].id;
+    // As the owner, the way a certification and an assignment made before db/426 look now.
+    const cert = (await admin.query("INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by) VALUES($1,$2,$3,($4)::date,$5) RETURNING id, adult_id_seen", [ID.d1, ID.s1, old, soon, USERS.p1[0]])).rows[0];
+    assert.equal(cert.adult_id_seen, false, "the column's default for earlier rows");
+    const before = (await admin.query("INSERT INTO activity_volunteers(district_id,school_id,activity_id,user_id,assigned_by) VALUES($1,$2,$3,$4,$5) RETURNING id", [ID.d1, ID.s1, garden, old, USERS.p1[0]])).rows[0].id;
+    const listed = (await as("p1")("GET", "/api/volunteers")).body.data.find(v => v.userId === old);
+    assert.deepEqual([listed.expired, listed.adultIdSeen], [false, false], "the list shows the missing check");
+    assert.equal((await assign("p1", programId, old)).body.error, "volunteer_refused", "no new assignment");
+    await assert.rejects(asRole(P1, "INSERT INTO activity_volunteers(district_id,school_id,activity_id,user_id,assigned_by) VALUES($1,$2,$3,$4,$5)", [ID.d1, ID.s1, programId, old, USERS.p1[0]]),
+      e => e.code === "23514" && /photo ID/.test(e.message), "direct SQL: the guard asks for the ID check");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM activity_volunteers WHERE user_id=$1 AND activity_id=$2", [old, programId])).rows[0].n, 0, "nothing written");
+    // The earlier assignment keeps working.
+    assert.deepEqual((await as("p1")("GET", `/api/activities/${garden}/volunteers`)).body.data.map(v => v.id), [before]);
+    const me = client(server.base, await login(server.base, idp, "vol4", { email_verified: true, email: "vol4@d1.test" }));
+    assert.deepEqual((await me("GET", "/api/volunteers/my-activities")).body.data.map(l => l.activityId), [garden], "still theirs");
+    // The UPDATE grant is ended_at only, and ending keeps the mark as it was.
+    await assert.rejects(asRole(P1, "UPDATE volunteer_certifications SET adult_id_seen=true WHERE id=$1", [cert.id]), e => e.code === "42501", "the mark is never set afterwards");
+    assert.equal((await as("p1")("POST", `/api/volunteers/certifications/${cert.id}/end`, {})).status, 200);
+    assert.equal((await admin.query("SELECT adult_id_seen FROM volunteer_certifications WHERE id=$1", [cert.id])).rows[0].adult_id_seen, false, "ending keeps an unchecked mark unchecked");
+    // Seen and certified again: a new assignment works, and the earlier one is still there.
+    assert.equal((await certify("p1", old, soon)).status, 201);
+    assert.equal((await assign("p1", programId, old)).status, 201, "checked, so assigned");
+    assert.deepEqual((await me("GET", "/api/volunteers/my-activities")).body.data.map(l => l.activityId).sort(), [garden, programId].sort());
+    // Leave the program as the later tests expect it.
+    await admin.query("UPDATE activity_volunteers SET ended_at=now(), ended_by=$2 WHERE user_id=$1 AND activity_id=$3", [old, USERS.p1[0], programId]);
+  });
+
   it("is closed by default: every table is empty to a volunteer except their own rows", async () => {
     const V = ["volunteer", vol, ID.s1];
     // Every table the runtime role can read that rls-coverage lists as closed to the volunteer (the others are reviewed there).
@@ -155,7 +196,7 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     assert.equal((await asRole(V, "SELECT 1 FROM audit_events")).rowCount, 0, "writes the log, never reads it");
     assert.equal((await asRole(V, "UPDATE users SET display_name='x' WHERE id <> $1", [vol])).rowCount, 0, "no one else's account");
     assert.equal((await asRole(V, "UPDATE memberships SET status='disabled'")).rowCount, 0, "no membership changes");
-    await assert.rejects(asRole(V, "INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by) VALUES($1,$2,$3,$4,$3)", [ID.d1, ID.s1, vol, soon]), e => e.code === "42501", "no self-certification");
+    await assert.rejects(asRole(V, "INSERT INTO volunteer_certifications(district_id,school_id,user_id,expires_on,certified_by,adult_id_seen) VALUES($1,$2,$3,$4,$3,true)", [ID.d1, ID.s1, vol, soon]), e => e.code === "42501", "no self-certification, even with the mark");
     await assert.rejects(asRole(V, "INSERT INTO activity_volunteers(district_id,school_id,activity_id,user_id,assigned_by) VALUES($1,$2,$3,$4,$4)", [ID.d1, ID.s1, programId, vol]), e => e.code === "42501", "no self-assignment");
     // Through the API: no permission, and the session still works.
     const session = await login(server.base, idp, "vol1", { email_verified: true, email: "vol1@d1.test" });
@@ -163,6 +204,7 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     const me = client(server.base, session);
     assert.equal((await me("GET", "/api/students")).status, 403);
     assert.equal((await me("GET", "/api/volunteers")).status, 403);
+    assert.equal((await me("POST", "/api/volunteers/certifications", { userId: vol, expiresOn: soon, adultIdSeen: true })).status, 403, "a volunteer certifies no one");
     assert.equal((await me("GET", `/api/activities/${programId}/volunteers`)).status, 404, "the activity is not visible to a volunteer");
   });
 
@@ -263,8 +305,30 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     for (const who of ["p1", "t1", "pa"]) assert.equal((await drop(as(who), programId, [ID.bob])).status, 403, who);
     const moved = (await admin.query("SELECT student_id, kind, recorded_by FROM activity_movements WHERE activity_id=$1", [programId])).rows;
     assert.deepEqual(moved, [{ student_id: ID.alice, kind: "drop_off", recorded_by: vol }]);
-    // Direct SQL: the volunteer reads and writes no roll table; no one else may call the definers.
+    // No pick-up by a volunteer (owner, 27 December): a child goes only to a guardian or an adult the
+    // family named, released by staff. Alice is on today's roll (late) and holds a good pass, yet every
+    // pick-up door refuses the assigned, certified volunteer, and nothing is written.
     const V = ["volunteer", vol, ID.s1];
+    const adult = (await as("pa")("POST", "/api/pickup/adults", { studentId: ID.alice, fullName: "Rita Gran", relationship: "Grandparent" })).body.data.id;
+    assert.equal((await as("p1")("POST", `/api/pickup/adults/${adult}/decision`, { decision: "approve" })).status, 200);
+    const code = (await as("pa")("POST", "/api/pickup/tags", { adultId: adult })).body.data.code;
+    const pickBody = { code, studentIds: [ID.alice], idChecked: true };
+    assert.equal((await me("POST", `/api/activities/${programId}/pickups`, pickBody)).status, 404, "the activity's pick-up: the activity is closed to them");
+    const elsewhere = crypto.randomUUID();
+    for (const [method, path, body] of [["GET", "/api/pickup/queue"], ["POST", "/api/pickup/verify", { code }], ["POST", "/api/pickup/release", pickBody],
+      ["POST", "/api/pickup/deny", { code, studentIds: [ID.alice], reason: "x" }], ["POST", `/api/reunification/records/${elsewhere}/release`, {}],
+      ["POST", `/api/transport/handoffs/${elsewhere}/release`, {}]])
+      assert.equal((await me(method, path, body)).status, 403, path);
+    assert.deepEqual((await admin.query("SELECT event FROM pickup_events WHERE student_id=$1", [ID.alice])).rows, [], "no release, no verify");
+    assert.deepEqual((await admin.query("SELECT kind FROM activity_movements WHERE activity_id=$1", [programId])).rows, [{ kind: "drop_off" }]);
+    const tag = (await admin.query("SELECT id FROM pickup_tags WHERE adult_id=$1", [adult])).rows[0].id;
+    await assert.rejects(asRole(V, `INSERT INTO pickup_events(district_id,school_id,student_id,adult_id,tag_id,event,id_checked,recorded_by,service_date)
+      VALUES($1,$2,$3,$4,$5,'released',true,$6,current_date)`, [ID.d1, ID.s1, ID.alice, adult, tag, vol]), e => e.code === "42501", "direct SQL: no release");
+    await assert.rejects(asRole(V, `INSERT INTO activity_movements(district_id,school_id,activity_id,movement_date,student_id,kind,recorded_by)
+      VALUES($1,$2,$3,current_date,$4,'pick_up',$5)`, [ID.d1, ID.s1, programId, ID.alice, vol]), e => e.code === "42501" || e.code === "23514" || e.code === "23502", "direct SQL: no pick-up record");
+    // The same pass works for the activity's staff, so the refusals above are the volunteer's alone.
+    assert.equal((await as("t1")("POST", `/api/activities/${programId}/pickups`, pickBody)).status, 201);
+    // Direct SQL: the volunteer reads and writes no roll table; no one else may call the definers.
     assert.equal((await asRole(V, "SELECT 1 FROM activity_day_roll")).rowCount, 0);
     assert.equal((await asRole(V, "SELECT 1 FROM activity_movements")).rowCount, 0);
     await assert.rejects(asRole(V, "INSERT INTO activity_day_roll(district_id,school_id,activity_id,roll_date,student_id,status,marked_by) VALUES($1,$2,$3,current_date,$4,'present',$5)", [ID.d1, ID.s1, programId, ID.bob, vol]), e => e.code === "42501" || e.code === "23514", "refused by the table's guard or its policy");

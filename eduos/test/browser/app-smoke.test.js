@@ -973,7 +973,8 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "pg2", school_id: "s1", title: "Early birds", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], starts_at: "07:00", ends_at: "08:00", capacity: 10, enrolled: 0, status: "published" }] };
     case "/api/programs/pg1/enrollments": return { data: [{ id: "pe1", student_id: "c1", display_name: "Alice A", status: "requested" }] };
     case "/api/activity-alerts": return { data: [{ id: "al1", studentName: "Alice A", activityTitle: "Homework club" }] };
-    case "/api/volunteers": return { data: [{ id: "vc1", userId: "vu1", name: "Val Helper", expiresOn: "2099-06-30", expired: false }] };
+    case "/api/volunteers": return { data: [{ id: "vc1", userId: "vu1", name: "Val Helper", expiresOn: "2099-06-30", expired: false, adultIdSeen: true },
+      { id: "vc2", userId: "vu2", name: "Olive Early", expiresOn: "2099-06-30", expired: false, adultIdSeen: false }] };
     case "/api/volunteers/my-activities": return { data: [{ activityId: "pg1", title: "Homework club", kind: "program", meetsToday: true }] };
     case "/api/field-trips": return { data: [{ id: "t1", school_id: "s1", title: "Museum day", destination: "City Museum", trip_date: "2099-03-04", departs_at: "09:00", returns_at: "14:00", status: "approved", granted: 0, asked: 1, declined: 0 }] };
     case "/api/field-trips/t1/permissions": return { data: [{ id: "tp1", student_id: "c1", display_name: "Alice A", status: "asked" }] };
@@ -1141,6 +1142,7 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     // OPS-16: operations counts; only school leaders and the superintendent are answered.
     case "/api/operations-analytics": return ["principal", "superintendent"].includes(role) ? { data: [
       { schoolId: "s1", schoolName: "Maple", domain: "facilities", open: 3, inProgress: 1, completedLast30Days: 4, highPriorityOpen: 2, oldestOpenDays: 9 },
+      { schoolId: "s1", schoolName: "Maple", domain: "library_checkouts", weeks: [{ weekStart: "2026-12-14", checkouts: 7 }, { weekStart: "2026-11-30", checkouts: 5 }] },
       { schoolId: "s1", schoolName: "Maple", domain: "meal_service", open: 0, inProgress: 0, completedLast30Days: 1, highPriorityOpen: 0 },
       { schoolId: "s1", schoolName: "Maple", domain: "supply_requests", open: 5, inProgress: 2, completedLast30Days: 0, oldestOpenDays: 3 },
       ...(role === "superintendent" ? [{ schoolId: "s2", schoolName: "Oak", domain: "facilities", open: 1, inProgress: 0, completedLast30Days: 0, highPriorityOpen: 0, oldestOpenDays: 1 }] : [])] } : null;
@@ -1161,6 +1163,13 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       { id: "sb1", schoolId: "s1", fiscalYear: "2026-27", status: role === "superintendent" ? "submitted" : "draft", totalCents: 125000, lineCount: 2 },
       { id: "sb2", schoolId: "s1", fiscalYear: "2026-27", status: "draft", totalCents: 50000, lineCount: 1 }
     ] } : null;
+    // OPS-15: budget against spending; Maple is over budget, Oak is within it.
+    case "/api/finance/district-budget-report": return role === "superintendent" ? { data: { fiscalYear: "2026-27", schools: [
+      { schoolId: "s1", schoolName: "Maple", budgetedCents: 125000, committedCents: 130000, invoicedCents: 90000, remainingCents: -5000,
+        budgetStatusCounts: { draft: 0, submitted: 0, approved: 1, returned: 0 } },
+      { schoolId: "s2", schoolName: "Oak", budgetedCents: 50000, committedCents: 10000, invoicedCents: 0, remainingCents: 40000,
+        budgetStatusCounts: { draft: 0, submitted: 0, approved: 1, returned: 0 } }],
+      districtTotal: { budgetedCents: 175000, committedCents: 140000, invoicedCents: 90000, remainingCents: 35000 } } } : null;
     case "/api/finance/school-budgets/sb1": return ["principal", "superintendent"].includes(role) ? { data: {
       id: "sb1", schoolId: "s1", fiscalYear: "2026-27", status: role === "superintendent" ? "submitted" : "draft",
       totalCents: 125000, lineCount: 2, preparedBy: "u3", preparedAt: now,
@@ -3103,8 +3112,14 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push("teacher #/activities: today's roll list is missing");
         if (!problem && role === "principal" && tab === "activities" && !text.includes("Val Helper"))
           failures.push("principal #/activities: the certified volunteer is missing");
+        // Backlog 2.11 (a), db/426: the certify form's photo ID box, and a certification from before the check.
+        if (!problem && role === "principal" && tab === "activities" && !(text.includes("I saw photo ID showing this volunteer is an adult") && text.includes("Needs ID check")))
+          failures.push("principal #/activities: the volunteer ID check is missing");
         if (!problem && tab === "volunteering" && !text.includes("Homework club"))
           failures.push("volunteer #/volunteering: the assignment is missing");
+        // OPS-11 (owner, 27 December): a volunteer never picks a child up.
+        if (!problem && role === "volunteer" && /pick-up|pick up|picked up/i.test(text))
+          failures.push(`volunteer #/${tab}: a pick-up action is offered`);
         // A page-wide rule once stretched every "present" badge to the full screen height.
         if (!problem && await page.eval(`[...document.querySelectorAll(".chip")].some(c => c.offsetHeight > 100)`))
           failures.push(`${role} #/${tab}: a status badge is stretched`);
@@ -7930,6 +7945,9 @@ test("OPS-16: operations counts open for school and district leaders only, as th
     assert.equal(await page.eval(`[...document.querySelectorAll("main .stat span")].filter(s => s.textContent === "days, oldest open").length`), role === "superintendent" ? 3 : 2, role);
     assert.equal(await page.eval(`[...document.querySelectorAll("main .stat span")].filter(s => s.textContent === "high or urgent").length`), role === "superintendent" ? 3 : 2, role);
     if (role === "superintendent") assert.match(text, /Oak/); else assert.doesNotMatch(text, /Oak/);
+    // Library checkouts (slice 4): one count per week the API sends; the hidden weeks and any total are not made up.
+    assert.match(text, /Library checkouts/, role);
+    assert.deepEqual(await page.eval(`[...document.querySelectorAll("main .stat")].filter(s => s.querySelector("span").textContent.startsWith("week of ")).map(s => s.querySelector("b").textContent)`), ["7", "5"], role);
     await axeScan(page, `${role} #/opsanalytics`, a11y);
     await layoutScan(page, `${role} #/opsanalytics`, a11y);
   }
@@ -9202,6 +9220,16 @@ test("FIN-02: budget detail names the school and shows the right actions by role
   assert.match(text, /Return for changes/);
   assert.doesNotMatch(text, /Add a line|Submit budget|Save line/, "the district approver does not build or submit the school's budget");
   await axeScan(supt.page, "superintendent budget detail", a11y);
+
+  // OPS-15: the district report for the year in the filter shows budget against spending.
+  await supt.page.eval(`(() => { const i = document.getElementById("budget-year"); i.value = "2026-27"; i.form.requestSubmit(); })()`);
+  assert.ok(await until(supt.page, `document.getElementById("main")?.innerText?.includes("Budget check")`), "the district report did not load");
+  text = await supt.text();
+  assert.match(text, /Maple.*\$1250\.00.*\$1300\.00.*\$900\.00.*-\$50\.00.*104%.*Over budget by \$50\.00/s, "Maple is flagged over budget");
+  assert.match(text, /Oak.*\$500\.00.*\$100\.00.*20%.*Within budget/s);
+  assert.match(text, /District total.*80%.*Within budget/s);
+  assert.match(text, /1 school is over budget\./);
+  await axeScan(supt.page, "superintendent district report", a11y);
 
   assert.deepEqual(a11y.map(v => `${v.screen}: ${v.id} (${v.impact}) ${v.help} :: ${v.nodes.join(" | ")}`), [], "accessibility violations on the budget detail");
 });
