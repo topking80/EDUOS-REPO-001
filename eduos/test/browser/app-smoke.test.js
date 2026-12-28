@@ -10000,6 +10000,7 @@ test("VISIT-01: the desk signs a visitor in and out, the principal names who wor
   const { requestId, ...sent } = signIns[0][1];
   assert.match(requestId, /^[0-9a-f-]{36}$/);
   assert.deepEqual(sent, { visitorName: "Casey Boiler", visitorType: "contractor", reason: "repair", destination: "front_office", idType: "work_id", hostUserId: "u-t1" });
+  assert.deepEqual(await desk.page.eval(`(a => [a.href, a.target, a.rel])(${card("National offender search")}.querySelector("a"))`), ["https://www.nsopw.gov/", "_blank", "noopener noreferrer"]);
   await axeScan(desk.page, "visitor desk", a11y);
   await desk.page.eval(`${card("On site now")}.querySelector("button").click()`);
   await desk.until(`${card("Left today")}?.innerText.includes("Casey Boiler") && ${card("On site now")}.innerText.includes("No visitors are on site.")`);
@@ -10015,6 +10016,7 @@ test("VISIT-01: the desk signs a visitor in and out, the principal names who wor
   const outsider = await open("teacher", false);
   await outsider.until(`Boolean(document.querySelector('#tabs a'))`);
   assert.equal(await outsider.page.eval(`Boolean(document.querySelector('#tabs a[href="#/visitors"]'))`), false);
+  assert.equal(await unnamed.page.eval(`Boolean(${card("National offender search")})`), false, "only the desk and the deciders are offered it");
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   for (const { page } of [lead, desk, locked, unnamed]) assert.deepEqual(page.errors, []);
 });

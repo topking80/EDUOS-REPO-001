@@ -97,6 +97,18 @@ void main() {
     expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Visitor\'s name')).controller!.text, isEmpty);
   });
 
+  testWidgets('the desk opens the national search in the browser, and the address carries nothing', (tester) async {
+    final opened = <Uri>[];
+    final before = VisitorDeskScreen.opener;
+    VisitorDeskScreen.opener = (u) async { opened.add(u); return true; };
+    addTearDown(() => VisitorDeskScreen.opener = before);
+    final fake = FakeServer({...me({'worksDesk'}), 'GET /api/visitors': (_) => list()}, role: 'school_secretary');
+    await launch(tester, fake);
+    await openTab(tester, 'Visitors');
+    await tapOn(tester, find.text('Open the national search'));
+    expect(opened, [Uri.parse('https://www.nsopw.gov/')]);
+  });
+
   testWidgets('a refused sign-in keeps what the desk typed, and the same request goes again', (tester) async {
     final fake = FakeServer({
       ...me({'worksDesk'}),
