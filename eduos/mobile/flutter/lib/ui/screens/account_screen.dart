@@ -19,6 +19,7 @@ import 'state_artwork_screens.dart';
 import 'student_photo.dart' show MyPhotoCard;
 import 'support_screen.dart';
 import 'viewer_refunds_screen.dart';
+import 'visitor_screens.dart' show VisitorDeskLink;
 import 'web_fallback_screen.dart';
 
 /// Account: who's signed in, switch profile, send saved changes, sign out.
@@ -56,6 +57,8 @@ class AccountScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NotificationSettingsScreen())),
               ),
             ]),
+          // VISIT-01: staff the principal named for the visitor desk; leaders and secretaries have a tab.
+          if (VisitorDeskLink.shownTo(me?.role) && !app.readOnly) const VisitorDeskLink(),
           SectionCard(title: 'Screens and privacy', children: [
             // Only a phone, tablet or browser approves other screens, never a TV or PC signed in by code.
             if (!app.isDeviceSession)

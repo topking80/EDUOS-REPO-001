@@ -109,6 +109,22 @@ void main() {
       expect(jsonDecode(fake.sent('PUT', '/api/custody-scope').single.body), {'level': 'school', 'parentApp': null, 'safetyAlerts': true});
     });
 
+    testWidgets('a school turns on the visitor desk warning (VISIT-01)', (tester) async {
+      final fake = FakeServer({
+        'GET /api/custody-scope': (_) => {'data': {'district': {'parentApp': true, 'safetyAlerts': true, 'visitorDesk': false}, 'school': {'parentApp': null, 'safetyAlerts': null, 'visitorDesk': null}}},
+        'PUT /api/custody-scope': (_) => {'data': {'level': 'school'}},
+      }, role: 'principal');
+      await launch(tester, fake);
+      await push(tester, const CustodyScopeScreen());
+      await tester.tap(find.text('No (follow the district)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes, at this school').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(jsonDecode(fake.sent('PUT', '/api/custody-scope').single.body), {'level': 'school', 'parentApp': null, 'safetyAlerts': null, 'visitorDesk': true});
+    });
+
     testWidgets('the superintendent sets the district minimum', (tester) async {
       final fake = FakeServer({
         'GET /api/custody-scope': (_) => {'data': {'district': {'parentApp': false, 'safetyAlerts': false}, 'school': null}},

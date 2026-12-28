@@ -13,6 +13,8 @@ class RoleTab {
 const _mealCounts = RoleTab('meals', 'Meal counts', Icons.restaurant, native: true);
 const _schoolNotices = RoleTab('school-notices', 'School notices', Icons.event_note_outlined, native: true);
 
+const _visitors = RoleTab('visitors', 'Visitors', Icons.badge_outlined, native: true); // VISIT-01
+
 /// Close to ROLE_TABS in public/app/app.js, not the same: each app has a few tabs the other reaches another way.
 /// Phase 1: the parent app. Phase 2: bus driver route, teacher class
 /// register and safety roll call (the offline-critical staff screens).
@@ -114,6 +116,7 @@ const roleTabs = <String, List<RoleTab>>{
     RoleTab('courses', 'Courses', Icons.school_outlined, native: true), // APP-04: the school's courses and course setup
     RoleTab('transport', 'Transport', Icons.directions_bus, native: true),
     RoleTab('activities', 'Clubs & Sports', Icons.emoji_events_outlined, native: true), // APP-04
+    _visitors,
     RoleTab('budgets', 'Budgets', Icons.balance_outlined, native: true),
     RoleTab('payables', 'Payables', Icons.receipt_long_outlined, native: true),
     RoleTab('grants', 'Grants', Icons.account_balance_outlined, native: true),
@@ -151,7 +154,7 @@ const roleTabs = <String, List<RoleTab>>{
   // ATH-14 part C (db/347, db/349): closed by default; the traveling-team medical cards it is assigned (read-only) and its own notifications.
   'athletic_trainer': [RoleTab('travel', 'Traveling teams', Icons.medical_information_outlined, native: true), RoleTab('alerts', 'Alerts', Icons.notifications_none, native: true)],
   // TC-13 / TRN-08: the school office. Gift accounts (refunds and period sign-offs) stay on the web.
-  'school_secretary': [RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
+  'school_secretary': [RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('crew', 'Dismissal', Icons.directions_car_outlined, native: true), _visitors, RoleTab('messages', 'Messages', Icons.chat_bubble_outline, native: true), _schoolNotices],
   // APP-14: district IT approves apps, classroom devices and data links on the phone; setup stays on the web.
   'it_admin': [RoleTab('apps', 'Apps', Icons.apps, native: true), RoleTab('devices', 'Classroom devices', Icons.devices_outlined, native: true), RoleTab('nodes', 'Nodes', Icons.dns_outlined, native: true), RoleTab('integrations', 'Data links', Icons.link, native: true), RoleTab('staffing', 'Staffing', Icons.groups_outlined, native: true), RoleTab('library', 'Library', Icons.menu_book, native: true), _mealCounts],
 };
@@ -185,7 +188,7 @@ const roleNames = {
 /// grading, pick-up releases, Christie chats) or hold records that shouldn't
 /// be up on a shared living-room screen (counseling, health office). A TV
 /// session is read-only on the server anyway.
-const tvHiddenTabs = {'route', 'handoffs', 'reunification', 'pickup', 'grading', 'copilot', 'christie', 'attendance', 'guidance', 'healthoffice', 'facilities', 'meals', 'nodes'};
+const tvHiddenTabs = {'route', 'handoffs', 'reunification', 'pickup', 'grading', 'copilot', 'christie', 'attendance', 'guidance', 'healthoffice', 'facilities', 'meals', 'nodes', 'visitors'};
 
 /// The role's tabs; on a TV, without [tvHiddenTabs]. A vice principal acts
 /// with the principal's authority, so gets their own tabs and then the

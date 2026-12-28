@@ -34,7 +34,7 @@ void main() {
   });
 
   test('a school secretary has the web tabs except gift accounts, which stay on the web', () {
-    expect([for (final t in tabsFor('school_secretary')) t.id], ['staffing', 'crew', 'messages', 'school-notices']);
+    expect([for (final t in tabsFor('school_secretary')) t.id], ['staffing', 'crew', 'visitors', 'messages', 'school-notices']);
   });
 
   testWidgets('a named school secretary gets the pick-up line in reunification', (tester) async {

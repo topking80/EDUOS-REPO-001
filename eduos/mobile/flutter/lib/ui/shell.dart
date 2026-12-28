@@ -57,6 +57,7 @@ import 'screens/time_capsule/history_timeline_screen.dart';
 import 'screens/time_capsule/teacher_history_screen.dart';
 import 'screens/time_capsule/time_capsules_screen.dart';
 import 'screens/travel_cards_screen.dart';
+import 'screens/visitor_screens.dart';
 import 'screens/web_fallback_screen.dart';
 import 'widgets.dart' show TabVisit;
 
@@ -152,6 +153,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       'arrival' => const ArrivalScreen(),
       'pickup' when role == 'parent' => const FamilyPickupScreen(),
       'pickup' => const StaffPickupScreen(),
+      'visitors' => const VisitorDeskScreen(), // VISIT-01
       'overview' => const OverviewScreen(),
       'safety' when role != 'sro' => const SafetyCenterScreen(embedded: true),
       'safety' => const SafetyScreen(),
