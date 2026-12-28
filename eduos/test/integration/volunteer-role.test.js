@@ -263,8 +263,30 @@ describe("OPS-11 volunteer role", { skip, concurrency: false }, () => {
     for (const who of ["p1", "t1", "pa"]) assert.equal((await drop(as(who), programId, [ID.bob])).status, 403, who);
     const moved = (await admin.query("SELECT student_id, kind, recorded_by FROM activity_movements WHERE activity_id=$1", [programId])).rows;
     assert.deepEqual(moved, [{ student_id: ID.alice, kind: "drop_off", recorded_by: vol }]);
-    // Direct SQL: the volunteer reads and writes no roll table; no one else may call the definers.
+    // No pick-up by a volunteer (owner, 27 December): a child goes only to a guardian or an adult the
+    // family named, released by staff. Alice is on today's roll (late) and holds a good pass, yet every
+    // pick-up door refuses the assigned, certified volunteer, and nothing is written.
     const V = ["volunteer", vol, ID.s1];
+    const adult = (await as("pa")("POST", "/api/pickup/adults", { studentId: ID.alice, fullName: "Rita Gran", relationship: "Grandparent" })).body.data.id;
+    assert.equal((await as("p1")("POST", `/api/pickup/adults/${adult}/decision`, { decision: "approve" })).status, 200);
+    const code = (await as("pa")("POST", "/api/pickup/tags", { adultId: adult })).body.data.code;
+    const pickBody = { code, studentIds: [ID.alice], idChecked: true };
+    assert.equal((await me("POST", `/api/activities/${programId}/pickups`, pickBody)).status, 404, "the activity's pick-up: the activity is closed to them");
+    const elsewhere = crypto.randomUUID();
+    for (const [method, path, body] of [["GET", "/api/pickup/queue"], ["POST", "/api/pickup/verify", { code }], ["POST", "/api/pickup/release", pickBody],
+      ["POST", "/api/pickup/deny", { code, studentIds: [ID.alice], reason: "x" }], ["POST", `/api/reunification/records/${elsewhere}/release`, {}],
+      ["POST", `/api/transport/handoffs/${elsewhere}/release`, {}]])
+      assert.equal((await me(method, path, body)).status, 403, path);
+    assert.deepEqual((await admin.query("SELECT event FROM pickup_events WHERE student_id=$1", [ID.alice])).rows, [], "no release, no verify");
+    assert.deepEqual((await admin.query("SELECT kind FROM activity_movements WHERE activity_id=$1", [programId])).rows, [{ kind: "drop_off" }]);
+    const tag = (await admin.query("SELECT id FROM pickup_tags WHERE adult_id=$1", [adult])).rows[0].id;
+    await assert.rejects(asRole(V, `INSERT INTO pickup_events(district_id,school_id,student_id,adult_id,tag_id,event,id_checked,recorded_by,service_date)
+      VALUES($1,$2,$3,$4,$5,'released',true,$6,current_date)`, [ID.d1, ID.s1, ID.alice, adult, tag, vol]), e => e.code === "42501", "direct SQL: no release");
+    await assert.rejects(asRole(V, `INSERT INTO activity_movements(district_id,school_id,activity_id,movement_date,student_id,kind,recorded_by)
+      VALUES($1,$2,$3,current_date,$4,'pick_up',$5)`, [ID.d1, ID.s1, programId, ID.alice, vol]), e => e.code === "42501" || e.code === "23514" || e.code === "23502", "direct SQL: no pick-up record");
+    // The same pass works for the activity's staff, so the refusals above are the volunteer's alone.
+    assert.equal((await as("t1")("POST", `/api/activities/${programId}/pickups`, pickBody)).status, 201);
+    // Direct SQL: the volunteer reads and writes no roll table; no one else may call the definers.
     assert.equal((await asRole(V, "SELECT 1 FROM activity_day_roll")).rowCount, 0);
     assert.equal((await asRole(V, "SELECT 1 FROM activity_movements")).rowCount, 0);
     await assert.rejects(asRole(V, "INSERT INTO activity_day_roll(district_id,school_id,activity_id,roll_date,student_id,status,marked_by) VALUES($1,$2,$3,current_date,$4,'present',$5)", [ID.d1, ID.s1, programId, ID.bob, vol]), e => e.code === "42501" || e.code === "23514", "refused by the table's guard or its policy");

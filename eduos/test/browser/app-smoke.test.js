@@ -3093,6 +3093,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push("principal #/activities: the certified volunteer is missing");
         if (!problem && tab === "volunteering" && !text.includes("Homework club"))
           failures.push("volunteer #/volunteering: the assignment is missing");
+        // OPS-11 (owner, 27 December): a volunteer never picks a child up.
+        if (!problem && role === "volunteer" && /pick-up|pick up|picked up/i.test(text))
+          failures.push(`volunteer #/${tab}: a pick-up action is offered`);
         // A page-wide rule once stretched every "present" badge to the full screen height.
         if (!problem && await page.eval(`[...document.querySelectorAll(".chip")].some(c => c.offsetHeight > 100)`))
           failures.push(`${role} #/${tab}: a status badge is stretched`);
