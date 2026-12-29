@@ -152,3 +152,67 @@ test("session expiry during refresh discards other successful pupil reads", asyn
   assert.match(content.innerHTML, /role="alert"/);
   assert.equal(ctx.data.students.length + ctx.data.attendance.length + ctx.data.assignments.length, 0);
 });
+
+for (const failed of ["students", "attendance", "assignments"]) {
+  test("hide stale pupil records while another request stalls after " + failed + " rejects", async () => {
+    const tab = failed === "students" ? "attendance" : failed;
+    const { ctx, content, refresh } = workspace(tab);
+    await refresh("prior");
+    const gate = Promise.withResolvers();
+    ctx.API.request = async url => {
+      if (url.includes(failed)) throw new Error("Unavailable");
+      return gate.promise;
+    };
+    const done = ctx.loadAll();
+    await new Promise(resolve => setImmediate(resolve));
+    const pending = content.innerHTML;
+    assert.equal(ctx.data[failed].length, 0);
+    if (failed === "assignments") {
+      assert.equal(ctx.data.attendance.length, 1);
+    } else {
+      assert.equal(ctx.studentPage, null);
+      assert.equal(ctx.data.students.length + ctx.data.attendance.length, 0);
+      assert.equal(ctx.data.assignments.length, 1);
+    }
+    await refresh("retry", [], true);
+    gate.resolve({ data: [] });
+    await done;
+    assert.ok(content.innerHTML.includes("retry-" + tab));
+    assert.doesNotMatch(pending, /prior-/);
+    assert.match(pending, /retry-load/);
+    assert.match(pending, /role="status"|role="alert"/);
+  });
+}
+
+test("expired pupil session clears all feeds before the last request settles", async () => {
+  const { ctx, content, refresh } = workspace("assignments");
+  await refresh("prior");
+  const gate = Promise.withResolvers();
+  ctx.API.request = async url => {
+    if (url.includes("attendance")) {
+      ctx.API.actor = null;
+      throw new Error("Session expired");
+    }
+    return gate.promise;
+  };
+  const done = ctx.loadAll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ctx.data.students.length + ctx.data.attendance.length + ctx.data.assignments.length, 0);
+  assert.equal(ctx.studentPage, null);
+  assert.match(content.innerHTML, /role="alert"/);
+  gate.resolve({ data: [{ display_name: "late" }] });
+  await done;
+  assert.doesNotMatch(content.innerHTML, /prior-|late/);
+});
+
+test("late rejection from an older refresh cannot clear a successful retry", async () => {
+  const { ctx, content, refresh } = workspace("attendance");
+  const gate = Promise.withResolvers();
+  ctx.API.request = () => gate.promise;
+  const old = ctx.loadAll();
+  await refresh("current");
+  gate.reject(new Error("late"));
+  await old;
+  assert.match(content.innerHTML, /current-attendance/);
+  assert.doesNotMatch(content.innerHTML, /retry-load/);
+});

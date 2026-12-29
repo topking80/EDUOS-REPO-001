@@ -360,7 +360,31 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     if(["superintendent","it_admin","principal"].includes(role))tasks.audit="/api/audit?limit=250";
     if(!["parent","pupil"].includes(role))tasks.accessRequests="/api/access-requests";
     try{
-      const entries=Object.entries(tasks),results=await Promise.allSettled(entries.map(([,url])=>API.request(url)));
+      const entries=Object.entries(tasks);
+      // A stalled peer must not keep a rejected pupil feed visible until allSettled.
+      const results=await Promise.allSettled(entries.map(async ([key,url])=>{
+        try{
+          const response=await API.request(url);
+          if(pupil&&(actor!==API.actor||!Array.isArray(response?.data)))throw new Error("Records unavailable.");
+          return response;
+        }catch(error){
+          if(pupil&&!superseded()){
+            const changed=actor!==API.actor;
+            const affected=changed?Object.keys(tasks):key==="assignments"?[key]:["students","attendance"];
+            for(const feed of affected){
+              data[feed]=[];
+              data.errors[feed]="Unable to refresh this section.";
+            }
+            if(affected.includes("students"))studentPage=null;
+            if(changed||affected.includes(activeTab)){
+              el("eduos-api-content").removeAttribute("aria-busy");
+              if(changed)showError("Session changed. Reload to check your sign-in.");
+              else render(activeTab);
+            }
+          }
+          throw error;
+        }
+      }));
       if(superseded())return;
       data.errors={};let successes=0;
       results.forEach((result,index)=>{
