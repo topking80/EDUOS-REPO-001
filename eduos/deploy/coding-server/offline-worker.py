@@ -2,6 +2,7 @@
 """SRV-04: one small coding job, done by the local model with no network.
 
   offline-worker.py run JOB.json --queue DIR   run by the person who owns the checkout, without sudo
+  offline-worker.py recover JOB.json --queue DIR --receipt SHA256   retry only the queue write
   offline-worker.py work                       run by edos-agent.service only
 
 "run" checks the job against the queue, hands the service a copy of the approved commit, and checks what comes back.
@@ -10,6 +11,7 @@ Nothing here uploads or merges. Exit 0 ready for review, 1 needs help, 2 refused
 """
 import argparse
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -322,7 +324,7 @@ def prepare(args, job):
     shutil.copytree(packages, copy / "eduos" / "node_modules", symlinks=True)
     handed = {**job, "base": base, "branch": branch, "id": secrets.token_hex(16)}
     (args.spool / "job.json").write_text(json.dumps(handed), encoding="utf-8")
-    return handed
+    return {**handed, "prior": record["attempts"]}
 
 
 def received(path, limit):
@@ -336,21 +338,78 @@ def received(path, limit):
     return data
 
 
-def accept(args, job, result, bundle):
-    """Bring in the commit only if it is one commit on the approved base that changes only the named files."""
+def validate_candidate(args, job, result):
+    """Recheck the same approved base, paths and modes on import and recovery."""
     repo, commit, checks = args.repository, result["commit"], result["checks"]
     if not re.fullmatch(r"[0-9a-f]{40}", str(commit)) or checks not in [{"proof": "pass", "unit": unit} for unit in ("pass", "skip", "unavailable")]:
         raise Unavailable("the worker's result is not valid")
-    git(repo, "-c", "fetch.fsckObjects=true", "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(bundle), f"refs/heads/{job['branch']}")
     if git(repo, "rev-list", "--parents", "-n", "1", commit).split() != [commit, job["base"]]:
         raise Unavailable("the worker's commit is not one step from the approved commit")
     changes = git(repo, "diff-tree", "-r", "-z", "--raw", "--no-renames", job["base"], commit).split("\0")[:-1]
+    if not changes:
+        raise Unavailable("empty candidate")
     for meta, file in zip(changes[::2], changes[1::2]):
         old_mode, new_mode, _, _, kind = meta.lstrip(":").split()
         if file not in job["files"] or kind != "M" or old_mode != new_mode:
             raise Unavailable(f"the worker changed {file}, which is outside the job")
     check_code({file: git(repo, "show", f"{commit}:{file}") for file in job["files"]})
-    git(repo, "update-ref", f"refs/heads/{job['branch']}", commit, "0" * 40)
+
+
+def save_new(path, content):
+    with path.open("xb") as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+    for directory in (path.parent, path.parent.parent):
+        fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def digest(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+def encoded(value):
+    return json.dumps(value, sort_keys=True).encode()
+
+
+def acknowledge(args, ticket, report):
+    ref = "refs/heads/" + ticket["branch"]
+    if git(args.repository, "for-each-ref", "--format=%(refname) %(objectname) %(symref)", ref).rstrip() != f"{ref} {ticket['commit']}":
+        raise Refused("candidate ref changed")
+    data = queue(args, "record", ticket["task"], ticket["commit"], "--evidence", str(report),
+                 "--expected-binding", ticket["binding"],
+                 *(f"--check={name}={value}" for name, value in ticket["checks"].items()))
+    return data["tasks"][ticket["task"]]["state"]
+
+
+def recover(args, job):
+    # Only use the operator's saved pin. Never reconstruct evidence from sandbox output.
+    pin = args.receipt
+    if not re.fullmatch(r"[0-9a-f]{64}", pin):
+        raise Refused("expected the original recovery digest")
+    reports = args.queue / "reports"
+    raw = received(reports / (pin + ".json"), 100_000)
+    if digest(raw) != pin:
+        raise Refused("recovery receipt changed")
+    ticket = json.loads(raw)
+    if (not isinstance(ticket, dict) or ticket.get("job") != digest(encoded(job)) or ticket.get("files") != job["files"]
+            or ticket.get("task") != job["task"] or not re.fullmatch(r"[0-9a-f]{32}", str(ticket.get("id")))):
+        raise Refused("wrong recovery job")
+    record = queue(args, "list")["tasks"].get(job["task"])
+    if not record or any(record[key] != ticket.get(key) for key in ("base", "branch")):
+        raise Refused("queue scope changed")
+    validate_candidate(args, {**job, "base": record["base"]}, ticket)
+    report = reports / (ticket["id"] + ".tap")
+    if digest(received(report, 16 * 1024 * 1024)) != ticket["evidence_sha256"]:
+        raise Refused("original report changed")
+    state = acknowledge(args, ticket, report)
+    return {"task": job["task"], "commit": ticket["commit"], "branch": ticket["branch"],
+            "checks": ticket["checks"], "queue_state": state, "outcome": "record_acknowledged"}
+
 
 
 def collect(args, job):
@@ -362,20 +421,36 @@ def collect(args, job):
             raise Unavailable("the result belongs to an earlier job")
         reports = args.queue / "reports"
         reports.mkdir(mode=0o700, exist_ok=True)
-        report = reports / f"{job['task']}-{job['id'][:8]}.tap"
-        report.write_bytes(received(out / "report.tap", 16 * 1024 * 1024))
+        if reports.is_symlink():
+            raise Refused("reports directory is a link")
+        report = reports / (job["id"] + ".tap")
+        content = received(out / "report.tap", 16 * 1024 * 1024)
+        save_new(report, content)
         receipt.update(tries=result.get("tries"), report=str(report))
         if result["outcome"] != "ready_for_review":
             outcome = "needs_help" if result["outcome"] == "needs_help" else "unavailable"
             return {**receipt, "outcome": outcome, "reason": str(result.get("reason"))[:1000]}
         bundle = args.spool / "change.bundle"
         bundle.write_bytes(received(out / "change.bundle", 16 * 1024 * 1024))
-        accept(args, job, result, bundle)
+        if not content:
+            raise Unavailable("empty worker report")
+        repo = args.repository
+        git(repo, "-c", "fetch.fsckObjects=true", "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(bundle), f"refs/heads/{job['branch']}")
+        validate_candidate(args, job, result)
+        attempt = {"commit": result["commit"], "checks": result["checks"], "evidence_sha256": digest(content)}
+        binding = [job["task"], job["base"], job["branch"], job["prior"], attempt]
+        original = {key: job[key] for key in ("task", "instruction", "test", "files")}
+        ticket = {**attempt, "job": digest(encoded(original)), "binding": digest(encoded(binding)),
+                  **{key: job[key] for key in ("task", "base", "branch", "id", "files")}}
+        pin = digest(encoded(ticket))
+        save_new(reports / (pin + ".json"), encoded(ticket))
+        receipt.update(recovery=pin)
+        print("Recovery SHA256:", pin, file=sys.stderr, flush=True)
+        git(repo, "update-ref", f"refs/heads/{job['branch']}", result["commit"], "0" * 40)
         receipt.update(commit=result["commit"], checks=result["checks"])
         if "note" in result:
             receipt["note"] = str(result["note"])[:1000]
-        queue(args, "record", job["task"], result["commit"], "--evidence", str(report),
-              *(f"--check={name}={value}" for name, value in result["checks"].items()))
+        acknowledge(args, ticket, report)
         return {**receipt, "outcome": "ready_for_review"}
     except FileNotFoundError:
         return {**receipt, "reason": "the worker stopped before it finished; see: journalctl -u edos-agent"}
@@ -384,7 +459,9 @@ def collect(args, job):
 
 
 def run(args):
-    for name in ("repository", "queue", "spool", "state"):
+    if args.queue.is_symlink():
+        raise Refused("queue directory is a link")
+    for name in ("repository", "queue", "spool"):
         setattr(args, name, getattr(args, name).resolve(strict=True))
     if args.repository.stat().st_uid != os.geteuid():
         raise Refused("run this as the owner of the checkout, without sudo")
@@ -397,6 +474,10 @@ def run(args):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Refused("another job is running; stop it with: sudo systemctl stop edos-agent") from None
+        if args.command == "recover":
+            print(json.dumps(recover(args, job), sort_keys=True))
+            return 0
+        args.state = args.state.resolve(strict=True)
         job = prepare(args, job)
         # Returns when the job ends. Its own result says how it went.
         subprocess.run(["sudo", "systemctl", "start", "edos-agent"], stdout=sys.stderr)
@@ -409,19 +490,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     runner, inside = commands.add_parser("run"), commands.add_parser("work")
-    for command in (runner, inside):
+    recovery = commands.add_parser("recover")
+    recovery.add_argument("--receipt", required=True)
+    for command in (runner, inside, recovery):
         command.add_argument("--spool", type=Path, default=Path("/var/spool/edos-agent"))
+    for command in (runner, inside):
         command.add_argument("--state", type=Path, default=Path("/var/lib/edos-agent"))
-    runner.add_argument("job", type=Path)
-    runner.add_argument("--queue", type=Path, required=True)
-    runner.add_argument("--repository", type=Path, default=Path("."))
+    for command in (runner, recovery):
+        command.add_argument("job", type=Path)
+        command.add_argument("--queue", type=Path, required=True)
+        command.add_argument("--repository", type=Path, default=Path("."))
     inside.add_argument("--socket", type=Path, default=Path("/run/edos-model/model.sock"))
     args = parser.parse_args()
     if args.command == "work":
         return work(args)
     try:
         return run(args)
-    except (Refused, Unavailable, OSError, ValueError) as error:
+    except (Refused, Unavailable, OSError, ValueError, KeyError, TypeError) as error:
         print(f"refused: {error}", file=sys.stderr)
         return 2
 

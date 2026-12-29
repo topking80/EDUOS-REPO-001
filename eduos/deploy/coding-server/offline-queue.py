@@ -161,7 +161,14 @@ def apply(args, data):
     if not SHA.fullmatch(args.commit) or args.commit == record["base"]:
         raise ValueError("tested commit must be a full SHA different from base")
     attempt = {"commit": args.commit, "checks": checks, "evidence_sha256": digest_evidence(args.evidence)}
-    if record["attempts"] and record["attempts"][-1] == attempt:
+    retry = bool(record["attempts"] and record["attempts"][-1] == attempt)
+    if args.expected_binding is not None:
+        # Compare under the queue lock, including on retries after a lost acknowledgement.
+        prior = record["attempts"][:-1] if retry else record["attempts"]
+        binding = [args.task, record["base"], record["branch"], prior, attempt]
+        if hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest() != args.expected_binding:
+            raise ValueError("worker record or evidence changed")
+    if retry:
         return False
     if attempt in record["attempts"]:
         raise ValueError("stale test attempt replay")
@@ -214,6 +221,7 @@ def main():
     record = commands.add_parser("record")
     record.add_argument("task")
     record.add_argument("commit")
+    record.add_argument("--expected-binding", help="exact worker attempt and preceding history digest")
     record.add_argument("--check", action="append", required=True,
                         help="name=pass|fail|skip|unavailable (repeat for each check)")
     record.add_argument("--evidence", type=Path, required=True)
