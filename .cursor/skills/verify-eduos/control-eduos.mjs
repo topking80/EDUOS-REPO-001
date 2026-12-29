@@ -94,6 +94,7 @@ async function child(command, argv, env, log) {
     detached: true,
     stdio: ['ignore', fd.fd, fd.fd]
   });
+  p.unref();
   await fd.close();
   return p;
 }
