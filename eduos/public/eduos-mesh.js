@@ -37,12 +37,21 @@
     const { API } = ctx, role = API.actor?.role;
     const safe = async (key, fn) => { try { await fn(); delete ctx.data.errors[key]; } catch (e) { ctx.data.errors[key] = e.message; } };
     if (tab === "home") {
-      // A failed pupil read may follow an unlink: drop the last child, and ignore replies from older runs.
-      const run = ++homeRun, current = () => role !== "pupil" || run === homeRun;
-      await safe("home", async () => {
-        try { const home = (await API.request("/api/home")).data; if (current()) st.home = home; }
-        catch (e) { if (role === "pupil" && current()) st.home = null; throw e; }
-      });
+      // A failed pupil read may follow an unlink: drop the last child at once. A pupil run that a
+      // newer one has replaced changes nothing, neither the summary nor its error.
+      const run = ++homeRun, actor = API.actor, current = () => role !== "pupil" || run === homeRun;
+      try {
+        const home = (await API.request("/api/home")).data;
+        if (current()) {
+          if (role === "pupil" && API.actor !== actor) throw new Error("Session changed.");
+          st.home = home; delete ctx.data.errors.home;
+        }
+      } catch (e) {
+        if (current()) {
+          ctx.data.errors.home = e.message;
+          if (role === "pupil") { st.home = null; ctx.homeCleared(API.actor !== actor); }
+        }
+      }
       if (role !== "it_admin") await safe("myApps", async () => { const r = await API.request("/api/my/apps"); st.myApps = r.data || []; st.learner = r.learner; });
     }
     if (tab === "apps") {
@@ -348,5 +357,7 @@
     return false;
   }
   const roleName = role => ROLE_NAME[role] || role;
-  window.EduOSMesh = Object.freeze({ TABS, tabsFor, load, render, submit, action, roleName, state: () => st });
+  // The bridge calls this when another pupil read shows the link may be gone.
+  const forgetHome = () => { homeRun++; st.home = null; };
+  window.EduOSMesh = Object.freeze({ forgetHome, TABS, tabsFor, load, render, submit, action, roleName, state: () => st });
 })();
