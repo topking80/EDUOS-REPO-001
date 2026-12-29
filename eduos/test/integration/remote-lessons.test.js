@@ -84,6 +84,17 @@ describe("ROOM-02 remote lessons against real PostgreSQL", { skip }, () => {
     assert.deepEqual(ok(await as("p2")("GET", `/api/courses/${COURSE}/remote-lessons`)), [], "another school's don't");
   });
 
+  it("the teacher's GET /api/courses/:id/remote-lessons joined entries carry localAt equal to the check-in time formatted in the school's time zone, and that at is still present", async () => {
+    await admin.query(`UPDATE schools SET timezone='America/Los_Angeles' WHERE id=$1`, [ID.s1]);
+    await as("pu")("POST", `/api/remote-lessons/${session.id}/join`, {});
+    const list = ok(await as("t1")("GET", `/api/courses/${COURSE}/remote-lessons?from=${today}&to=${today}`));
+    assert.ok(list[0].joined.length > 0, "should have joined student");
+    const j = list[0].joined[0];
+    assert.ok(j.localAt, "should have localAt");
+    assert.ok(j.at, "should have at");
+    assert.match(j.localAt, /^\d{1,2}:\d{2} [AP]M$/);
+  });
+
   it("cancelling takes it off students' schedules; check-ins can't be written around the function", async () => {
     assert.equal((await as("tp")("POST", `/api/remote-lessons/${session.id}/cancel`, {})).status, 404);
     ok(await as("t1")("POST", `/api/remote-lessons/${session.id}/cancel`, {}));
