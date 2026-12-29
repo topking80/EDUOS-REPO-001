@@ -105,6 +105,20 @@ void main() {
     expect(find.text('Remote lessons'), findsNothing);
   });
 
+  testWidgets('a learner: 403 keeps the card hidden', (tester) async {
+    await launch(tester, FakeServer({'GET /api/my/remote-lessons': (_) => http.Response('{"error":"forbidden"}', 403)}, role: 'pupil'));
+    expect(find.text('Remote lessons'), findsNothing);
+    expect(find.text("Couldn't load remote lessons."), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('a learner: 404 keeps the card hidden', (tester) async {
+    await launch(tester, FakeServer({'GET /api/my/remote-lessons': (_) => http.Response('{"error":"not_found"}', 404)}, role: 'pupil'));
+    expect(find.text('Remote lessons'), findsNothing);
+    expect(find.text("Couldn't load remote lessons."), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+  });
+
   testWidgets('teacher Dashboard: a 500 on GET /api/my/remote-lessons shows "Couldn\'t load remote lessons." and Retry', (tester) async {
     final fake = FakeServer({
       'GET /api/teacher/dashboard': (_) => {'data': {'school': {'name': 'Maple Elementary'}, 'overview': {}, 'classroom': {}, 'transportation': {}, 'workQueue': {}, 'connections': {}, 'alerts': {}}},
@@ -139,7 +153,7 @@ void main() {
     await launch(tester, fake);
     await openPlanner(tester);
     await tapOn(tester, find.text('Open Zoom'));
-    await tester.pumpAndSettle(const Duration(seconds: 2));
+    await tester.pump();
     expect(find.text('Couldn\'t open the call. Check the link.'), findsOneWidget);
   });
 
@@ -151,6 +165,12 @@ void main() {
     await launch(tester, fake);
     await openPlanner(tester);
     expect(find.text('Joined: Ada Lovelace (11:01 AM)'), findsOneWidget);
+  });
+
+  testWidgets('a learner has no Join button outside the lesson\'s time', (tester) async {
+    await launch(tester, FakeServer({'GET /api/my/remote-lessons': (_) => {'data': [remote(open: false)]}}, role: 'pupil'));
+    expect(find.text('Join'), findsNothing);
+    expect(find.text('You can join from ten minutes before the start until the end.'), findsOneWidget);
   });
 
   testWidgets('a refused join says why and opens nothing', (tester) async {

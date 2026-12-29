@@ -85,14 +85,20 @@ describe("ROOM-02 remote lessons against real PostgreSQL", { skip }, () => {
   });
 
   it("the teacher's GET /api/courses/:id/remote-lessons joined entries carry localAt equal to the check-in time formatted in the school's time zone, and that at is still present", async () => {
-    await admin.query(`UPDATE schools SET timezone='America/Los_Angeles' WHERE id=$1`, [ID.s1]);
-    await as("pu")("POST", `/api/remote-lessons/${session.id}/join`, {});
-    const list = ok(await as("t1")("GET", `/api/courses/${COURSE}/remote-lessons?from=${today}&to=${today}`));
-    assert.ok(list[0].joined.length > 0, "should have joined student");
-    const j = list[0].joined[0];
-    assert.ok(j.localAt, "should have localAt");
-    assert.ok(j.at, "should have at");
-    assert.match(j.localAt, /^\d{1,2}:\d{2} [AP]M$/);
+    const orig = (await admin.query("SELECT timezone FROM schools WHERE id=$1", [ID.s1])).rows[0].timezone;
+    const zone = (await admin.query(`SELECT z FROM unnest(ARRAY['Asia/Kolkata','Pacific/Marquesas','Asia/Kathmandu','America/St_Johns']) z WHERE (now() AT TIME ZONE z)::date = (now() AT TIME ZONE $1)::date LIMIT 1`, [orig])).rows[0].z;
+    await admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, zone]);
+    try {
+      await as("pu")("POST", `/api/remote-lessons/${session.id}/join`, {});
+      const list = ok(await as("t1")("GET", `/api/courses/${COURSE}/remote-lessons?from=${today}&to=${today}`));
+      const j = list[0].joined[0];
+      const exp = (await admin.query(`SELECT to_char(checked_in_at AT TIME ZONE $2, 'FMHH:MI AM') AS school, to_char(checked_in_at AT TIME ZONE 'UTC', 'FMHH:MI AM') AS utc FROM remote_lesson_checkins WHERE session_id=$1`, [session.id, zone])).rows[0];
+      assert.ok(j.at, "at is still present");
+      assert.notEqual(exp.school, exp.utc, "school zone differs from UTC");
+      assert.equal(j.localAt, exp.school);
+    } finally {
+      await admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, orig]);
+    }
   });
 
   it("cancelling takes it off students' schedules; check-ins can't be written around the function", async () => {

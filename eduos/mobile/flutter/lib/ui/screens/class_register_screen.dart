@@ -132,7 +132,7 @@ class _ClassRegisterScreenState extends State<ClassRegisterScreen> {
             Row(children: [
               Expanded(child: Semantics(header: true, child: Text('Today in class', style: Theme.of(context).textTheme.titleLarge))),
               OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ClassPlannerScreen())),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Lesson planner')), body: const ClassPlannerScreen()))),
                 icon: const Icon(Icons.event_note_outlined),
                 label: const Text('Plan lessons'),
               ),

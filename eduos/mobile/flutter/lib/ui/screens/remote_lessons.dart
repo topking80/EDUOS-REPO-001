@@ -14,7 +14,8 @@ import 'courses_screen.dart';
 Future<List<Json>?> loadRemoteLessons(ApiClient api) async {
   try {
     return objs((await api.get('/api/my/remote-lessons'))['data']);
-  } on ApiException {
+  } on ApiException catch (e) {
+    if (e.status == 403 || e.status == 404) return const [];
     return null;
   }
 }
