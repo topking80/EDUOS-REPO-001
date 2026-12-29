@@ -125,6 +125,37 @@ describe("TRN-ETA arrival alerts", { skip }, () => {
     assert.equal((await as("supt2")("PUT", `/api/transport/runs/${runId}/arrival-alerts`, { minutes: [] })).status, 403);
   });
 
+  it("APP-02: a guardian the custody choice keeps from a child gets no bus notice about them", async () => {
+    // Alice's guardian, restricted, with the district extending restrictions to the parent app.
+    assert.equal((await as("p1")("POST", `/api/students/${ID.alice}/custody-restrictions`, { userId: USERS.pa[0], kind: "court_order", basis: "Court order on file, case 77" })).status, 201);
+    assert.equal((await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: true, safetyAlerts: false })).status, 200);
+    const created = await as("p1")("POST", "/api/transport/routes", { name: "ETA custody", busLabel: "Bus Custody", direction: "pm", driverUserId: DRIVER,
+      stops: [{ name: "Home stop", lat: 40, lng: -75 }, { name: "School", isSchool: true }] });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const custodyRoute = created.body.data.id;
+    const [stop] = (await as("p1")("GET", "/api/transport/routes")).body.data.find(x => x.id === custodyRoute).stops;
+    assert.equal((await as("p1")("POST", `/api/transport/routes/${custodyRoute}/riders`, { studentId: ID.alice, stopId: stop.id })).status, 201);
+    const { VEHICLE_INSPECTION_ITEMS } = await import("../../src/transport-inspections.js");
+    const checks = Object.fromEntries(VEHICLE_INSPECTION_ITEMS.map(k => [k, true]));
+    assert.equal((await driverApi("POST", `/api/transport/routes/${custodyRoute}/inspections`, { inspectionType: "pre_trip", checks })).status, 201);
+    const started = await driverApi("POST", "/api/transport/runs", { routeId: custodyRoute }); assert.equal(started.status, 201, JSON.stringify(started.body));
+    const custodyRun = started.body.data.id;
+    const since = new Date();
+    try {
+      assert.equal((await driverApi("PUT", `/api/transport/runs/${custodyRun}/arrival-alerts`, { minutes: [10] })).status, 200);
+      assert.equal((await driverApi("POST", `/api/transport/runs/${custodyRun}/bus-location`, { lat: 39.99, lng: -75 })).status, 200);
+      const boarded = await driverApi("POST", `/api/transport/runs/${custodyRun}/checkins`, { studentId: ID.alice, stopId: stop.id, event: "boarded" });
+      assert.equal(boarded.status, 201, JSON.stringify(boarded.body));
+      const got = await admin.query("SELECT title FROM notification_outbox WHERE recipient_user_id=$1 AND kind='transport' AND created_at>=$2", [USERS.pa[0], since]);
+      assert.deepEqual(got.rows, []);
+      const other = await admin.query("SELECT title FROM notification_outbox WHERE recipient_user_id=$1 AND kind='transport' AND channel='in_app' AND created_at>=$2", [USERS.tp[0], since]);
+      assert.equal(other.rows.length, 2, "the other parent still gets the arrival alert and the boarding notice");
+    } finally {
+      await admin.query("UPDATE transport_runs SET status='completed',completed_at=now() WHERE id=$1", [custodyRun]);
+      await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: false, safetyAlerts: false });
+    }
+  });
+
   it("validates writes, protects preferences and enforces runtime role boundaries", async () => {
     const path = `/api/transport/runs/${runId}/arrival-alerts`;
     for (const body of [{ minutes: [0] }, { minutes: [31] }, { minutes: [10,10] }, { minutes: [1,2,3,4] }, { minutes: ["10"] }, { minutes: [10.5] }, {}, { minutes: [], extra: true }]) {

@@ -116,7 +116,7 @@ export function registerCommsRoutes(app) {
               [a.schoolId, audience.includes("staff") ? [...audience, ...ALL_STAFF] : audience, a.userId])
           : await rows(client, `SELECT DISTINCT l.user_id FROM teacher_student_rosters tr JOIN student_user_links l ON l.student_id=tr.student_id AND l.status='active'
                JOIN memberships m ON m.user_id=l.user_id AND m.school_id=$2 AND m.status='active'
-              WHERE tr.teacher_user_id=$1 AND ((l.relationship IN ('parent','guardian') AND 'parent'=ANY($3) AND m.role='parent') OR (l.relationship='pupil' AND 'pupil'=ANY($3) AND m.role='pupil'))`,
+              WHERE tr.teacher_user_id=$1 AND ((l.relationship IN ('parent','guardian') AND 'parent'=ANY($3) AND m.role='parent' AND eduos_family_member_ok(l.student_id,l.user_id)) OR (l.relationship='pupil' AND 'pupil'=ANY($3) AND m.role='pupil'))`,
               [a.userId, a.schoolId, audience]);
         await enqueueNotifications(client, { districtId: a.districtId, schoolId: a.schoolId, recipients: recipients.map(r => r.user_id), kind: "announcement",
           title: title.trim(), body: body.trim().slice(0, 200), refType: "comms_announcement", refId: row.id });

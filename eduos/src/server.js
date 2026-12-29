@@ -471,7 +471,8 @@ function familyConversationScope(actor, studentId, client) {
         AND (
           ($3='parent' AND EXISTS(SELECT 1 FROM student_user_links l
             WHERE l.district_id=s.district_id AND l.student_id=s.id AND l.user_id=$4
-              AND l.status='active' AND l.relationship IN ('parent','guardian')))
+              AND l.status='active' AND l.relationship IN ('parent','guardian'))
+            AND eduos_is_linked_student(s.id))
           OR ($3='principal' AND s.school_id=$5)
           OR ($3='teacher' AND s.school_id=$5 AND ${rosterSql("s.id","$4")})
           OR ($3='superintendent')
@@ -501,6 +502,7 @@ app.get("/api/family/contacts",requireSession,async(req,res,next)=>{
            JOIN users u ON u.id=l.user_id
           WHERE l.district_id=$1 AND l.student_id=$2 AND l.status='active'
             AND l.relationship IN ('parent','guardian') AND m.status='active' AND m.role='parent'
+            AND eduos_family_member_ok(l.student_id,l.user_id)
           ORDER BY u.display_name`,
         [req.actor.districtId,req.query.studentId]
       );
@@ -528,8 +530,9 @@ app.get("/api/family/messages",requireSession,async(req,res,next)=>{
            JOIN users recipient ON recipient.id=m.recipient_user_id
           WHERE m.district_id=$1 AND (m.sender_user_id=$2 OR m.recipient_user_id=$2)
             AND ($3::uuid IS NULL OR m.student_id=$3::uuid)
+            AND ($4<>'parent' OR eduos_is_linked_student(m.student_id))
           ORDER BY m.created_at DESC ${pageSql(pgn)}`,
-        [req.actor.districtId,req.actor.userId,req.query.studentId||null]
+        [req.actor.districtId,req.actor.userId,req.query.studentId||null,req.actor.role]
       );
     });
     if(!rows)return res.status(404).json({error:"learner_not_authorized"});
@@ -561,7 +564,8 @@ app.post("/api/family/messages",requireSession,requireCsrf,async(req,res,next)=>
              JOIN memberships m ON m.district_id=l.district_id AND m.user_id=l.user_id
             WHERE l.district_id=$1 AND l.student_id=$2 AND l.user_id=$3
               AND l.status='active' AND l.relationship IN ('parent','guardian')
-              AND m.status='active' AND m.role='parent'`,
+              AND m.status='active' AND m.role='parent'
+              AND eduos_family_member_ok(l.student_id,l.user_id)`,
           [req.actor.districtId,studentId,recipientUserId]
         );
       }
@@ -2134,9 +2138,7 @@ app.get("/api/flow-events",requireSession,requirePermission("flow_events","read"
             OR ($1 IN ('principal','teacher') AND (school_id IS NULL OR school_id=$3)
                 AND ($1<>'teacher' OR subject_student_id IS NULL OR ${rosterSql("subject_student_id","$2")}))
             OR ($1 IN ('parent','pupil') AND (
-              CASE WHEN subject_student_id IS NOT NULL THEN EXISTS(
-                SELECT 1 FROM student_user_links l WHERE l.student_id=flow_events.subject_student_id AND l.user_id=$2 AND l.status='active'
-                  AND (($1='parent' AND l.relationship IN ('parent','guardian')) OR ($1='pupil' AND l.relationship='pupil')))
+              CASE WHEN subject_student_id IS NOT NULL THEN eduos_is_linked_student(flow_events.subject_student_id)
               ELSE (school_id IS NULL OR school_id=$3 OR school_id IN (
                 SELECT st.school_id FROM student_user_links l JOIN students st ON st.id=l.student_id
                  WHERE l.user_id=$2 AND l.status='active'))
