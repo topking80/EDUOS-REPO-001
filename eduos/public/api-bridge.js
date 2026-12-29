@@ -375,8 +375,9 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
               data[feed]=[];
               data.errors[feed]="Unable to refresh this section.";
             }
-            if(affected.includes("students"))studentPage=null;
-            if(changed||affected.includes(activeTab)){
+            const linkLost=affected.includes("students");
+            if(linkLost){studentPage=null;window.EduOSMesh.forgetHome?.();}
+            if(changed||affected.includes(activeTab)||(linkLost&&activeTab==="home")){
               el("eduos-api-content").removeAttribute("aria-busy");
               if(changed)showError("Session changed. Reload to check your sign-in.");
               else render(activeTab);
@@ -442,7 +443,13 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     }
     return `<div class="api-notices" aria-live="polite"><b>Operational notices</b>${notices.map(([title,detail])=>`<div class="api-notice" role="status"><strong>${esc(title)}</strong>${esc(detail)}</div>`).join("")}</div>`;
   }
-  function meshCtx(){return {API,esc,notify,data,ext,render,openTab,loadAll,fmtDate};}
+  // Home repaint: take a pupil's cleared summary off screen now, not when slower reads settle.
+  function homeCleared(sessionChanged){
+    if(activeTab!=="home")return;
+    el("eduos-api-content").removeAttribute("aria-busy");
+    if(sessionChanged)showError("Session changed. Reload to check your sign-in.");else render("home");
+  }
+  function meshCtx(){return {API,esc,notify,data,ext,render,openTab,loadAll,fmtDate,homeCleared};}
   // 32.2.0 accessibility pass after every render: tie each label to its control,
   // give empty tables a plain-language empty state, and mark tables scrollable.
   let fieldSeq=0;
