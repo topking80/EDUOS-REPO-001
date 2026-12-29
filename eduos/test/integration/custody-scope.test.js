@@ -101,6 +101,42 @@ describe("custody restriction reach and family threads", { skip }, () => {
       "level=school;parent_app=true;safety_alerts=district", "level=school;parent_app=district;safety_alerts=district"]);
   });
 
+  it("APP-02: extended to the parent app, the restriction also covers family messages, class notices, events, club consent and history submissions", async () => {
+    ok(await as("p1")("POST", "/api/activities", { kind: "club", title: "Chess Club", status: "published" }), 201);
+    const clubId = (await admin.query("SELECT id FROM school_activities WHERE title='Chess Club'")).rows[0].id;
+    for (const n of ["pu", "tp"]) s[n] ||= await login(server.base, idp, n, { email_verified: true, email: USERS[n][2] });
+    const membership = ok(await as("pu")("POST", `/api/activities/${clubId}/join`), 201);
+    const old = ok(await as("t1")("POST", "/api/family/messages", { studentId: ID.alice, recipientUserId: USERS.pa[0], body: "Before the choice" }), 201);
+    assert.ok(old);
+    ok(await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: true, safetyAlerts: false }));
+    const mine = async who => (await as(who)("GET", "/api/family/messages")).body.data.map(m => m.body);
+    assert.deepEqual(await mine("pa"), [], "no earlier message about the child");
+    assert.equal((await as("pa")("GET", `/api/family/messages?studentId=${ID.alice}`)).status, 404);
+    assert.equal((await as("t1")("POST", "/api/family/messages", { studentId: ID.alice, recipientUserId: USERS.pa[0], body: "New" })).status, 403);
+    const contacts = ok(await as("t1")("GET", `/api/family/contacts?studentId=${ID.alice}`)).map(x => x.id);
+    assert.ok(!contacts.includes(USERS.pa[0]) && contacts.includes(USERS.tp[0]));
+
+    const since = new Date();
+    ok(await as("t1")("POST", "/api/comms/announcements", { scope: "class", title: "Fractions Monday", body: "Bring a ruler.", audience: ["parent"] }), 201);
+    assert.deepEqual(await notes(USERS.pa[0], "announcement", since), []);
+    assert.equal((await notes(USERS.tp[0], "announcement", since)).length, 1, "the other parent still hears");
+
+    ok(await as("t1")("POST", "/api/attendance", { studentId: ID.alice, eventDate: new Date(Date.now() - 864e5).toISOString().slice(0, 10), status: "present" }), 201);
+    const seen = async who => ok(await as(who)("GET", "/api/flow-events")).filter(e => e.type === "attendance.recorded").length;
+    assert.equal(await seen("pa"), 0);
+    assert.ok(await seen("tp") >= 1);
+
+    assert.equal((await as("pa")("POST", `/api/activity-memberships/${membership.id}/consent`, { decision: "declined" })).status, 404);
+    ok(await as("tp")("POST", `/api/activity-memberships/${membership.id}/consent`, { decision: "active" }));
+
+    // History is always covered by a restriction, whatever the parent app choice says.
+    ok(await as("supt1")("PUT", "/api/custody-scope", { level: "district", parentApp: false, safetyAlerts: false }));
+    const entry = { title: "A day", body: "Note", occurredAt: new Date().toISOString() };
+    assert.equal((await as("pa")("POST", `/api/family/children/${ID.alice}/history-contributions`, entry)).status, 404);
+    assert.equal((await as("pa")("GET", `/api/family/children/${ID.alice}/history-contributions`)).status, 404);
+    ok(await as("tp")("POST", `/api/family/children/${ID.alice}/history-contributions`, entry), 201);
+  });
+
   it("emergency notices leave out the restricted guardian only where the choice says so", async () => {
     const run = async () => {
       const since = new Date();

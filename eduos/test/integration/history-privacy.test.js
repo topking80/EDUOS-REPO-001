@@ -91,8 +91,8 @@ describe("TC-05 history privacy controls against real PostgreSQL", { skip }, () 
     assert.deepEqual(await titles("pa"), ["Grandma's visit", "Report card"], "shared: official records");
     assert.deepEqual(ok(await as("pa")("GET", "/api/history/sharing")).grantsToMe.map(g => g.classifications), [["official_record"]]);
     // A grant reads; it never writes.
-    const w = await as("pa")("POST", `/api/family/children/${ID.alice}/history-contributions`, { title: "x", body: "y", entryType: "event", occurredAt: new Date().toISOString() });
-    assert.ok([403, 404, 400].includes(w.status), `write refused (${w.status})`);
+    const w = await as("pa")("POST", `/api/family/children/${ID.alice}/history-contributions`, { title: "x", body: "y", occurredAt: new Date().toISOString() });
+    assert.equal(w.status, 404, "write refused");
     ok(await as("pu")("POST", `/api/history/sharing/${grant.id}/revoke`, {}));
     assert.deepEqual(await titles("pa"), ["Grandma's visit"], "revoking takes effect at once");
     const g2 = ok(await as("pu")("POST", "/api/history/sharing", { granteeUserId: USERS.pa[0], classifications: ["student_portfolio"], days: 1 }), 201);

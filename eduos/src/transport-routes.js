@@ -72,7 +72,10 @@ async function evaluateArrivalAlerts(client, req, run, position) {
       ON CONFLICT (run_id,stop_id,minutes) DO NOTHING RETURNING minutes`,
       [run.id, req.actor.districtId, run.school_id, run.route_id, stop.id, run.arrival_alert_minutes, eta]);
     if (!fired.length) continue;
-    const recipients = (await rows(client, "SELECT * FROM eduos_transport_arrival_recipients($1,$2)", [run.id, stop.id])).map(x => x.eduos_transport_arrival_recipients);
+    // Only guardians who may still see a child riding to this stop (custody, db/202).
+    const recipients = (await rows(client, `SELECT r.user_id FROM eduos_transport_arrival_recipients($1,$2) AS r(user_id)
+      WHERE EXISTS (SELECT 1 FROM transport_rider_assignments a WHERE a.route_id=$3 AND a.stop_id=$2 AND a.revoked_at IS NULL
+        AND eduos_family_member_ok(a.student_id, r.user_id))`, [run.id, stop.id, run.route_id])).map(x => x.user_id);
     const minutes = Math.min(...fired.map(x => Number(x.minutes)));
     await enqueueNotifications(client, { districtId: req.actor.districtId, schoolId: run.school_id, recipients, kind: "transport",
       title: `${run.bus_label} is about ${minutes} minutes from ${stop.name}`, body: null, refType: "transport_run", refId: run.id });
@@ -551,7 +554,8 @@ export function registerTransportRoutes(app) {
           [req.actor.districtId, run.school_id, run.id, studentId, stopId, event, req.actor.userId, note, observed, Boolean(observed)]);
         await audit(client, req, "checkin", "transport_checkin", c.id, `run=${run.id};event=${event}`);
         // Tell the learner's guardians in the app (external channels get generic text only).
-        const guardians = await rows(client, `SELECT user_id FROM student_user_links WHERE student_id=$1 AND status='active' AND relationship IN ('parent','guardian')`, [studentId]);
+        // eduos_family_member_ok also leaves out a guardian the school's custody choice keeps from this child (db/202).
+        const guardians = await rows(client, `SELECT user_id FROM student_user_links WHERE student_id=$1 AND status='active' AND relationship IN ('parent','guardian') AND eduos_family_member_ok($1, user_id)`, [studentId]);
         const first = assignment.display_name.split(/\s+/)[0];
         const where = stop.is_school ? "at school" : `at ${stop.name}`;
         await enqueueNotifications(client, { districtId: req.actor.districtId, schoolId: run.school_id, recipients: guardians.map(g => g.user_id), kind: "transport",

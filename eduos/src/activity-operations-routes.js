@@ -380,7 +380,10 @@ export function registerActivityOperationsRoutes(app) {
     if (!validId(req.params.id) || !["active", "declined"].includes(decision)) return res.status(400).json({ error: "invalid_club_consent" });
     try {
       const data = await withTenantTransaction(a, async c => {
-        const m = await one(c, `SELECT m.id,m.activity_id,m.user_id,m.status,a.kind,eduos_guardian_of_member(m.user_id) AS ok
+        // eduos_is_linked_student adds the custody choice (db/202), which eduos_guardian_of_member predates.
+        const m = await one(c, `SELECT m.id,m.activity_id,m.user_id,m.status,a.kind,eduos_guardian_of_member(m.user_id)
+              AND EXISTS(SELECT 1 FROM student_user_links kp WHERE kp.district_id=m.district_id AND kp.user_id=m.user_id
+                AND kp.relationship='pupil' AND kp.status='active' AND eduos_is_linked_student(kp.student_id)) AS ok
             FROM activity_memberships m JOIN school_activities a ON a.id=m.activity_id AND a.district_id=m.district_id
            WHERE m.id=$1 AND m.district_id=$2 FOR UPDATE OF m`, [req.params.id, a.districtId]);
         if (!m || !m.ok) throw new HttpError(404, "membership_not_found");

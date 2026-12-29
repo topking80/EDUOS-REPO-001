@@ -58,6 +58,7 @@ async function linkedStudent(client, actor, studentId, lock = false) {
       SELECT 1 FROM student_user_links
        WHERE district_id=$1 AND student_id=$2 AND user_id=$3
          AND status='active' AND relationship IN ('parent','guardian')
+         AND NOT eduos_custody_blocked($2,$3)
        LIMIT 1
     `, [actor.districtId, studentId, actor.userId]);
     if (!link) throw new HttpError(404, "linked_student_not_found");
@@ -94,6 +95,8 @@ export function registerStudentHistoryContributionRoutes(app) {
       try {
         const result = await withTenantTransaction(actor, async client => {
           const student = await linkedStudent(client, actor, req.params.studentId, true);
+          // Once the learner holds their own rights, a guardian reads by grant and never writes.
+          if ((await one(client, "SELECT eduos_student_holds_rights($1) AS held", [student.id])).held) throw new HttpError(404, "linked_student_not_found");
           const contribution = await one(client, `
             INSERT INTO student_history_contributions
               (district_id, school_id, student_id, guardian_user_id, title, body, occurred_at)
