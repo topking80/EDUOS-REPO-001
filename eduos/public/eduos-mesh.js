@@ -31,12 +31,18 @@
   }
   const TABS = ["home", "apps", "app_requests", "district", "branding"];
   const B = () => window.EduOSBranding;
+  let homeRun = 0;
 
   async function load(tab, ctx) {
     const { API } = ctx, role = API.actor?.role;
     const safe = async (key, fn) => { try { await fn(); delete ctx.data.errors[key]; } catch (e) { ctx.data.errors[key] = e.message; } };
     if (tab === "home") {
-      await safe("home", async () => { st.home = (await API.request("/api/home")).data; });
+      // A failed pupil read may follow an unlink: drop the last child, and ignore replies from older runs.
+      const run = ++homeRun, current = () => role !== "pupil" || run === homeRun;
+      await safe("home", async () => {
+        try { const home = (await API.request("/api/home")).data; if (current()) st.home = home; }
+        catch (e) { if (role === "pupil" && current()) st.home = null; throw e; }
+      });
       if (role !== "it_admin") await safe("myApps", async () => { const r = await API.request("/api/my/apps"); st.myApps = r.data || []; st.learner = r.learner; });
     }
     if (tab === "apps") {
