@@ -37,6 +37,7 @@ void main() {
     expect(fake.requests.where((r) => r.method != 'GET'), isEmpty);
     expect(fake.requests.where((r) => ['/api/activities', '/api/events'].contains(r.url.path)).map((r) => r.url.path),
         ['/api/activities', '/api/events']);
+    expect(fake.requests.lastWhere((r) => r.url.path == '/api/events').url.queryParameters, {'upcoming': 'true'});
     expect(fake.requests.where((r) => r.url.path.contains('/children') || r.url.path.contains('/students')), isEmpty);
   });
 

@@ -62,7 +62,7 @@ class _FamilyClubsSportsScreenState extends State<FamilyClubsSportsScreen> {
       Expanded(child: Loader<List<Json>>(
         key: ValueKey((me.userId, me.districtId, school, app.currentContextKey, events)),
         load: () async {
-          final response = await app.api.get(events ? '/api/events' : '/api/activities');
+          final response = await app.api.get(events ? '/api/events?upcoming=true' : '/api/activities');
           if (response['data'] is! List) throw const FormatException('Missing listings');
           return objs(response['data']);
         },
