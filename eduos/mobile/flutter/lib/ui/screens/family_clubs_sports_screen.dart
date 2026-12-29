@@ -15,6 +15,26 @@ class FamilyClubsSportsScreen extends StatefulWidget {
 
 class _FamilyClubsSportsScreenState extends State<FamilyClubsSportsScreen> {
   bool _events = false;
+  String? _kind;
+  Object? _scope;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = AppScope.of(context);
+    final me = app.me;
+    final scope = (me?.userId, me?.districtId, me?.schoolId, app.currentContextKey);
+    if (_scope != scope) {
+      _scope = scope;
+      _kind = null;
+    }
+  }
+
+  String _participation(Json row) {
+    final count = row['memberCount'];
+    if (count is! int || count < 0) return 'Member count unavailable';
+    return count == 1 ? '1 active member' : '$count active members';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +70,7 @@ class _FamilyClubsSportsScreenState extends State<FamilyClubsSportsScreen> {
           final now = DateTime.now();
           final visible = rows.where((row) {
             if (row[events ? 'school_id' : 'schoolId'] != school || row['status'] != 'published') return false;
-            if (!events) return true;
+            if (!events) return _kind == null || row['kind'] == _kind;
             final start = date(row['starts_at']);
             return start != null && !(date(row['ends_at']) ?? start).isBefore(now);
           }).toList();
@@ -62,9 +82,20 @@ class _FamilyClubsSportsScreenState extends State<FamilyClubsSportsScreen> {
               if (index == 0) {
                 return SectionCard(children: [
                   Text(events ? 'School events · Times on this device' : 'Published clubs and teams at this school'),
+                  if (!events)
+                    Wrap(spacing: 8, children: [
+                      for (final kind in ['club', 'sport'])
+                        FilterChip(
+                          materialTapTargetSize: MaterialTapTargetSize.padded,
+                          label: Text(kind == 'club' ? 'Clubs only' : 'Teams only'),
+                          selected: _kind == kind,
+                          onSelected: (selected) => setState(() => _kind = selected ? kind : null),
+                        ),
+                    ]),
                   if (rows.length >= 500) const Text('This list may be incomplete. Only the first 500 records were checked.'),
                   if (visible.isEmpty) Semantics(liveRegion: true, child: Text(events
-                      ? 'No upcoming events in these results.' : 'No clubs or teams in these results.')),
+                      ? 'No upcoming events in these results.'
+                      : _kind == null ? 'No clubs or teams in these results.' : 'No matches. Clear the selected filter to see all results.')),
                   TextButton.icon(onPressed: reload, icon: const Icon(Icons.refresh), label: const Text('Refresh')),
                 ]);
               }
@@ -75,6 +106,7 @@ class _FamilyClubsSportsScreenState extends State<FamilyClubsSportsScreen> {
               return SectionCard(title: str(row['title']), children: [
                 if (events && when != null) Text('${fmtDate(row['starts_at'])} · ${fmtTime(when)}'),
                 if (!events) Text(row['kind'] == 'sport' ? 'Sports team' : 'Club'),
+                if (!events) Text(_participation(row)),
                 if (details.isNotEmpty) Text(details),
                 if (description.isNotEmpty) Text(description),
               ]);

@@ -40,6 +40,35 @@ void main() {
     expect(fake.requests.where((r) => r.url.path.contains('/children') || r.url.path.contains('/students')), isEmpty);
   });
 
+  testWidgets('APP-02 families compare participation by type within the published school list', (tester) async {
+    final fake = FakeEduOs();
+    fake.extra['GET /api/activities'] = {'data': [
+      {...club, 'memberCount': 0},
+      {...club, 'kind': 'sport', 'title': 'Track', 'memberCount': 1},
+      {...club, 'kind': 'sport', 'schoolId': 's2', 'memberCount': 88},
+      {...club, 'status': 'draft', 'memberCount': 99},
+    ]};
+    await signedInApp(tester, fake);
+    await openTab(tester, 'Clubs & Sports');
+    fake.requests.clear();
+    expect(tester.getSize(find.widgetWithText(FilterChip, 'Teams only')).height, greaterThanOrEqualTo(44));
+    await tester.tap(find.text('Teams only'));
+    await tester.pumpAndSettle();
+    expect(find.text('Track'), findsOneWidget);
+    expect(find.text('1 active member'), findsOneWidget);
+    expect(find.text('88 active members'), findsNothing);
+    expect(find.text('Chess club'), findsNothing);
+    await tester.tap(find.text('Clubs only'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 active members'), findsOneWidget);
+    expect(find.text('99 active members'), findsNothing);
+    expect(find.text('Track'), findsNothing);
+    await tester.tap(find.text('Clubs only'));
+    await tester.pumpAndSettle();
+    expect(find.text('Track'), findsOneWidget);
+    expect(fake.requests, isEmpty);
+  });
+
   testWidgets('APP-02 same-role profile change drops the first school and uses the new session', (tester) async {
     final fake = FakeEduOs();
     fake.extra['GET /api/memberships'] = {'data': [
@@ -53,6 +82,10 @@ void main() {
     await signedInApp(tester, fake);
     await openTab(tester, 'Clubs & Sports');
     expect(find.text('Chess club'), findsOneWidget);
+    expect(find.text('Member count unavailable'), findsOneWidget);
+    await tester.tap(find.text('Teams only'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No matches.'), findsOneWidget);
     fake.extra['GET /api/activities'] = {'data': [club, {...club, 'schoolId': 's9', 'title': 'Hill choir'}]};
     await tester.tap(find.byTooltip('Switch profile'));
     await tester.pumpAndSettle();
