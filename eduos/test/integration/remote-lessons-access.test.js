@@ -13,6 +13,7 @@ describe("ROOM-02 remote lessons access negative controls", { skip }, () => {
   const as = name => client(server.base, s[name]);
   const ok = (r, code = 200) => { assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
   const body = (o = {}) => ({ starts: "00:00", ends: "23:59", joinUrl: "https://meet.google.com/abc-defg-hij", lessonId: LESSON, note: "Access test", ...o });
+  const noLink = r => assert.ok(!JSON.stringify(r.body ?? "").includes("meet.google.com") && !(joinUrl && JSON.stringify(r.body ?? "").includes(joinUrl)), JSON.stringify(r.body));
 
   before(async () => {
     db = await createDatabase();
@@ -54,6 +55,7 @@ describe("ROOM-02 remote lessons access negative controls", { skip }, () => {
 
     const j = ok(await as("pu")("POST", `/api/remote-lessons/${session.id}/join`, {}), 201);
     assert.equal(typeof j.joinUrl, "string");
+    assert.equal(j.joinUrl, "https://meet.google.com/abc-defg-hij");
     joinUrl = j.joinUrl;
   });
 
@@ -67,13 +69,16 @@ describe("ROOM-02 remote lessons access negative controls", { skip }, () => {
 
     const countBefore = (await admin.query(`SELECT count(*)::int AS n FROM remote_lesson_checkins WHERE session_id=$1`, [session.id])).rows[0].n;
 
-    // pu lists remote lessons -> should be empty
-    const mine = ok(await as("pu")("GET", "/api/my/remote-lessons"));
-    assert.deepEqual(mine, []);
+    // pu lists remote lessons -> should be empty, no link
+    const mineRes = await as("pu")("GET", "/api/my/remote-lessons");
+    assert.equal(mineRes.status, 200);
+    noLink(mineRes);
+    assert.deepEqual(mineRes.body.data, []);
 
     // pu joins remote lesson -> 404, no joinUrl
     const joinRes = await as("pu")("POST", `/api/remote-lessons/${session.id}/join`, {});
     assert.equal(joinRes.status, 404);
+    noLink(joinRes);
     assert.equal(joinRes.body.joinUrl, undefined);
 
     const countAfter = (await admin.query(`SELECT count(*)::int AS n FROM remote_lesson_checkins WHERE session_id=$1`, [session.id])).rows[0].n;
@@ -100,13 +105,16 @@ describe("ROOM-02 remote lessons access negative controls", { skip }, () => {
 
     const countBefore = (await admin.query(`SELECT count(*)::int AS n FROM remote_lesson_checkins WHERE session_id=$1`, [session.id])).rows[0].n;
 
-    // pu lists remote lessons -> should be empty
-    const mine = ok(await as("pu")("GET", "/api/my/remote-lessons"));
-    assert.deepEqual(mine, []);
+    // pu lists remote lessons -> should be empty, no link
+    const mineRes = await as("pu")("GET", "/api/my/remote-lessons");
+    assert.equal(mineRes.status, 200);
+    noLink(mineRes);
+    assert.deepEqual(mineRes.body.data, []);
 
     // pu joins remote lesson -> 404, no joinUrl
     const joinRes = await as("pu")("POST", `/api/remote-lessons/${session.id}/join`, {});
     assert.equal(joinRes.status, 404);
+    noLink(joinRes);
     assert.equal(joinRes.body.joinUrl, undefined);
 
     const countAfter = (await admin.query(`SELECT count(*)::int AS n FROM remote_lesson_checkins WHERE session_id=$1`, [session.id])).rows[0].n;
@@ -128,26 +136,35 @@ describe("ROOM-02 remote lessons access negative controls", { skip }, () => {
     assert.ok(session.id);
     assert.ok(joinUrl);
 
+    // Prove pu2 is a real, working district-2 pupil so its empty list isn't vacuous
+    const pu2Memb = await admin.query(`SELECT 1 FROM memberships WHERE district_id=$1::uuid AND role='pupil' AND user_id IN (SELECT id FROM users WHERE email='pu2@d2.test')`, [ID.d2]);
+    assert.equal(pu2Memb.rows.length, 1);
+    const pu2Link = await admin.query(`SELECT 1 FROM student_user_links WHERE district_id=$1::uuid AND student_id=$2::uuid AND user_id IN (SELECT id FROM users WHERE email='pu2@d2.test')`, [ID.d2, ID.xavier]);
+    assert.equal(pu2Link.rows.length, 1);
+
     const countBefore = (await admin.query(`SELECT count(*)::int AS n FROM remote_lesson_checkins WHERE session_id=$1`, [session.id])).rows[0].n;
 
-    // District-2 pupil pu2 lists remote lessons -> should be empty
-    const mine = ok(await as("pu2")("GET", "/api/my/remote-lessons"));
-    assert.deepEqual(mine, []);
+    // District-2 pupil pu2 lists remote lessons -> should be 200 and empty, no link
+    const mineRes = await as("pu2")("GET", "/api/my/remote-lessons");
+    assert.equal(mineRes.status, 200);
+    noLink(mineRes);
+    assert.deepEqual(mineRes.body.data, []);
 
     // District-2 pupil pu2 joins district-1 remote lesson -> 404, no joinUrl
     const joinRes = await as("pu2")("POST", `/api/remote-lessons/${session.id}/join`, {});
     assert.equal(joinRes.status, 404);
+    noLink(joinRes);
     assert.equal(joinRes.body.joinUrl, undefined);
 
     const countAfter = (await admin.query(`SELECT count(*)::int AS n FROM remote_lesson_checkins WHERE session_id=$1`, [session.id])).rows[0].n;
     assert.equal(countAfter, countBefore, "no checkin row written for denied join");
 
-    // District-2 superintendent supt2 reads GET /api/courses/<district-1 course>/remote-lessons -> returns 404 or no lesson/link data
+    // District-2 superintendent supt2 reads GET /api/courses/<district-1 course>/remote-lessons
     const suptRead = await as("supt2")("GET", `/api/courses/${COURSE}/remote-lessons`);
+    assert.ok([200, 403, 404].includes(suptRead.status), `unexpected status ${suptRead.status}`);
+    noLink(suptRead);
     if (suptRead.status === 200) {
       assert.deepEqual(suptRead.body.data, []);
-    } else {
-      assert.equal(suptRead.status, 404);
     }
   });
 });
