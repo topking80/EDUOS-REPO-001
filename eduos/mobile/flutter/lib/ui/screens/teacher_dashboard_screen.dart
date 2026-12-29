@@ -316,7 +316,7 @@ class TeacherDashboardScreen extends StatelessWidget {
       };
 
   @override
-  Widget build(BuildContext context) => Loader<(_TeacherDashboardData, List<Json>)>(
+  Widget build(BuildContext context) => Loader<(_TeacherDashboardData, List<Json>?)>(
         load: () async {
           final remote = loadRemoteLessons(AppScope.read(context).api);
           return (await _load(context), await remote);
@@ -397,7 +397,7 @@ class TeacherDashboardScreen extends StatelessWidget {
                     ),
                   ]),
                 ]),
-              if (remote.isNotEmpty) RemoteLessonsCard(remote, learner: false, onChanged: reload),
+              if (remote == null || remote.isNotEmpty) RemoteLessonsCard(remote, learner: false, onChanged: reload),
               SectionCard(title: 'Your day at a glance', children: [
                 LayoutBuilder(builder: (context, constraints) {
                   final columns = constraints.maxWidth >= 560 ? 4 : 2;

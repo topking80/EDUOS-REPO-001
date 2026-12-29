@@ -62,9 +62,11 @@ export function registerRemoteLessonRoutes(app) {
     const from = validDate(req.query.from) ? req.query.from : null, to = validDate(req.query.to) ? req.query.to : null;
     const list = await rows(c, `SELECT s.*,co.title AS course,l.title AS lesson FROM class_remote_lessons s JOIN courses co ON co.id=s.course_id LEFT JOIN lessons l ON l.id=s.lesson_id
         WHERE s.course_id=$1 AND s.cancelled_at IS NULL AND ($2::date IS NULL OR s.lesson_date>=$2) AND ($3::date IS NULL OR s.lesson_date<=$3) ORDER BY s.lesson_date,s.starts LIMIT 200`, [req.params.id, from, to]);
-    const joined = list.length ? await rows(c, `SELECT k.session_id,k.checked_in_at,st.display_name AS name FROM remote_lesson_checkins k JOIN students st ON st.id=k.student_id
-        WHERE k.session_id = ANY($1) ORDER BY k.checked_in_at`, [list.map(s => s.id)]) : [];
-    return list.map(s => out(s, { joined: joined.filter(j => j.session_id === s.id).map(j => ({ name: j.name, at: j.checked_in_at })) }));
+    const joined = list.length ? await rows(c, `SELECT k.session_id,k.checked_in_at,st.display_name AS name,
+        TO_CHAR(k.checked_in_at AT TIME ZONE COALESCE((SELECT z.name FROM pg_timezone_names z WHERE z.name = sc.timezone), 'UTC'), 'FMHH:MI AM') AS local_at
+        FROM remote_lesson_checkins k JOIN students st ON st.id=k.student_id
+        CROSS JOIN schools sc WHERE sc.id=$2 AND k.session_id = ANY($1) ORDER BY k.checked_in_at`, [list.map(s => s.id), list[0].school_id]) : [];
+    return list.map(s => out(s, { joined: joined.filter(j => j.session_id === s.id).map(j => ({ name: j.name, at: j.checked_in_at, localAt: j.local_at })) }));
   }));
 
   app.get("/api/my/remote-lessons", requireSession, only(["teacher", "pupil"]), run(async (c, req) => {
