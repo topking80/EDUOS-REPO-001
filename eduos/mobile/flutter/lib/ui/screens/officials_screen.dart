@@ -127,7 +127,7 @@ class _OfficialsScreenState extends State<OfficialsScreen> {
     final director = !supt && obj((await app.api.get('/api/sports/my-roles'))['data'])['athleticDirector'] == true;
     final officials = objs((await app.api.get('/api/athletics/officials'))['data']);
     final now = DateTime.now();
-    final games = objs((await app.api.get('/api/events?kind=sport'))['data'])
+    final games = objs((await app.api.get('/api/events?kind=sport&upcoming=true'))['data'])
         .where((e) => str(e['activity_id']).isNotEmpty && (DateTime.tryParse(str(e['starts_at']))?.isAfter(now) ?? false))
         .take(50)
         .toList();

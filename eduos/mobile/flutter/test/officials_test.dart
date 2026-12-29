@@ -46,7 +46,7 @@ void main() {
     await launch(tester, fake);
     await openOfficials(tester);
 
-    expect(fake.sent('GET', '/api/events').single.url.queryParameters, {'kind': 'sport'});
+    expect(fake.sent('GET', '/api/events').single.url.queryParameters, {'kind': 'sport', 'upcoming': 'true'});
     expect(fake.sent('GET', assignments).single.url.queryParameters, {'contestId': 'e1'});
     expect(find.textContaining('Last week'), findsNothing);
     expect(find.text('Pat Official as Referee'), findsOneWidget);

@@ -91,7 +91,7 @@ class _AthleticDashboardScreenState extends State<AthleticDashboardScreen> {
     final api = AppScope.read(context).api;
     final sports = objs((await api.get('/api/activities'))['data']).where((a) => str(a['kind']) == 'sport').toList();
     final now = DateTime.now();
-    final games = objs((await api.get('/api/events?kind=sport'))['data'])
+    final games = objs((await api.get('/api/events?kind=sport&upcoming=true'))['data'])
         .where((e) => str(e['activity_id']).isNotEmpty && (DateTime.tryParse(str(e['ends_at']))?.isAfter(now) ?? false))
         .toList();
     final officials = <String, List<Json>?>{};
