@@ -112,3 +112,46 @@ Owner answers: the superintendent **and a named district safety lead** may send 
 **Slice 4 (calendar notices), built 19 December:** creating a snow-day or in-service notice sends one neutral in-app notice to the audience groups set for that kind (staff, families, students), at the chosen schools only, through `eduos_district_calendar_notice_recipients` (`db/331`). The text carries no kind, date or school ("Please check EduOS" / "Open EduOS to see a calendar update."). Assumed: the notice is sent once, on creation; a cancel sends nothing further. Still not built: push and SMS delivery, the private-school declaration, screens.
 
 **Screens for calendar notices, built 27 December:** School notices (web and phone) lets the same senders post a notice for all schools or one, see what is posted for the coming year and cancel it. The superintendent sets who gets each kind there. Cancelling removes the notice; it doesn't tell people.
+
+## 12. Owner-requested staff communication continuity (29 December 2026)
+
+**Status: requirements only, implementation and release gated.** The school office or primary coordinator may be unavailable in an emergency. Authorized teachers must be able to communicate directly, share accountability reports and request help without every exchange depending on the office. The owner requested this continuity capability; no new permissions, live activation or operational policy are approved by this document.
+
+### Outcome and boundaries
+
+- Provide a staff-only, school-scoped communication and coordination surface on web and Flutter. Teachers can exchange approved, non-sensitive messages and request or acknowledge a classroom accountability report. A report is an explicit human submission, not a sensor or location inference.
+- Authorized staff can consult the current school-approved procedure through existing plan authority. An authorized incident lead can review submitted aggregate accountability reports and their confirmation status; do not grant all staff blanket access to other classrooms' student records. The curriculum and attendance systems remain authoritative for their own records.
+- The school or district defines and approves its human leadership continuity policy in advance. Staff communication never confers emergency-command authority, changes an incident, or bypasses existing approval steps. An unavailable coordinator does not automatically transfer authority to an arbitrary account or an agent.
+- Evaluate existing EDEN school-local services as a continuity dependency when the internet is unavailable. Show honest pending, confirmed, failed, and unavailable states. Do not treat a send attempt as delivery, silently queue sensitive emergency commands, or replay stale incident instructions after reconnection.
+- A fictional campus training view may illustrate report and acknowledgement states, using abstract synthetic classroom references only. No real school floor plans, access routes, shelter coordinates, live occupancy maps, security device information, student names, credentials, or sensitive emergency material in repository fixtures, shared screenshots, notifications, logs, or public assets. Actual approved plans remain in their existing access-controlled school workflow.
+- No autonomous emergency dispatch, lockdown, evacuation, all-clear, hardware control, named-minor tracking, staff tracking, threat scoring, camera, provider calls, or external notifications in this slice. This is not a substitute for the school's approved emergency procedures.
+
+### Reuse and dependency gates (ENG-04 / ENG-05)
+
+1. SAFE-06 is the existing permanent communication ID (backlog row 4.8); reuse existing school notifications and authorization, rather than creating a parallel messaging system. Inspect `src/district-alert-routes.js`, `src/safety-routes.js` and existing communications before proposing implementation. Keep school incident ownership unchanged.
+2. SAFE-01 room reporting and SAFE-10 plan review remain separate existing boundaries: `src/safety-room-routes.js`, `src/safety-plan-routes.js`, and their integration tests. Do not widen their projections in this requirements slice.
+3. Before implementation, the district must approve the precise staff audience, allowed message vocabulary, human succession authority, report visibility, retention/legal-hold rules, and permitted EDEN offline behavior. These details require separate review; this brief is not that approval.
+4. Any implementation must be a focused SAFE-06 PR with server authorization, non-owner FORCE RLS, least privilege, CSRF, account rate limits, neutral notices, web/Flutter tests, and a reviewed rollback/containment plan. Offline/target-host evidence is a separate acceptance gate. Existing push/SMS and private-school declaration decisions remain open.
+
+### Proposed synthetic acceptance (not executed)
+
+| Case | Required observable result | Evidence |
+|---|---|---|
+| Office unavailable | Two authorized same-school teachers exchange a permitted training message and acknowledge it without office participation. | Synthetic API, browser, Flutter |
+| Accountability request | Explicit simulated response and aggregate counts are visible only to authorized recipients; missing responses are marked unknown, not safe. | Non-owner PostgreSQL role/scope test; client test |
+| Unauthorized actor | Pupil, parent, another school/district, expired session or revoked staff membership cannot read or send; no sensitive payload is exposed. | Negative runtime-role and API tests |
+| Human authority | A message or loss of coordinator availability cannot start, change or end an incident, transfer authority or actuate hardware. | Negative integration test |
+| Connectivity failure | Synthetic loss of connectivity shows unavailable/unconfirmed delivery; reconnection cannot silently replay expired commands or duplicate messages. | Isolated EDEN rehearsal and fault tests |
+| Accessibility and data lifecycle | Keyboard, screen reader, contrast and reduced-motion states work; audit and notification projections contain no sensitive details; retention and legal holds obey approved policy. | Browser/axe, Flutter and integration tests |
+
+No tests, deployment, physical device, real school exercise or offline network validation have been performed for this proposed follow-up. SAFE-06 remains Partial; LIVE-01 remains HOLD. No pilot or production authorization.
+
+### Office notices on approved TV consoles (proposed follow-up)
+
+- During ordinary school operation, the authorized office can request a short, neutral on-screen notification bubble on the school's approved TV displays. Keep the current content readable; a bubble does not carry classroom reports, student details, emergency plans, locations, or private staff messages. Sensitive details stay in the existing authenticated staff application.
+- Reuse the existing approved display/enrollment boundary. The current `clients/roku/README.md` describes a look-only Time Capsules channel; it does not establish a SafetyOS integration or permission to notify an arbitrary TV. Any future Roku/TV work must first establish a least-privilege, school-bound device identity and verify supported display behavior. No external casting or provider integration is approved here.
+- SAFE-02 (`src/safety-model.js`, `docs/CLASSROOM-DEVICE-SAFETY.md`, `test/integration/safety-displays.test.js`) takes priority: ordinary bubbles cannot interrupt, override, illuminate, sound, or occupy a preempted display. Do not resume queued or expired bubbles after a disconnected or preempted period. Unknown safety state suppresses new notices; a bubble is never an emergency command or all-clear.
+- Staff choose to send, subject to existing school authority and separate approval of audience, eligible device classes, wording and expiry policy. Use neutral preset messages, accessible contrast and readable text, no sound, flashing, personal identification, or remote control. Distinguish accepted from actually presented; no false receipt when a display is unavailable, and no silent fallback to external notifications.
+- Proposed acceptance: synthetic ordinary-mode approved display renders one neutral bubble without disrupting content; duplicate or expired notice is not repeated; wrong-school or unapproved device cannot fetch it; unsafe/unavailable display state prevents ordinary bubbles; existing SAFE-02 behavior remains unchanged. Verify via device API and negative runtime-role tests, browser accessibility checks, Roku channel CI and an actual approved TV device before claiming support. A build artifact alone is not TV acceptance.
+
+This is an extension of the SAFE-06 communication requirements, not a SAFE-02 implementation or a change to the current Roku channel. No TV notification has been sent or tested.
