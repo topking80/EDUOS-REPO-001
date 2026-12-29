@@ -363,11 +363,26 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     if(!["parent","pupil"].includes(role))tasks.accessRequests="/api/access-requests";
     try{
       const entries=Object.entries(tasks);
+      // Only an unfiltered, complete directory can contradict the independently scoped cases feed.
+      const unfiltered=!studentQuery;
+      const stalePlans=(students,page)=>unfiltered&&page?.nextOffset==null&&
+        data.cases?.some(plan=>!students.some(student=>student.id===plan.student_id));
+      const hidePlans=()=>{
+        data.cases=[];
+        data.errors.cases="Support plans unavailable.";
+      };
       // A stalled peer must not keep a rejected pupil or parent feed visible until allSettled.
       const results=await Promise.allSettled(entries.map(async ([key,url])=>{
         try{
           const response=await API.request(url);
           if(family&&(actor!==API.actor||!Array.isArray(response?.data)))throw new Error("Records unavailable.");
+          if(role==="parent"&&key==="students"&&!superseded()&&stalePlans(response.data,response.page)){
+            hidePlans();
+            if(activeTab==="cases"){
+              el("eduos-api-content").removeAttribute("aria-busy");
+              render(activeTab);
+            }
+          }
           return response;
         }catch(error){
           if(family&&!superseded()){
@@ -402,6 +417,8 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
           data.errors[key]=result.reason?.message||"Unable to load this section.";
         }
       });
+      // A late cases success must not undo an earlier link failure.
+      if(role==="parent"&&(data.errors.students||data.errors.attendance||stalePlans(data.students,studentPage)))hidePlans();
       // Both reads depend on the same child link, which can change between responses.
       if(family&&(data.errors.students||data.errors.attendance||
           data.attendance.some(row=>!data.students.some(student=>student.id===row.student_id)))){
