@@ -142,6 +142,30 @@ It waits, then prints a receipt:
 - **Trust:** the job's code runs in the same sandbox that writes the test report, so a report is evidence, not proof. What
   `run` does check itself is that the commit sits on the approved base and changes only the named files.
 
+### Recover an interrupted queue write (SRV-06)
+
+Keep the **Recovery SHA256** printed by the checkout operator's original run before it creates
+the branch. This digest pins a local receipt in the queue's `reports/` directory. Keep the
+original job file, receipt and report together. Do not use a digest supplied by the sandbox
+or generate one from a file found after an interruption.
+
+If the branch exists but recording the result failed or its acknowledgement was lost, use
+the same checkout, queue and spool as the run. From the repository root, as the same operator:
+
+```sh
+python3 eduos/deploy/coding-server/offline-worker.py recover job.json --queue "$HOME/eduos-offline-queue" --receipt "$RECOVERY_SHA256"
+```
+
+Recovery takes the worker lock and rechecks the exact job, task, base, branch, one commit,
+allowed paths and modes, original report and check results. It only retries the queue write.
+Exit 0 means the queue acknowledged that attempt. Read `queue_state`: skipped or unavailable
+unit checks remain incomplete. The digest detects changes against a retained pin. It cannot
+authenticate a test or authorize review, synchronization, merge or deployment.
+
+If the worker is busy, wait until it finishes. For missing pins (including older runs), missing
+refs, changed evidence or different queue history, stop and preserve the files for human review.
+Do not replace the branch or reconstruct a receipt.
+
 ## Offline task queue (SRV-06)
 
 The local queue records approved roadmap task metadata and actual local test outcomes before any online handoff. It runs on Linux with Python 3, in a dedicated, private operator-owned directory outside the worktree. No Git, network, credentials, source uploads or synchronization are involved.

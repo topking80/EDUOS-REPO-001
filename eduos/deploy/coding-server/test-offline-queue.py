@@ -432,5 +432,158 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(outside.read_bytes(), existing)
 
 
+class RecoveryTests(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.script = SCRIPT.with_name("offline-worker.py")
+        spec = importlib.util.spec_from_file_location("worker", self.script)
+        self.worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.worker)
+        self.args = SimpleNamespace(repository=root / "repo", queue=root / "queue",
+                                    spool=root / "spool", state=root / "state")
+        for path in vars(self.args).values():
+            path.mkdir()
+        repo = self.args.repository
+        self.git = lambda *a: self.worker.git(repo, *a).strip()
+        self.git("init", "-q", "-b", "main")
+        self.source = "eduos/src/tries.js"
+        job = {"task": "SRV-06", "files": [self.source], "instruction": "Change the constant",
+               "test": "eduos/test/tries.test.js"}
+        self.path = root / "job.json"
+        self.path.write_text(json.dumps(job))
+        for name in [self.source, job["test"]]:
+            (repo / name).parent.mkdir(parents=True)
+            (repo / name).write_text("const tries = 3;\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        self.base = self.git("rev-parse", "HEAD")
+        self.branch = "offline/demo"
+        queue_cli = self.worker.queue
+        self.queue = lambda *cmd: queue_cli(self.args, *cmd)
+        self.queue("enqueue", "SRV-06", self.base, self.branch)
+        (repo / "eduos/node_modules").mkdir()
+        self.job = self.worker.prepare(self.args, job)
+        self.out = self.args.state / "out"
+        self.out.mkdir()
+        self.git("checkout", "-qb", self.branch)
+        (repo / self.source).write_text("const tries = 5;\n")
+        self.git("commit", "-qam", "candidate")
+        self.commit = self.git("rev-parse", "HEAD")
+        self.git("bundle", "create", str(self.out / "change.bundle"), self.branch, "^" + self.base)
+        self.git("checkout", "-q", "main")
+        self.git("branch", "-D", self.branch)
+        (self.out / "report.tap").write_bytes(b"synthetic fixture report\n")
+
+    def collect(self, fault=None, unit="pass"):
+        result = dict(id=self.job["id"], outcome="ready_for_review", commit=self.commit,
+                      checks={"proof": "pass", "unit": unit})
+        (self.out / "result.json").write_text(json.dumps(result))
+
+        def interrupt(args, *command):
+            if command[0] != "record" or not fault:
+                return self.queue(*command)
+            if fault == "lost":
+                self.queue(*command)
+            raise OSError("injected record interruption")
+
+        with patch.object(self.worker, "queue", interrupt):
+            receipt = self.worker.collect(self.args, self.job)
+        self.assertEqual(receipt["outcome"], "unavailable" if fault else "ready_for_review")
+        self.assertEqual(self.git("rev-parse", self.branch), self.commit)
+        self.report = Path(receipt["report"])
+        if fault == "before":
+            self.assertEqual(self.record()["state"], "queued")
+            with self.assertRaises(self.worker.Refused):
+                self.worker.prepare(self.args, json.loads(self.path.read_text()))
+        self.pin = receipt["recovery"]
+        self.ticket = self.report.parent / (self.pin + ".json")
+
+    def retry(self, ok=True):
+        a = self.args
+        result = subprocess.run([sys.executable, str(self.script), "recover", str(self.path),
+                                 "--repository", str(a.repository), "--queue", str(a.queue),
+                                 "--spool", str(a.spool), "--receipt", self.pin],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0 if ok else 2, result.stderr)
+        if ok:
+            self.assertEqual(json.loads(result.stdout)["commit"], self.commit)
+
+    def record(self):
+        return self.queue("list")["tasks"]["SRV-06"]
+
+    def test_before_record_then_duplicate(self):
+        self.collect("before")
+        self.retry()
+        self.retry()
+        self.assertEqual(len(self.record()["attempts"]), 1)
+        self.assertEqual(self.record()["state"], "passed")
+
+    def test_lost_ack_preserves_incomplete(self):
+        self.collect("lost", "unavailable")
+        prior = self.record()
+        self.retry()
+        self.assertEqual(self.record(), prior)
+        self.assertEqual(prior["state"], "incomplete")
+
+    def test_normal_skip_and_busy_lock(self):
+        import fcntl
+        self.collect(unit="skip")
+        with (self.args.spool / ".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.retry(False)
+        self.retry()
+        self.assertEqual(self.record()["state"], "incomplete")
+
+    def test_ref_report_job_and_receipt_must_match(self):
+        self.collect("before")
+        self.git("update-ref", "refs/heads/" + self.branch, self.base)
+        self.retry(False)
+        self.git("update-ref", "refs/heads/" + self.branch, self.commit)
+        for path in (self.path, self.ticket, self.report):
+            raw = path.read_bytes()
+            path.write_bytes(b"{}")
+            self.retry(False)
+            path.unlink()
+            self.retry(False)
+            path.write_bytes(raw)
+        original = self.ticket.read_bytes()
+        for key, value in (("base", FIRST), ("commit", SECOND), ("id", "a"*32),
+                           ("checks", {"unit": "pass"}), ("branch", "offline/other")):
+            self.ticket.write_text(json.dumps({**json.loads(original), key: value}))
+            self.retry(False)
+        self.ticket.write_bytes(original)
+        self.assertEqual(self.record()["state"], "queued")
+        self.retry()
+
+    def test_intervening_record_is_not_overwritten(self):
+        self.collect("before")
+        self.queue("record", "SRV-06", self.commit, "--check", "unit=fail", "--evidence", str(self.report))
+        self.retry(False)
+        self.assertEqual(self.record()["state"], "failed")
+
+    def test_queue_unchanged_when_recovery_cannot_write(self):
+        self.collect("before")
+        # A conflicting queue lock file is refused, never followed.
+        lock = self.args.queue / ".lock"
+        lock.rename(self.args.queue / "original.lock")
+        lock.symlink_to(self.report)
+        self.retry(False)
+        lock.unlink()
+        self.assertEqual(self.record()["state"], "queued")
+        self.retry()
+
+    def test_failed_storage_never_creates_ref(self):
+        (self.out / "result.json").write_text(json.dumps(dict(id=self.job["id"], outcome="ready_for_review",
+            commit=self.commit, checks={"proof": "pass", "unit": "pass"})))
+        with patch("os.fsync", side_effect=OSError("storage failure")):
+            result = self.worker.collect(self.args, self.job)
+        self.assertEqual(result["outcome"], "unavailable")
+        self.assertFalse(self.git("for-each-ref", "refs/heads/" + self.branch))
+        self.assertEqual(self.record()["state"], "queued")
+
+
 if __name__ == "__main__":
     unittest.main()
