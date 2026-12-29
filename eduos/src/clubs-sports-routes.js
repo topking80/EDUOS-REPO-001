@@ -210,13 +210,16 @@ export function registerClubsSportsRoutes(app) {
   const kind=req.query.kind&&EVENT_KINDS.includes(req.query.kind)?req.query.kind:null;
   // upcoming=true drops finished events before the row limit, so past events can't crowd out future ones.
   const upcoming=req.query.upcoming==="true";
+  // since=<time> does the same from an earlier moment (attendance reaches back 30 days).
+  const since=req.query.since===undefined?null:new Date(String(req.query.since));
+  if(since&&!Number.isFinite(since.getTime()))throw new HttpError(400,"invalid_since");
   const page=listPage(req);
   return paged(await rows(c,`SELECT e.id,e.school_id,e.activity_id,e.event_kind,e.title,e.description,e.starts_at,e.ends_at,e.venue,e.status,sc.name AS school_name,
     (SELECT s.access_mode FROM event_streams s WHERE s.event_id=e.id AND s.district_id=e.district_id ORDER BY s.created_at DESC LIMIT 1) AS stream_access_mode,
     (SELECT s.live_enabled FROM event_streams s WHERE s.event_id=e.id AND s.district_id=e.district_id ORDER BY s.created_at DESC LIMIT 1) AS stream_live_enabled
    FROM school_events e JOIN schools sc ON sc.id=e.school_id AND sc.district_id=e.district_id
-   WHERE e.district_id=$1 AND ($2::uuid IS NULL OR e.school_id=$2) AND (e.status='published' OR $3) AND ($4::text IS NULL OR e.event_kind=$4) AND (NOT $5::boolean OR e.ends_at>=now()) ORDER BY e.starts_at,e.id ${pageSql(page)}`,
-   [a.districtId,DISTRICT(a.role)?null:a.schoolId,LEAD(a.role)||a.role==="teacher",kind,upcoming]),page);
+   WHERE e.district_id=$1 AND ($2::uuid IS NULL OR e.school_id=$2) AND (e.status='published' OR $3) AND ($4::text IS NULL OR e.event_kind=$4) AND (NOT $5::boolean OR e.ends_at>=now()) AND ($6::timestamptz IS NULL OR e.ends_at>=$6) ORDER BY e.starts_at,e.id ${pageSql(page)}`,
+   [a.districtId,DISTRICT(a.role)?null:a.schoolId,LEAD(a.role)||a.role==="teacher",kind,upcoming,since?.toISOString()??null]),page);
  }));
  app.post("/api/activities/:id/events",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor,b=req.body||{};if(!validId(req.params.id)||!cleanText(b.title,180,2)||!Number.isFinite(Date.parse(b.startsAt))||!Number.isFinite(Date.parse(b.endsAt))||Date.parse(b.endsAt)<=Date.parse(b.startsAt)||!cleanText(b.venue||"",300,0))return res.status(400).json({error:"invalid_event"});

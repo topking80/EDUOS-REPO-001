@@ -4019,7 +4019,7 @@ function attendancePanel(activity) {
         h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: save }, "Save attendance"), h("button", { class: "btn", type: "button", onclick: load }, "Back")));
     } catch { box.replaceChildren(h("p", { class: "muted small" }, "Attendance is taken by this activity's staff.")); }
   };
-  const load = () => api.get("/api/events").then(r => {
+  const load = () => api.get(`/api/events?since=${new Date(Date.now() - 30 * 864e5).toISOString()}`).then(r => {
     const now = Date.now();
     const evs = actList(r.data).filter(e => e.activity_id === activity.id && e.status !== "cancelled" && new Date(e.starts_at).getTime() <= now + 3600e3 && new Date(e.starts_at).getTime() >= now - 30 * 864e5).reverse();
     box.replaceChildren(evs.length ? h("ul", { class: "list" }, evs.map(ev => h("li", { class: "row" }, h("span", { class: "grow" }, `${ev.title} · ${new Date(ev.starts_at).toLocaleDateString()}`),
@@ -12384,7 +12384,7 @@ function associationMembershipsPanel(box, schoolId, { director = false, sports =
 const ELIG_STATUS = { eligible: ["present", "Eligible"], not_eligible: ["absent", "Not eligible"], not_enough_records: ["expected", "Not enough records"] };
 async function athleticDashboardCard(sports, director) {
   const box = h("section", { class: "card", "aria-label": "Athletic director dashboard" });
-  const games = actList((await safe(api.get("/api/events?kind=sport"), { data: [] }))?.data).filter(e => e.activity_id && new Date(e.ends_at || e.starts_at) >= new Date());
+  const games = actList((await safe(api.get("/api/events?kind=sport&upcoming=true"), { data: [] }))?.data).filter(e => e.activity_id && new Date(e.ends_at || e.starts_at) >= new Date());
   const officials = Object.fromEntries(await Promise.all(games.slice(0, 8).map(async g => [g.id, (await safe(api.get(`/api/athletics/official-assignments?contestId=${g.id}`)))?.data]))); // shortcut: officials for the next 8 games only (30 reads a minute), page later if ADs ask
   const offText = g => { const list = officials[g.id]; if (!Array.isArray(list)) return null;
     const ok = list.filter(a => a.status === "approved").length, wait = list.filter(a => a.status === "requested").length;
@@ -12705,7 +12705,7 @@ function officialAssignmentsPanel(box, game, officials, { director = false } = {
   return box;
 }
 async function gameOfficialsSection(director) {
-  const [games, offs] = await Promise.all([safe(api.get("/api/events?kind=sport"), { data: [] }), safe(api.get("/api/athletics/officials"))]);
+  const [games, offs] = await Promise.all([safe(api.get("/api/events?kind=sport&upcoming=true"), { data: [] }), safe(api.get("/api/athletics/officials"))]);
   if (!offs || !Array.isArray(offs.data)) return null;
   const upcoming = actList(games?.data).filter(e => e.activity_id && new Date(e.starts_at) >= new Date()).slice(0, 50);
   if (!upcoming.length) return [h("h3", {}, "Game officials"), h("p", { class: "small muted" }, "No upcoming games.")];

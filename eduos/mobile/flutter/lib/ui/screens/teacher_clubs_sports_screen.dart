@@ -87,9 +87,9 @@ Future<bool> activityWrite(BuildContext context, Future<void> Function() send,
 }
 
 class _Data {
-  const _Data({required this.activities, required this.events, required this.coachOf, required this.director, required this.commerce, this.lead = false, this.schoolId});
+  const _Data({required this.activities, required this.events, required this.recent, required this.coachOf, required this.director, required this.commerce, this.lead = false, this.schoolId});
   final List<Json> activities;
-  final List<Json> events;
+  final List<Json> events, recent;
   final Set<String> coachOf;
   final bool director;
   final Json commerce;
@@ -103,7 +103,9 @@ class TeacherClubsSportsScreen extends StatelessWidget {
 
   Future<_Data> _load(BuildContext context) async {
     final app = AppScope.read(context), api = app.api;
-    final got = await Future.wait([api.get('/api/activities'), api.get('/api/events')]);
+    // Asked separately so old events never crowd out upcoming ones; attendance reaches back 30 days.
+    final since = DateTime.now().toUtc().subtract(const Duration(days: 30)).toIso8601String();
+    final got = await Future.wait([api.get('/api/activities'), api.get('/api/events?upcoming=true'), api.get('/api/events?since=$since')]);
     // Both only shape the screen; it still shows without them, as on the web.
     var roles = const <String, Object?>{}, commerce = const <String, Object?>{};
     try {
@@ -119,6 +121,7 @@ class TeacherClubsSportsScreen extends StatelessWidget {
     return _Data(
       activities: objs(got[0]['data']),
       events: objs(got[1]['data']),
+      recent: objs(got[2]['data']),
       coachOf: {for (final id in roles['coachOf'] is List ? roles['coachOf'] as List : const []) '$id'},
       director: roles['athleticDirector'] == true,
       commerce: commerce,
@@ -228,7 +231,7 @@ class TeacherClubsSportsScreen extends StatelessWidget {
         if (eligibility)
           button('Eligibility', () => _push(context, 'Eligibility · $title', ActivityEligibilityScreen(activityId: id, title: title, director: d.director))),
         if (staff) button('Permission slips', () => _push(context, 'Permission slips · $title', ActivitySlipsScreen(activityId: id))),
-        if (staff) button('Attendance', () => _push(context, 'Attendance · $title', _AttendanceEvents(events: d.events.where((e) => str(e['activity_id']) == id).toList()))),
+        if (staff) button('Attendance', () => _push(context, 'Attendance · $title', _AttendanceEvents(events: d.recent.where((e) => str(e['activity_id']) == id).toList()))),
         if (sport && staff) button('Physicals', () => ActivityPhysicalsScreen.open(context, activityId: id, title: title, coach: coach)),
         if (d.lead) button(sport ? 'Coaches' : 'Advisors', () => ActivityStaffScreen.open(context, activityId: id, title: title, sport: sport)),
         if (sport) button('MaxPreps & Hudl', () => _push(context, 'MaxPreps & Hudl · $title', TeamPagesScreen(activityId: id, title: title, manages: coach || d.lead))),
