@@ -1,6 +1,6 @@
 # ENG-06 — Independent developer review handoff
 
-The owner uses Grok as the lead builder, Claude as the independent review lane and Eddy as the independent verification lane. Each lane works from an exact GitHub PR revision; separate worktrees and existing PR/CI rules still apply. This is a **developer-only, opt-in** metadata checker, not an agent orchestrator, an identity system, a school feature, or merge authorization.
+The owner uses Grok, Claude and Codex for coding; Gemini audits already-written code and looks for bugs. Gemini is not a mandatory per-PR approver. Eddy coordinates the queue and independent verification evidence. The reviewer must remain independent of the author and review the exact head. Each lane works from an exact GitHub PR revision; separate worktrees and existing PR/CI rules still apply. This is a **developer-only, opt-in** metadata checker, not an agent orchestrator, an identity system, a school feature, or merge authorization.
 
 Inspiration: the official [Grok Build Claude Code bridge](https://github.com/xai-org/grok-build-plugin-cc) uses a separate CLI for review/critique/delegation. We keep the review pattern, but **do not install the bridge, call either provider, import chat histories, or grant extra permissions**. The existing [verification skill](../../.agent/skills/verification/SKILL.md), [ENG-06 diagnosis](ENG-06-REPRODUCTION-FIRST-DIAGNOSIS.md) and [ENG-07 release review](ENG-07-RELEASE-EVIDENCE-REVIEW.md) remain controlling.
 
@@ -18,7 +18,9 @@ node scripts/check-agent-handoff.js "$PR" "$BASE_SHA" "$HEAD_SHA" unit integrati
 
 Additional required checks go on the command line. The example job set is illustrative only, **not** a replacement for repository branch protection or full release gates.
 
-Synthetic record shape:
+The optional checker still uses its original fixed participant labels (`grok` for lead, `claude` for reviewer, `eddy` for verifier). Use it only for a handoff that matches those actual participants; do not relabel another agent to make it pass. The other lanes follow the same independent review and verification requirements without this optional checker. No checker or permission change is made here.
+
+Synthetic record shape (legacy checker labels):
 
 ```json
 {
