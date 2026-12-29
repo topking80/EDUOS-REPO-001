@@ -318,8 +318,8 @@ class TeacherDashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Loader<(_TeacherDashboardData, List<Json>?)>(
         load: () async {
-          final remote = await loadRemoteLessons(AppScope.read(context).api);
-          return (await _load(context), remote);
+          final remote = loadRemoteLessons(AppScope.read(context).api);
+          return (await _load(context), await remote);
         },
         builder: (context, loaded, reload) {
           final (data, remote) = loaded;
