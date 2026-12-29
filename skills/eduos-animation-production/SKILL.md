@@ -26,6 +26,20 @@ Give every character, setting and prop a stable name and revision. Record immuta
 
 - For original non-combat Mascot Wars or lesson effect candidates, use the [pixel effects local sprite-sheet practice](../../eduos/docs/CREATIVE-PRACTICE-LABS.md#pixel-effects-add-on). Record frame dimensions/count, actual PNG and JSON placement metadata, original artwork rights and independent review; Unity import and Rive runtime behavior remain separately unverified.
 
+## Optional authoring references (not installed)
+
+Choose the style for the original teaching objective, rather than importing a celebrity/studio likeness or copied character. The default is still the existing local Manim/FFmpeg or approved Rive pipeline. These upstream repositories are research links only; use an already-approved tool or obtain separate dependency, licence and hardware approval before installation.
+
+| Reference | Appropriate offline authoring benefit |
+|---|---|
+| [Motion Canvas](https://github.com/motion-canvas/motion-canvas) | Code-driven explanatory motion and timed walkthroughs; compare one original shot against the existing storyboard and media export. |
+| [OpenToonz](https://github.com/opentoonz/opentoonz) | Drawn 2D cartoon production; export a local clip/still, not an application runtime. |
+| [Three.js](https://github.com/mrdoob/three.js) and [glTF Transform](https://github.com/donmccurdy/glTF-Transform) | Preview fictional scenes and inspect/optimize a local model; no external URLs, extensions, animation or skinning in the accepted static GLB. Re-run the existing visual preflight and compare the matching still after export. |
+| [Anime.js](https://github.com/juliangarnier/anime) and [Rive Flutter](https://github.com/rive-app/rive-flutter) | Study easing and interactive character state transitions; preserve existing Rive artboard/state contracts and reduced-motion alternative. Do not add duplicate runtime libraries. |
+| [LivePortrait](https://github.com/KlingAIResearch/LivePortrait) and [EchoMimic](https://github.com/antgroup/echomimic) | Deferred experimental fictional portrait animation; research links only pending separate model/code/weight rights, resource and offline isolation review. No person likeness, microphone, school imagery, provider or runtime adapter. |
+
+Use [Manim Community](https://github.com/ManimCommunity/manim) for the existing local curriculum authoring workflow. Record actual tool/version, shot and media hashes, delivery size, frame/timing consistency and fallback before selecting any alternative. Do not add an external service, loosen the GLB preflight or claim a device, runtime, legal or release pass from this comparison.
+
 ## Handoff
 
 Return script and shot-sheet revisions, asset IDs/rights/hashes, actual duration/frame ranges, caption/transcript and still, local tool/version and render status, failed or unverified checks, independent verification evidence and the next human approval. No student assignment, public display, purchasing, production deployment or external sharing by this skill.
