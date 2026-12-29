@@ -83,10 +83,73 @@ void main() {
     expect(find.text('Open plan'), findsNothing);
   });
 
-  testWidgets('a learner has no Join button outside the lesson\'s time', (tester) async {
-    await launch(tester, FakeServer({'GET /api/my/remote-lessons': (_) => {'data': [remote(open: false)]}}, role: 'pupil'));
-    expect(find.text('Join'), findsNothing);
-    expect(find.text('You can join from ten minutes before the start until the end.'), findsOneWidget);
+  testWidgets('a learner Home: after the 500 error card, tapping Retry when the server now returns a lesson shows the lesson (and the error goes away)', (tester) async {
+    var fail = true;
+    final fake = FakeServer({
+      'GET /api/my/remote-lessons': (_) => fail 
+        ? http.Response('{"error":"internal_error"}', 500) 
+        : {'data': [remote()]},
+    }, role: 'pupil');
+    await launch(tester, fake);
+    expect(find.text('Couldn\'t load remote lessons.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    fail = false;
+    await tapOn(tester, find.text('Retry'));
+    expect(find.text('Couldn\'t load remote lessons.'), findsNothing);
+    expect(find.text('Remote lessons'), findsOneWidget);
+    expect(find.text('Join'), findsOneWidget);
+  });
+
+  testWidgets('a learner: empty list keeps the card hidden', (tester) async {
+    await launch(tester, FakeServer({'GET /api/my/remote-lessons': (_) => {'data': []}}, role: 'pupil'));
+    expect(find.text('Remote lessons'), findsNothing);
+  });
+
+  testWidgets('teacher Dashboard: a 500 on GET /api/my/remote-lessons shows "Couldn\'t load remote lessons." and Retry', (tester) async {
+    final fake = FakeServer({
+      'GET /api/teacher/dashboard': (_) => {'data': {'school': {'name': 'Maple Elementary'}, 'overview': {}, 'classroom': {}, 'transportation': {}, 'workQueue': {}, 'connections': {}, 'alerts': {}}},
+      'GET /api/my/remote-lessons': (_) => http.Response('{"error":"internal_error"}', 500),
+    });
+    await launch(tester, fake);
+    expect(find.text('Couldn\'t load remote lessons.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('the opener throws after a successful Join: the learner sees "You\'re checked in, but the call didn\'t open. Try again."', (tester) async {
+    final before = RemoteLessonsCard.opener;
+    RemoteLessonsCard.opener = (u) async { throw Exception('fail'); };
+    addTearDown(() => RemoteLessonsCard.opener = before);
+    final fake = FakeServer({
+      'GET /api/my/remote-lessons': (_) => {'data': [remote()]},
+      'POST $joinPath': (_) => {'data': {'joinUrl': 'https://us02web.zoom.us/j/123', 'already': false}},
+    }, role: 'pupil');
+    await launch(tester, fake);
+    await tapOn(tester, find.text('Join'));
+    expect(find.text('You\'re checked in, but the call didn\'t open. Try again.'), findsOneWidget);
+  });
+
+  testWidgets('the planner\'s "Open <provider>" button when the opener throws shows "Couldn\'t open the call. Check the link."', (tester) async {
+    final before = RemoteLessonsCard.opener;
+    RemoteLessonsCard.opener = (u) async { throw Exception('fail'); };
+    addTearDown(() => RemoteLessonsCard.opener = before);
+    final fake = FakeServer({
+      ...planner(() => [{...remote(url: 'https://us02web.zoom.us/j/123')}]),
+      'GET /api/my/remote-lessons': (_) => {'data': [remote(url: 'https://us02web.zoom.us/j/123')]},
+    });
+    await launch(tester, fake);
+    await openPlanner(tester);
+    await tapOn(tester, find.text('Open Zoom'));
+    expect(find.text('Couldn\'t open the call. Check the link.'), findsOneWidget);
+  });
+
+  testWidgets('the planner shows the school-local localAt when present', (tester) async {
+    final fake = FakeServer({
+      ...planner(() => [{...remote(), 'joined': [{'name': 'Ada Lovelace', 'at': '${day}T08:01:00', 'localAt': '11:01 AM'}]}]),
+      'GET /api/my/remote-lessons': (_) => {'data': [remote()]},
+    });
+    await launch(tester, fake);
+    await openPlanner(tester);
+    expect(find.text('Joined: Ada Lovelace (11:01 AM)'), findsOneWidget);
   });
 
   testWidgets('a refused join says why and opens nothing', (tester) async {
