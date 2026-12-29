@@ -10,7 +10,7 @@ import 'class_planner_screen.dart';
 import 'courses_screen.dart';
 
 /// ROOM-02: the signed-in teacher's or learner's remote lessons, today and the
-/// next week. Empty when they can't be loaded, so Home still opens without them.
+/// next week. Returns null on load failure; the caller shows the error.
 Future<List<Json>?> loadRemoteLessons(ApiClient api) async {
   try {
     return objs((await api.get('/api/my/remote-lessons'))['data']);
