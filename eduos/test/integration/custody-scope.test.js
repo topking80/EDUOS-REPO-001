@@ -122,7 +122,7 @@ describe("custody restriction reach and family threads", { skip }, () => {
     assert.equal((await notes(USERS.tp[0], "announcement", since)).length, 1, "the other parent still hears");
 
     ok(await as("t1")("POST", "/api/attendance", { studentId: ID.alice, eventDate: new Date(Date.now() - 864e5).toISOString().slice(0, 10), status: "present" }), 201);
-    const seen = async who => ok(await as(who)("GET", "/api/flow-events")).filter(e => e.event_type === "attendance.recorded").length;
+    const seen = async who => ok(await as(who)("GET", "/api/flow-events")).filter(e => e.type === "attendance.recorded").length;
     assert.equal(await seen("pa"), 0);
     assert.ok(await seen("tp") >= 1);
 
