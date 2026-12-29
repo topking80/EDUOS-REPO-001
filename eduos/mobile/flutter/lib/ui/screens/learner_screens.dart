@@ -84,7 +84,7 @@ class _Home {
   // The learner's own attendance for the last 30 days (counts and today's mark).
   final Json? attendance;
   // ROOM-02: remote lessons today and in the next week.
-  final List<Json> remote;
+  final List<Json>? remote;
 }
 
 class _MyAttendanceCard extends StatelessWidget {
@@ -251,7 +251,7 @@ class LearnerHomeScreen extends StatelessWidget {
               ),
             ],
           ]),
-          if (h.remote.isNotEmpty) RemoteLessonsCard(h.remote, learner: true, onChanged: reload),
+          if (h.remote == null || h.remote!.isNotEmpty) RemoteLessonsCard(h.remote, learner: true, onChanged: reload),
           if (h.today != null || h.loans.isNotEmpty || h.clubs.isNotEmpty)
             _TodayCard(h, onWeek: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => Scaffold(appBar: AppBar(title: const Text('My schedule')), body: const StudentScheduleScreen())))),

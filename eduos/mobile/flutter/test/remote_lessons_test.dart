@@ -115,10 +115,12 @@ void main() {
 
   test('joining is never kept to send later', () => expect(OfflineQueue.isQueueable('POST', joinPath), isFalse));
 
-  testWidgets('Home opens without the card when remote lessons can\'t be read', (tester) async {
+  testWidgets('Home opens with the card when remote lessons can\'t be read, and shows Retry', (tester) async {
     await launch(tester, FakeServer({'GET /api/my/remote-lessons': (_) => http.Response('{"error":"internal_error"}', 500)}, role: 'pupil'));
     expect(find.text('School news'), findsOneWidget);
-    expect(find.text('Remote lessons'), findsNothing);
+    expect(find.text('Remote lessons'), findsOneWidget);
+    expect(find.text('Couldn\'t load remote lessons.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
   });
 
   testWidgets('the teacher\'s Dashboard opens the plan for that class', (tester) async {

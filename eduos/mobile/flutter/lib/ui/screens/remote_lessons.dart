@@ -11,23 +11,27 @@ import 'courses_screen.dart';
 
 /// ROOM-02: the signed-in teacher's or learner's remote lessons, today and the
 /// next week. Empty when they can't be loaded, so Home still opens without them.
-Future<List<Json>> loadRemoteLessons(ApiClient api) async {
+Future<List<Json>?> loadRemoteLessons(ApiClient api) async {
   try {
     return objs((await api.get('/api/my/remote-lessons'))['data']);
   } on ApiException {
-    return const [];
+    return null;
   }
 }
 
 Future<bool> _openCall(String? url) async {
   final uri = Uri.tryParse(url ?? '');
-  return uri != null && uri.scheme == 'https' && await RemoteLessonsCard.opener(uri);
+  try {
+    return uri != null && uri.scheme == 'https' && await RemoteLessonsCard.opener(uri);
+  } catch (_) {
+    return false;
+  }
 }
 
 /// The remote lessons card on a learner's Home and a teacher's Dashboard.
 class RemoteLessonsCard extends StatefulWidget {
   const RemoteLessonsCard(this.lessons, {super.key, required this.learner, required this.onChanged});
-  final List<Json> lessons;
+  final List<Json>? lessons;
   final bool learner;
   final Future<void> Function() onChanged;
 
@@ -71,37 +75,46 @@ class _RemoteLessonsCardState extends State<RemoteLessonsCard> {
 
   @override
   Widget build(BuildContext context) => SectionCard(title: 'Remote lessons', children: [
-        for (final x in widget.lessons)
+        if (widget.lessons == null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                Text(str(x['course']), style: const TextStyle(fontWeight: FontWeight.w600)),
-                StatusChip(x['open'] == true ? 'present' : 'expected',
-                    text: '${x['today'] == true ? 'Today' : fmtDay(date(x['date']))} ${str(x['starts'])}–${str(x['ends'])}'),
-              ]),
-              Text([str(x['provider']), if (x['lesson'] != null) 'Lesson: ${str(x['lesson'])}', str(x['note'])].where((s) => s.isNotEmpty).join(' · '),
-                  style: Theme.of(context).textTheme.bodySmall),
-              if (widget.learner && x['open'] != true) Text(x['joined'] == true ? 'You joined.' : 'You can join from ten minutes before the start until the end.'),
-              Wrap(spacing: 8, runSpacing: 4, children: [
-                if (widget.learner && x['open'] == true)
-                  FilledButton(
-                    onPressed: _busy ? null : () => _join(x),
-                    child: Text(x['joined'] == true ? 'Join again' : 'Join', semanticsLabel: '${x['joined'] == true ? 'Join again' : 'Join'}: ${str(x['course'])}'),
-                  ),
-                if (widget.learner && x['lessonId'] != null)
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LessonScreen(lessonId: str(x['lessonId'])))),
-                    child: Text('Open lesson', semanticsLabel: 'Open lesson: ${str(x['lesson'])}'),
-                  ),
-                if (!widget.learner)
-                  OutlinedButton(
-                    onPressed: () => _openPlan(x),
-                    child: Text('Open plan', semanticsLabel: 'Open plan: ${str(x['course'])}, ${fmtDay(date(x['date']))}'),
-                  ),
-              ]),
+            child: Row(children: [
+              const Expanded(child: Text('Couldn\'t load remote lessons.')),
+              TextButton(onPressed: widget.onChanged, child: const Text('Retry')),
             ]),
-          ),
+          )
+        else
+          for (final x in widget.lessons!)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Text(str(x['course']), style: const TextStyle(fontWeight: FontWeight.w600)),
+                  StatusChip(x['open'] == true ? 'present' : 'expected',
+                      text: '${x['today'] == true ? 'Today' : fmtDay(date(x['date']))} ${str(x['starts'])}–${str(x['ends'])}'),
+                ]),
+                Text([str(x['provider']), if (x['lesson'] != null) 'Lesson: ${str(x['lesson'])}', str(x['note'])].where((s) => s.isNotEmpty).join(' · '),
+                    style: Theme.of(context).textTheme.bodySmall),
+                if (widget.learner && x['open'] != true) Text(x['joined'] == true ? 'You joined.' : 'You can join from ten minutes before the start until the end.'),
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  if (widget.learner && x['open'] == true)
+                    FilledButton(
+                      onPressed: _busy ? null : () => _join(x),
+                      child: Text(x['joined'] == true ? 'Join again' : 'Join', semanticsLabel: '${x['joined'] == true ? 'Join again' : 'Join'}: ${str(x['course'])}'),
+                    ),
+                  if (widget.learner && x['lessonId'] != null)
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LessonScreen(lessonId: str(x['lessonId'])))),
+                      child: Text('Open lesson', semanticsLabel: 'Open lesson: ${str(x['lesson'])}'),
+                    ),
+                  if (!widget.learner)
+                    OutlinedButton(
+                      onPressed: () => _openPlan(x),
+                      child: Text('Open plan', semanticsLabel: 'Open plan: ${str(x['course'])}, ${fmtDay(date(x['date']))}'),
+                    ),
+                ]),
+              ]),
+            ),
       ]);
 }
 
@@ -160,7 +173,7 @@ class _RemoteLessonPlanState extends State<RemoteLessonPlan> {
                 if (now['lesson'] != null) 'Lesson: ${str(now['lesson'])}',
                 if (now['note'] != null) str(now['note']),
               ].join(' · ')),
-              if (joined.isNotEmpty) Text('Joined: ${joined.map((j) => '${str(j['name'])} (${fmtTime(date(j['at']))})').join(', ')}'),
+              if (joined.isNotEmpty) Text('Joined: ${joined.map((j) => '${str(j['name'])} (${j.containsKey('localAt') ? str(j['localAt']) : fmtTime(date(j['at']))})').join(', ')}'),
             ],
             Wrap(spacing: 8, runSpacing: 4, children: [
               OutlinedButton(onPressed: () => _edit(now), child: Text(now.isEmpty ? 'Add remote lesson' : 'Change remote lesson')),
