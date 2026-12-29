@@ -12,7 +12,7 @@ describe("ROOM-02 remote lessons access negative controls", { skip }, () => {
   let db, idp, server, admin, s = {}, today, session, joinUrl;
   const as = name => client(server.base, s[name]);
   const ok = (r, code = 200) => { assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
-  const MEETING_TOKEN = "abc-defg-hij";
+  const MEETING_TOKEN = "room02-secure-token-9f8e7d";
   const body = (o = {}) => ({ starts: "00:00", ends: "23:59", joinUrl: `https://meet.google.com/${MEETING_TOKEN}`, lessonId: LESSON, note: "Access test", ...o });
   const noLink = r => {
     const raw = JSON.stringify(r.body ?? "");
@@ -26,10 +26,10 @@ describe("ROOM-02 remote lessons access negative controls", { skip }, () => {
       if (forbiddenHost) {
         const walk = x => {
           if (typeof x === "string") {
-            try {
-              const u = new URL(x);
-              assert.notEqual(u.hostname, forbiddenHost, JSON.stringify(r.body));
-            } catch {}
+            const tokens = x.split(/[\s/"':;,?#&[\]{}()<>]+/);
+            for (const token of tokens) {
+              assert.notEqual(token, forbiddenHost, JSON.stringify(r.body));
+            }
           } else if (x && typeof x === "object") {
             for (const v of Object.values(x)) walk(v);
           }
@@ -79,7 +79,7 @@ describe("ROOM-02 remote lessons access negative controls", { skip }, () => {
 
     const j = ok(await as("pu")("POST", `/api/remote-lessons/${session.id}/join`, {}), 201);
     assert.equal(typeof j.joinUrl, "string");
-    assert.equal(j.joinUrl, "https://meet.google.com/abc-defg-hij");
+    assert.equal(j.joinUrl, `https://meet.google.com/${MEETING_TOKEN}`);
     joinUrl = j.joinUrl;
   });
 
