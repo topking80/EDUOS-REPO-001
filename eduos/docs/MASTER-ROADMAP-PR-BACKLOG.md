@@ -74,6 +74,8 @@ These three audit rows also have new merged reports; leave the conservative coun
 
 This is a count of the documented rows, including previously identified overlapping and still-gated rows, not the number of unmerged GitHub PRs or an exhaustive new source audit. No capability status or approval changes. Release HOLD.
 
+**AUD-02 count snapshot, 29 December 2026 (`9519d8a`).** The documented counting command's equivalent on these two source documents returns 239 planning units: 14 ready, 18 audit, 56 decision, 38 gated, 10 ideas, 12 COX/DIR planned, 22 COX/DIR needing approval, and 69 Mascot Wars planned. This supersedes the historical count for planning only; the earlier table is preserved as a dated snapshot. The units include overlapping and optional work and are not launch blockers. APP-02 records #1274's merged read-only Flutter filters and member counts; its remaining scope and count are unchanged. Production remains on HOLD.
+
 ## Rows that may be the same work
 
 Both rows of each pair stay, and both are counted, until the owner says.
@@ -448,7 +450,7 @@ Owner requested adding all three candidates from the [GitHub Now reference](http
 | 1.7 | APP-07 | Medication administration record and authorization | ENG-04 | integration test with read log | ENG-04 first | Not built. "Medication" is only a visit reason in the health office; same hold as 1.5 | 1 decision |
 | 1.8 | APP-03 | Teacher intervention and reporting views | OPS-14 | integration test | Agent (API), Owner (screens) | Teacher referrals and plan measures exist (#362, #363, #621, #756). Lesson co-writing #1177 is separate. Owner to define reporting scope and acceptance before implementation | 1 audit |
 | 1.9 | APP-01 | Learner-facing accommodations view | LRN-07 | integration test | ENG-04 first | A learner sees their extra quiz time and read-aloud setting on Grades and before a quiz; no fuller accommodations view | 1 decision |
-| 1.10 | APP-02 | Multi-child family finance and Flutter activities parity | — | Dart test | Owner | Trips, programs and replies #964, enrollment #978 and tickets are on the phone. Clubs & Sports and event browsing #1178 is read-only. Review remaining activities parity and finance across children separately | 2 ready |
+| 1.10 | APP-02 | Multi-child family finance and Flutter activities parity | — | Dart test | Owner | Trips, programs and replies #964, enrollment #978 and tickets are on the phone. Clubs & Sports and event browsing #1178 is read-only; #1274 adds club/team filtering and member counts. The 500-record limit can still omit upcoming events. Review remaining activities parity and finance across children separately | 2 ready |
 | 1.11 | APP-14 | IT access reviews (API) and Flutter device/integration screens | — | integration + Dart tests | Agent (API), Owner (screens) | Merged: access reviews API #429; Flutter Apps, Classroom devices and Data links #616; deciding schools' app requests on the phone #991; web access-review decision screens on Staffing #1090 (standings, review windows, proposals signed off). Phone access-review screens (Staffing › Staff access reviews) in #1091. Left: production rollout evidence | 0 |
 | 1.12 | APP-15 | Substitute shift submission, lead confirmation and handoff PII screening | OPS-02 | integration test | Agent | Merged #443. Production rollout evidence remains | 0 |
 
