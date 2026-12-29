@@ -17262,15 +17262,7 @@ async function remotePlanCard(courseId, date, lessons) {
 }
 async function remoteLessonsCard() {
   if (!["teacher", "pupil"].includes(state.me?.role)) return null;
-  let list;
-  try {
-    list = (await api.get("/api/my/remote-lessons")).data;
-  } catch (e) {
-    if (e.status === 403 || e.status === 404) return null;
-    return h("section", { class: "card", "aria-label": "Remote lessons" }, h("h2", {}, "Remote lessons"),
-      h("p", { class: "small muted" }, "Couldn't load remote lessons."),
-      h("button", { class: "btn", type: "button", onclick: () => go(state.tab, { push: false }) }, "Retry"));
-  }
+  const list = (await safe(api.get("/api/my/remote-lessons")))?.data || [];
   if (!list.length) return null;
   const pupil = state.me.role === "pupil";
   return h("section", { class: "card", "aria-label": "Remote lessons" }, h("h2", {}, "Remote lessons"),
