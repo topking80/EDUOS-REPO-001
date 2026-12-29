@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'work_page.dart';
 import 'association_memberships_screen.dart';
 import 'bus_eligibility_screens.dart';
 import 'bus_incident_screens.dart';
@@ -54,17 +55,33 @@ String _words(Object? v) => str(v).replaceAll('_', ' ');
 
 /// School operations work queues (GET /api/school-operations/...): counts,
 /// add a work item, start/complete/cancel, and escalate for leaders.
-class OperationsScreen extends StatefulWidget {
+class OperationsScreen extends StatelessWidget {
   const OperationsScreen({super.key, this.domain});
 
   /// null: every domain (the vice principal's Operations tab).
   final String? domain;
 
   @override
-  State<OperationsScreen> createState() => _OperationsScreenState();
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    return _ScopedOperationsScreen(
+      key: ValueKey((app.me, app.currentContextMembershipId, domain)),
+      domain: domain,
+    );
+  }
 }
 
-class _OperationsScreenState extends State<OperationsScreen> {
+class _ScopedOperationsScreen extends StatefulWidget {
+  const _ScopedOperationsScreen({super.key, this.domain});
+  final String? domain;
+
+  @override
+  State<_ScopedOperationsScreen> createState() => _OperationsScreenState();
+}
+
+class _OperationsScreenState extends State<_ScopedOperationsScreen> {
+  String _status = 'active';
+  String _domainFilter = 'all';
   Key _key = UniqueKey();
   late String _area = widget.domain ?? 'facilities';
   late String _kind = _kinds[_area]!.first;
@@ -142,15 +159,22 @@ class _OperationsScreenState extends State<OperationsScreen> {
     final view = app.me?.viewRole ?? role;
     final title = _roleText[view]?.$1 ?? (d != null ? _domainText[d]! : 'Operations');
     final blurb = _roleText[view]?.$2 ?? (d != null ? 'Your team\'s work queue.' : 'Work queues for facilities, meal service, counseling and the health office.');
-    return Loader<(List<Json>, List<Json>)>(
+    final filter = d ?? (_domainFilter == 'all' ? null : _domainFilter);
+    final school = const {'superintendent', 'it_admin'}.contains(role) ? null : app.me?.schoolId;
+    return Loader<(List<Json>, WorkPage)>(
       key: _key,
       load: () async {
-        final center = obj((await app.api.get('/api/school-operations/command-center'))['data']);
-        final items = d != null ? objs((await app.api.get('/api/school-operations/$d'))['data']) : objs(center['work']);
-        return (objs(center['summary']).where((r) => d == null || r['domain'] == d).toList(), items);
+        final api = app.api;
+        final page = WorkPage(center: d == null, domain: filter, status: _status, schoolId: school);
+        final center = await api.get(WorkPage(center: true, domain: filter).path);
+        if (!mounted) throw const FormatException();
+        page.append(d == null ? center : await api.get(page.path));
+        final summary = objs(obj(center['data'])['summary']);
+        return (summary.where((r) => filter == null || r['domain'] == filter).toList(), page);
       },
       builder: (context, data, _) {
-        final (summary, items) = data;
+        final (summary, page) = data;
+        final items = page.rows;
         int sum(String k) => summary.fold(0, (n, r) => n + (k == 'active' ? ((r['status'] == 'open' || r['status'] == 'in_progress') ? integer(r['count']) : 0) : integer(r[k])));
         return ListView(padding: const EdgeInsets.all(16), children: [
           SectionCard(children: [
@@ -231,7 +255,37 @@ class _OperationsScreenState extends State<OperationsScreen> {
               FilledButton(onPressed: _busy ? null : _add, child: const Text('Add work item')),
             ]),
           SectionCard(title: d != null ? 'Work queue' : 'Open work', children: [
-            if (items.isEmpty) const EmptyState('Nothing in the queue.'),
+            if (d == null)
+              DropdownButtonFormField<String>(
+                initialValue: _domainFilter,
+                decoration: const InputDecoration(labelText: 'Work area'),
+                items: [
+                  const DropdownMenuItem(value: 'all', child: Text('All areas')),
+                  for (final area in _domainText.entries)
+                    DropdownMenuItem(value: area.key, child: Text(area.value)),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  _domainFilter = value;
+                  _reload();
+                },
+              )
+            else
+              DropdownButtonFormField<String>(
+                initialValue: _status,
+                decoration: const InputDecoration(labelText: 'Work status'),
+                items: [
+                  for (final status in ['active', 'open', 'in_progress', 'completed', 'cancelled'])
+                    DropdownMenuItem(value: status, child: Text(_words(status))),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  _status = value;
+                  _reload();
+                },
+              ),
+            WorkMore(page, () => setState(() {})),
+            if (items.isEmpty && !page.legacy) const EmptyState('Nothing in the queue.'),
             for (final it in items)
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 ListTile(

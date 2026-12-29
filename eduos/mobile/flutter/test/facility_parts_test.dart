@@ -5,6 +5,7 @@
 // read and change nothing. (A vice principal signs in with the principal's role.)
 import 'dart:convert';
 
+import 'package:eduos_mobile_branding/app/app_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -74,6 +75,93 @@ void main() {
     await tapIt(tester, find.widgetWithText(FilledButton, 'Save'));
   }
 
+  testWidgets('Facilities and parts request active repairs before the historical and mixed caps', (tester) async {
+    final repair = {'id': 'w9', 'school_id': 's1', 'domain': 'facilities', 'status': 'open',
+      'kind': 'repair', 'priority': 'normal', 'summary': 'Repair window', 'created_at': now};
+    Map<String, Object?> page(http.Request request) {
+      final center = request.url.path.endsWith('/command-center');
+      final query = request.url.queryParameters;
+      final source = [
+        for (int i = 0; i < (center ? 250 : 100); i++)
+          {...repair, 'id': 'old$i', 'priority': 'urgent', 'summary': 'Earlier job $i',
+            if (center) 'domain': 'meal_service' else 'status': 'completed'},
+        repair,
+      ];
+      final rows = source.where((row) =>
+          (!center || query['domain'] == null || row['domain'] == query['domain']) &&
+          (query['status'] != 'active' || row['status'] == 'open')).take(50).toList();
+      return {
+        'data': center ? {'summary': [], 'work': rows} : rows,
+        'page': {'limit': 50, 'offset': 0, 'returned': rows.length, 'nextOffset': null},
+      };
+    }
+
+    final fake = FakeServer({
+      ...api(),
+      'GET /api/school-operations/command-center': page,
+      'GET /api/school-operations/facilities': page,
+    }, role: 'maintenance');
+    await launch(tester, fake);
+    expect(find.text('Repair window'), findsOneWidget);
+    expect(fake.sent('GET', '/api/school-operations/facilities').last.url.queryParameters['status'], 'active');
+    await openTab(tester, 'Staffing');
+    await tapIt(tester, find.text('Open parts and work orders'));
+    await pick(tester, 'What happened', 'Used on a work order');
+    expect(find.text('Repair window'), findsOneWidget);
+    expect(fake.sent('GET', '/api/school-operations/command-center').last.url.queryParameters['domain'], 'facilities');
+    expect(fake.requests.where((r) => r.method == 'POST' && r.url.path.startsWith('/api/facilities/')), isEmpty);
+  });
+
+  for (final switchProfile in [false, true]) {
+    testWidgets(switchProfile ? 'discard work arriving after a membership switch' : 'retry the same facilities page', (tester) async {
+      late AppController controller;
+      final offsets = <String?>[];
+      final fake = FakeServer({
+        ...api(),
+        'GET /api/school-operations/command-center': (r) {
+          final query = r.url.queryParameters;
+          offsets.add(query['offset']);
+          final first = query['offset'] == '0';
+          if (!first && switchProfile) {
+            controller.currentContextMembershipId = 'other-school';
+          } else if (!first && offsets.length == 2) {
+            return http.Response('{}', 400);
+          }
+          return {
+            'data': {'summary': [], 'work': [
+              for (int i = first ? 0 : 50; i < (first ? 50 : 51); i++)
+                {'id': !first && offsets.length == 3 ? 'job0' : 'job$i', 'school_id': 's1', 'domain': 'facilities', 'status': 'open', 'summary': 'Repair $i'},
+            ]},
+            'page': {'limit': 50, 'returned': first ? 50 : 1, 'offset': first ? 0 : 50, 'nextOffset': first ? 50 : null},
+          };
+        },
+      }, role: 'maintenance');
+      controller = await launch(tester, fake);
+      await openTab(tester, 'Staffing');
+      offsets.clear(); // Ignore the initial Facilities tab load.
+      await tapIt(tester, find.text('Open parts and work orders'));
+      await pick(tester, 'What happened', 'Used on a work order');
+      await tapIt(tester, find.text('Load more work'));
+      expect(find.textContaining('50 work items loaded.'), findsOneWidget);
+      if (switchProfile) {
+        expect(offsets, ['0', '50']);
+        expect(find.textContaining('51 work items loaded.'), findsNothing);
+        return;
+      }
+      await tapIt(tester, find.text('Retry loading work'));
+      // The next attempt repeats an ID from page one after a reorder.
+      expect(find.textContaining('50 work items loaded.'), findsOneWidget);
+      await tapIt(tester, find.text('Retry loading work'));
+      expect(offsets, ['0', '50', '50', '50']);
+      expect(find.textContaining('51 work items loaded.'), findsOneWidget);
+      expect(find.text('Load more work'), findsNothing);
+      for (final r in fake.sent('GET', '/api/school-operations/command-center')) {
+        expect(r.url.queryParameters['domain'], 'facilities');
+        expect(r.url.queryParameters['status'], 'active');
+      }
+    });
+  }
+
   testWidgets('maintenance receives, uses and counts parts', (tester) async {
     final fake = FakeServer(api(), role: 'maintenance');
     await open(tester, fake);
@@ -99,6 +187,28 @@ void main() {
     expect(find.text('That matches what\'s on hand.'), findsOneWidget);
     await save(tester, fake, '1');
     expect(body(fake, 'POST', '/api/facilities/parts/pt1/movements'), {'reason': 'correction', 'change': -2});
+  });
+
+  testWidgets('selected work ID survives a reordered refresh', (tester) async {
+    var reverse = false;
+    final repairs = [
+      for (final id in ['first', 'second', 'third'])
+        {'id': id, 'school_id': 's1', 'domain': 'facilities', 'status': 'open', 'summary': 'Repair $id'},
+    ];
+    final fake = FakeServer({
+      ...api(),
+      'GET /api/school-operations/command-center': (_) => {
+        'data': {'summary': [], 'work': reverse ? [repairs[2], repairs[0], repairs[1]] : repairs},
+        'page': {'limit': 50, 'offset': 0, 'returned': 3, 'nextOffset': null},
+      },
+    }, role: 'maintenance');
+    await open(tester, fake);
+    await pick(tester, 'What happened', 'Used on a work order');
+    await pick(tester, 'Work order', 'Repair second');
+    reverse = true;
+    await save(tester, fake, '1');
+    await save(tester, fake, '1');
+    expect(body(fake, 'POST', '/api/facilities/parts/pt1/movements'), {'reason': 'used', 'change': -1, 'workId': 'second'});
   });
 
   testWidgets('a work order that closed since it was picked is not used', (tester) async {

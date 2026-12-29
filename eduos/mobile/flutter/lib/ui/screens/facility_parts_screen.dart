@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'work_page.dart';
 
 // APP-13 (backlog 1.4). The API owns the role and school checks; these sets only
 // decide which controls to show. A vice principal signs in with the principal's role.
@@ -25,14 +26,26 @@ const _errors = <String, String>{
 /// Maintenance parts and facilities work-order assignment. Stock changes only as
 /// received, used on a facilities work order, or a count correction. A principal
 /// assigns open facilities work to maintenance staff at the school.
-class FacilityPartsScreen extends StatefulWidget {
+class FacilityPartsScreen extends StatelessWidget {
   const FacilityPartsScreen({super.key});
 
   @override
-  State<FacilityPartsScreen> createState() => _FacilityPartsScreenState();
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    return _ScopedFacilityPartsScreen(
+      key: ValueKey((app.me, app.currentContextMembershipId)),
+    );
+  }
 }
 
-class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
+class _ScopedFacilityPartsScreen extends StatefulWidget {
+  const _ScopedFacilityPartsScreen({super.key});
+
+  @override
+  State<_ScopedFacilityPartsScreen> createState() => _FacilityPartsScreenState();
+}
+
+class _FacilityPartsScreenState extends State<_ScopedFacilityPartsScreen> {
   Key _key = UniqueKey();
   final _amount = TextEditingController();
   final _note = TextEditingController();
@@ -74,10 +87,11 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
   Future<_Data> _load() async {
     final api = AppScope.read(context).api, me = AppScope.read(context).me;
     final district = _district.contains(me?.role), lead = me?.role == 'principal';
+    final page = WorkPage(center: true, domain: 'facilities', schoolId: district ? null : me?.schoolId);
     final none = Future<Json?>.value(null);
     final reads = await Future.wait(<Future<Json?>>[
       api.get('/api/facilities/parts'),
-      api.get('/api/school-operations/command-center'),
+      api.get(page.path),
       lead ? api.get('/api/substitute-coverage/staff') : none,
       district ? api.get('/api/schools') : none,
     ]);
@@ -87,7 +101,7 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
     };
     return _Data(
       objs(reads[0]!['data']),
-      objs(obj(reads[1]!['data'])['work']).where((w) => w['domain'] == 'facilities').toList(),
+      page..append(reads[1]!),
       crew,
       {for (final s in objs(reads[3]?['data'])) str(s['id']): str(s['name'])},
     );
@@ -95,7 +109,7 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
 
   // A picked work order that has since closed is no longer in the list, so it falls back to the first open one.
   String? _orderIn(_Data d) =>
-      d.work.any((w) => str(w['id']) == _order) ? _order : (d.work.isEmpty ? null : str(d.work.first['id']));
+      d.work.any((w) => str(w['id']) == _order) ? _order : (d.work.isEmpty || (_order != null && d.page.next != null) ? null : str(d.work.first['id']));
 
   Future<void> _record(_Data d) async {
     final part = d.parts.where((p) => p['id'] == (_part ?? d.parts.first['id'])).firstOrNull;
@@ -276,6 +290,8 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
         key: _key,
         load: _load,
         builder: (context, d, _) => ListView(padding: const EdgeInsets.all(16), children: [
+          if (lead || district || (keeper && _reason == 'used'))
+            WorkMore(d.page, () => setState(() {})),
           if (keeper && d.parts.isNotEmpty)
             SectionCard(title: 'Record stock', children: [
               DropdownButtonFormField<String>(
@@ -297,8 +313,9 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
               ),
               if (_reason == 'used')
                 d.work.isEmpty
-                    ? const Text('No open facilities work orders.')
+                    ? Text(d.page.legacy ? 'Open work orders unconfirmed.' : 'No open facilities work orders.')
                     : DropdownButtonFormField<String>(
+                        key: ValueKey((d.page, _orderIn(d))),
                         initialValue: _orderIn(d),
                         decoration: const InputDecoration(labelText: 'Work order'),
                         items: [for (final w in d.work) DropdownMenuItem(value: str(w['id']), child: Text(str(w['summary'])))],
@@ -332,7 +349,7 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
                   : d.crew.isEmpty
                       ? 'No active maintenance staff at your school to assign work to.'
                       : 'Assign open work to your maintenance staff.'),
-              if (d.work.isEmpty) const EmptyState('No open facilities work orders.'),
+              if (d.work.isEmpty && !d.page.legacy) const EmptyState('No open facilities work orders.'),
               for (final w in d.work) ...[
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -364,9 +381,10 @@ class _FacilityPartsScreenState extends State<FacilityPartsScreen> {
 }
 
 class _Data {
-  const _Data(this.parts, this.work, this.crew, this.schools);
+  const _Data(this.parts, this.page, this.crew, this.schools);
   final List<Json> parts;
-  final List<Json> work;
+  final WorkPage page;
+  List<Json> get work => page.rows;
   final Map<String, String> crew;
   final Map<String, String> schools;
 }
