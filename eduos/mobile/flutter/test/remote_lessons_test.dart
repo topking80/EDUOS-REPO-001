@@ -139,6 +139,7 @@ void main() {
     await launch(tester, fake);
     await openPlanner(tester);
     await tapOn(tester, find.text('Open Zoom'));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
     expect(find.text('Couldn\'t open the call. Check the link.'), findsOneWidget);
   });
 
