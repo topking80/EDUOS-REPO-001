@@ -83,6 +83,24 @@ describe("clubs & sports attendance and physicals against real PostgreSQL", { sk
     } finally { await admin.query("DELETE FROM school_events WHERE district_id=$1 AND title LIKE 'Old game %'", [ID.d1]); }
   });
 
+  it("APP-02: activity and event lists page through every row the caller may see", async () => {
+    for (const path of ["/api/activities", "/api/events"]) {
+      const whole = (await as("pa")("GET", path)).body;
+      assert.equal(whole.page.nextOffset, null, path);
+      assert.ok(whole.data.length > 1, path);
+      const seen = [];
+      for (let offset = 0, pages = 0; offset !== null; pages++) {
+        assert.ok(pages <= whole.data.length, "paging ends");
+        const r = await as("pa")("GET", `${path}?limit=1&offset=${offset}`);
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.equal(r.body.data.length, 1, path);
+        seen.push(r.body.data[0].id);
+        offset = r.body.page.nextOffset;
+      }
+      assert.deepEqual(seen, whole.data.map(x => x.id), path);
+    }
+  });
+
   it("the coach lists the team for a game and marks attendance; the audit has counts only", async () => {
     const list = await as("t1")("GET", `/api/events/${game}/attendance`);
     assert.equal(list.status, 200, JSON.stringify(list.body));

@@ -124,6 +124,28 @@ void main() {
     expect(find.text('No upcoming events in these results.'), findsOneWidget);
   });
 
+  testWidgets('APP-02 listings past the first page are loaded and filtered together', (tester) async {
+    final offsets = <String?>[];
+    final fake = FakeServer({
+      'GET /api/home': (_) => {'data': {'children': []}},
+      'GET /api/activities': (request) {
+        final offset = request.url.queryParameters['offset'];
+        offsets.add(offset);
+        return offset == null
+            ? {'data': [club], 'page': {'limit': 1, 'offset': 0, 'nextOffset': 1}}
+            : {'data': [{...club, 'kind': 'sport', 'title': 'Track'}], 'page': {'limit': 1, 'offset': 1, 'nextOffset': null}};
+      },
+    }, role: 'parent');
+    await launch(tester, fake);
+    await openTab(tester, 'Clubs & Sports');
+    expect(offsets, [null, '1']);
+    expect(find.textContaining('may be incomplete'), findsNothing);
+    await tester.tap(find.text('Teams only'));
+    await tester.pumpAndSettle();
+    expect(find.text('Track'), findsOneWidget);
+    expect(find.text('Chess club'), findsNothing);
+  });
+
   testWidgets('APP-02 direct mount under a non-family profile makes no listing requests', (tester) async {
     final fake = FakeServer({});
     final app = await launch(tester, fake);

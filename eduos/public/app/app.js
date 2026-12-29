@@ -3920,6 +3920,19 @@ async function withSigning(kind, subject, view, send) {
   return new Promise(() => {});
 }
 const actList = v => Array.isArray(v) ? v : [];
+// Follows page.nextOffset past the first 500 rows. A failed later page keeps what arrived and says so.
+// shortcut: 20 pages at most.
+async function allPages(path) {
+  const first = await api.get(path), data = [...actList(first?.data)];
+  let next = first?.page?.nextOffset;
+  for (let i = 1; i < 20 && Number.isInteger(next) && next > 0; i++) {
+    const more = await safe(api.get(`${path}?offset=${next}`));
+    if (!more) break;
+    data.push(...actList(more.data));
+    next = more.page?.nextOffset > next ? more.page.nextOffset : null;
+  }
+  return { data, incomplete: Number.isInteger(next) };
+}
 const ELIG_LABEL = { eligible: "Eligible", not_eligible: "Not eligible", not_enough_records: "Not enough records" };
 // ATH-07 slice 1: what the district's physical rule means, in the reader's words.
 const PHYS_RULE_TEXT = { block: "A current physical is needed to play.", warn: "A missing or expired physical shows as a warning only.", off: "Physicals don't count here." };
@@ -4970,7 +4983,7 @@ async function activitiesLiveView() {
   const role = state.me.role, family = ["parent", "pupil"].includes(role);
   const staff = ["teacher", "principal", "vice_principal", "superintendent", "it_admin"].includes(role);
   const [acts, events, roles, slips, clubApprovals, commerce] = await Promise.all([
-    safe(api.get("/api/activities"), { data: [] }), safe(api.get("/api/events?upcoming=true"), { data: [] }),
+    safe(allPages("/api/activities"), { data: [] }), safe(api.get("/api/events?upcoming=true"), { data: [] }),
     staff ? safe(api.get("/api/sports/my-roles"), { data: {} }) : null, family ? safe(api.get("/api/my/permission-slips"), { data: [] }) : null, family ? safe(api.get("/api/my/club-approvals"), { data: [] }) : null,
     safe(api.get("/api/commerce/status"))]);
   const activities = actList(acts?.data), upcoming = actList(events?.data).filter(e => new Date(e.ends_at || e.starts_at) >= new Date()).slice(0, 10);
@@ -5017,6 +5030,7 @@ async function activitiesLiveView() {
     role === "parent" ? await familyAssociationCard() : null,
     ["principal", "vice_principal"].includes(role) || my.athleticDirector ? await connectorsCard() : null,
     ["principal", "vice_principal", "superintendent"].includes(role) || my.athleticDirector || coachOf.size ? schedulingOfficialsCard() : null,
+    acts?.incomplete ? h("p", { class: "notice" }, `This list may be incomplete. Only the first ${activities.length} clubs and teams were loaded.`) : null,
     activities.length ? h("div", { class: "grid" }, activities.map(card)) : h("section", { class: "card" }, h("p", { class: "muted" }, "No clubs or teams are published yet.")),
     detail,
     h("section", { class: "card" }, h("h3", {}, "Upcoming events"),
