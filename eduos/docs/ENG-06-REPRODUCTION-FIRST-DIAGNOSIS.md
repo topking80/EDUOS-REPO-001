@@ -27,6 +27,8 @@ Do not copy student, family, health, counseling, safety, credentials, session to
 4. Reduce the report to the smallest input and action sequence that still fails.
 5. Where practical, add a failing automated test before changing implementation. If automation is not practical, write down the repeatable manual diagnostic steps and the reason.
 
+For parallel browser or integration checks, give each test its own synthetic fixture identity, track the exact records it created, and clean up only those records inside the disposable environment. Never use a broad cleanup against shared or real school data; if isolation is unavailable, serialize the test or report the limitation.
+
 If the issue cannot be reproduced, record the versions, inputs, environment, attempts, and evidence examined. State what remains unknown; do not invent a root cause or claim the issue is fixed.
 
 ## 3. Trace the complete path
@@ -66,6 +68,10 @@ Do not turn an unverified theory into a code change. If multiple hypotheses rema
 ## 6. Verify the correction
 
 Run the regression test and the smallest relevant adjacent test set, then the required broader checks for the touched area. Verify both the reported failure and important neighboring behavior.
+
+For a visible UI change, capture a local before/after comparison using the same synthetic role, data state, viewport and display preferences, with each capture's exact commit recorded. Check the changed screen and its keyboard/focus, accessibility, error/empty and reduced-motion states as applicable. A screenshot supplements rather than replaces behavior, authorization or axe tests. Do not retain private data in comparison artifacts.
+
+These techniques draw on [Stably's Playwright data-isolation guidance](https://github.com/stablyai/agent-skills/tree/main/skills/playwright-test-data-isolation) and [Jstack's local UI comparison](https://github.com/stablyai/jstack). Use the existing local browser and test runners; no hosted runner, API key, plugin or new dependency is required.
 
 Record separately:
 
