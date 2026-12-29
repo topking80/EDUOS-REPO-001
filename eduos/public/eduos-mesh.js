@@ -37,19 +37,19 @@
     const { API } = ctx, role = API.actor?.role;
     const safe = async (key, fn) => { try { await fn(); delete ctx.data.errors[key]; } catch (e) { ctx.data.errors[key] = e.message; } };
     if (tab === "home") {
-      // A failed pupil read may follow an unlink: drop the last child at once. A pupil run that a
-      // newer one has replaced changes nothing, neither the summary nor its error.
-      const run = ++homeRun, actor = API.actor, current = () => role !== "pupil" || run === homeRun;
+      // A failed pupil or parent read may follow an unlink: drop the old children at once. Their run that
+      // a newer one has replaced changes nothing, neither the summary nor its error.
+      const run = ++homeRun, actor = API.actor, family = role === "pupil" || role === "parent", current = () => !family || run === homeRun;
       try {
         const home = (await API.request("/api/home")).data;
         if (current()) {
-          if (role === "pupil" && API.actor !== actor) throw new Error("Session changed.");
+          if (family && API.actor !== actor) throw new Error("Session changed.");
           st.home = home; delete ctx.data.errors.home;
         }
       } catch (e) {
         if (current()) {
           ctx.data.errors.home = e.message;
-          if (role === "pupil") { st.home = null; ctx.homeCleared(API.actor !== actor); }
+          if (family) { st.home = null; ctx.homeCleared(API.actor !== actor); }
         }
       }
       if (role !== "it_admin") await safe("myApps", async () => { const r = await API.request("/api/my/apps"); st.myApps = r.data || []; st.learner = r.learner; });

@@ -236,9 +236,9 @@ function homeWorkspace(role = "pupil", youngLearner = true) {
   return { ctx, content, serve, shown };
 }
 
-for (const young of [true, false]) {
-  test("failed Home refresh drops a " + (young ? "young " : "") + "pupil's previous child and can retry", async () => {
-    const { ctx, content, serve, shown } = homeWorkspace("pupil", young);
+for (const [who, role, young] of [["young pupil", "pupil", true], ["pupil", "pupil", false], ["parent", "parent", false]]) {
+  test("failed Home refresh drops a " + who + "'s previous child and can retry", async () => {
+    const { ctx, content, serve, shown } = homeWorkspace(role, young);
     serve();
     await ctx.loadAll();
     assert.ok(shown());
@@ -275,23 +275,11 @@ test("an older Home reply cannot restore the previous child after a newer one fa
   assert.match(content.innerHTML, /could not be loaded/);
 });
 
-test("parent keeps the last Home summary when a refresh fails", async () => {
-  const { ctx, content, serve } = homeWorkspace("parent");
-  const child = { id: "demo", display_name: "Former Child", grade_level: "2", school_name: "Demo" };
-  serve({ "/api/home": { data: { children: [child] } } });
-  await ctx.loadAll();
-  const failed = Promise.reject(new Error("Unavailable"));
-  failed.catch(() => {});
-  serve({ "/api/home": failed });
-  await ctx.loadAll();
-  assert.match(content.innerHTML, /Former Child/);
-});
-
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const rejected = message => { const p = Promise.reject(new Error(message)); p.catch(() => {}); return p; };
 
-test("a failed Home read leaves the screen while the apps request is still pending", async () => {
-  const { ctx, content, serve, shown } = homeWorkspace();
+for (const role of ["pupil", "parent"]) test("a failed " + role + " Home read leaves the screen while the apps request is still pending", async () => {
+  const { ctx, content, serve, shown } = homeWorkspace(role);
   serve();
   await ctx.loadAll();
   const apps = Promise.withResolvers();
@@ -305,8 +293,8 @@ test("a failed Home read leaves the screen while the apps request is still pendi
   await done;
 });
 
-test("a session that expires on the Home read says so before the apps request settles", async () => {
-  const { ctx, content, serve, shown } = homeWorkspace();
+for (const role of ["pupil", "parent"]) test("a " + role + " session that expires on the Home read says so before the apps request settles", async () => {
+  const { ctx, content, serve, shown } = homeWorkspace(role);
   serve();
   await ctx.loadAll();
   const apps = Promise.withResolvers();
@@ -326,13 +314,13 @@ test("a session that expires on the Home read says so before the apps request se
   assert.ok(!shown());
 });
 
-test("a Home reply that arrives after the pupil changes is not shown", async () => {
-  const { ctx, serve, shown } = homeWorkspace();
+for (const role of ["pupil", "parent"]) test("a Home reply that arrives after the " + role + " changes is not shown", async () => {
+  const { ctx, serve, shown } = homeWorkspace(role);
   const home = Promise.withResolvers();
   serve({ "/api/home": home.promise });
   const done = ctx.loadAll();
   await tick();
-  ctx.API.actor = { role: "pupil", schoolId: "second" };
+  ctx.API.actor = { role, schoolId: "second" };
   home.resolve({ data: { youngLearner: true, children: [{ display_name: "Former Child", due_7d: 4 }] } });
   await done;
   assert.ok(!shown());
@@ -383,4 +371,33 @@ test("a Home failure does not pull a pupil back from another tab", async () => {
   await tick();
   assert.equal(ctx.activeTab, "attendance");
   await done;
+});
+
+// loadAll refuses to overlap for a parent, but pressing the Home tab reads Home again while it runs.
+for (const fails of [false, true]) test("an older parent Home " + (fails ? "failure does not warn over a newer success" : "reply cannot restore the child after a newer read fails"), async () => {
+  const { ctx, content, serve, shown } = homeWorkspace("parent");
+  const older = Promise.withResolvers();
+  const load = () => ctx.window.EduOSMesh.load("home", ctx.meshCtx());
+  serve();
+  await ctx.loadAll();
+  serve({ "/api/home": older.promise });
+  const first = load();
+  if (fails) serve(); else serve({ "/api/home": rejected("Unavailable") });
+  await load();
+  if (fails) older.reject(new Error("late"));
+  else older.resolve({ data: { children: [{ display_name: "Former Child", due_7d: 4 }] } });
+  await first;
+  ctx.render("home");
+  assert.equal(shown(), fails);
+  assert.equal(ctx.data.errors.home, fails ? undefined : "Unavailable");
+});
+
+for (const role of ["teacher", "principal"]) test(role + " keeps the last Home summary when a refresh fails", async () => {
+  const { ctx, content, serve } = homeWorkspace(role);
+  serve({ "/api/home": { data: { students: 4321 } } });
+  await ctx.loadAll();
+  serve({ "/api/home": rejected("Unavailable") });
+  await ctx.loadAll();
+  assert.match(content.innerHTML, /4,321/);
+  assert.match(content.innerHTML, /Some sections could not be refreshed/);
 });

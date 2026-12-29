@@ -443,7 +443,7 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     }
     return `<div class="api-notices" aria-live="polite"><b>Operational notices</b>${notices.map(([title,detail])=>`<div class="api-notice" role="status"><strong>${esc(title)}</strong>${esc(detail)}</div>`).join("")}</div>`;
   }
-  // Home repaint: take a pupil's cleared summary off screen now, not when slower reads settle.
+  // Home repaint: take a pupil's or parent's cleared summary off screen now, not when slower reads settle.
   function homeCleared(sessionChanged){
     if(activeTab!=="home")return;
     el("eduos-api-content").removeAttribute("aria-busy");
