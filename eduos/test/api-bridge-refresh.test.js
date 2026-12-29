@@ -48,23 +48,25 @@ function workspace(activeTab, role = "pupil") {
   return { ctx, content, refresh };
 }
 
-for (const feed of ["students", "attendance", "assignments"]) {
-  test("pupil drops stale " + feed + " on partial failure and can retry", async () => {
-    const { ctx, content, refresh } = workspace(feed);
+const familyFeeds = { pupil: ["students", "attendance", "assignments"], parent: ["students", "attendance", "assignments", "cases"] };
+for (const [role, familyList] of Object.entries(familyFeeds)) for (const feed of familyList) {
+  test(role + " drops stale " + feed + " on partial failure and can retry", async () => {
+    const { ctx, content, refresh } = workspace(feed, role);
     await refresh("prior");
     assert.ok(content.innerHTML.includes("prior-" + feed));
     await refresh("current", [feed]);
     assert.equal(ctx.data[feed].length, 0);
-    if (feed !== "assignments") {
+    const linked = feed === "students" || feed === "attendance";
+    if (linked) {
       assert.equal(ctx.studentPage, null);
       assert.equal(ctx.data.students.length + ctx.data.attendance.length, 0);
     }
     else assert.equal(ctx.studentPage.nextOffset, 100);
-    assert.doesNotMatch(content.innerHTML, /prior-|No (students|attendance|assignments)|students-more/);
+    assert.doesNotMatch(content.innerHTML, /prior-|No (students|attendance|assignments|intervention)|students-more/);
     assert.match(content.innerHTML, /currently unavailable/);
     assert.match(content.innerHTML, /data-action="retry-load"/);
     assert.match(content.innerHTML, /role="status"/);
-    const other = feed !== "assignments" ? "assignments" : "attendance";
+    const other = linked ? "assignments" : "attendance";
     ctx.render(other);
     assert.ok(content.innerHTML.includes("current-" + other));
     ctx.render(feed);
@@ -74,17 +76,33 @@ for (const feed of ["students", "attendance", "assignments"]) {
   });
 }
 
-test("total pupil failure clears every feed before the existing retry alert", async () => {
-  const { ctx, content, refresh } = workspace("attendance");
+for (const [role, feeds] of Object.entries(familyFeeds)) test("total " + role + " failure clears every feed before the existing retry alert", async () => {
+  const { ctx, content, refresh } = workspace("attendance", role);
   await refresh("prior");
-  const feeds = ["students", "assignments", "attendance"];
   await refresh("current", feeds);
   assert.match(content.innerHTML, /Retry loading records/);
   for (const feed of feeds) assert.equal(ctx.data[feed].length, 0);
   assert.equal(ctx.studentPage, null);
 });
 
-for (const role of ["parent", "teacher"]) test(role + " retains last attendance and warning", async () => {
+test("a parent's lost child link hides support plans while they are still loading", async () => {
+  const { ctx, content, refresh } = workspace("cases", "parent");
+  await refresh("prior");
+  const gate = Promise.withResolvers();
+  ctx.API.request = async url => {
+    if (url.includes("students")) throw new Error("Unavailable");
+    return gate.promise;
+  };
+  const done = ctx.loadAll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ctx.data.cases.length, 0);
+  assert.doesNotMatch(content.innerHTML, /prior-/);
+  assert.match(content.innerHTML, /currently unavailable/);
+  gate.resolve({ data: [] });
+  await done;
+});
+
+for (const role of ["teacher", "principal"]) test(role + " retains last attendance and warning", async () => {
   const { content, refresh } = workspace("attendance", role);
   await refresh("prior");
   await refresh("current", ["attendance"]);
@@ -102,8 +120,9 @@ function deferRefresh(ctx) {
   };
 }
 
-test("older pupil success cannot overwrite a later failed refresh", async () => {
-  const { ctx, content, refresh } = workspace("attendance");
+for (const role of ["pupil", "parent"]) {
+test("older " + role + " success cannot overwrite a later failed refresh", async () => {
+  const { ctx, content, refresh } = workspace("attendance", role);
   const finish = deferRefresh(ctx);
   await refresh("current", ["attendance"]);
   await finish();
@@ -112,19 +131,19 @@ test("older pupil success cannot overwrite a later failed refresh", async () => 
   assert.equal(ctx.data.assignments[0].title, "current-assignments");
 });
 
-test("replaced pupil context discards outstanding results and prior records", async () => {
-  const { ctx, content, refresh } = workspace("attendance");
+test("replaced " + role + " context discards outstanding results and prior records", async () => {
+  const { ctx, content, refresh } = workspace("attendance", role);
   await refresh("prior");
   const finish = deferRefresh(ctx);
-  ctx.API.actor = { role: "pupil", schoolId: "second" };
+  ctx.API.actor = { role, schoolId: "second" };
   await finish();
   assert.doesNotMatch(content.innerHTML, /prior-|late/);
   assert.match(content.innerHTML, /retry-load/);
   assert.equal(ctx.data.students.length + ctx.data.attendance.length + ctx.data.assignments.length, 0);
 });
 
-test("an empty student list after unlink cannot display a delayed attendance row", async () => {
-  const { ctx, content, refresh } = workspace("attendance");
+test(role + ": an empty student list after unlink cannot display a delayed attendance row", async () => {
+  const { ctx, content, refresh } = workspace("attendance", role);
   await refresh("prior");
   ctx.API.request = async url => ({ data: url === "/api/attendance" ? [{ student_id: "demo", display_name: "late" }] : [] });
   await ctx.loadAll();
@@ -132,8 +151,8 @@ test("an empty student list after unlink cannot display a delayed attendance row
   assert.match(content.innerHTML, /currently unavailable/);
 });
 
-test("successful unlink clears the old view and shows confirmed empty attendance", async () => {
-  const { ctx, content, refresh } = workspace("attendance");
+test(role + ": successful unlink clears the old view and shows confirmed empty attendance", async () => {
+  const { ctx, content, refresh } = workspace("attendance", role);
   await refresh("prior");
   const finish = deferRefresh(ctx);
   ctx.API.request = async () => ({ data: [] });
@@ -144,8 +163,8 @@ test("successful unlink clears the old view and shows confirmed empty attendance
   assert.equal(ctx.studentPage, null);
 });
 
-test("session expiry during refresh discards other successful pupil reads", async () => {
-  const { ctx, content, refresh } = workspace("attendance");
+test("session expiry during refresh discards other successful " + role + " reads", async () => {
+  const { ctx, content, refresh } = workspace("attendance", role);
   await refresh("prior");
   const finish = deferRefresh(ctx);
   ctx.API.actor = null;
@@ -155,9 +174,9 @@ test("session expiry during refresh discards other successful pupil reads", asyn
 });
 
 for (const failed of ["students", "attendance", "assignments"]) {
-  test("hide stale pupil records while another request stalls after " + failed + " rejects", async () => {
+  test("hide stale " + role + " records while another request stalls after " + failed + " rejects", async () => {
     const tab = failed === "students" ? "attendance" : failed;
-    const { ctx, content, refresh } = workspace(tab);
+    const { ctx, content, refresh } = workspace(tab, role);
     await refresh("prior");
     const gate = Promise.withResolvers();
     ctx.API.request = async url => {
@@ -185,8 +204,8 @@ for (const failed of ["students", "attendance", "assignments"]) {
   });
 }
 
-test("expired pupil session clears all feeds before the last request settles", async () => {
-  const { ctx, content, refresh } = workspace("assignments");
+test("expired " + role + " session clears all feeds before the last request settles", async () => {
+  const { ctx, content, refresh } = workspace("assignments", role);
   await refresh("prior");
   const gate = Promise.withResolvers();
   ctx.API.request = async url => {
@@ -206,8 +225,8 @@ test("expired pupil session clears all feeds before the last request settles", a
   assert.doesNotMatch(content.innerHTML, /prior-|late/);
 });
 
-test("late rejection from an older refresh cannot clear a successful retry", async () => {
-  const { ctx, content, refresh } = workspace("attendance");
+test(role + ": late rejection from an older refresh cannot clear a successful retry", async () => {
+  const { ctx, content, refresh } = workspace("attendance", role);
   const gate = Promise.withResolvers();
   ctx.API.request = () => gate.promise;
   const old = ctx.loadAll();
@@ -217,6 +236,7 @@ test("late rejection from an older refresh cannot clear a successful retry", asy
   assert.match(content.innerHTML, /current-attendance/);
   assert.doesNotMatch(content.innerHTML, /retry-load/);
 });
+}
 
 // Home is filled by eduos-mesh.js, so these run the real one.
 function homeWorkspace(role = "pupil", youngLearner = true) {
@@ -236,9 +256,9 @@ function homeWorkspace(role = "pupil", youngLearner = true) {
   return { ctx, content, serve, shown };
 }
 
-for (const young of [true, false]) {
-  test("failed Home refresh drops a " + (young ? "young " : "") + "pupil's previous child and can retry", async () => {
-    const { ctx, content, serve, shown } = homeWorkspace("pupil", young);
+for (const [who, role, young] of [["young pupil", "pupil", true], ["pupil", "pupil", false], ["parent", "parent", false]]) {
+  test("failed Home refresh drops a " + who + "'s previous child and can retry", async () => {
+    const { ctx, content, serve, shown } = homeWorkspace(role, young);
     serve();
     await ctx.loadAll();
     assert.ok(shown());
@@ -275,23 +295,11 @@ test("an older Home reply cannot restore the previous child after a newer one fa
   assert.match(content.innerHTML, /could not be loaded/);
 });
 
-test("parent keeps the last Home summary when a refresh fails", async () => {
-  const { ctx, content, serve } = homeWorkspace("parent");
-  const child = { id: "demo", display_name: "Former Child", grade_level: "2", school_name: "Demo" };
-  serve({ "/api/home": { data: { children: [child] } } });
-  await ctx.loadAll();
-  const failed = Promise.reject(new Error("Unavailable"));
-  failed.catch(() => {});
-  serve({ "/api/home": failed });
-  await ctx.loadAll();
-  assert.match(content.innerHTML, /Former Child/);
-});
-
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const rejected = message => { const p = Promise.reject(new Error(message)); p.catch(() => {}); return p; };
 
-test("a failed Home read leaves the screen while the apps request is still pending", async () => {
-  const { ctx, content, serve, shown } = homeWorkspace();
+for (const role of ["pupil", "parent"]) test("a failed " + role + " Home read leaves the screen while the apps request is still pending", async () => {
+  const { ctx, content, serve, shown } = homeWorkspace(role);
   serve();
   await ctx.loadAll();
   const apps = Promise.withResolvers();
@@ -305,8 +313,8 @@ test("a failed Home read leaves the screen while the apps request is still pendi
   await done;
 });
 
-test("a session that expires on the Home read says so before the apps request settles", async () => {
-  const { ctx, content, serve, shown } = homeWorkspace();
+for (const role of ["pupil", "parent"]) test("a " + role + " session that expires on the Home read says so before the apps request settles", async () => {
+  const { ctx, content, serve, shown } = homeWorkspace(role);
   serve();
   await ctx.loadAll();
   const apps = Promise.withResolvers();
@@ -326,13 +334,13 @@ test("a session that expires on the Home read says so before the apps request se
   assert.ok(!shown());
 });
 
-test("a Home reply that arrives after the pupil changes is not shown", async () => {
-  const { ctx, serve, shown } = homeWorkspace();
+for (const role of ["pupil", "parent"]) test("a Home reply that arrives after the " + role + " changes is not shown", async () => {
+  const { ctx, serve, shown } = homeWorkspace(role);
   const home = Promise.withResolvers();
   serve({ "/api/home": home.promise });
   const done = ctx.loadAll();
   await tick();
-  ctx.API.actor = { role: "pupil", schoolId: "second" };
+  ctx.API.actor = { role, schoolId: "second" };
   home.resolve({ data: { youngLearner: true, children: [{ display_name: "Former Child", due_7d: 4 }] } });
   await done;
   assert.ok(!shown());
@@ -383,4 +391,33 @@ test("a Home failure does not pull a pupil back from another tab", async () => {
   await tick();
   assert.equal(ctx.activeTab, "attendance");
   await done;
+});
+
+// loadAll refuses to overlap for a parent, but pressing the Home tab reads Home again while it runs.
+for (const fails of [false, true]) test("an older parent Home " + (fails ? "failure does not warn over a newer success" : "reply cannot restore the child after a newer read fails"), async () => {
+  const { ctx, content, serve, shown } = homeWorkspace("parent");
+  const older = Promise.withResolvers();
+  const load = () => ctx.window.EduOSMesh.load("home", ctx.meshCtx());
+  serve();
+  await ctx.loadAll();
+  serve({ "/api/home": older.promise });
+  const first = load();
+  if (fails) serve(); else serve({ "/api/home": rejected("Unavailable") });
+  await load();
+  if (fails) older.reject(new Error("late"));
+  else older.resolve({ data: { children: [{ display_name: "Former Child", due_7d: 4 }] } });
+  await first;
+  ctx.render("home");
+  assert.equal(shown(), fails);
+  assert.equal(ctx.data.errors.home, fails ? undefined : "Unavailable");
+});
+
+for (const role of ["teacher", "principal"]) test(role + " keeps the last Home summary when a refresh fails", async () => {
+  const { ctx, content, serve } = homeWorkspace(role);
+  serve({ "/api/home": { data: { students: 4321 } } });
+  await ctx.loadAll();
+  serve({ "/api/home": rejected("Unavailable") });
+  await ctx.loadAll();
+  assert.match(content.innerHTML, /4,321/);
+  assert.match(content.innerHTML, /Some sections could not be refreshed/);
 });

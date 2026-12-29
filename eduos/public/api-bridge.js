@@ -346,9 +346,11 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
   }catch{}}
   async function loadAll(){
     const actor=API.actor,role=actor?.role||"",tasks={};
-    if(loadingRecords&&role!=="pupil")return;
-    const pupil=role==="pupil",generation=pupil?++pupilGeneration:0;
-    const superseded=()=>pupil&&generation!==pupilGeneration;
+    // A failed pupil or parent read may follow an unlink, so their old rows never stay on screen.
+    const family=role==="pupil"||role==="parent";
+    if(loadingRecords&&!family)return;
+    const generation=family?++pupilGeneration:0;
+    const superseded=()=>family&&generation!==pupilGeneration;
     loadingRecords=true;state("Loading records…",true);
     el("eduos-api-content").setAttribute("aria-busy","true");
     if(!["parent","pupil"].includes(role))tasks.schools="/api/schools";
@@ -361,16 +363,17 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     if(!["parent","pupil"].includes(role))tasks.accessRequests="/api/access-requests";
     try{
       const entries=Object.entries(tasks);
-      // A stalled peer must not keep a rejected pupil feed visible until allSettled.
+      // A stalled peer must not keep a rejected pupil or parent feed visible until allSettled.
       const results=await Promise.allSettled(entries.map(async ([key,url])=>{
         try{
           const response=await API.request(url);
-          if(pupil&&(actor!==API.actor||!Array.isArray(response?.data)))throw new Error("Records unavailable.");
+          if(family&&(actor!==API.actor||!Array.isArray(response?.data)))throw new Error("Records unavailable.");
           return response;
         }catch(error){
-          if(pupil&&!superseded()){
+          if(family&&!superseded()){
             const changed=actor!==API.actor;
-            const affected=changed?Object.keys(tasks):key==="assignments"?[key]:["students","attendance"];
+            // Students and attendance follow the child link; so do a parent's support plans.
+            const affected=changed?Object.keys(tasks):key==="students"||key==="attendance"?["students","attendance",...(tasks.cases?["cases"]:[])]:[key];
             for(const feed of affected){
               data[feed]=[];
               data.errors[feed]="Unable to refresh this section.";
@@ -390,17 +393,17 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
       data.errors={};let successes=0;
       results.forEach((result,index)=>{
         const key=entries[index][0];
-        if(result.status==="fulfilled"&&(!pupil||(actor===API.actor&&Array.isArray(result.value?.data)))){
+        if(result.status==="fulfilled"&&(!family||(actor===API.actor&&Array.isArray(result.value?.data)))){
           data[key]=result.value?.data||[];
           if(key==="students")studentPage=result.value?.page||null;
           successes++;
         }else{
-          if(pupil)data[key]=[];
+          if(family)data[key]=[];
           data.errors[key]=result.reason?.message||"Unable to load this section.";
         }
       });
-      // Both reads depend on the same pupil link, which can change between responses.
-      if(pupil&&(data.errors.students||data.errors.attendance||
+      // Both reads depend on the same child link, which can change between responses.
+      if(family&&(data.errors.students||data.errors.attendance||
           data.attendance.some(row=>!data.students.some(student=>student.id===row.student_id)))){
         data.students=[];data.attendance=[];studentPage=null;
         data.errors.students||="Student record unavailable.";
@@ -443,7 +446,7 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     }
     return `<div class="api-notices" aria-live="polite"><b>Operational notices</b>${notices.map(([title,detail])=>`<div class="api-notice" role="status"><strong>${esc(title)}</strong>${esc(detail)}</div>`).join("")}</div>`;
   }
-  // Home repaint: take a pupil's cleared summary off screen now, not when slower reads settle.
+  // Home repaint: take a pupil's or parent's cleared summary off screen now, not when slower reads settle.
   function homeCleared(sessionChanged){
     if(activeTab!=="home")return;
     el("eduos-api-content").removeAttribute("aria-busy");
@@ -513,7 +516,7 @@ dialog.api-ask button.danger{background:#9b1c1c;border-color:#9b1c1c;color:#fff}
     activeTab=tab;
     const role=API.actor?.role||"",schoolOptions=data.schools.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join(""),studentOptions=data.students.map(s=>`<option value="${esc(s.id)}">${esc(s.display_name)} · ${esc(s.grade_level||"Grade not set")}</option>`).join("");
     let body="";
-    if(role==="pupil"&&["students","assignments","attendance"].includes(tab)&&data.errors?.[tab]){
+    if(["pupil","parent"].includes(role)&&["students","assignments","attendance","cases"].includes(tab)&&data.errors?.[tab]){
       body='<p class="api-card">These records are currently unavailable. Use Retry to refresh them.</p>';
     }else if(tab==="students"){
       const total=studentPage?.total??data.students.length;

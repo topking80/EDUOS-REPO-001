@@ -84,6 +84,23 @@ describe("ROOM-02 remote lessons against real PostgreSQL", { skip }, () => {
     assert.deepEqual(ok(await as("p2")("GET", `/api/courses/${COURSE}/remote-lessons`)), [], "another school's don't");
   });
 
+  it("the teacher's GET /api/courses/:id/remote-lessons joined entries carry localAt equal to the check-in time formatted in the school's time zone, and that at is still present", async () => {
+    const orig = (await admin.query("SELECT timezone FROM schools WHERE id=$1", [ID.s1])).rows[0].timezone;
+    // The existing check-in is an absolute timestamp; formatting it does not require the same local date.
+    const zone = "Asia/Kolkata";
+    await admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, zone]);
+    try {
+      const list = ok(await as("t1")("GET", `/api/courses/${COURSE}/remote-lessons?from=${today}&to=${today}`));
+      const j = list[0].joined[0];
+      const exp = (await admin.query(`SELECT to_char(checked_in_at AT TIME ZONE $2, 'FMHH:MI AM') AS school, to_char(checked_in_at AT TIME ZONE 'UTC', 'FMHH:MI AM') AS utc FROM remote_lesson_checkins WHERE session_id=$1`, [session.id, zone])).rows[0];
+      assert.ok(j.at, "at is still present");
+      assert.notEqual(exp.school, exp.utc, "school zone differs from UTC");
+      assert.equal(j.localAt, exp.school);
+    } finally {
+      await admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, orig]);
+    }
+  });
+
   it("cancelling takes it off students' schedules; check-ins can't be written around the function", async () => {
     assert.equal((await as("tp")("POST", `/api/remote-lessons/${session.id}/cancel`, {})).status, 404);
     ok(await as("t1")("POST", `/api/remote-lessons/${session.id}/cancel`, {}));
