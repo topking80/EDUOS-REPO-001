@@ -48,7 +48,9 @@ class WorkPage {
     for (final row in raw) {
       if (row is! Json || str(row['id']).isEmpty || !ids.add(row['id'])) throw const FormatException();
       if (schoolId != null && (row.containsKey('school_id') || (center && !old)) &&
-          row['school_id'] != schoolId) throw const FormatException();
+          row['school_id'] != schoolId) {
+        throw const FormatException();
+      }
       final matches = status == 'active'
           ? row['status'] == 'open' || row['status'] == 'in_progress'
           : row['status'] == status;
