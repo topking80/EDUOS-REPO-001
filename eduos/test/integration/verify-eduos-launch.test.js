@@ -11,6 +11,8 @@ const controlScript = path.resolve(ROOT, "../.cursor/skills/verify-eduos/control
 const stateFile = path.resolve(ROOT, "../.cursor/skills/verify-eduos/run/state.json");
 
 describe("verify-eduos launch and exit", { skip }, () => {
+  let runStarted = false;
+
   before(() => {
     if (fs.existsSync(stateFile)) {
       throw new Error(`Pre-existing run state found at ${stateFile}; failing test without changing it.`);
@@ -18,7 +20,7 @@ describe("verify-eduos launch and exit", { skip }, () => {
   });
 
   after(async () => {
-    if (fs.existsSync(stateFile)) {
+    if (runStarted && fs.existsSync(stateFile)) {
       try {
         spawnSync(process.execPath, [controlScript, "cleanup"], { encoding: "utf8", timeout: 15000 });
       } catch {}
@@ -29,12 +31,14 @@ describe("verify-eduos launch and exit", { skip }, () => {
     const env = { ...process.env };
     delete env.EDUOS_TEST_PG_URL;
     const result = spawnSync(process.execPath, [controlScript, "launch"], { env, encoding: "utf8", timeout: 10000 });
+    assert.strictEqual(result.error, undefined, `launch without pg-url should not time out: ${result.error?.message}`);
     assert.notStrictEqual(result.status, 0, "launch without pg-url should fail");
   });
 
   it("launches successfully, verifies pids/health, and cleans up", async () => {
     assert.ok(!fs.existsSync(stateFile), "state file must not exist before launch");
 
+    runStarted = true;
     const result = spawnSync(process.execPath, [controlScript, "launch", "--pg-url", PG_URL], {
       encoding: "utf8",
       timeout: 60000
