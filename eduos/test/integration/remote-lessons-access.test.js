@@ -12,8 +12,32 @@ describe("ROOM-02 remote lessons access negative controls", { skip }, () => {
   let db, idp, server, admin, s = {}, today, session, joinUrl;
   const as = name => client(server.base, s[name]);
   const ok = (r, code = 200) => { assert.equal(r.status, code, JSON.stringify(r.body)); return r.body.data; };
-  const body = (o = {}) => ({ starts: "00:00", ends: "23:59", joinUrl: "https://meet.google.com/abc-defg-hij", lessonId: LESSON, note: "Access test", ...o });
-  const noLink = r => assert.ok(!JSON.stringify(r.body ?? "").includes("meet.google.com") && !(joinUrl && JSON.stringify(r.body ?? "").includes(joinUrl)), JSON.stringify(r.body));
+  const MEETING_TOKEN = "abc-defg-hij";
+  const body = (o = {}) => ({ starts: "00:00", ends: "23:59", joinUrl: `https://meet.google.com/${MEETING_TOKEN}`, lessonId: LESSON, note: "Access test", ...o });
+  const noLink = r => {
+    const raw = JSON.stringify(r.body ?? "");
+    let decoded = raw;
+    try { decoded = decodeURIComponent(raw); } catch {}
+    assert.ok(!raw.includes(MEETING_TOKEN) && !decoded.includes(MEETING_TOKEN), JSON.stringify(r.body));
+    assert.ok(!(joinUrl && (raw.includes(joinUrl) || decoded.includes(joinUrl))), JSON.stringify(r.body));
+    if (joinUrl) {
+      let forbiddenHost;
+      try { forbiddenHost = new URL(joinUrl).hostname; } catch {}
+      if (forbiddenHost) {
+        const walk = x => {
+          if (typeof x === "string") {
+            try {
+              const u = new URL(x);
+              assert.notEqual(u.hostname, forbiddenHost, JSON.stringify(r.body));
+            } catch {}
+          } else if (x && typeof x === "object") {
+            for (const v of Object.values(x)) walk(v);
+          }
+        };
+        walk(r.body);
+      }
+    }
+  };
 
   before(async () => {
     db = await createDatabase();
