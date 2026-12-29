@@ -65,6 +65,24 @@ describe("clubs & sports attendance and physicals against real PostgreSQL", { sk
   });
   after(async () => { await server?.stop(); await admin?.end(); await idp?.close(); await db?.drop(); });
 
+  it("APP-02: more than 500 finished events cannot hide an upcoming one from a family", async () => {
+    await admin.query(
+      `INSERT INTO school_events(district_id,school_id,activity_id,title,starts_at,ends_at,status,created_by)
+       SELECT $1,$2,$3,'Old game '||n,now()-make_interval(days=>30+n),now()-make_interval(days=>30+n)+interval '2 hours','published',$4
+         FROM generate_series(1,500) n`, [ID.d1, ID.s1, team.id, USERS.p1[0]]);
+    try {
+      const all = (await as("pa")("GET", "/api/events")).body.data;
+      assert.equal(all.length, 500);
+      assert.ok(!all.some(e => e.id === future), "the unfiltered list is cut off before the future event");
+      const next = await as("pa")("GET", "/api/events?upcoming=true");
+      assert.equal(next.status, 200, JSON.stringify(next.body));
+      const ids = next.body.data.map(e => e.id);
+      assert.ok(ids.includes(future));
+      assert.ok(next.body.data.every(e => Date.parse(e.ends_at) >= Date.now() - 60_000), "no finished events");
+      assert.ok(!ids.includes(game) && !ids.includes(meeting));
+    } finally { await admin.query("DELETE FROM school_events WHERE district_id=$1 AND title LIKE 'Old game %'", [ID.d1]); }
+  });
+
   it("the coach lists the team for a game and marks attendance; the audit has counts only", async () => {
     const list = await as("t1")("GET", `/api/events/${game}/attendance`);
     assert.equal(list.status, 200, JSON.stringify(list.body));

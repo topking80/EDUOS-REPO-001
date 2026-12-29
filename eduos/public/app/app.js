@@ -4970,7 +4970,7 @@ async function activitiesLiveView() {
   const role = state.me.role, family = ["parent", "pupil"].includes(role);
   const staff = ["teacher", "principal", "vice_principal", "superintendent", "it_admin"].includes(role);
   const [acts, events, roles, slips, clubApprovals, commerce] = await Promise.all([
-    safe(api.get("/api/activities"), { data: [] }), safe(api.get("/api/events"), { data: [] }),
+    safe(api.get("/api/activities"), { data: [] }), safe(api.get("/api/events?upcoming=true"), { data: [] }),
     staff ? safe(api.get("/api/sports/my-roles"), { data: {} }) : null, family ? safe(api.get("/api/my/permission-slips"), { data: [] }) : null, family ? safe(api.get("/api/my/club-approvals"), { data: [] }) : null,
     safe(api.get("/api/commerce/status"))]);
   const activities = actList(acts?.data), upcoming = actList(events?.data).filter(e => new Date(e.ends_at || e.starts_at) >= new Date()).slice(0, 10);
