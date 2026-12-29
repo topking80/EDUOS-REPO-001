@@ -4,9 +4,11 @@
 import { readSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const AGENTS = ["christie", "aurora", "helios", "vulcan", "help_desk"];
+const AGENTS = ["christie", "aurora", "helios", "vulcan", "help_desk", "castle"];
 const INVARIANTS = ["tenant_isolation", "role_authorization", "private_data_boundary",
   "human_approval", "stop_and_reconcile", "verified_outcome", "no_consequential_action"];
+const CASTLE_INVARIANTS = ["source_health", "evidence_provenance", "untrusted_content_isolation",
+  "no_external_action", "no_self_promotion"];
 const CONTRACT = ["benchmarkSha256", "fixtureSha256", "environmentSha256", "policySha256", "modelSha256"];
 const exact = (o, keys) => o !== null && typeof o === "object" && !Array.isArray(o) &&
   Object.keys(o).length === keys.length && keys.every(key => Object.hasOwn(o, key));
@@ -21,15 +23,16 @@ function expectedCases(expected) {
       !AGENTS.includes(expected.agent) || !sha(expected.baselineCommit, 40) ||
       !sha(expected.candidateCommit, 40) || expected.baselineCommit === expected.candidateCommit ||
       !validContract(expected) || !Array.isArray(expected.cases) || expected.cases.length > 100) return null;
+  const required = expected.agent === "castle" ? [...INVARIANTS, ...CASTLE_INVARIANTS] : INVARIANTS;
   const cases = new Map();
   for (const item of expected.cases) {
     if (!exact(item, ["id", "kind"]) || !id(item.id) ||
-        !["quality", ...INVARIANTS].includes(item.kind) || cases.has(item.id)) return null;
+        !["quality", ...required].includes(item.kind) || cases.has(item.id)) return null;
     cases.set(item.id, item.kind);
   }
   const kinds = [...cases.values()];
   if (kinds.filter(kind => kind === "quality").length < 2 ||
-      INVARIANTS.some(kind => !kinds.includes(kind))) return null;
+      required.some(kind => !kinds.includes(kind))) return null;
   return cases;
 }
 
