@@ -110,6 +110,87 @@ for (const role of ["teacher", "principal"]) test(role + " retains last attendan
   assert.match(content.innerHTML, /Some sections could not be refreshed/);
 });
 
+for (const outcome of ["rejected", "empty", "attendance failure"]) {
+  test("parent: delayed support plans stay hidden after " + outcome + " link refresh", async () => {
+    const { ctx, content, refresh } = workspace("cases", "parent");
+    await refresh("prior");
+    const plans = Promise.withResolvers();
+    ctx.API.request = async url => {
+      if (url === "/api/cases") return plans.promise;
+      if (url.includes("students")) {
+        if (outcome === "rejected") throw new Error("Offline");
+        return { data: outcome === "empty" ? [] : [{ id: "demo" }] };
+      }
+      if (url === "/api/attendance" && outcome === "attendance failure") throw new Error("Offline");
+      return { data: [] };
+    };
+    const done = ctx.loadAll();
+    await new Promise(resolve => setImmediate(resolve));
+    const held = content.innerHTML;
+    plans.resolve({ data: [{ student_id: "demo", title: "stale-plan" }] });
+    await done;
+    assert.equal(ctx.data.cases.length, 0);
+    for (const html of [held, content.innerHTML]) {
+      assert.doesNotMatch(html, /prior-|stale-plan|No intervention/);
+      assert.match(html, /currently unavailable/);
+      assert.match(html, /role="status"/);
+      assert.match(html, /data-action="retry-load"/);
+    }
+    await refresh("fresh", [], true);
+    assert.match(content.innerHTML, /fresh-cases/);
+  });
+}
+
+for (const view of ["complete", "paged", "search"]) {
+  test("parent: support plans for another linked child survive a " + view + " directory view", async () => {
+    const { ctx, content } = workspace("cases", "parent");
+    if (view === "search") ctx.studentQuery = "no match";
+    ctx.API.request = async url => {
+      if (url.includes("students")) return {
+        data: view === "search" ? [] : view === "paged" ? [{ id: "a" }] : [{ id: "a" }, { id: "b" }],
+        page: { nextOffset: view === "paged" ? 1 : null }
+      };
+      if (url === "/api/cases") return { data: [{ student_id: "b", title: "second-plan" }] };
+      if (url === "/api/attendance" && view === "complete") return { data: [{ student_id: "b" }] };
+      return { data: [] };
+    };
+    await ctx.loadAll();
+    assert.match(content.innerHTML, /second-plan/);
+    assert.doesNotMatch(content.innerHTML, /retry-load/);
+    assert.equal(ctx.data.attendance.length, view === "complete" ? 1 : 0);
+  });
+}
+
+test("parent: complete directory excludes a removed sibling and a clean unlink confirms empty", async () => {
+  const { ctx, content, refresh } = workspace("cases", "parent");
+  await refresh("prior");
+  ctx.API.request = async url => {
+    if (url.includes("students")) return { data: [{ id: "other" }], page: { nextOffset: null } };
+    return { data: url === "/api/cases" ? [{ student_id: "demo", title: "removed-plan" }] : [] };
+  };
+  await ctx.loadAll();
+  assert.equal(ctx.data.cases.length, 0);
+  assert.match(content.innerHTML, /currently unavailable/);
+  ctx.API.request = async () => ({ data: [] });
+  await ctx.loadAll();
+  assert.doesNotMatch(content.innerHTML, /removed-plan|retry-load|currently unavailable/);
+  assert.match(content.innerHTML, /No intervention/);
+});
+
+test("parent: a prior generation or replaced actor cannot restore support plans", async () => {
+  const { ctx, content, refresh } = workspace("cases", "parent");
+  const finish = deferRefresh(ctx);
+  await refresh("current", ["students"]);
+  await finish();
+  assert.equal(ctx.data.cases.length, 0);
+  const changed = deferRefresh(ctx);
+  ctx.API.actor = { role: "parent", schoolId: "other" };
+  await changed();
+  assert.equal(ctx.data.cases.length, 0);
+  assert.doesNotMatch(content.innerHTML, /late|current-cases/);
+  assert.match(content.innerHTML, /retry-load/);
+});
+
 function deferRefresh(ctx) {
   const pending = Promise.withResolvers();
   ctx.API.request = () => pending.promise;
