@@ -260,7 +260,8 @@ jobs:
             SELECT district_id, id, 'DRILL-1', 'Drill Learner' FROM s;
           SQL
           npm ci --omit=dev
-          PG_BIN=/usr/lib/postgresql/16/bin ./scripts/compose-restore-drill.sh "$RUNNER_TEMP/drill" \
+          DRILL_MIN_FREE_BYTES=1073741824 DRILL_MIN_FREE_INODES=10000 \
+            PG_BIN=/usr/lib/postgresql/16/bin ./scripts/compose-restore-drill.sh "$RUNNER_TEMP/drill" \
             --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml --profile edge
       - name: Logs on failure
         if: failure()
