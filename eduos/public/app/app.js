@@ -6482,7 +6482,8 @@ VIEWS.overview = async () => {
   const openReports = (reports?.data || []).filter(r => r.status === "open").length;
   // A feed that failed is unknown, never zero.
   const count = (feed, n, tone = "absent") => feed ? chip(n ? tone : "present", String(n)) : chip("expected", "Unavailable");
-  const missing = !bus || !review || !reports || !approvals;
+  // A partner node covering this school serves buses but refuses the other feeds, and their rows are hidden.
+  const missing = !bus || (!hosted?.hosted && (!review || !reports || !approvals));
   const stats = role === "principal"
     ? [stat(d.students, "students"), stat(d.absent_today, "absent today", true), stat(d.open_cases, "open support cases"), stat(d.overdue_follow_ups, "overdue follow-ups", true)]
     : [stat(d.schools, "schools"), stat(d.students, "students"), stat(d.urgent_cases, "urgent cases", true), stat(d.absences_7d, "absences (7 days)", true)];

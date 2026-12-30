@@ -5,6 +5,19 @@ import 'package:http/http.dart' as http;
 import 'teacher_screens_test.dart' show FakeServer, launch;
 
 void main() {
+  testWidgets('APP-04 during failover the refused counts say Unavailable with no Retry', (tester) async {
+    Object refused(_) => http.Response('{"error":"not_available_during_failover"}', 503);
+    await launch(tester, FakeServer({
+      'GET /api/home': (_) => {'data': {'school_name': 'Maple Elementary'}},
+      'GET /api/transport/today': (_) => {'data': {'routes': []}},
+      'GET /api/christie/review': refused,
+      'GET /api/comms/reports': refused,
+      'GET /api/learning/approvals': refused,
+    }, role: 'principal'));
+    expect(find.text('Unavailable'), findsNWidgets(3));
+    expect(find.text('Retry counts'), findsNothing);
+  });
+
   testWidgets('APP-04 failed counts say Unavailable, and Retry reads them again', (tester) async {
     var failing = true;
     Object answer(Object data) => failing ? http.Response('{"error":"internal_error"}', 500) : {'data': data};
