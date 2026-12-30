@@ -24,6 +24,43 @@ Use the [agent supervision](../eduos/docs/ENG-06-AGENT-SUPERVISION.md) and [eval
 
 **Evidence:** checkpoint history, non-overlap, exact scope, and bounded stop. No unattended permission or scheduling granted by this template.
 
+#### Model-tier and reproducible agent-work reference (ENG-06 / SRV-03)
+
+[NVIDIA Nemotron developer resources](https://github.com/NVIDIA-NeMo/Nemotron)
+describe long-running tool-oriented models and matched evaluation recipes. Adapt
+the task-sizing and reproducibility practices below, not another harness, model
+adapter, hosted API, or authority policy. Open weights do not establish a free
+hosted quota, a license clearance, or compatibility with an EdOS host.
+
+| Tier reference | Suitable evaluation scope | EdOS boundary |
+|---|---|---|
+| [Nemotron 3 Ultra](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4) | Datacenter-oriented long-context coding and research (550B total, 55B active parameters, up to 1M context); proposed offline lab comparison only. | Do not choose it for the Dell or assume active parameters are the memory footprint. NVIDIA's documented GPU requirements apply; no hosted call or upgrade. |
+| [Nemotron 3.5 Lightning](https://github.com/NVIDIA-NeMo/Nemotron/tree/main/usage-cookbook/Nemotron-3.5-Lightning) | Workstation-class candidate for bounded coding and structured task summaries (30B total, 3B active). | Benchmark exact local backend, full resident weights, context overhead and permitted model configuration before proposing a new target. |
+| [Nemotron Mini 4B](https://huggingface.co/nvidia/Nemotron-Mini-4B-Instruct) | Candidate for isolated low-resource synthetic evaluation, not an installed or supported worker model. | Check exact quantized CPU/backend compatibility, license, hash, context and observed peak memory under existing SRV-03 limits. Retain existing local model unless separately approved. |
+
+> For [approved task and existing agent identity], select the smallest sufficient
+> authorized capability first. Use a bounded set of current, relevant source
+> references rather than loading every file or importing a conversation history.
+> Pin the task, source revisions, model/backend profile, fixture, deadline,
+> resource/token budget and expected independent result before proceeding.
+> Maintain a verified checkpoint; when context or budget is exhausted, stop and
+> continue only from the current authorized evidence. A harder model is an
+> evaluation candidate, not a way around a denied task, unavailable tool,
+> approval, failed check or exhausted budget. Never silently reroute or retry.
+
+Existing [school-agent evaluation](../eduos/docs/ENG-06-AGENT-EVALUATION.md)
+holds model, environment, benchmark, fixture and policy hashes fixed for each
+baseline/candidate improvement pair. For a separately approved model
+comparison, use separately pinned matched runs on the same synthetic task set;
+do not mislabel a different model as the fixed-model candidate. Record actual
+quality, denied/unknown cases, independently observed outcome, elapsed time,
+token count and peak RAM/VRAM; no quality or speed gain offsets a missing
+invariant. Castle checks provenance, source health, untrusted-content isolation,
+no external action and no self-promotion in addition to the shared invariants.
+Do not change the scorer, policy, tool allowlist, model gateway, district token
+reservation or local worker limits to make a result pass. No automatic model
+promotion, provider enablement, private source export, device or production claim.
+
 ### EP-03: Reproduction-first repair loop
 
 > Starting from [failing check and exact revision], read the actual error and reproduce the narrowest failure in synthetic fixtures. Trace the caller, authorization, storage and displayed result. Record each rejected hypothesis and its evidence. Fix the root cause once in the approved scope, add a regression test and applicable denied-role/school/tenant cases. Run the targeted checks from a clean state, then repeat once when practical and run applicable broader CI. If any attempt fails or infrastructure is absent, label it and continue diagnosis rather than calling it complete.
