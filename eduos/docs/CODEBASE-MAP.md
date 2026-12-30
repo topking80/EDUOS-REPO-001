@@ -300,7 +300,8 @@ installs on a phone from `/app/`.
   the page instead of a browser pop-up.
 - **Talking to the server:** the `api` object fetches the CSRF token once and sends it on every change.
 - **Offline:** some writes go into an offline queue (`OQ`) with an idempotency key, so a retry is never
-  counted twice. The service worker `public/app/sw.js` caches only the app shell, never names, grades or
+  counted twice. Before sending, it checks that the browser is still signed in to the same account and profile;
+  if not, it keeps the writes and says so. The service worker `public/app/sw.js` caches only the app shell, never names, grades or
   messages.
 - **Styles:** `app.css` plus the design tokens in `eduos-tokens.css` and `eduos-visual-system.css`, following
   `DESIGN.md`.
