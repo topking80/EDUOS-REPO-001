@@ -156,6 +156,7 @@ class HealthVisitScreen extends StatefulWidget {
 class _HealthVisitScreenState extends State<HealthVisitScreen> {
   final _notes = TextEditingController(), _care = TextEditingController(), _family = TextEditingController();
   Json? _v;
+  String? _problem;
   String _outcome = 'returned_to_class';
   bool _busy = false;
 
@@ -173,7 +174,10 @@ class _HealthVisitScreenState extends State<HealthVisitScreen> {
     super.dispose();
   }
 
+  /// Only runs until the visit is open: it fills the notes, so it must never
+  /// run over what the nurse typed.
   Future<void> _load() async {
+    if (_problem != null) setState(() => _problem = null);
     try {
       final v = obj((await AppScope.read(context).api.get('/api/health/visits/${widget.visitId}'))['data']);
       if (!mounted) return;
@@ -184,7 +188,9 @@ class _HealthVisitScreenState extends State<HealthVisitScreen> {
         _family.text = str(v['familyNote']);
       });
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.isOffline ? 'You\'re offline. Health records need a connection.' : 'Couldn\'t open the visit.');
+      if (!mounted) return;
+      setState(() => _problem = e.isOffline ? 'You\'re offline. Health records need a connection.'
+          : e.status == 403 ? 'You don\'t have access to this visit.' : 'Couldn\'t open the visit.');
     }
   }
 
@@ -233,7 +239,15 @@ class _HealthVisitScreenState extends State<HealthVisitScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(widget.student)),
       body: v == null
-          ? const Center(child: CircularProgressIndicator())
+          ? _problem == null
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(padding: const EdgeInsets.all(16), children: [
+                  SectionCard(children: [
+                    Semantics(liveRegion: true, child: Text(_problem!)),
+                    const SizedBox(height: 12),
+                    FilledButton.tonal(onPressed: _load, child: const Text('Retry')),
+                  ]),
+                ])
           : ListView(padding: const EdgeInsets.all(16), children: [
               Text('${hoWords(str(v['reasonCategory']))} · arrived ${fmtTime(date(v['arrivedAt']))}'),
               const SizedBox(height: 12),
