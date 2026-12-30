@@ -261,10 +261,12 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
         OutlinedButton(
           onPressed: () {
             // Clear a "Check-in stopped" left from before the retry.
-            setState(() {
-              _status = 'Ready for scan.';
-              _ok = true;
-            });
+            if (_status.startsWith('Check-in stopped')) {
+              setState(() {
+                _status = 'Ready for scan.';
+                _ok = true;
+              });
+            }
             reload();
           },
           child: Text('Retry $what'),

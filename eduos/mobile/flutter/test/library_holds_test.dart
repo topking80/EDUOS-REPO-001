@@ -98,6 +98,7 @@ void main() {
     expect(find.text('No active loans.'), findsOneWidget);
     expect(find.text('No one is waiting for a book.'), findsOneWidget);
     expect(find.text('Retry loans'), findsNothing);
+    expect(find.textContaining('Check-in stopped'), findsNothing);
   });
 
   testWidgets('a superintendent with no school sees holds but cannot send notices', (tester) async {
