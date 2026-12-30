@@ -3926,7 +3926,7 @@ async function allPages(path) {
   const first = await api.get(path), data = [...actList(first?.data)];
   let next = first?.page?.nextOffset;
   for (let i = 1; i < 20 && Number.isInteger(next) && next > 0; i++) {
-    const more = await safe(api.get(`${path}?offset=${next}`));
+    const more = await safe(api.get(`${path}${path.includes("?") ? "&" : "?"}offset=${next}`));
     if (!more) break;
     data.push(...actList(more.data));
     next = more.page?.nextOffset > next ? more.page.nextOffset : null;
@@ -16481,7 +16481,7 @@ function cosFollowupCard(x, office, after) {
 VIEWS.followups = async () => {
   const office = ["chief_of_staff", "superintendent"].includes(state.me.role);
   const filter = state.cosFilter || "active";
-  const list = (await api.get(`/api/cos/followups${filter === "all" ? "" : `?status=${filter}`}`)).data;
+  const { data: list, incomplete } = await allPages(`/api/cos/followups${filter === "all" ? "" : `?status=${filter}`}`);
   const out = [h("h2", {}, office ? "Follow-ups" : "Follow-ups for you"),
     h("div", { class: "btns", role: "group", "aria-label": "Show" }, [["active", "Open"], ["done", "Done"], ["all", "All"]].map(([k, label]) =>
       h("button", { class: `btn small${k === filter ? " primary" : ""}`, type: "button", "aria-pressed": String(k === filter), onclick: () => { state.cosFilter = k; go("followups", { push: false }); } }, label)))];
@@ -16509,15 +16509,17 @@ VIEWS.followups = async () => {
         h("label", { for: "cos-due" }, "Due (optional)"), due,
         h("button", { class: "btn primary block", type: "submit" }, "Add follow-up"))));
   }
+  if (incomplete) out.push(h("div", { role: "alert" }, h("p", {}, `Showing ${list.length} follow-ups. The rest didn't load.`),
+    h("button", { class: "btn small", type: "button", onclick: () => go("followups", { push: false }) }, "Retry follow-ups")));
   out.push(...(list.length ? list.map(x => cosFollowupCard(x, office, () => go("followups", { push: false }))) : [empty(filter === "done" ? "Nothing done yet." : "No open follow-ups.")]));
   return out;
 };
 // Staff who aren't in the office see what's assigned to them on their account page.
 async function cosMineCard() {
   if (["chief_of_staff", "superintendent", "parent", "pupil"].includes(state.me.role) || state.me.tenantKind && state.me.tenantKind !== "district") return null;
-  const mine = (await safe(api.get("/api/cos/followups?status=active")))?.data || [];
+  const r = await safe(api.get("/api/cos/followups?status=active")), mine = r?.data || [];
   if (!mine.length) return null;
-  return h("section", { class: "card", "aria-label": "Follow-ups for you" }, h("h3", {}, `Follow-ups for you (${mine.length})`),
+  return h("section", { class: "card", "aria-label": "Follow-ups for you" }, h("h3", {}, `Follow-ups for you (${mine.length}${r.page?.nextOffset ? "+" : ""})`),
     h("p", { class: "small muted" }, "Assigned by the superintendent's office."),
     h("button", { class: "btn block", type: "button", onclick: () => go("followups") }, icon("check"), "Open my follow-ups"));
 }
