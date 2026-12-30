@@ -4254,10 +4254,13 @@ function familySlipsCard(slips, canSign) {
   if (!slips) {
     const retry = h("button", { class: "btn block", type: "button", onclick: async () => {
       retry.disabled = true;
-      const r = await safe(api.get("/api/my/permission-slips"));
+      let r;
+      // safe() rethrows only an expired sign-in; reloading the view shows the sign-in screen.
+      try { r = await safe(api.get("/api/my/permission-slips")); } catch { return go("activities", { push: false }); }
       const next = familySlipsCard(r ? actList(r.data) : null, canSign);
       card.replaceWith(next);
-      next.querySelector("button")?.focus();
+      next.tabIndex = -1;
+      next.focus();
     } }, "Retry permission slips");
     const card = h("section", { class: "card" }, h("h3", {}, "Permission slips"),
       h("p", { class: "muted", role: "alert" }, navigator.onLine ? "Permission slips couldn't be loaded. Try again." : "You're offline. EduOS needs a connection to show school data."), retry);

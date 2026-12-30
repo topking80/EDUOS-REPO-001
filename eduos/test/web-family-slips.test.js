@@ -9,13 +9,13 @@ const from = app.indexOf("function familySlipsCard(");
 const source = app.slice(from, app.indexOf("\n}\n", from) + 3);
 
 it("APP-02: a failed load offers Retry, which reads only the slips again", async () => {
-  const gets = [];
+  const gets = [], went = [];
   let answer = () => { throw Object.assign(new Error("boom"), { status: 500 }); };
   let shown;
   const h = (tag, attrs = {}, ...kids) => {
     const node = { tag, attrs, kids: kids.flat(Infinity).filter(Boolean) };
     node.replaceWith = next => { shown = next; };
-    node.querySelector = () => all(node).find(n => n.tag === "button" && n !== node) && { focus: () => {} };
+    node.focus = () => {};
     return node;
   };
   const all = node => node && typeof node === "object" ? [node, ...node.kids.flatMap(all)] : [];
@@ -23,7 +23,8 @@ it("APP-02: a failed load offers Retry, which reads only the slips again", async
   const retry = () => all(shown).find(n => n.tag === "button");
   const context = {
     h, navigator: { onLine: true }, actList: v => v || [],
-    safe: async p => { try { return await p; } catch { return null; } },
+    safe: async p => { try { return await p; } catch (e) { if (e.status === 401) throw e; return null; } },
+    go: view => went.push(view),
     api: { get: async url => { gets.push(url); return answer(); } }
   };
   runInNewContext(`${source}\nthis.card = familySlipsCard;`, context);
@@ -39,4 +40,9 @@ it("APP-02: a failed load offers Retry, which reads only the slips again", async
   assert.match(text(), /No permission slips right now/);
   assert.equal(retry(), undefined);
   assert.deepEqual(gets, ["/api/my/permission-slips", "/api/my/permission-slips"]);
+
+  shown = context.card(null, true);
+  answer = () => { throw Object.assign(new Error("signed out"), { status: 401 }); };
+  await retry().attrs.onclick();
+  assert.deepEqual(went, ["activities"], "an expired sign-in reloads the view");
 });
