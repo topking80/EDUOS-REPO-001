@@ -4254,9 +4254,12 @@ function familySlipsCard(slips, canSign) {
   if (!slips) {
     const retry = h("button", { class: "btn block", type: "button", onclick: async () => {
       retry.disabled = true;
+      // A reply that comes back after the person moved on or changed profile is dropped.
+      const current = workScope();
       let r;
       // safe() rethrows only an expired sign-in; reloading the view shows the sign-in screen.
-      try { r = await safe(api.get("/api/my/permission-slips")); } catch { return go("activities", { push: false }); }
+      try { r = await safe(api.get("/api/my/permission-slips")); } catch { if (current()) go("activities", { push: false }); return; }
+      if (!current()) return;
       const next = familySlipsCard(r ? actList(r.data) : null, canSign);
       card.replaceWith(next);
       next.tabIndex = -1;

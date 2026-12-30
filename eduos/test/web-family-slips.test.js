@@ -21,8 +21,9 @@ it("APP-02: a failed load offers Retry, which reads only the slips again", async
   const all = node => node && typeof node === "object" ? [node, ...node.kids.flatMap(all)] : [];
   const text = () => all(shown).flatMap(n => n.kids.filter(k => typeof k === "string")).join(" | ");
   const retry = () => all(shown).find(n => n.tag === "button");
+  let moved = false;
   const context = {
-    h, navigator: { onLine: true }, actList: v => v || [],
+    h, navigator: { onLine: true }, actList: v => v || [], workScope: () => () => !moved,
     safe: async p => { try { return await p; } catch (e) { if (e.status === 401) throw e; return null; } },
     go: view => went.push(view),
     api: { get: async url => { gets.push(url); return answer(); } }
@@ -45,4 +46,15 @@ it("APP-02: a failed load offers Retry, which reads only the slips again", async
   answer = () => { throw Object.assign(new Error("signed out"), { status: 401 }); };
   await retry().attrs.onclick();
   assert.deepEqual(went, ["activities"], "an expired sign-in reloads the view");
+
+  // The person left this view while Retry was waiting: neither answer may touch the new one.
+  for (const late of [() => { moved = true; throw Object.assign(new Error("signed out"), { status: 401 }); }, () => { moved = true; return { data: [] }; }]) {
+    moved = false;
+    const card = context.card(null, true);
+    shown = card;
+    answer = late;
+    await retry().attrs.onclick();
+    assert.equal(shown, card);
+    assert.deepEqual(went, ["activities"]);
+  }
 });

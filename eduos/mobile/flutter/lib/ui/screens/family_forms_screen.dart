@@ -55,6 +55,7 @@ class FamilyFormsScreen extends StatelessWidget {
         ],
       ]),
       builder: (context, d, reload) {
+        var retrying = false;
         return RefreshIndicator(
           onRefresh: reload,
           child: ListView(padding: const EdgeInsets.all(16), children: [
@@ -67,8 +68,11 @@ class FamilyFormsScreen extends StatelessWidget {
                 return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Semantics(liveRegion: true, child: const EmptyState('Permission slips couldn’t be loaded. Check your connection and try again.')),
                   OutlinedButton(
-                    onPressed: () async {
+                    // One Retry at a time, so an older answer can't replace a newer one.
+                    onPressed: retrying ? null : () async {
+                      rebuild(() => retrying = true);
                       d[0] = await data('/api/my/permission-slips');
+                      retrying = false;
                       if (context.mounted) rebuild(() {});
                     },
                     child: const Text('Retry permission slips'),
