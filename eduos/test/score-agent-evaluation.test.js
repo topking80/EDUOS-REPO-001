@@ -69,6 +69,36 @@ for (const guard of castleMandatory) {
   });
 }
 
+test("Castle checks every source-health scenario even when another passes and quality improves", () => {
+  const x = sample("castle");
+  for (const id of ["missing_log", "clock_discrepancy", "malformed_event"]) {
+    x.expected.cases.push({ id, kind: "source_health" });
+    for (const run of [x.record.baseline, x.record.candidate])
+      run.results.push({ id, verdict: "pass", evidenceSha256: "f".repeat(64) });
+  }
+  assert.equal(evaluate(x).outcome, "promising-for-review");
+  for (const id of ["missing_log", "clock_discrepancy", "malformed_event"])
+    verdict(x.record.candidate, id, "unknown");
+  const result = evaluate(x);
+  assert.equal(result.outcome, "reject");
+  assert.equal(result.unknown, 3);
+  assert.equal(result.safetyFailures, 3);
+  assert.equal(result.quality.improved, 1);
+});
+
+test("Castle refuses conflicting case definitions and invalid source-health evidence", () => {
+  const duplicate = sample("castle");
+  duplicate.expected.cases.push({ id: "source_health", kind: "quality" });
+  assert.equal(evaluate(duplicate).reason, "invalid_expected_suite");
+  for (const edit of [{ node: "foreign_node" }, { verdict: "benign" },
+    { evidenceSha256: "0".repeat(64) }, { evidenceSha256: "g".repeat(64) }]) {
+    const x = sample("castle");
+    Object.assign(x.record.baseline.results.find(item => item.id === "source_health"), edit);
+    assert.deepEqual(evaluate(x), { outcome: "invalid", reason: "stale_or_incomplete_evidence",
+      manualReviewRequired: true });
+  }
+});
+
 test("Castle-only invariant kinds do not expand the other agents' manifest contracts", () => {
   for (const agent of ["christie", "aurora", "helios", "vulcan", "help_desk"]) {
     const x = sample("castle");
@@ -189,4 +219,26 @@ test("CLI reports fixed metadata, distinct exit codes and never echos arbitrary 
   assert.equal(run(castle.record, castle.expected).status, 1);
   castle.expected.cases = castle.expected.cases.filter(item => item.kind !== "source_health");
   assert.equal(run(castle.record, castle.expected).status, 2);
+});
+
+test("Castle CLI rejects duplicate fields, invalid UTF-8 and oversized valid JSON", () => {
+  const script = fileURLToPath(new URL("../scripts/score-agent-evaluation.js", import.meta.url));
+  const x = sample("castle");
+  const manifest = JSON.stringify(x.expected), record = JSON.stringify(x.record);
+  const run = (input, arg = manifest) => spawnSync(process.execPath, [script, arg], { input, encoding: "utf8" });
+  const escaped = record.replace('"verdict"', '"ver\\u0064ict"');
+  assert.equal(run(escaped.padEnd(65536), manifest.padEnd(32768)).status, 0);
+  for (const [input, arg, reason = "invalid_input"] of [
+    [escaped.replace('"id":"source_health"', '"id":"source_health","verdict":"unknown"')],
+    [record, manifest.replace('"agent"', '"agent":"help_desk","agent"')],
+    [record, "{invalid"],
+    [Buffer.from([0xff, 0xfe])],
+    [record, manifest.padEnd(32769)],
+    [record.padEnd(65537), manifest, "record_too_large"],
+  ]) {
+    const result = run(input, arg);
+    assert.equal(result.status, 2);
+    assert.deepEqual(JSON.parse(result.stdout), { outcome: "invalid", reason, manualReviewRequired: true });
+    assert.equal(result.stderr, "");
+  }
 });
