@@ -9283,6 +9283,47 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   assert.equal(await page.eval("document.documentElement.scrollWidth"), 320);
   const a11y = [];
   await axeScan(page, "Lesson Studio editor", a11y);
+  assert.equal(await page.eval(`(() => {
+    const q = s => document.querySelector(s);
+    window.confirm = () => { throw new Error('Native confirm is not allowed'); };
+    q('[name=title]').value = 'Checkpoint lesson';
+    q('[name=student]').value = 'Synthetic teacher directions';
+    q('[name=key]').value = 'Private checkpoint key';
+    q('#save').click();
+    q('[name=title]').value = 'Working lesson';
+    q('#fresh').focus();
+    q('#fresh').click();
+    return q('#draftReview').open &&
+      document.activeElement === q('#cancelDraftChange') &&
+      q('[name=title]').value === 'Working lesson';
+  })()`), true);
+  await axeScan(page, "Lesson Studio draft confirmation", a11y);
+  assert.equal(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true);
+  await page.send("Input.dispatchKeyEvent", {type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27});
+  await page.send("Input.dispatchKeyEvent", {type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27});
+  for (let i = 0; i < 50 && await page.eval("document.querySelector('#draftReview').open"); i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(await page.eval("document.querySelector('#draftReview').open"), false, "Escape closes the confirmation");
+  assert.equal(await page.eval(`(() => {
+    const q = s => document.querySelector(s);
+    if (document.activeElement !== q('#fresh') || q('[name=title]').value !== 'Working lesson') return false;
+    q('#saved button').click();
+    q('#cancelDraftChange').click();
+    if (q('[name=title]').value !== 'Working lesson' || document.activeElement !== q('#saved button')) return false;
+    q('#fresh').click();
+    q('[name=title]').value = 'Newer working lesson';
+    q('#applyDraftChange').click();
+    if (q('[name=title]').value !== 'Newer working lesson' || !q('#feedback').textContent.includes('changed')) return false;
+    q('#fresh').click();
+    q('#applyDraftChange').click();
+    if (q('[name=title]').value || q('[name=key]').value || !q('#saved button') ||
+        document.activeElement !== q('#draft-title')) return false;
+    q('#saved button').click();
+    q('#applyDraftChange').click();
+    if (q('[name=title]').value !== 'Checkpoint lesson' || q('[name=key]').value !== 'Private checkpoint key') return false;
+    q('#fresh').click();
+    window.dispatchEvent(new Event('pagehide'));
+    return !q('#draftReview').open && !q('[name=title]').value && !q('[name=key]').value && !q('#saved button');
+  })()`), true);
   const out = await page.eval(`(async () => {
     document.querySelector('#catalog button').click();
     document.querySelector('#example').click();
@@ -9359,10 +9400,8 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   assert.match(await page.eval("document.querySelector('#handout [role=status]').textContent"), /Playing simple tone|Audio unavailable/);
   assert.equal(await page.eval(`(() => {
     document.querySelector('#back').click();
-    const confirm = window.confirm;
-    window.confirm = () => true;
     document.querySelector('#saved button').click();
-    window.confirm = confirm;
+    document.querySelector('#applyDraftChange').click();
     const restored = document.querySelector('#activity').value === 'fractions' &&
       document.querySelector('#activityChoice').value === 'thirds';
     window.dispatchEvent(new Event('pagehide'));
@@ -9640,8 +9679,8 @@ test("Lesson Studio practice can be authored, checked, printed and restored", {
     const q = s => document.querySelector(s);
     q('#back').click();
     q('#practicePrompt').value='Unsaved changes';
-    window.confirm=()=>true;
     q('#saved button').click();
+    q('#applyDraftChange').click();
     const restored=q('#practiceKind').value==='evidence' && q('#practicePrompt').value.startsWith('Use the library');
     window.dispatchEvent(new Event('pagehide'));
     return restored && !q('#practiceKind').value && !q('#practiceExplanation').value && !q('#saved button') && !q('#handout').textContent;
@@ -9740,9 +9779,8 @@ test("Lesson Studio alternatives require a teacher's explicit choice and never e
       const student = await blob.text();
       q('#back').click();
       q('#alternativeA').value = 'Unsaved candidate';
-      const oldConfirm = window.confirm;
-      window.confirm = () => true;
-      try { q('#saved button').click(); } finally { window.confirm = oldConfirm; }
+      q('#saved button').click();
+      q('#applyDraftChange').click();
       const restored = q('[name=student]').value === 'First teacher option' &&
         !q('#alternativeA').value && !q('#alternativeB').value && !q('#alternatives').open;
       q('#alternatives').open = true;
@@ -9852,9 +9890,8 @@ test("Lesson Studio storyboard is teacher-authored, reorderable, timed and print
       q('#exportTeacher').click();
       const teacher = await blob.text();
       q('#storyboardScenes fieldset button:last-child').click();
-      const orig = window.confirm;
-      window.confirm = () => true;
-      try { q('#saved button').click(); } finally { window.confirm = orig; }
+      q('#saved button').click();
+      q('#applyDraftChange').click();
       const restored = q('#storyboardScenes').children.length === 2 &&
         q('#storyboardScenes [data-scene-field=title]').value === 'Second';
       return { student, teacher, restored };
