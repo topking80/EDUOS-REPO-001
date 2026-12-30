@@ -40,17 +40,24 @@ export async function freezingIncident(q, m, nodeIds) {
 export async function securityAlerts(db, { currentFingerprint = null, threshold = 10 } = {}) {
   const alerts = [];
   const chain = await verifyAudit(db);
+  if (typeof chain?.ok !== "boolean") throw new Error("Invalid audit verification result");
   if (!chain.ok) alerts.push({ severity: "critical", kind: "audit_chain_broken", detail: chain });
   if (currentFingerprint) {
-    const { rows: [k] } = await db.query("SELECT status FROM signing_keys WHERE fingerprint=$1", [currentFingerprint]);
-    if (k?.status === "revoked") alerts.push({ severity: "critical", kind: "revoked_key_configured", detail: { fingerprint: currentFingerprint } });
+    const { rows: keys } = await db.query("SELECT status FROM signing_keys WHERE fingerprint=$1", [currentFingerprint]);
+    if (!Array.isArray(keys) || (keys.length && !["active", "retired", "revoked"].includes(keys[0]?.status))) throw new Error("Invalid signing key status");
+    if (keys[0]?.status === "revoked") alerts.push({ severity: "critical", kind: "revoked_key_configured", detail: { fingerprint: currentFingerprint } });
   }
   const { rows: denials } = await db.query(`SELECT actor, count(*)::int AS n FROM audit_log
      WHERE decision='denied' AND at > now() - interval '1 hour' GROUP BY actor HAVING count(*) >= $1 ORDER BY 2 DESC`, [threshold]);
+  if (!Array.isArray(denials)) throw new Error("Invalid denial rows");
   for (const d of denials) alerts.push({ severity: "high", kind: "repeated_denials", detail: { actor: d.actor, lastHour: d.n } });
   const { rows: incidents } = await db.query("SELECT id, node_id, severity, freeze_exchange, opened_at FROM incidents WHERE status='open' ORDER BY opened_at");
-  for (const i of incidents) alerts.push({ severity: i.severity === "critical" || i.severity === "high" ? "high" : "info", kind: "open_incident",
-    detail: { id: i.id, nodeId: i.node_id, severity: i.severity, freezeExchange: i.freeze_exchange, openedAt: i.opened_at } });
+  if (!Array.isArray(incidents)) throw new Error("Invalid incident rows");
+  for (const i of incidents) {
+    if (!["low", "moderate", "high", "critical"].includes(i.severity)) throw new Error("Invalid incident severity");
+    alerts.push({ severity: i.severity === "critical" || i.severity === "high" ? "high" : "info", kind: "open_incident",
+      detail: { id: i.id, nodeId: i.node_id, severity: i.severity, freezeExchange: i.freeze_exchange, openedAt: i.opened_at } });
+  }
   const order = { critical: 0, high: 1, info: 2 };
   return alerts.sort((a, b) => order[a.severity] - order[b.severity]);
 }

@@ -32,6 +32,7 @@ export async function appendAudit(c, e) {
 /** Walk the whole chain. Returns {ok, entries, brokenAt?}. */
 export async function verifyAudit(db) {
   const { rows } = await db.query("SELECT * FROM audit_log ORDER BY seq");
+  if (!Array.isArray(rows)) throw new Error("Invalid audit rows");
   let prev = GENESIS;
   for (const r of rows) {
     if (r.prev_hash !== prev || entryHash(prev, r) !== r.hash) return { ok: false, entries: rows.length, brokenAt: Number(r.seq) };
