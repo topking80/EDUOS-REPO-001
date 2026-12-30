@@ -63,7 +63,8 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
   final _sessionDrafts = <String, _SessionDraft>{};
   // Always the draft for _caseNoteStudentId: it is cleared before that changes.
   final _caseNote = TextEditingController();
-  final _outcome = TextEditingController();
+  // One per referral: an outcome written for one student must never be sent for another.
+  final _outcomes = <String, TextEditingController>{};
   final _teamName = TextEditingController();
   final _nextReferralStatus = <String, String>{};
   final _assigneeIds = <String, String?>{};
@@ -90,7 +91,9 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
       draft.dispose();
     }
     _caseNote.dispose();
-    _outcome.dispose();
+    for (final controller in _outcomes.values) {
+      controller.dispose();
+    }
     _teamName.dispose();
     for (final controller in _teamNames.values) {
       controller.dispose();
@@ -122,6 +125,9 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
         _endCaseNoteAccess();
         for (final draft in _sessionDrafts.values) {
           draft.reset();
+        }
+        for (final controller in _outcomes.values) {
+          controller.clear();
         }
         toast(context, 'You don\'t have access to student support.');
       }
@@ -529,7 +535,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                             'category': _category,
                             'urgency': _urgency,
                             'description': _description.text.trim()
-                          });
+                          }, onSaved: _description.clear);
                         },
                   child: const Text('Submit referral')),
             ]),
@@ -611,7 +617,8 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                           _referralNext[str(referral['status'])]!.first))
                     TextField(
                         key: ValueKey('referral-outcome-${referral['id']}'),
-                        controller: _outcome,
+                        controller: _outcomes.putIfAbsent(
+                            str(referral['id']), TextEditingController.new),
                         maxLength: 1000,
                         decoration:
                             const InputDecoration(labelText: 'Outcome')),
@@ -628,9 +635,12 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                                     _assigneeIds[str(referral['id'])] == null)) {
                               return toast(context, 'Choose an assignee.');
                             }
-                            if (['resolved', 'closed', 'declined']
-                                    .contains(nextStatus) &&
-                                _outcome.text.trim().isEmpty) {
+                            final ends = ['resolved', 'closed', 'declined']
+                                .contains(nextStatus);
+                            final outcome = ends
+                                ? _outcomes[str(referral['id'])]?.text.trim() ?? ''
+                                : '';
+                            if (ends && outcome.isEmpty) {
                               return toast(context,
                                   'Add an outcome before this change.');
                             }
@@ -642,9 +652,10 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                                   if (nextStatus == 'assigned')
                                     'assignedTo':
                                         _assigneeIds[str(referral['id'])],
-                                  if (_outcome.text.trim().isNotEmpty)
-                                    'outcomeNote': _outcome.text.trim(),
-                                });
+                                  if (ends) 'outcomeNote': outcome,
+                                },
+                                onSaved: () =>
+                                    _outcomes[str(referral['id'])]?.clear());
                           },
                     child: const Text('Update referral'),
                   ),
@@ -722,7 +733,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                               'reviewDate':
                                   _review.toIso8601String().substring(0, 10),
                               'leadUserId': app.me?.userId
-                            });
+                            }, onSaved: _goals.clear);
                           },
                     child: const Text('Create plan')),
               ]),
