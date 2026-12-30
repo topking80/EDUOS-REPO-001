@@ -27,11 +27,15 @@ Future<void> _open(WidgetTester tester) async {
 
 void main() {
   testWidgets('District opens two schools, filters on the server and reading never writes', (tester) async {
-    final fake = _office((r) => {'data': switch (r.url.queryParameters['status']) {
-      'active' => [_item, {..._item, 'schoolId': 's2', 'schoolName': 'Hill School', 'status': 'in_progress'}],
-      'done' => [{'title': 'Agenda delivered', 'status': 'done', 'closeNote': 'Filed'}],
-      _ => List.filled(300, {'title': 'Office schedule', 'status': 'open'}),
-    }});
+    final office = {'title': 'Office schedule', 'status': 'open'};
+    final fake = _office((r) => switch (r.url.queryParameters['status']) {
+      'active' => {'data': [_item, {..._item, 'schoolId': 's2', 'schoolName': 'Hill School', 'status': 'in_progress'}]},
+      'done' => {'data': [{'title': 'Agenda delivered', 'status': 'done', 'closeNote': 'Filed'}]},
+      // APP-06: past 300 the rest comes in a second page.
+      _ => r.url.queryParameters['offset'] == null
+          ? {'data': List.filled(300, office), 'page': {'nextOffset': 300}}
+          : {'data': [office], 'page': {'nextOffset': null}},
+    });
     await launch(tester, fake);
     expect(fake.requests.where((r) => r.url.path == _path), isEmpty);
     await _open(tester);
@@ -45,10 +49,10 @@ void main() {
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
       expect(find.text('Elm School'), findsNothing);
-      expect(find.textContaining(label == 'Done' ? 'Closing note: Filed' : 'first 300'), findsOneWidget);
+      expect(find.textContaining(label == 'Done' ? 'Closing note: Filed' : 'Results shown: 301'), findsOneWidget);
     }
     expect(fake.requests.where((r) => r.url.path.startsWith('/api/cos/')).map((r) => '${r.method} ${r.url.path}?${r.url.query}'),
-        ['GET $_path?status=active', 'GET $_path?status=done', 'GET $_path?']);
+        ['GET $_path?status=active', 'GET $_path?status=done', 'GET $_path?', 'GET $_path?offset=300']);
   });
 
   testWidgets('moves a follow-up and adds one with the same requests as the web', (tester) async {
