@@ -10,6 +10,7 @@ import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { config } from "./config.js";
+import { pageOf, pageSql, paged } from "./paging.js";
 import { audit, rows, one, validId, HttpError, sendError, roleIn, keysOnly } from "./role-app-util.js";
 
 const KINDS = ["collision", "breakdown", "delay", "road_hazard", "other"];
@@ -64,17 +65,18 @@ export function registerTransportIncidentRoutes(app) {
   });
 
   app.get(BASE, requireSession, limiter, roleIn("driver", "principal", "superintendent"), async (req, res, next) => {
-    const a = req.actor, status = req.query.status;
+    const a = req.actor, status = req.query.status, page = pageOf(req);
     if (status !== undefined && !STATUSES.includes(status)) return res.status(400).json({ error: "invalid_status" });
     try {
-      const data = await withTenantTransaction(a, async client => {
-        // shortcut: newest 200 only, no paging; add a `before` cursor when a district nears it.
-        const list = await rows(client, `SELECT * FROM transport_incident_reports WHERE district_id=$1 AND ($2::text IS NULL OR status=$2)
-          ORDER BY reported_at DESC LIMIT 200`, [a.districtId, status ?? null]);
-        await audit(client, req, "read", "transport_incident_report", null, `rows=${list.length}`);
-        return list.map(shape);
+      const out = await withTenantTransaction(a, async client => {
+        // Reports still needing work come first, so closed ones never push them off the first page.
+        const found = await rows(client, `SELECT * FROM transport_incident_reports WHERE district_id=$1 AND ($2::text IS NULL OR status=$2)
+          ORDER BY status='closed', reported_at DESC, id ${pageSql(page)}`, [a.districtId, status ?? null]);
+        const result = paged(found.map(shape), page);
+        await audit(client, req, "read", "transport_incident_report", null, `rows=${result.data.length}`);
+        return result;
       });
-      res.json({ data });
+      res.json(out);
     } catch (e) { sendError(res, next, e); }
   });
 

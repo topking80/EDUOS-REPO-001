@@ -8412,8 +8412,9 @@ const incidentError = (e, fallback) => e.body?.error === "note_not_allowed"
 // routes: the driver's own routes; null for a leader, whose school's routes are loaded here.
 async function incidentPanel(routes, refresh) {
   const lead = routes === null;
-  const [list, reports] = await Promise.all([lead ? safe(api.get("/api/transport/routes")).then(d => d?.data || []) : routes,
-    safe(api.get("/api/transport/incident-reports")).then(d => d?.data)]);
+  const [list, found] = await Promise.all([lead ? safe(api.get("/api/transport/routes")).then(d => d?.data || []) : routes,
+    safe(allPages("/api/transport/incident-reports"))]);
+  const reports = found?.data;
   const routeName = new Map(list.map(r => [r.id, `${r.bus_label} · ${r.name}`]));
   const step = async (r, path, body, done) => {
     try { await api.post(`/api/transport/incident-reports/${r.id}/${path}`, body); toast(done); refresh(); }
@@ -8454,6 +8455,8 @@ async function incidentPanel(routes, refresh) {
   return h("section", { class: "card stack", "aria-label": "Bus incident reports" }, h("h2", {}, "Bus incident reports"),
     h("p", { class: "small muted" }, lead ? "Drivers report breakdowns, delays, collisions and road hazards. Follow each one up, then close it."
       : "Report a breakdown, delay, collision or road hazard. Leave out student names, injuries and behaviour: tell your school about those directly."),
+    found?.incomplete ? h("div", { role: "alert" }, h("p", {}, `Showing ${reports.length} reports. The rest didn't load.`),
+      h("button", { class: "btn small", type: "button", onclick: () => refresh() }, "Retry reports")) : null,
     shown, form);
 }
 
