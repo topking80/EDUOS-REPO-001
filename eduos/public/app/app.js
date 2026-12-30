@@ -84,7 +84,7 @@ const api = {
 };
 // A write whose reply was lost keeps its key, so the server can tell the same entry sent again.
 const unanswered = new Map();
-const keyFor = entry => unanswered.get(entry) || unanswered.set(entry, crypto.randomUUID()).get(entry);
+const keyFor = entry => unanswered.get(entry) || unanswered.set(entry, [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("")).get(entry);
 // A change that failed and that no screen caught still tells the person. Reads and background polls stay quiet.
 function writeFailedText(e) {
   if (!e?.write) return null;
@@ -3660,6 +3660,9 @@ async function substituteCoverageView(date) {
     refresh();
   };
 
+  // After a cancel, the same request is a new one, not a re-send of the lost one.
+  const forgetShiftKeys = () => { for (const k of [...unanswered.keys()]) if (k.startsWith("shift ")) unanswered.delete(k); };
+
   const shiftActions = (shift, kind) => {
     const eligible = poolRows.filter(person =>
       person.status === "active" && person.clearanceVerified &&
@@ -3680,7 +3683,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
-        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this request.", true)
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}).then(forgetShiftKeys), null, () => "Could not cancel this request.", true)
       }, "Cancel"));
     }
     if (kind === "mine" && Date.parse(shift.startsAt) > Date.now() &&
@@ -3717,7 +3720,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
-        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this shift.", true)
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}).then(forgetShiftKeys), null, () => "Could not cancel this shift.", true)
       }, "Cancel"));
     }
     if (lead && ["claimed", "assigned", "submitted"].includes(shift.status)) {
@@ -3796,7 +3799,7 @@ async function substituteCoverageView(date) {
       ...(location.input.value.trim() ? {locationLabel:location.input.value.trim()} : {}),
       ...(notes.input.value.trim() ? {handoffNotes:notes.input.value.trim()} : {})
     };
-    const entry = JSON.stringify(body);
+    const entry = "shift " + JSON.stringify(body);
     await write(requestButton, () => api.post("/api/substitute-coverage/shifts", body, { "idempotency-key": keyFor(entry) }).then(r => {
       unanswered.delete(entry);
       return r.data?.duplicate ? "That request had already been received. Check the list, and send it again if you still need it." : null;
@@ -14685,12 +14688,15 @@ async function facilityPartsPanels() {
       if (!change) return toast(reason.value === "correction" ? "That matches what's on hand." : "Enter how many.");
       if (reason.value === "used" && !order.value) return toast("Pick the work order the part was used on.");
       save.disabled = true;
+      const body = { reason: reason.value, change, ...(reason.value === "used" ? { workId: order.value } : {}), ...(note.value.trim() ? { note: note.value.trim() } : {}) };
+      const entry = JSON.stringify([p.id, body]);
       try {
-        const r = await api.post(`/api/facilities/parts/${p.id}/movements`, { reason: reason.value, change, ...(reason.value === "used" ? { workId: order.value } : {}), ...(note.value.trim() ? { note: note.value.trim() } : {}) });
-        toast(`Saved. ${r.data.on_hand} ${p.unit} of ${p.name} on hand.`); refresh();
+        const r = await api.post(`/api/facilities/parts/${p.id}/movements`, body, { "idempotency-key": keyFor(entry) });
+        unanswered.delete(entry);
+        toast(`${r.data.duplicate ? "That entry was already saved, so nothing was added. Save it again if it's a second one." : "Saved."} ${r.data.on_hand} ${p.unit} of ${p.name} on hand.`); refresh();
       } catch (err) {
         // No answer, or a server error, can come after the movement was recorded: entering it again would count it twice.
-        if (!(err instanceof ApiError) || err.status >= 500) { toast("We couldn't confirm whether that stock change was saved. Check the part's history before entering it again."); return refresh(); }
+        if (!(err instanceof ApiError) || err.status >= 500) { toast("We couldn't confirm whether that stock change was saved. Check the part's history, and enter it again only if it isn't there."); return refresh(); }
         save.disabled = false; toast(partError(err, "Couldn't save that."));
       }
     } }, h("h3", {}, "Record stock"), part, h("div", { class: "row wrap" }, reason, amount), orderRow, note, save);

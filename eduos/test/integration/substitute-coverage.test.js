@@ -165,6 +165,12 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     assert.equal(await count(), 1);
     assert.equal((await send("short")).body.error, "invalid_idempotency_key");
     assert.equal(await count(), 1);
+    // A refused request leaves its key free for the corrected one.
+    const spare = "coverage-entry-0000002";
+    assert.equal((await send(spare, { shiftDate: "2000-01-01" })).status, 400);
+    const corrected = await send(spare, { shiftWindow: "afternoon" });
+    assert.equal(corrected.body.data.duplicate, undefined, JSON.stringify(corrected.body));
+    assert.equal(await count(), 2);
   });
 
   it("validates shift creation and exposes only eligible open shifts", async () => {

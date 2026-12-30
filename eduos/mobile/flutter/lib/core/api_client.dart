@@ -120,12 +120,13 @@ class ApiClient {
   }
 
   /// POST. Allowlisted writes are queued instead of failing when offline.
-  Future<WriteResult> post(String path, [Map<String, Object?> body = const {}]) async {
+  /// [idempotencyKey] lets a screen send the same entry again after a lost reply.
+  Future<WriteResult> post(String path, [Map<String, Object?> body = const {}, String? idempotencyKey]) async {
     if (!OfflineQueue.isQueueable('POST', path)) {
-      return WriteResult(await _postJson(path, body));
+      return WriteResult(await _writeJson('POST', path, body, idempotencyKey));
     }
     final owner = _owner();
-    final write = QueuedWrite(path: path, body: body, idempotencyKey: _idempotencyKey(), queuedAt: _clock(), owner: owner);
+    final write = QueuedWrite(path: path, body: body, idempotencyKey: newIdempotencyKey(), queuedAt: _clock(), owner: owner);
     try {
       final res = await _sendRaw(() => _http.post(_uri(path), headers: _replayHeaders(write), body: jsonEncode(body)));
       if (const {502, 503, 504}.contains(res.statusCode) && owner != null) {
@@ -208,14 +209,12 @@ class ApiClient {
     return token;
   }
 
-  Future<Map<String, Object?>> _postJson(String path, Map<String, Object?> body) => _writeJson('POST', path, body);
-
-  Future<Map<String, Object?>> _writeJson(String method, String path, Map<String, Object?> body) async {
+  Future<Map<String, Object?>> _writeJson(String method, String path, Map<String, Object?> body, [String? key]) async {
     Future<http.Response> send(String csrf) => switch (method) {
           'PUT' => _http.put(_uri(path), headers: _headers(write: true, csrf: csrf), body: jsonEncode(body)),
           'PATCH' => _http.patch(_uri(path), headers: _headers(write: true, csrf: csrf), body: jsonEncode(body)),
           'DELETE' => _http.delete(_uri(path), headers: _headers(write: true, csrf: csrf)),
-          _ => _http.post(_uri(path), headers: _headers(write: true, csrf: csrf), body: jsonEncode(body)),
+          _ => _http.post(_uri(path), headers: {..._headers(write: true, csrf: csrf), if (key != null) 'idempotency-key': key}, body: jsonEncode(body)),
         };
     var res = await _send(() => send(_session().csrfToken));
     if (res.statusCode == 403 && _errorCode(res) == 'csrf_validation_failed') {
@@ -231,7 +230,14 @@ class ApiClient {
         'x-eduos-queued-at': write.queuedAt.toUtc().toIso8601String(),
       };
 
-  String _idempotencyKey() => List.generate(16, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  String newIdempotencyKey() => List.generate(16, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+
+  /// Keys for writes that haven't been answered yet, so sending the same entry
+  /// again can't count it twice. Held here so leaving a screen doesn't drop them.
+  final _unanswered = <String, String>{};
+  String keyFor(String path, Object body) => _unanswered['$path ${jsonEncode(body)}'] ??= newIdempotencyKey();
+  void answered(String path, Object body) => _unanswered.remove('$path ${jsonEncode(body)}');
+  void forget(String path) => _unanswered.removeWhere((k, _) => k.startsWith('$path '));
 
   Future<http.Response> _sendRaw(Future<http.Response> Function() request) async {
     try {

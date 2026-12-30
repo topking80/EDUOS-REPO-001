@@ -67,10 +67,21 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
       String path, Map<String, Object?> body, String success) async {
     if (_busy) return;
     setState(() => _busy = true);
+    final api = AppScope.read(context).api;
+    const shifts = '/api/substitute-coverage/shifts';
+    final request = path == shifts;
     try {
-      await AppScope.read(context).api.post(path, body);
+      // A request whose reply was lost keeps its key, so sending it again opens one shift.
+      final r = await api.post(path, body, request ? api.keyFor(path, body) : null);
+      if (request) api.answered(path, body);
+      // After a cancel, the same request is a new one.
+      if (path.endsWith('/cancel')) api.forget(shifts);
       if (!mounted) return;
-      toast(context, success);
+      toast(
+          context,
+          request && obj(r.data)['duplicate'] == true
+              ? 'That request had already been received. Check the list, and send it again if you still need it.'
+              : success);
       await _refresh();
     } on ApiException catch (e) {
       if (!mounted) return;
