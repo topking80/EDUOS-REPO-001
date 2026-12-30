@@ -258,7 +258,17 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
 
   Widget _feedError(String what, Future<void> Function() reload) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Semantics(liveRegion: true, child: Text('Couldn’t load $what. This list may be incomplete.')),
-        OutlinedButton(onPressed: reload, child: Text('Retry $what')),
+        OutlinedButton(
+          onPressed: () {
+            // Clear a "Check-in stopped" left from before the retry.
+            setState(() {
+              _status = 'Ready for scan.';
+              _ok = true;
+            });
+            reload();
+          },
+          child: Text('Retry $what'),
+        ),
       ]);
 
   Widget _holdTile(Json r, bool circulate, Future<void> Function() reload) {
