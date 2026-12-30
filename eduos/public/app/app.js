@@ -266,7 +266,9 @@ function visitorUnknownCard(allowed = () => []) {
       if (!newest) { said.textContent = VISITOR_UNKNOWN; return; }
       renderTabs();
       if (state.visitorUnknown) { said.textContent = VISITOR_UNKNOWN; return; }
-      const next = await allowed(), focused = card.contains(document.activeElement);
+      const checked = visitorChecks, next = await allowed(), focused = card.contains(document.activeElement);
+      // A newer check may have taken the grant away while the list was loading.
+      if (state.me !== me || checked !== visitorChecks) { said.textContent = VISITOR_UNKNOWN; return; }
       card.replaceWith(...next);
       if (focused) $main().focus();
     } catch (e) { if (e.status === 401) return renderSignIn(); throw e; } finally { busy = false; }
