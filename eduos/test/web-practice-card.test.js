@@ -9,11 +9,11 @@ const app = fs.readFileSync("public/app/app.js", "utf8");
 const from = app.indexOf("VIEWS.home = async () => {");
 const source = app.slice(from, app.indexOf("\n};\n", from) + 4);
 
-async function home(path) {
+async function home(path, onLine = true) {
   const went = [], none = () => null;
   const h = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids: kids.flat(Infinity).filter(Boolean) });
   const context = {
-    VIEWS: {}, h, state: { me: { role: "guardian" } }, document: { body: { classList: { toggle: none } } },
+    VIEWS: {}, h, state: { me: { role: "guardian" } }, document: { body: { classList: { toggle: none } } }, navigator: { onLine },
     api: { get: async url => { if (url === "/api/christie/path") return path(); throw Object.assign(new Error("off"), { status: 500 }); } },
     safe: async p => { try { return await p; } catch { return null; } },
     go: view => went.push(view),
@@ -34,6 +34,18 @@ it("APP-01: a failed learning path says so and offers Retry", async () => {
   assert.ok(!text.some(t => /skills mastered/.test(t)));
   retry.attrs.onclick();
   assert.deepEqual(went, ["home"]);
+});
+
+it("APP-01: an unlinked sign-in is sent to the school office, with no Retry", async () => {
+  const { text, retry } = await home(async () => { throw Object.assign(new Error("no"), { status: 403, body: { error: "no_linked_learner" } }); });
+  assert.ok(text.includes("Practice isn't set up yet"));
+  assert.ok(text.some(t => /school office/.test(t)));
+  assert.equal(retry, undefined);
+});
+
+it("APP-01: offline says offline", async () => {
+  const { text } = await home(async () => { throw new TypeError("fetch failed"); }, false);
+  assert.ok(text.includes("You're offline. EduOS needs a connection to show school data."));
 });
 
 it("APP-01: a path with no skills still says none is assigned", async () => {
