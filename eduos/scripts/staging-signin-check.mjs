@@ -102,6 +102,13 @@ for (const [name, role] of STAFF) {
   assert.equal(staff[name].me.districtId, admin.me.districtId);
 }
 
+const people = await read(admin, "/api/users?q=-a%40example.test");
+const memberships = STAFF.map(([name, role]) => {
+  const found = people.find(u => u.email === `${name}@example.test`)?.memberships.find(m => m.role === role);
+  assert.ok(found, `district A's ${name} is not listed`);
+  return found.id;
+});
+
 const other = await enter("superintendent-b");
 assert.equal(other.me.role, "superintendent");
 assert.notEqual(other.me.districtId, admin.me.districtId, "A and B are the same district");
@@ -113,6 +120,10 @@ const crossed = [
     oidcSubject: "crossed-district", role: "teacher", schoolId: school.id })
 ];
 for (const r of crossed) assert.deepEqual([r.status, r.body?.error], [404, "school_not_found"]);
+for (const id of memberships) {
+  const r = await api(other, "PATCH", `/api/memberships/${id}`, { status: "disabled" });
+  assert.deepEqual([r.status, r.body?.error], [404, "membership_not_found"], "district B changed district A's people");
+}
 assert.ok((await read(admin, "/api/schools")).some(s => s.id === school.id && s.name === SCHOOL), "district B changed district A's school");
 
 // Replay the cookie from before sign-out: the server must refuse it, not just the browser drop it.
