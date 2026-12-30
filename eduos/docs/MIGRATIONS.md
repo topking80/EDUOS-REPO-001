@@ -139,6 +139,17 @@ Timings measure this run only. The owner still supplies the approved recovery
 environment and evidence for real backups, retention, off-site copies,
 point-in-time recovery and recovery times.
 
+## School and district backup candidate evaluation (INF-05)
+
+Keep the existing logical dump and restore drill above as the accepted baseline; file-copy and synchronization tools are not database backup mechanisms. On an owner-approved disposable host, evaluate only synthetic data and compare two distinct candidate roles:
+
+- [pgBackRest](https://github.com/pgbackrest/pgbackrest) ([MIT license](https://github.com/pgbackrest/pgbackrest/blob/main/LICENSE)) for PostgreSQL-consistent physical backup/WAL archive and point-in-time recovery. Verify the pinned release supports PostgreSQL 16 and required platform, and test a complete isolated recovery including missing/corrupted WAL and wrong system identifier. Physical backup includes tenant data and cluster-level state; it is never a school-level export, and must not be served or shared across district boundaries.
+- [restic](https://github.com/restic/restic) (BSD-2-Clause) for encrypted, deduplicated snapshots of approved non-database artifacts and already-consistent dump outputs, plus integrity checking and fresh-directory restore. Do not snapshot live PostgreSQL data directories, secrets, or private student assets into a general-purpose repository. Synchronization and RAID do not provide independent backup or prove point-in-time recovery.
+
+The two techniques are complementary, not replacements for the exact-schema, counts, grants and runtime-role isolation assertions in this drill. Separate district ownership, keys and repositories; separate Master Control from district recovery. Store recovery credentials separately from backup data, never in command output. Require resource-headroom checks (free bytes and inodes, bounded CPU/memory and an owner-approved abort threshold), digest/manifest reconciliation, failure on missing or corrupt data, no automatic deletion/retention changes, and no serving traffic from a partially restored cluster. Exercise a disconnected synthetic restore to a fresh target and verify non-owner, non-BYPASSRLS access before measuring RTO/RPO; report actual evidence, not promised recovery time. Respect the existing migration-414 rollback floor and forward-fix posture.
+
+An independent operator must approve exact versions/licenses, storage, retention, encryption/key recovery, disk limits and restoration procedure before installation or automation. No package, live database, backup destination, retention setting or restore was changed by this documentation slice. Production remains HOLD.
+
 ## Writing migrations
 
 - **Changing existing rows:** migrations run as the owner with no district
