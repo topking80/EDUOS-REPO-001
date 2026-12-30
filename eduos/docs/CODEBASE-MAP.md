@@ -11,6 +11,8 @@ Read those before changing anything.
 
 ## The big picture
 
+See the [INF-14 internal review preparation](INF-14-ARCHITECTURE-DEPENDENCY-REVIEW.md) for trust boundaries, dependency counts and questions for the independent reviewer.
+
 EduOS is one API server and one PostgreSQL database, with three apps on top: the web app, the Flutter phone
 and desktop app, and a Roku TV channel. Everything that runs lives in `eduos/`. It serves three kinds of
 school through one sign-in: districts, homeschool families and private schools. The database keeps each one
