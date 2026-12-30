@@ -103,7 +103,8 @@ function toast(msg) {
     return;
   }
   const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
-const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+// A time with no zone is a wall clock (the school's). It is read and shown as UTC, so the device's clock change can't move it.
+const fmtTime = (iso) => { if (!iso) return ""; const wall = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(iso); return new Date(wall ? `${iso}Z` : iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(wall && { timeZone: "UTC" }) }); };
 // A date-only "YYYY-MM-DD" (a DATE column) is read at local noon: new Date("2026-12-14") is UTC midnight, the day before west of UTC.
 const fmtDay = (iso) => iso ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00` : iso).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "";
 // Today (or n days from today) as the person's own calendar day, "YYYY-MM-DD"; toISOString() would give the UTC day.

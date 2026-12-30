@@ -24,3 +24,15 @@ it("APP-15: the school's wall clock is shown when the server sends it", () => {
   const { startsLocal, endsLocal, ...older } = shift;
   assert.ok(text(older).includes(`${fmtTime(older.startsAt)}–${fmtTime(older.endsAt)}`), "an older server still shows times");
 });
+
+it("APP-15: a school time inside the device's spring-forward gap is shown as written", () => {
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "America/New_York";
+    assert.match(fmtTime("2027-03-14T02:30"), /2:30/); // that hour doesn't exist on the device
+    assert.match(fmtTime("2027-03-14T02:30:00"), /2:30/);
+    assert.match(fmtTime("2027-03-14T12:00:00Z"), /8:00/); // a real instant still follows the device
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+});
