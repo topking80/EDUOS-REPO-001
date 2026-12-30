@@ -882,7 +882,29 @@ function useAlternative(option) {
   }
   copyAlternative({ target, option, value });
 }
+function resetDraftChoice() {
+  pendingDraftChoice = null;
+  if (by("draftReview").open) by("draftReview").close();
+}
+let pendingDraftChoice = null;
+function reviewDraftChange(opener, checkpoint = null) {
+  pendingDraftChoice = { opener, checkpoint, original: JSON.stringify(draft()) };
+  by("draftReviewTitle").textContent = checkpoint ? "Load a checkpoint copy?" : "Start a new draft?";
+  by("draftReviewText").textContent = checkpoint
+    ? "Replace the working draft with a copy of this checkpoint? The checkpoint will remain unchanged."
+    : "Clear the working draft? Your session checkpoints will remain.";
+  by("applyDraftChange").textContent = checkpoint ? "Load copy" : "Clear working draft";
+  by("draftReview").showModal();
+  by("cancelDraftChange").focus();
+}
+function cancelDraftChange() {
+  const opener = pendingDraftChoice?.opener;
+  resetDraftChoice();
+  notice("No change made to the lesson.");
+  opener?.focus();
+}
 function loadDraft(d) {
+  resetDraftChoice();
   savedDraft = null;
   blockedHandoff = false;
   form.reset();
@@ -935,12 +957,7 @@ function renderSaved() {
     const li = node("li");
     li.append(
       node("p", v.d.title + " · " + new Date(v.time).toLocaleString()),
-      action("Load copy", () => {
-        if (!confirm("Replace the working draft with a copy of this saved version?")) return;
-        loadDraft(v.d);
-        notice("Loaded a copy. The saved version is unchanged.");
-        by("draft-title").focus();
-      }),
+      action("Load copy", (event) => reviewDraftChange(event.currentTarget, v)),
     );
     list.append(li);
   }
@@ -1311,10 +1328,23 @@ by("save").onclick = () => {
   by("versions").open = true;
   notice("Checkpoint kept until you leave this page.");
 };
-by("fresh").onclick = () => {
-  if (!confirm("Clear the working draft? Saved versions will remain.")) return;
-  loadDraft(null);
-  notice("Started a blank lesson.");
+by("fresh").onclick = (event) => reviewDraftChange(event.currentTarget);
+by("cancelDraftChange").onclick = cancelDraftChange;
+by("draftReview").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  cancelDraftChange();
+});
+by("applyDraftChange").onclick = () => {
+  const choice = pendingDraftChoice;
+  if (!choice) return;
+  if (choice.original !== JSON.stringify(draft()) || (choice.checkpoint && !versions.includes(choice.checkpoint))) {
+    resetDraftChoice();
+    notice("The draft changed. Choose the action again.", true);
+    choice.opener.focus();
+    return;
+  }
+  loadDraft(choice.checkpoint?.d ?? null);
+  notice(choice.checkpoint ? "Loaded a copy. The saved version is unchanged." : "Started a blank lesson.");
   by("draft-title").focus();
 };
 by("exportTeacher").onclick = () => {
