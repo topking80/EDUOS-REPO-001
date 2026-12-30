@@ -52,6 +52,9 @@ def receive(source, quarantine, key, signature, revision, max_bytes):
         raise ValueError("--revision must be the 40-character commit you expect")
     if source.is_symlink() or not source.is_dir():
         raise ValueError("payload must be a directory, not a symlink")
+    # ".." after a link means one folder to the kernel and another to a text-only path cleanup.
+    if ".." in source.parts:
+        raise ValueError("give the payload's real path, without '..'")
     # Held from here on, so swapping the payload or a folder above it can't move the walk elsewhere.
     root = open_folder(source)
     if quarantine.resolve().is_relative_to(source.resolve()):

@@ -143,6 +143,9 @@ class ReceiveTests(unittest.TestCase):
         os.symlink(staging, self.root / "linked-staging")
         self.payload, real = self.root / "linked-staging" / "payload", self.payload
         self.rejected("without following a link")
+        # Cleaned up as text, this path would skip the link the safety checks follow.
+        self.payload = self.root / "linked-staging" / ".." / "staging" / "payload"
+        self.rejected("without '..'")
         self.payload = real
 
         run = subprocess.run
