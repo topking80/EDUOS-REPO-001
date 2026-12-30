@@ -672,9 +672,10 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     const before = (await admin.query("SELECT timezone FROM schools WHERE id=$1", [ID.s1])).rows[0].timezone;
     await admin.query("UPDATE schools SET timezone='Pacific/Honolulu' WHERE id=$1", [ID.s1]);
     try {
-      const created = await makeShift("t1");
+      // supt1b: t1 has used up the minute's request limit by now.
+      const created = await makeShift("supt1b");
       assert.equal(created.status, 200, JSON.stringify(created.body));
-      const listed = await api("t1")("GET", "/api/substitute-coverage/shifts?mode=all");
+      const listed = await api("supt1b")("GET", "/api/substitute-coverage/shifts?mode=all");
       const shift = listed.body.data.find(x => x.id === created.body.data.id);
       assert.equal(shift.startsLocal, `${shift.shiftDate}T07:30`);
       assert.equal(shift.endsLocal, `${shift.shiftDate}T15:30`);
