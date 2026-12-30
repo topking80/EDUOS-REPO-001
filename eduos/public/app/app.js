@@ -4367,9 +4367,17 @@ function planItemsEditor(body, prefix, redraw, field) {
       ...field(it, "description", "How it runs", `${prefix}${i}-description`, true, 4000), ...field(it, "equipment", "Equipment", `${prefix}${i}-equipment`, false, 300));
   })), items.length < 40 ? h("button", { class: "btn", type: "button", onclick: () => { items.push({ kind: "drill", title: "", minutes: null, description: "", equipment: "" }); redraw(); } }, "Add an item") : null);
 }
-async function copyCoachingPlan(id) {
+// No answer, or a server error, leaves it unknown whether the copy was made. Each copy makes a new plan,
+// so that case shows the person their plans instead of inviting a second press.
+const copyUnconfirmed = e => !(e instanceof ApiError) || e.status >= 500;
+const COPY_UNCONFIRMED = "We couldn't confirm the copy. Check your plans before copying again.";
+async function copyCoachingPlan(id, button) {
+  button.disabled = true;
   try { const r = (await api.post(`/api/coaching/library/${id}/copy`, {})).data; toast("Copied into your plans."); openView("coachplan", { coachPlanId: r.id, coachPlanEdit: null }); }
-  catch { toast("Couldn't copy it."); }
+  catch (e) {
+    if (copyUnconfirmed(e)) { toast(COPY_UNCONFIRMED); return go("teams"); }
+    button.disabled = false; toast("Couldn't copy it.");
+  }
 }
 VIEWS.coachplan = async () => {
   const id = state.coachPlanId;
@@ -4428,7 +4436,7 @@ VIEWS.coachlib = async () => {
       m.summary ? h("p", { class: "small" }, m.summary) : null,
       h("details", {}, h("summary", {}, `${m.body.items.length} item${m.body.items.length === 1 ? "" : "s"}`, h("span", { class: "sr" }, ` in ${m.title}`)),
         h("ol", {}, m.body.items.map(it => h("li", {}, h("b", {}, `${ITEM_KIND[it.kind]}: ${it.title}`), it.minutes ? ` · ${it.minutes} min` : "", it.description ? h("p", { class: "small" }, it.description) : null)))),
-      h("div", { class: "btns" }, h("button", { class: "btn small primary", type: "button", "aria-label": `Copy to my plans: ${m.title}`, onclick: () => copyCoachingPlan(m.id) }, "Copy to my plans"),
+      h("div", { class: "btns" }, h("button", { class: "btn small primary", type: "button", "aria-label": `Copy to my plans: ${m.title}`, onclick: e => copyCoachingPlan(m.id, e.currentTarget) }, "Copy to my plans"),
         ["teacher", "principal"].includes(state.me.role) ? h("button", { class: "btn small", type: "button", "aria-label": `Co-write from: ${m.title}`, onclick: () => startDraft({ from: "material", sourceId: m.id }) }, "Co-write from") : null))))
       : empty("Nothing shared yet. Share one of your plans to start the library."))];
 };
@@ -8814,7 +8822,7 @@ async function materialsSection() {
         h("p", { class: "small muted" }, `${COACH_KIND[m.kind] ? `${COACH_KIND[m.kind]} · ${m.subject} · ${m.grade_level}` : `${m.kind === "unit" ? `Unit · ${m.lessons} lessons` : "Lesson"} · ${m.subject} · Grade ${m.grade_level}`} · ${m.mine ? "You" : m.author}, ${m.school}${m.copies ? ` · copied ${m.copies}×` : ""}`),
         m.summary ? h("p", { class: "small" }, m.summary) : null)),
       h("div", { class: "btns" }, h("button", { class: "btn small", type: "button", "aria-label": `Preview ${m.title}`, onclick: () => previewMaterial(m.id) }, "Preview"),
-        ["teacher", "principal"].includes(state.me.role) && COACH_KIND[m.kind] ? h("button", { class: "btn small primary", type: "button", "aria-label": `Copy to my plans: ${m.title}`, onclick: () => copyCoachingPlan(m.id) }, "Copy to my plans") : null,
+        ["teacher", "principal"].includes(state.me.role) && COACH_KIND[m.kind] ? h("button", { class: "btn small primary", type: "button", "aria-label": `Copy to my plans: ${m.title}`, onclick: e => copyCoachingPlan(m.id, e.currentTarget) }, "Copy to my plans") : null,
         ["teacher", "principal"].includes(state.me.role) && !COACH_KIND[m.kind] ? h("button", { class: "btn small primary", type: "button", "aria-label": `Copy to my course: ${m.title}`, onclick: () => copyMaterial(m) }, "Copy to my course") : null,
         ["teacher", "principal"].includes(state.me.role) ? h("button", { class: "btn small", type: "button", "aria-label": `Co-write from: ${m.title}`, onclick: () => startDraft({ from: "material", sourceId: m.id }) }, "Co-write from") : null,
         m.mine ? h("button", { class: "btn small", type: "button", "aria-label": `Stop sharing ${m.title}`, onclick: async () => { if (!(await ask({ title: "Stop sharing?", text: "Colleagues won't see it any more. Copies they already made stay theirs.", confirm: "Stop sharing" }))) return;
@@ -17341,7 +17349,7 @@ VIEWS.mywork = async () => {
     h("section", { class: "card", "aria-label": "Your library here" }, h("h3", {}, "Your library here"),
       library.length ? h("ul", { class: "list" }, library.map(l => h("li", {}, h("div", { class: "row wrap" }, h("b", { class: "grow" }, `${WORK_KIND[l.kind]}: ${l.title}`), l.rights ? chip("present", "Your rights") : null),
         h("p", { class: "small muted" }, `From ${l.origin}${l.priorApproval ? ` (approved there by ${l.priorApproval.by})` : ""} · approved here by ${l.approvedBy}`),
-        h("button", { class: "btn small primary", type: "button", "aria-label": `Copy into a course: ${l.title}`, onclick: () => copyLibraryItem(l) }, l.kind === "coaching_plan" ? "Add to my plans" : "Copy into a course"))))
+        h("button", { class: "btn small primary", type: "button", "aria-label": `Copy into a course: ${l.title}`, onclick: e => copyLibraryItem(l, e.currentTarget) }, l.kind === "coaching_plan" ? "Add to my plans" : "Copy into a course"))))
         : h("p", { class: "small muted" }, "Work you bring in shows here once this district approves it."))];
 };
 async function claimRights(it) {
@@ -17360,9 +17368,14 @@ async function claimRights(it) {
   try { await api.post("/api/portfolio/claims", v); toast("Sent to your principal for review."); go("mywork", { push: false }); }
   catch (e) { toast({ invalid_claim: "Check the link and write a short statement (10+ characters).", already_exists: "There's already a claim on this work." }[e.body?.error] || "Couldn't send it."); }
 }
-async function copyLibraryItem(l) {
+async function copyLibraryItem(l, button) {
   if (l.kind === "coaching_plan") {
-    try { await api.post(`/api/portfolio/library/${l.id}/copy`, {}); toast("Added to your coaching plans."); } catch { toast("Couldn't add it."); }
+    button.disabled = true;
+    try { await api.post(`/api/portfolio/library/${l.id}/copy`, {}); button.disabled = false; toast("Added to your coaching plans."); }
+    catch (e) {
+      if (copyUnconfirmed(e)) { toast(COPY_UNCONFIRMED); return go("teams"); }
+      button.disabled = false; toast("Couldn't add it.");
+    }
     return;
   }
   const courses = (await api.get("/api/learning/courses")).data.courses || [];
