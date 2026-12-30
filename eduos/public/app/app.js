@@ -3920,6 +3920,19 @@ async function withSigning(kind, subject, view, send) {
   return new Promise(() => {});
 }
 const actList = v => Array.isArray(v) ? v : [];
+// Follows page.nextOffset past the first 500 rows. A failed later page keeps what arrived and says so.
+// shortcut: 20 pages at most.
+async function allPages(path) {
+  const first = await api.get(path), data = [...actList(first?.data)];
+  let next = first?.page?.nextOffset;
+  for (let i = 1; i < 20 && Number.isInteger(next) && next > 0; i++) {
+    const more = await safe(api.get(`${path}?offset=${next}`));
+    if (!more) break;
+    data.push(...actList(more.data));
+    next = more.page?.nextOffset > next ? more.page.nextOffset : null;
+  }
+  return { data, incomplete: Number.isInteger(next) };
+}
 const ELIG_LABEL = { eligible: "Eligible", not_eligible: "Not eligible", not_enough_records: "Not enough records" };
 // ATH-07 slice 1: what the district's physical rule means, in the reader's words.
 const PHYS_RULE_TEXT = { block: "A current physical is needed to play.", warn: "A missing or expired physical shows as a warning only.", off: "Physicals don't count here." };
@@ -4006,7 +4019,7 @@ function attendancePanel(activity) {
         h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: save }, "Save attendance"), h("button", { class: "btn", type: "button", onclick: load }, "Back")));
     } catch { box.replaceChildren(h("p", { class: "muted small" }, "Attendance is taken by this activity's staff.")); }
   };
-  const load = () => api.get("/api/events").then(r => {
+  const load = () => api.get(`/api/events?since=${new Date(Date.now() - 30 * 864e5).toISOString()}`).then(r => {
     const now = Date.now();
     const evs = actList(r.data).filter(e => e.activity_id === activity.id && e.status !== "cancelled" && new Date(e.starts_at).getTime() <= now + 3600e3 && new Date(e.starts_at).getTime() >= now - 30 * 864e5).reverse();
     box.replaceChildren(evs.length ? h("ul", { class: "list" }, evs.map(ev => h("li", { class: "row" }, h("span", { class: "grow" }, `${ev.title} · ${new Date(ev.starts_at).toLocaleDateString()}`),
@@ -4970,7 +4983,7 @@ async function activitiesLiveView() {
   const role = state.me.role, family = ["parent", "pupil"].includes(role);
   const staff = ["teacher", "principal", "vice_principal", "superintendent", "it_admin"].includes(role);
   const [acts, events, roles, slips, clubApprovals, commerce] = await Promise.all([
-    safe(api.get("/api/activities"), { data: [] }), safe(api.get("/api/events?upcoming=true"), { data: [] }),
+    safe(allPages("/api/activities"), { data: [] }), safe(api.get("/api/events?upcoming=true"), { data: [] }),
     staff ? safe(api.get("/api/sports/my-roles"), { data: {} }) : null, family ? safe(api.get("/api/my/permission-slips"), { data: [] }) : null, family ? safe(api.get("/api/my/club-approvals"), { data: [] }) : null,
     safe(api.get("/api/commerce/status"))]);
   const activities = actList(acts?.data), upcoming = actList(events?.data).filter(e => new Date(e.ends_at || e.starts_at) >= new Date()).slice(0, 10);
@@ -5017,6 +5030,7 @@ async function activitiesLiveView() {
     role === "parent" ? await familyAssociationCard() : null,
     ["principal", "vice_principal"].includes(role) || my.athleticDirector ? await connectorsCard() : null,
     ["principal", "vice_principal", "superintendent"].includes(role) || my.athleticDirector || coachOf.size ? schedulingOfficialsCard() : null,
+    acts?.incomplete ? h("p", { class: "notice" }, `This list may be incomplete. Only the first ${activities.length} clubs and teams were loaded.`) : null,
     activities.length ? h("div", { class: "grid" }, activities.map(card)) : h("section", { class: "card" }, h("p", { class: "muted" }, "No clubs or teams are published yet.")),
     detail,
     h("section", { class: "card" }, h("h3", {}, "Upcoming events"),
@@ -12370,7 +12384,7 @@ function associationMembershipsPanel(box, schoolId, { director = false, sports =
 const ELIG_STATUS = { eligible: ["present", "Eligible"], not_eligible: ["absent", "Not eligible"], not_enough_records: ["expected", "Not enough records"] };
 async function athleticDashboardCard(sports, director) {
   const box = h("section", { class: "card", "aria-label": "Athletic director dashboard" });
-  const games = actList((await safe(api.get("/api/events?kind=sport"), { data: [] }))?.data).filter(e => e.activity_id && new Date(e.ends_at || e.starts_at) >= new Date());
+  const games = actList((await safe(api.get("/api/events?kind=sport&upcoming=true"), { data: [] }))?.data).filter(e => e.activity_id && new Date(e.ends_at || e.starts_at) >= new Date());
   const officials = Object.fromEntries(await Promise.all(games.slice(0, 8).map(async g => [g.id, (await safe(api.get(`/api/athletics/official-assignments?contestId=${g.id}`)))?.data]))); // shortcut: officials for the next 8 games only (30 reads a minute), page later if ADs ask
   const offText = g => { const list = officials[g.id]; if (!Array.isArray(list)) return null;
     const ok = list.filter(a => a.status === "approved").length, wait = list.filter(a => a.status === "requested").length;
@@ -12691,7 +12705,7 @@ function officialAssignmentsPanel(box, game, officials, { director = false } = {
   return box;
 }
 async function gameOfficialsSection(director) {
-  const [games, offs] = await Promise.all([safe(api.get("/api/events?kind=sport"), { data: [] }), safe(api.get("/api/athletics/officials"))]);
+  const [games, offs] = await Promise.all([safe(api.get("/api/events?kind=sport&upcoming=true"), { data: [] }), safe(api.get("/api/athletics/officials"))]);
   if (!offs || !Array.isArray(offs.data)) return null;
   const upcoming = actList(games?.data).filter(e => e.activity_id && new Date(e.starts_at) >= new Date()).slice(0, 50);
   if (!upcoming.length) return [h("h3", {}, "Game officials"), h("p", { class: "small muted" }, "No upcoming games.")];

@@ -32,7 +32,7 @@ class ClubsSportsScreen extends StatelessWidget {
     final api = AppScope.read(context).api;
     final results = await Future.wait([
       api.get('/api/activities'),
-      api.get('/api/events'),
+      api.get('/api/events?upcoming=true'),
     ]);
     // ATH-07: the learner's own status; the rest of the screen still shows if it can't load.
     var physicals = const <Json>[];

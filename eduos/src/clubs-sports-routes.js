@@ -7,10 +7,14 @@ import { startTicketCheckout, replayTicketCheckout } from "./commerce/service.js
 import { runAfterCommit } from "./commerce/phases.js";
 import { qrRows } from "./pickup-routes.js";
 import { requiresGuardianForClub } from "./activity-operations.js";
+import { pageOf, pageSql, paged } from "./paging.js";
 import { EVENT_KINDS, PASS_KINDS, canPublishEvents, eventSchoolAllowed } from "./event-streaming.js";
 const DISTRICT = role => ["superintendent","it_admin"].includes(role);
 const LEAD = role => ["superintendent","principal"].includes(role);
-const wrap = fn => async (req,res,next) => { try { const data=await withTenantTransaction(req.actor,c=>fn(c,req)); res.setHeader("Cache-Control","no-store"); res.json({data}); } catch(e) { sendError(res,next,e); } };
+const wrapBody = fn => async (req,res,next) => { try { const body=await withTenantTransaction(req.actor,c=>fn(c,req)); res.setHeader("Cache-Control","no-store"); res.json(body); } catch(e) { sendError(res,next,e); } };
+const wrap = fn => wrapBody(async (c,req) => ({ data: await fn(c,req) }));
+// Pages keep the old 500-row first response; offset/limit reach the rest (page.nextOffset).
+const listPage = req => pageOf(req, { defaultLimit: 500 });
 async function scopedActivity(c,a,id,lock=false) {
  return one(c,`SELECT * FROM school_activities WHERE id=$1 AND district_id=$2 AND ($3::uuid IS NULL OR school_id=$3) ${lock?"FOR UPDATE":""}`,[id,a.districtId,DISTRICT(a.role)?null:a.schoolId]);
 }
@@ -35,14 +39,15 @@ async function requireActivityManager(c,a,id) {
 }
 const safeActivity=r=>({id:r.id,schoolId:r.school_id,kind:r.kind,title:r.title,description:r.description,gradeMin:r.grade_min,gradeMax:r.grade_max,meetingDetails:r.meeting_details,status:r.status,createdAt:r.created_at});
 export function registerClubsSportsRoutes(app) {
- app.get("/api/activities",requireSession,wrap(async(c,req)=>{
+ app.get("/api/activities",requireSession,wrapBody(async(c,req)=>{
   const a=req.actor;if(!["superintendent","it_admin","principal","teacher","parent","pupil"].includes(a.role))throw new HttpError(403,"activities_access_forbidden");
+  const page=listPage(req);
   const data=await rows(c,`SELECT a.*,sc.name AS school_name,(SELECT count(*)::int FROM activity_memberships m WHERE m.activity_id=a.id AND m.status='active') AS member_count,
     (SELECT m.status FROM activity_memberships m WHERE m.activity_id=a.id AND m.district_id=a.district_id AND m.user_id=$4 LIMIT 1) AS my_status
    FROM school_activities a JOIN schools sc ON sc.id=a.school_id AND sc.district_id=a.district_id
-   WHERE a.district_id=$1 AND ($2::uuid IS NULL OR a.school_id=$2) AND (a.status='published' OR $3) ORDER BY a.kind,a.title LIMIT 500`,
+   WHERE a.district_id=$1 AND ($2::uuid IS NULL OR a.school_id=$2) AND (a.status='published' OR $3) ORDER BY a.kind,a.title,a.id ${pageSql(page)}`,
    [a.districtId,DISTRICT(a.role)?null:a.schoolId,LEAD(a.role)||a.role==="teacher",a.userId]);
-  return data.map(r=>({...safeActivity(r),schoolName:r.school_name,memberCount:r.member_count,myStatus:r.my_status||null}));
+  return paged(data.map(r=>({...safeActivity(r),schoolName:r.school_name,memberCount:r.member_count,myStatus:r.my_status||null})),page);
  }));
  app.post("/api/activities",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor,b=req.body||{};if(!LEAD(a.role))return res.status(403).json({error:"activity_creation_requires_school_lead"});
@@ -200,17 +205,21 @@ export function registerClubsSportsRoutes(app) {
    await audit(c,req,publish?"publish_result":"record_result","activity_event_result",r.id,`event=${event.id};status=${r.status}`);return r;
   });res.status(201).json({data});}catch(e){sendError(res,next,e)}
  });
- app.get("/api/events",requireSession,wrap(async(c,req)=>{
+ app.get("/api/events",requireSession,wrapBody(async(c,req)=>{
   const a=req.actor;if(!["superintendent","it_admin","principal","teacher","parent","pupil"].includes(a.role))throw new HttpError(403,"events_access_forbidden");
   const kind=req.query.kind&&EVENT_KINDS.includes(req.query.kind)?req.query.kind:null;
   // upcoming=true drops finished events before the row limit, so past events can't crowd out future ones.
   const upcoming=req.query.upcoming==="true";
-  return rows(c,`SELECT e.id,e.school_id,e.activity_id,e.event_kind,e.title,e.description,e.starts_at,e.ends_at,e.venue,e.status,sc.name AS school_name,
+  // since=<time> does the same from an earlier moment (attendance reaches back 30 days).
+  const since=req.query.since===undefined?null:new Date(String(req.query.since));
+  if(since&&!Number.isFinite(since.getTime()))throw new HttpError(400,"invalid_since");
+  const page=listPage(req);
+  return paged(await rows(c,`SELECT e.id,e.school_id,e.activity_id,e.event_kind,e.title,e.description,e.starts_at,e.ends_at,e.venue,e.status,sc.name AS school_name,
     (SELECT s.access_mode FROM event_streams s WHERE s.event_id=e.id AND s.district_id=e.district_id ORDER BY s.created_at DESC LIMIT 1) AS stream_access_mode,
     (SELECT s.live_enabled FROM event_streams s WHERE s.event_id=e.id AND s.district_id=e.district_id ORDER BY s.created_at DESC LIMIT 1) AS stream_live_enabled
    FROM school_events e JOIN schools sc ON sc.id=e.school_id AND sc.district_id=e.district_id
-   WHERE e.district_id=$1 AND ($2::uuid IS NULL OR e.school_id=$2) AND (e.status='published' OR $3) AND ($4::text IS NULL OR e.event_kind=$4) AND (NOT $5::boolean OR e.ends_at>=now()) ORDER BY e.starts_at,e.id LIMIT 500`,
-   [a.districtId,DISTRICT(a.role)?null:a.schoolId,LEAD(a.role)||a.role==="teacher",kind,upcoming]);
+   WHERE e.district_id=$1 AND ($2::uuid IS NULL OR e.school_id=$2) AND (e.status='published' OR $3) AND ($4::text IS NULL OR e.event_kind=$4) AND (NOT $5::boolean OR e.ends_at>=now()) AND ($6::timestamptz IS NULL OR e.ends_at>=$6) ORDER BY e.starts_at,e.id ${pageSql(page)}`,
+   [a.districtId,DISTRICT(a.role)?null:a.schoolId,LEAD(a.role)||a.role==="teacher",kind,upcoming,since?.toISOString()??null]),page);
  }));
  app.post("/api/activities/:id/events",requireSession,requireCsrf,async(req,res,next)=>{
   const a=req.actor,b=req.body||{};if(!validId(req.params.id)||!cleanText(b.title,180,2)||!Number.isFinite(Date.parse(b.startsAt))||!Number.isFinite(Date.parse(b.endsAt))||Date.parse(b.endsAt)<=Date.parse(b.startsAt)||!cleanText(b.venue||"",300,0))return res.status(400).json({error:"invalid_event"});

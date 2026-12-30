@@ -83,6 +83,34 @@ describe("clubs & sports attendance and physicals against real PostgreSQL", { sk
     } finally { await admin.query("DELETE FROM school_events WHERE district_id=$1 AND title LIKE 'Old game %'", [ID.d1]); }
   });
 
+  it("APP-03: since= returns what ended after that time, and refuses a bad one", async () => {
+    const ids = async q => (await as("t1")("GET", `/api/events?since=${q}`)).body.data.map(e => e.id);
+    const hourAgo = await ids(new Date(Date.now() - 90 * 60_000).toISOString());
+    assert.ok(hourAgo.includes(game) && hourAgo.includes(meeting) && hourAgo.includes(future));
+    const now = await ids(new Date().toISOString());
+    assert.ok(now.includes(future) && !now.includes(game) && !now.includes(meeting));
+    const bad = await as("t1")("GET", "/api/events?since=yesterday");
+    assert.deepEqual([bad.status, bad.body.error], [400, "invalid_since"]);
+  });
+
+  it("APP-02: activity and event lists page through every row the caller may see", async () => {
+    for (const path of ["/api/activities", "/api/events"]) {
+      const whole = (await as("pa")("GET", path)).body;
+      assert.equal(whole.page.nextOffset, null, path);
+      assert.ok(whole.data.length > 1, path);
+      const seen = [];
+      for (let offset = 0, pages = 0; offset !== null; pages++) {
+        assert.ok(pages <= whole.data.length, "paging ends");
+        const r = await as("pa")("GET", `${path}?limit=1&offset=${offset}`);
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.equal(r.body.data.length, 1, path);
+        seen.push(r.body.data[0].id);
+        offset = r.body.page.nextOffset;
+      }
+      assert.deepEqual(seen, whole.data.map(x => x.id), path);
+    }
+  });
+
   it("the coach lists the team for a game and marks attendance; the audit has counts only", async () => {
     const list = await as("t1")("GET", `/api/events/${game}/attendance`);
     assert.equal(list.status, 200, JSON.stringify(list.body));
