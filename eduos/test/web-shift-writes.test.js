@@ -57,3 +57,16 @@ it("APP-15: shift lists that failed to load say so instead of looking empty", ()
   assert.ok(text.includes("Retry shifts"));
   assert.ok(!text.includes("No shifts to display."));
 });
+
+it("APP-15: a request that already arrived says so instead of claiming a new one", async () => {
+  const said = [];
+  const context = { ApiError, toast: t => said.push(t), refresh: () => {} };
+  runInNewContext(`${source}\nthis.write = write;`, context);
+  await context.write({ disabled: false }, async () => "Already received.", "Coverage requested.", () => "Refused.", true);
+  await context.write({ disabled: false }, async () => ({ data: {} }), "Coverage requested.", () => "Refused.", true);
+  assert.deepEqual(said, ["Already received.", "Coverage requested."]);
+});
+
+it("APP-15: a coverage request carries the key kept for it", () => {
+  assert.match(app, /api\.post\("\/api\/substitute-coverage\/shifts", body, \{ "idempotency-key": keyFor\(entry\) \}\)/);
+});

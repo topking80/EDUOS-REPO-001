@@ -151,6 +151,22 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
     }
   });
 
+  it("a request sent again with its Idempotency-Key opens one shift", async () => {
+    const shiftDate = date(shiftDay++);
+    const body = { schoolId: ID.s1, absentUserId: USERS.t1[0], shiftDate, shiftWindow: "morning", roleNeeded: "teacher" };
+    const send = (key, extra = {}) => fetch(`${server.base}/api/substitute-coverage/shifts`, { method: "POST", body: JSON.stringify({ ...body, ...extra }),
+      headers: { cookie: sessions.p1.cookie, "x-csrf-token": sessions.p1.csrf, "content-type": "application/json", "idempotency-key": key } })
+      .then(async r => ({ status: r.status, body: await r.json() }));
+    const count = async () => (await admin.query("SELECT count(*)::int AS n FROM coverage_shifts WHERE shift_date=$1", [shiftDate])).rows[0].n;
+    const key = "coverage-entry-0000001";
+    const replies = await Promise.all([send(key), send(key)]);
+    assert.deepEqual(replies.map(r => r.status), [200, 200], JSON.stringify(replies));
+    assert.equal(replies.filter(r => r.body.data.duplicate).length, 1);
+    assert.equal(await count(), 1);
+    assert.equal((await send("short")).body.error, "invalid_idempotency_key");
+    assert.equal(await count(), 1);
+  });
+
   it("validates shift creation and exposes only eligible open shifts", async () => {
     const created = await makeShift("t1");
     assert.equal(created.status, 200, JSON.stringify(created.body) + server.log());
