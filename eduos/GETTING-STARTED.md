@@ -164,7 +164,8 @@ make smoke           # 39-step HTTP end-to-end test against the running stack
 make smoke-mobile    # phone-viewport (390x844) pass over every role app, axe on each screen
 make smoke-browser   # desktop + mobile headless Chrome pass: screenshots per role (desktop and 390px) to artifacts/screens,
                      # plus an axe-core WCAG 2.1 AA scan if axe-core is installed next to playwright-core
-node dev/seed-large.mjs   # grow the demo district to 50 schools / 50,000 students and time the API
+make trust-ca
+NODE_EXTRA_CA_CERTS=./caddy-local-root.crt node dev/seed-large.mjs   # grow the demo district to 50 schools / 50,000 students and time the API
 make test            # unit tests (no database needed)
 ```
 `make smoke-browser` needs Chrome or Chromium, and `playwright-core` installed
