@@ -139,6 +139,15 @@ from Prometheus increase calculations remain valid.
 - **Calendar.** The windows are 30 days around the clock. They don't follow
   school hours or holidays.
 
+## Host and private reachability evaluation (INF-17, proposed)
+
+Reuse the district Prometheus and existing SLO rules. Do not create a competing monitoring stack. Candidate upstream references, not installed dependencies:
+
+- [Prometheus Node Exporter](https://github.com/prometheus/node_exporter) (Apache-2.0): aggregate host CPU, memory, disk capacity, inode usage and filesystem health. First measure overhead and choose a small collector set on approved hardware; a 6 GB coding Dell is not a validated district host. Do not scrape environment variables, student data, filesystem contents or name-bearing labels.
+- [Prometheus Blackbox Exporter](https://github.com/prometheus/blackbox_exporter) (Apache-2.0): an independent operator-controlled synthetic HTTPS health probe can distinguish service reachability or certificate failure from the app's internal scrape. Restrict targets to an immutable approved list, verify TLS normally, deny arbitrary target URLs/redirects and public access to the exporter. Never probe student URLs, classroom devices or real emergency endpoints.
+
+Evaluate on a disposable, synthetic school/district topology with private authenticated scrape access and bounded cardinality; no public metrics, credentials in logs, cross-district query grants or notification destinations. Retain existing request SLOs unchanged; host health is diagnostic, not an extra SLA. Have the operator agree on disk/inode/RAM and time bounds before running tests; distinguish no data from observed zero. Exercise high resource pressure using bounded synthetic fixtures, unavailable probe, invalid test certificate, recovery and scrape failure; verify that only the intended neutral label and internal synthetic sink are affected. Report sample coverage, collector overhead and query latency; alert delivery and response remain a separate approval. No actual installation, traffic, scrape or routing change is authorized by this document.
+
 ## INF-17 completion evidence (release HOLD)
 
 The following separates repository checks from deployment evidence. At main
