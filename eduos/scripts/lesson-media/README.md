@@ -107,6 +107,56 @@ verifier accepts three additional root files for this export, named
 `motion-manifest.json`, `captions.vtt` and `transcript.txt`. Teacher review
 is pending. The export does not publish or assign the lesson.
 
+## Local lesson shot planning (APP-03, draft only)
+
+The developer-only `scripts/plan-lesson-shots.js` complements the existing
+storyboard and offline exporter. It does not render, write, fetch, upload,
+publish, assign, approve or grant access. Use a private immutable staging
+directory with only original fictional assets and independently reviewed
+local evidence; never supply learner, staff, district or school records.
+The existing manifest verifier checks actual listed bytes and rights metadata
+(not rights or visual quality). The existing storyboard validates up to
+eight scenes, with caption, narration and whole-second duration.
+
+Provide a bounded JSON document (maximum 128 KiB) on stdin, with exactly
+`manifest` (the asset manifest above), `draft` and `receipts`:
+- Draft version 1: `project` (local slug), `rendererRevision` (SHA-256
+  of the exact local renderer version/settings/source contract), `fps`
+  (12, 24 or 30), `shots` (1–8).
+- Each shot: `id`, `scene` (title, cue, narration, caption, seconds),
+  `assets` (1–16 ordered original manifest IDs), `dependsOn` (ordered
+  IDs of preceding shots; no forward edges).
+- Receipts: at most one per shot. Every receipt has `shotId`, `inputKey`
+  (from the current plan), `status` (rendered or failed) and `attempts`
+  (1–2). A rendered hint also has a distinct `outputId` of a local MP4
+  manifest entry and `outputSha256` matching its observed bytes.
+  A failed hint does not include an output. Start with `receipts: []`.
+
+```sh
+node eduos/scripts/plan-lesson-shots.js /canonical/path/to/stage < draft-input.json
+node --test eduos/test/lesson-shot-plan.test.js
+```
+
+The plan reports frame ranges (exclusive end), per-shot input keys and
+render-required, blocked-by-dependency, retry-required, manual-review or
+reuse-candidate. Changed input or upstream artifact digest requires a new
+candidate; independent shots can retain reusable candidates. A missing or
+mismatched output requires manual review; a tampered listed asset refuses the
+whole plan. The two-attempt limit is a local planning hint for the same input,
+not an automatic job scheduler or enforceable retry budget. Receipts are
+unsigned operator hints, never render or approval proof. Recheck actual
+decoded clips, continuity, captions/transcript, still/print alternatives,
+rights and teacher review before publication; exact approved assets and
+authorized app access remain separate. No new API, runtime engine or service.
+The local CLI emits no teacher-only cue text in the plan. No unattended
+generation or cross-school reuse is authorized.
+
+Workflow inspiration: [Huobao Drama](https://github.com/chatfire-AI/huobao-drama)
+and [Huobao Canvas](https://github.com/chatfire-AI/huobao-canvas) describe
+shot-by-shot and connected production workflows. Both restrict commercial
+reuse; this original local companion does not import their code, assets,
+prompts or services.
+
 ## Offline 3D + original artwork intake (APP-03 / MSW-17, MSW-29–32)
 
 Leo can prepare one candidate at a time in a private **local** authoring
