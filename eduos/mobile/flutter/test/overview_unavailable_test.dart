@@ -18,6 +18,18 @@ void main() {
     expect(find.text('Retry counts'), findsNothing);
   });
 
+  testWidgets('APP-04 one refused count does not hide Retry for another that failed', (tester) async {
+    await launch(tester, FakeServer({
+      'GET /api/home': (_) => {'data': {'school_name': 'Maple Elementary'}},
+      'GET /api/transport/today': (_) => {'data': {'routes': []}},
+      'GET /api/christie/review': (_) => http.Response('{"error":"not_available_during_failover"}', 503),
+      'GET /api/comms/reports': (_) => http.Response('{"error":"internal_error"}', 500),
+      'GET /api/learning/approvals': (_) => {'data': {'lessons': [], 'sources': [], 'skills': []}},
+    }, role: 'principal'));
+    expect(find.text('Unavailable'), findsNWidgets(2));
+    expect(find.text('Retry counts'), findsOneWidget);
+  });
+
   testWidgets('APP-04 failed counts say Unavailable, and Retry reads them again', (tester) async {
     var failing = true;
     Object answer(Object data) => failing ? http.Response('{"error":"internal_error"}', 500) : {'data': data};

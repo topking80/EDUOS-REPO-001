@@ -28,9 +28,9 @@ import 'team_registrations_screen.dart';
 import 'web_fallback_screen.dart';
 
 class _Overview {
-  const _Overview({required this.failover, required this.home, required this.routes, required this.flagged, required this.openReports,
+  const _Overview({required this.retriable, required this.home, required this.routes, required this.flagged, required this.openReports,
       required this.pendingApprovals, required this.announcements});
-  final bool failover;
+  final bool retriable;
   final Json home;
   final List<Json>? routes;
   final int? flagged, openReports, pendingApprovals;
@@ -51,14 +51,15 @@ class _OverviewScreenState extends State<OverviewScreen> {
 
   Future<_Overview> _load() async {
     final api = AppScope.read(context).api;
-    // A partner node covering this school refuses some feeds; Retry can't help then.
-    var failover = false;
-    Future<Map<String, Object?>?> optional(String path) async {
+    // A partner node covering this school refuses some feeds, and Retry can't help with those.
+    // Any other failed count can be read again, whatever happened to the rest.
+    var retriable = false;
+    Future<Map<String, Object?>?> optional(String path, {bool count = true}) async {
       try {
         return await api.get(path);
       } on ApiException catch (e) {
         if (e.isUnauthorized) rethrow;
-        if (e.error == 'not_available_during_failover') failover = true;
+        if (count && e.error != 'not_available_during_failover') retriable = true;
         return null;
       }
     }
@@ -69,12 +70,12 @@ class _OverviewScreenState extends State<OverviewScreen> {
       optional('/api/christie/review'),
       optional('/api/comms/reports'),
       optional('/api/learning/approvals'),
-      optional('/api/comms/announcements'),
+      optional('/api/comms/announcements', count: false),
     ]);
     final approvals = obj(r[4]?['data']);
     // A feed that failed is unknown (null), never zero.
     return _Overview(
-      failover: failover,
+      retriable: retriable,
       home: obj(r[0]?['data']),
       routes: r[1] == null ? null : objs(obj(r[1]!['data'])['routes']),
       flagged: r[2] == null ? null : objs(r[2]!['data']).where((x) => x['needs_adult'] == true && x['reviewed_at'] == null).length,
@@ -96,13 +97,12 @@ class _OverviewScreenState extends State<OverviewScreen> {
         final routes = o.routes;
         final onBoard = routes?.fold<int>(0, (n, r) => n + integer(obj(r['counts'])['onBoard']));
         final riders = routes?.fold<int>(0, (n, r) => n + integer(obj(r['counts'])['riders']));
-        final missing = routes == null || (!o.failover && (o.flagged == null || o.openReports == null || o.pendingApprovals == null));
         return ListView(padding: const EdgeInsets.all(16), children: [
           SectionCard(children: [
             Text(str(d['school_name'], app.brand?.placeName ?? ''), style: Theme.of(context).textTheme.bodySmall),
             Semantics(header: true, child: Text(principal ? 'School overview' : 'District overview', style: Theme.of(context).textTheme.titleLarge)),
             Text(routes == null ? 'Bus status unavailable.' : '${routes.length} bus run${routes.length == 1 ? '' : 's'} today · $onBoard of $riders riders on board now'),
-            if (missing) ...[
+            if (o.retriable) ...[
               Semantics(liveRegion: true, child: const Text('Some counts couldn’t be loaded. They aren’t zero.')),
               OutlinedButton(onPressed: reload, child: const Text('Retry counts')),
             ],
