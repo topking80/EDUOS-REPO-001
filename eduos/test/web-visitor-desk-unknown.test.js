@@ -93,6 +93,21 @@ test("trying again during an alert: still unknown keeps the card, a yes puts the
   assert.equal(page.mainFocused, 1, "keyboard focus isn't lost with the button");
 });
 
+test("an older check that answers after a newer refusal grants nothing", async () => {
+  const page = open("teacher", offline);
+  await page.load();
+  const older = retryOf(await page.view("safety")), newer = retryOf(await page.view("alerts"));
+  let answer; page.answer = new Promise(r => { answer = r; });
+  const first = older.attrs.onclick();
+  page.answer = reply(403, { error: "forbidden" });
+  await newer.attrs.onclick();
+  answer(may("worksDesk", "readsRoster"));
+  await first;
+  assert.deepEqual(page.grants(), [false, false]);
+  assert.equal(page.tab(), false);
+  assert.ok(!page.asked.includes(ROSTER));
+});
+
 test("trying again: a desk worker who doesn't read the roster gets the tab only, and a no takes the card away", async () => {
   for (const [answer, tab] of [[may("worksDesk"), true], [may(), false]]) {
     const page = open("teacher", offline);
