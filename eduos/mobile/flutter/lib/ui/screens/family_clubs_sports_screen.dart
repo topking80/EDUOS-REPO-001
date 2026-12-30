@@ -1,28 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
-import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
+import '../../core/paging.dart';
 import '../widgets.dart';
-
-/// Follows `page.nextOffset` so the filters below see every row, 20 pages at most.
-/// shortcut: offset pages can repeat or skip a row edited mid-load; Refresh reloads.
-Future<({List<Json> rows, bool incomplete})> _listings(ApiClient api, Uri path) async {
-  final rows = <Json>[];
-  var offset = 0;
-  for (var page = 0; page < 20; page++) {
-    final response = await api.get('${offset == 0 ? path : path.replace(queryParameters: {...path.queryParameters, 'offset': '$offset'})}');
-    if (response['data'] is! List) throw const FormatException('Missing listings');
-    rows.addAll(objs(response['data']));
-    final next = obj(response['page'])['nextOffset'];
-    // A server without pages still stops at 500.
-    if (next == null) return (rows: rows, incomplete: !response.containsKey('page') && rows.length >= 500);
-    if (next is! int || next <= offset) throw const FormatException('Bad page');
-    offset = next;
-  }
-  return (rows: rows, incomplete: true);
-}
 
 /// APP-02: published school listings only. No child or membership lookup.
 class FamilyClubsSportsScreen extends StatefulWidget {
@@ -80,7 +62,7 @@ class _FamilyClubsSportsScreenState extends State<FamilyClubsSportsScreen> {
       ),
       Expanded(child: Loader<({List<Json> rows, bool incomplete})>(
         key: ValueKey((me.userId, me.districtId, school, app.currentContextKey, events)),
-        load: () => _listings(app.api, Uri.parse(events ? '/api/events?upcoming=true' : '/api/activities')),
+        load: () => allPages(app.api, Uri.parse(events ? '/api/events?upcoming=true' : '/api/activities')),
         builder: (context, data, reload) {
           final rows = data.rows;
           final now = DateTime.now();

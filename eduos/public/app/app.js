@@ -3926,7 +3926,7 @@ async function allPages(path) {
   const first = await api.get(path), data = [...actList(first?.data)];
   let next = first?.page?.nextOffset;
   for (let i = 1; i < 20 && Number.isInteger(next) && next > 0; i++) {
-    const more = await safe(api.get(`${path}?offset=${next}`));
+    const more = await safe(api.get(`${path}${path.includes("?") ? "&" : "?"}offset=${next}`));
     if (!more) break;
     data.push(...actList(more.data));
     next = more.page?.nextOffset > next ? more.page.nextOffset : null;
@@ -16875,7 +16875,7 @@ const DEV_STATUS = { pending: ["expected", "Waiting for district IT"], approved:
 VIEWS.devices = async () => {
   const it = state.me.role === "it_admin";
   const filter = state.devFilter || (it ? "pending" : "all");
-  const [rooms, devices, schools] = await Promise.all([api.get("/api/rooms").then(r => r.data), api.get(`/api/devices${filter === "pending" ? "?status=pending" : ""}`).then(r => r.data),
+  const [rooms, { data: devices, incomplete }, schools] = await Promise.all([api.get("/api/rooms").then(r => r.data), allPages(`/api/devices${filter === "pending" ? "?status=pending" : ""}`),
     it ? safe(api.get("/api/schools").then(r => r.data), []) : null]);
   const seg = (key, label) => h("button", { class: `btn small${filter === key ? " primary" : ""}`, type: "button", "aria-pressed": String(filter === key), onclick: () => openView("devices", { devFilter: key }) }, label);
   const deviceRow = d => h("li", {},
@@ -16918,7 +16918,10 @@ VIEWS.devices = async () => {
               if (!(await ask({ title: `Archive ${r.name}?`, text: r.devices.length ? "Its devices leave the room and stay approved." : "It leaves the list.", confirm: "Archive" }))) return;
               try { await api.post(`/api/rooms/${r.id}/archive`, {}); toast("Archived."); go("devices", { push: false }); } catch { toast("Couldn't archive it."); } } }, "Archive")))))
           : empty("No rooms yet."), h("button", { class: "btn primary", type: "button", onclick: () => editRoom(null, schools) }, "Add a room"))
-      : h("section", { class: "card", "aria-label": "Devices" }, devices.length ? h("ul", { class: "list" }, devices.map(deviceRow)) : empty(filter === "pending" ? "Nothing waiting for approval." : "No devices yet."),
+      : h("section", { class: "card", "aria-label": "Devices" },
+          incomplete ? h("div", { role: "alert" }, h("p", {}, `Showing ${devices.length} devices. The rest didn't load.`),
+            h("button", { class: "btn small", type: "button", onclick: () => go("devices", { push: false }) }, "Retry devices")) : null,
+          devices.length ? h("ul", { class: "list" }, devices.map(deviceRow)) : empty(filter === "pending" ? "Nothing waiting for approval." : "No devices yet."),
           h("button", { class: "btn primary", type: "button", onclick: () => editDevice(null, schools) }, it ? "Register a device" : "Ask for a device"))];
 };
 const schoolField = (schools, value) => schools ? [h("label", { for: "dv-school" }, "School"),
