@@ -18861,7 +18861,7 @@ function renderNetBar() {
   const off = !navigator.onLine;
   bar.hidden = !off && !OQ.count;
   bar.textContent = off ? `You're offline.${OQ.count ? ` ${OQ.count} change${OQ.count > 1 ? "s" : ""} saved on this phone, waiting to send.` : " Roll call, bus check-ins and attendance are saved and sent later."}`
-    : OQ.count && OQ.changed ? `The account or profile signed in to this browser changed. ${OQ.count} saved change${OQ.count > 1 ? "s haven't" : " hasn't"} been sent. Switch back to send ${OQ.count > 1 ? "them" : "it"}.`
+    : OQ.count && OQ.changed ? `The account or profile signed in to this browser changed. ${OQ.count} saved change${OQ.count > 1 ? "s haven't" : " hasn't"} been sent. Switch back to send ${OQ.count > 1 ? "them" : "it"}. If someone else uses EduOS in this browser first, ${OQ.count > 1 ? "they're" : "it's"} deleted.`
     : OQ.count && OQ.held === OQ.count ? `${OQ.count} saved change${OQ.count > 1 ? "s were" : " was"} made in another of your profiles. Switch back to it to send ${OQ.count > 1 ? "them" : "it"}.`
     : OQ.count ? `${OQ.count} saved change${OQ.count > 1 ? "s" : ""} waiting to send.` : "";
 }
