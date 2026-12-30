@@ -18,9 +18,9 @@ PREFLIGHT = Path(__file__).with_name("offline-preflight.py")
 ENTRY = 4096  # charged per file and folder, so empty entries can't use up the disk's inodes
 
 
-def copy(source, target, room):
-    """Copy one regular file without following links; returns the bytes left in the size limit."""
-    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+def copy(folder_fd, source, target, room):
+    """Copy one regular file from an open folder, without following links; returns the bytes left."""
+    fd = os.open(source.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder_fd)
     with os.fdopen(fd, "rb") as read:
         if not stat.S_ISREG(os.fstat(read.fileno()).st_mode):
             raise ValueError(f"nonregular file: {str(source)!r}")
@@ -54,19 +54,19 @@ def receive(source, quarantine, key, signature, revision, max_bytes):
     def refuse(error):
         raise error
 
-    # shortcut: links are refused as walked and O_NOFOLLOW guards the last part only. A folder swapped for a
-    # link mid-walk could copy local files into the private quarantine, where the manifest check refuses them.
-    for folder, folders, files in os.walk(source, onerror=refuse):
+    # Every name is looked up in an already-open folder, so swapping a folder for a link mid-walk can't
+    # send a read outside the payload. A folder swapped before it is opened is skipped, then found missing.
+    for folder, folders, files, folder_fd in os.fwalk(source, onerror=refuse, follow_symlinks=False):
         room -= ENTRY * (len(folders) + len(files))
         if room < 0:
             raise ValueError("payload is larger than --max-bytes")
         relative = Path(folder).relative_to(source)
         for name in folders:
-            if (Path(folder) / name).is_symlink():
+            if stat.S_ISLNK(os.stat(name, dir_fd=folder_fd, follow_symlinks=False).st_mode):
                 raise ValueError(f"symlink refused: {str(relative / name)!r}")
             os.mkdir(quarantine / relative / name, 0o700)
         for name in files:
-            room = copy(Path(folder) / name, quarantine / relative / name, room)
+            room = copy(folder_fd, Path(folder) / name, quarantine / relative / name, room)
     # From here only the quarantined copy is read, so the media can't change what was checked.
     checked = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(key), "-rawin",
                               "-in", str(quarantine / "manifest.json"), "-sigfile", str(signature)],
@@ -91,7 +91,7 @@ def main():
     args = parser.parse_args()
     try:
         receive(args.source, args.quarantine, args.public_key, args.signature, args.revision, args.max_bytes)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, RecursionError, ValueError, subprocess.CalledProcessError) as error:
         print(f"rejected: {error}. Do not use anything in the quarantine directory.", file=sys.stderr)
         return 1
     print("received: signature, revision and contents verified in quarantine. Nothing was imported.")

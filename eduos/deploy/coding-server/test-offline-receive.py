@@ -1,3 +1,4 @@
+import importlib.util
 import os
 from pathlib import Path
 import subprocess
@@ -106,6 +107,27 @@ class ReceiveTests(unittest.TestCase):
         for number in range(100):
             (self.payload / "apt" / f"empty-{number}").touch()
         self.rejected("larger than --max-bytes", **{"max-bytes": 200_000})
+
+    def test_a_folder_swapped_for_a_link_during_the_copy_reads_nothing_outside(self):
+        spec = importlib.util.spec_from_file_location("offline_receive", HERE / "offline-receive.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        private = self.root / "private"
+        private.mkdir()
+        (private / "fixture").write_bytes(b"host secret")
+        copy = module.copy
+
+        def swap_first(folder_fd, source, target, room):
+            if source.parent == self.payload / "apt" and not source.parent.is_symlink():
+                source.parent.rename(self.root / "apt-moved")
+                os.symlink(private, source.parent)
+            return copy(folder_fd, source, target, room)
+
+        module.copy = swap_first
+        quarantine = self.root / "quarantine-swap"
+        module.receive(self.payload, quarantine, self.public, self.signature, self.revision, 10_000_000)
+        self.assertTrue((self.payload / "apt").is_symlink())
+        self.assertEqual((quarantine / "apt" / "fixture").read_bytes(), b"fixture")
 
     def test_links_oversize_payloads_and_a_used_quarantine_are_refused(self):
         inside = subprocess.run([sys.executable, str(HERE / "offline-receive.py"), str(self.payload),
