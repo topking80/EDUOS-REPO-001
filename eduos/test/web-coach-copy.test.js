@@ -42,3 +42,56 @@ it("APP-10: every place that copies a plan hands over its button", () => {
   assert.equal(calls.length, 2);
   for (const args of calls) assert.match(args, /, e\.currentTarget$/);
 });
+
+// The co-written draft's button keeps its call inline, behind the unsaved-edits guard, so run that handler.
+async function copyDraft(failure, dirty = false) {
+  const at = app.indexOf("onclick: async e => { const button = e.currentTarget; button.disabled = !ed.dirty;");
+  const handler = app.slice(at + "onclick: ".length, app.indexOf(' }, "Copy to my plans")', at));
+  const said = [], went = [], button = { disabled: false };
+  const context = { ApiError, d: { id: "d1" }, ed: { dirty }, unsaved: () => dirty, toast: t => said.push(t), go: v => went.push(v), openView: v => went.push(v),
+    copyUnconfirmed: e => !(e instanceof ApiError) || e.status >= 500, COPY_UNCONFIRMED: "unconfirmed",
+    api: { post: async () => { if (failure) throw failure; return { data: { id: "p2" } }; } } };
+  runInNewContext(`this.click = ${handler};`, context);
+  await context.click({ currentTarget: button });
+  return { said, went, button };
+}
+
+it("APP-10: a co-written draft copy follows the same rule", async () => {
+  const lost = await copyDraft(new ApiError(503));
+  assert.deepEqual(lost.went, ["teams"]);
+  assert.equal(lost.button.disabled, true);
+  const incomplete = await copyDraft(Object.assign(new ApiError(422), { body: { error: "draft_incomplete" } }));
+  assert.match(incomplete.said.at(-1), /title for every drill/);
+  assert.equal(incomplete.button.disabled, false);
+  assert.equal((await copyDraft(null, true)).button.disabled, false);
+});
+
+// The plans view the person is sent to: a principal has no teams list, and a failed load is not "no plans".
+async function plansView(role, plans) {
+  const view = app.slice(app.indexOf("VIEWS.teams = async"), app.indexOf("\n};", app.indexOf("VIEWS.teams = async")) + 3);
+  const asked = [], text = [];
+  const h = (tag, props, ...children) => { for (const c of children.flat()) if (typeof c === "string") text.push(c); return { tag }; };
+  const context = { VIEWS: {}, h, state: { me: { role } }, COACH_KIND: {}, tabsFor: () => [], back: () => null, icon: () => null, empty: t => h("p", {}, t),
+    safe: p => p.catch(() => null), supplyRequestsCard: async () => null, associationNoticesCard: async () => null,
+    api: { get: async url => { asked.push(url);
+      if (url === "/api/coach/teams") { if (role === "principal") throw new ApiError(403); return { data: { teams: [], elsewhere: [] } }; }
+      if (!plans) throw new ApiError(500);
+      return { data: plans }; } } };
+  runInNewContext(view, context);
+  await context.VIEWS.teams();
+  return { asked, text };
+}
+
+it("APP-10: a principal can open their plans, without the teams list", async () => {
+  const r = await plansView("principal", []);
+  assert.deepEqual(r.asked, ["/api/coaching/plans"]);
+  assert.ok(r.text.includes("My plans"));
+  assert.ok(!r.text.some(t => t.startsWith("You aren't a coach")));
+});
+
+it("APP-10: plans that fail to load say so instead of looking empty", async () => {
+  const r = await plansView("teacher", null);
+  assert.ok(r.text.includes("Your plans didn't load."));
+  assert.ok(r.text.includes("Retry plans"));
+  assert.ok(!r.text.some(t => t.startsWith("Plans you write are yours")));
+});

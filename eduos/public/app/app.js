@@ -4459,12 +4459,15 @@ async function manageCoaches(a) {
 const ELIG_TEXT = { eligible: ["present", "Eligible"], not_eligible: ["absent", "Not eligible"], not_enough_records: ["expected", "Not enough records"] };
 const SLIP_TEXT = { granted: ["present", "Slip signed"], declined: ["absent", "Slip declined"], pending: ["expected", "Slip waiting"] };
 VIEWS.teams = async () => {
-  const d = (await api.get("/api/coach/teams")).data;
+  // A principal keeps and copies plans but coaches no teams, and the teams list refuses them.
+  const principal = state.me.role === "principal";
+  const d = principal ? { teams: [], elsewhere: [] } : (await api.get("/api/coach/teams")).data;
   const elsewhere = d.elsewhere.map(e => h("button", { class: "btn block", type: "button", onclick: () => useMembership({ id: e.membership_id }, `Now coaching at ${e.school}`).catch(() => toast("Couldn't switch.")) }, icon("trophy"), `Your teams at ${e.school}`));
   const isTab = tabsFor().some(t => t[0] === "teams");
-  const plans = (await safe(api.get("/api/coaching/plans")))?.data || [];
+  const plans = (await safe(api.get("/api/coaching/plans")))?.data;
   const planCard = h("section", { class: "card", "aria-label": "Practice plans and playbooks" }, h("h2", {}, "Practice plans & playbooks"),
-    plans.length ? h("ul", { class: "list" }, plans.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, p.title), h("br"),
+    !plans ? [h("p", { role: "alert" }, "Your plans didn't load."), h("button", { class: "btn", type: "button", onclick: () => go("teams", { push: false }) }, "Retry plans")]
+      : plans.length ? h("ul", { class: "list" }, plans.map(p => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, p.title), h("br"),
       h("span", { class: "small muted" }, `${COACH_KIND[p.kind]} · ${p.sport} · ${p.items} item${p.items === 1 ? "" : "s"}${p.minutes ? ` · ${p.minutes} min` : ""}`)),
       h("button", { class: "btn small", type: "button", "aria-label": `Open plan: ${p.title}`, onclick: () => openView("coachplan", { coachPlanId: p.id }) }, "Open"))))
       : h("p", { class: "small muted" }, "Plans you write are yours: drills, plays and notes. Share them with coaches across the district, or write one together."),
@@ -4472,8 +4475,8 @@ VIEWS.teams = async () => {
       h("button", { class: "btn", type: "button", onclick: () => go("coachlib") }, "Coaching library")));
   const notices = d.teams.length ? await associationNoticesCard({ mine: true }) : null;
   const supplyCard = state.me.role === "coach" ? await supplyRequestsCard() : null;
-  return [isTab ? null : back("activities", "Clubs & Sports"), h("h2", {}, "My teams"), notices, planCard, supplyCard,
-    d.teams.length ? null : h("section", { class: "card" }, empty(d.elsewhere.length ? "You don't coach a team at this school." : "You aren't a coach or advisor yet. A principal assigns coaches.")),
+  return [isTab ? null : back("activities", "Clubs & Sports"), h("h2", {}, principal ? "My plans" : "My teams"), notices, planCard, supplyCard,
+    d.teams.length || principal ? null : h("section", { class: "card" }, empty(d.elsewhere.length ? "You don't coach a team at this school." : "You aren't a coach or advisor yet. A principal assigns coaches.")),
     elsewhere.length ? h("div", { class: "stack" }, elsewhere) : null,
     d.teams.map(t => { const detail = h("div", {}); return h("section", { class: "card", "aria-label": t.title },
       h("p", { class: "small muted" }, `${t.kind === "sport" ? "Team" : "Club"} · you're the ${t.role}`), h("h2", {}, t.title),
@@ -8913,7 +8916,7 @@ VIEWS.draft = async () => {
     h("form", { class: "card", "aria-label": "Edit the draft", onsubmit: e => { e.preventDefault(); save(); } }, editor, h("button", { class: "btn primary block", type: "submit" }, "Save")),
     h("section", { class: "card", "aria-label": "When it's ready" }, h("h3", {}, "When it's ready"),
       h("div", { class: "btns" }, COACH_KIND[d.kind]
-          ? h("button", { class: "btn", type: "button", onclick: async () => { if (unsaved()) return; try { const r = (await api.post(`/api/drafts/${d.id}/copy`, {})).data; toast("Copied into your plans."); openView("coachplan", { coachPlanId: r.id }); } catch (e) { toast(e.body?.error === "draft_incomplete" ? "Give it a title, a sport, and a title for every drill first." : "Couldn't copy it."); } } }, "Copy to my plans")
+          ? h("button", { class: "btn", type: "button", onclick: async e => { const button = e.currentTarget; button.disabled = !ed.dirty; if (unsaved()) return; try { const r = (await api.post(`/api/drafts/${d.id}/copy`, {})).data; toast("Copied into your plans."); openView("coachplan", { coachPlanId: r.id }); } catch (err) { if (copyUnconfirmed(err)) { toast(COPY_UNCONFIRMED); return go("teams"); } button.disabled = false; toast(err.body?.error === "draft_incomplete" ? "Give it a title, a sport, and a title for every drill first." : "Couldn't copy it."); } } }, "Copy to my plans")
           : h("button", { class: "btn", type: "button", onclick: () => unsaved() || copyMaterial({ id: d.id, kind: d.kind, title: d.title }, `/api/drafts/${d.id}/copy`) }, "Copy to my course"),
         h("button", { class: "btn", type: "button", onclick: async () => {
           if (unsaved()) return;
