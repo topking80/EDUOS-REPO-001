@@ -587,7 +587,8 @@ class _StaffFormState extends State<_StaffForm> {
 }
 
 /// A way to the desk for staff the principal named, shown only when
-/// /api/visitors/me says they work it or decide on a possible match.
+/// /api/visitors/me says they work it or decide on a possible match. When that
+/// couldn't be read, they can check again.
 class VisitorDeskLink extends StatefulWidget {
   const VisitorDeskLink({super.key});
 
@@ -598,31 +599,79 @@ class VisitorDeskLink extends StatefulWidget {
 }
 
 class _VisitorDeskLinkState extends State<VisitorDeskLink> {
-  late final Future<bool> _may = AppScope.read(context).api.get('/api/visitors/me').then((r) {
-    final d = obj(r['data']);
-    return d['worksDesk'] == true || d['decides'] == true;
-  }, onError: (_) => false);
+  Json? _may;
+  bool _checking = true, _checked = false;
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<bool>(
-        future: _may,
-        builder: (context, snap) => snap.data != true
-            ? const SizedBox.shrink()
-            : SectionCard(children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.badge_outlined),
-                  title: const Text('Visitor desk'),
-                  subtitle: const Text('Visitors on site, and anyone waiting for a decision'),
-                  onTap: () => _openDesk(context),
-                ),
-              ]),
-      );
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    final may = await _whatIMay(AppScope.read(context).api);
+    if (!mounted) return;
+    setState(() {
+      _may = may;
+      _checking = false;
+      _checked = true;
+    });
+  }
+
+  void _retry() {
+    setState(() => _checking = true);
+    _check();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final may = _may;
+    if (!_checked) return const SizedBox.shrink();
+    if (may == null) return _DeskUnknown(checking: _checking, onRetry: _retry);
+    if (may['worksDesk'] != true && may['decides'] != true) return const SizedBox.shrink();
+    return SectionCard(children: [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.badge_outlined),
+        title: const Text('Visitor desk'),
+        subtitle: const Text('Visitors on site, and anyone waiting for a decision'),
+        onTap: () => _openDesk(context),
+      ),
+    ]);
+  }
+}
+
+/// What /api/visitors/me says this person may do. Only the server's "no" (all
+/// false, or 403, given here as an empty answer) is a no; null is unknown, and
+/// grants nothing.
+Future<Json?> _whatIMay(ApiClient api) async {
+  try {
+    final may = obj((await api.get('/api/visitors/me'))['data']);
+    return const ['worksDesk', 'decides', 'readsRoster'].every((k) => may[k] is bool) ? may : null;
+  } on ApiException catch (e) {
+    return e.status == 403 ? const <String, Object?>{} : null;
+  } on FormatException {
+    return null; // a proxy's page instead of an answer
+  }
+}
+
+/// Stands where the desk or the roster would be while nobody knows whether this person may.
+class _DeskUnknown extends StatelessWidget {
+  const _DeskUnknown({required this.checking, required this.onRetry});
+  final bool checking;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => SectionCard(children: [
+        Semantics(liveRegion: true, child: Text(checking ? 'Checking…' : 'Couldn\'t check whether you work the visitor desk. Try again.')),
+        TextButton(onPressed: checking ? null : onRetry, child: const Text('Try again')),
+      ]);
 }
 
 /// Every visitor in the building during an incident, for the leaders and the
 /// roster readers the principal chose. Marks work like roll call: the latest
-/// counts. Staff see it only when /api/visitors/me says they may.
+/// counts. Staff see it only when /api/visitors/me says they may, and can check
+/// again when that couldn't be read.
 class VisitorRosterCard extends StatefulWidget {
   const VisitorRosterCard({super.key, required this.incidentId});
   final String incidentId;
@@ -636,7 +685,7 @@ class VisitorRosterCard extends StatefulWidget {
 
 class _VisitorRosterCardState extends State<VisitorRosterCard> {
   Json? _d;
-  bool _mayRead = false, _failed = false, _busy = false, _desk = false;
+  bool _mayRead = false, _failed = false, _busy = false, _desk = false, _unknown = false, _checking = false;
 
   @override
   void initState() {
@@ -649,16 +698,24 @@ class _VisitorRosterCardState extends State<VisitorRosterCard> {
     if (role == 'superintendent') {
       _mayRead = true;
     } else {
-      try {
-        final may = obj((await app.api.get('/api/visitors/me'))['data']);
-        _mayRead = may['readsRoster'] == true;
-        _desk = may['worksDesk'] == true || may['decides'] == true;
-      } on ApiException {
-        // A leader always may, so they see that it failed. Anyone else sees nothing, as when they may not.
-        _mayRead = VisitorRosterCard._leaders.contains(role);
-      }
+      _mayRead = _desk = false;
+      final may = await _whatIMay(app.api);
+      if (!mounted) return;
+      // A leader always may, so the list itself says if it failed. Anyone else is told it's unknown, and the list isn't asked for.
+      final leader = VisitorRosterCard._leaders.contains(role);
+      setState(() {
+        _mayRead = may == null ? leader : may['readsRoster'] == true;
+        _desk = may?['worksDesk'] == true || may?['decides'] == true;
+        _unknown = may == null && !leader;
+        _checking = false;
+      });
     }
     if (mounted && _mayRead) await _load();
+  }
+
+  void _retry() {
+    setState(() => _checking = true);
+    _open();
   }
 
   Future<void> _load() async {
@@ -724,6 +781,7 @@ class _VisitorRosterCardState extends State<VisitorRosterCard> {
   @override
   Widget build(BuildContext context) {
     final d = _d;
+    if (_unknown) return _DeskUnknown(checking: _checking, onRetry: _retry);
     if (d == null) {
       return !_failed
           ? const SizedBox.shrink()
