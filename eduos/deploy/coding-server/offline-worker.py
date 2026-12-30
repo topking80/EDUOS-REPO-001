@@ -469,7 +469,11 @@ def run(args):
         raise Refused("--repository must be the top of the checkout")
     job = json.loads(args.job.read_text(encoding="utf-8"))
     check_job(job)
-    with (args.spool / ".lock").open("a") as lock:
+    try:
+        fd = os.open(args.spool / ".lock", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o666)
+    except OSError as error:
+        raise Refused(f"cannot safely open spool/.lock: {error.strerror}") from error
+    with os.fdopen(fd, "a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
