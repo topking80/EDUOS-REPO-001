@@ -9286,16 +9286,18 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   assert.equal(await page.eval(`(() => {
     const q = s => document.querySelector(s);
     window.confirm = () => { throw new Error('Native confirm is not allowed'); };
-    q('[name=title]').value = 'Checkpoint lesson';
+    q('#editor [name=title]').value = 'Checkpoint lesson';
     q('[name=student]').value = 'Synthetic teacher directions';
     q('[name=key]').value = 'Private checkpoint key';
+    if (!q('#editor').checkValidity()) throw new Error('Checkpoint fixture is invalid');
     q('#save').click();
-    q('[name=title]').value = 'Working lesson';
+    if (!q('#saved button')) throw new Error('Checkpoint creation failed: ' + q('#feedback').textContent);
+    q('#editor [name=title]').value = 'Working lesson';
     q('#fresh').focus();
     q('#fresh').click();
     return q('#draftReview').open &&
       document.activeElement === q('#cancelDraftChange') &&
-      q('[name=title]').value === 'Working lesson';
+      q('#editor [name=title]').value === 'Working lesson';
   })()`), true);
   await axeScan(page, "Lesson Studio draft confirmation", a11y);
   assert.equal(await page.eval("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), true);
@@ -9305,24 +9307,24 @@ test("Lesson Studio opens from teacher Courses and keeps the key out of the stud
   assert.equal(await page.eval("document.querySelector('#draftReview').open"), false, "Escape closes the confirmation");
   assert.equal(await page.eval(`(() => {
     const q = s => document.querySelector(s);
-    if (document.activeElement !== q('#fresh') || q('[name=title]').value !== 'Working lesson') return false;
+    if (document.activeElement !== q('#fresh') || q('#editor [name=title]').value !== 'Working lesson') return false;
     q('#saved button').click();
     q('#cancelDraftChange').click();
-    if (q('[name=title]').value !== 'Working lesson' || document.activeElement !== q('#saved button')) return false;
+    if (q('#editor [name=title]').value !== 'Working lesson' || document.activeElement !== q('#saved button')) return false;
     q('#fresh').click();
-    q('[name=title]').value = 'Newer working lesson';
+    q('#editor [name=title]').value = 'Newer working lesson';
     q('#applyDraftChange').click();
-    if (q('[name=title]').value !== 'Newer working lesson' || !q('#feedback').textContent.includes('changed')) return false;
+    if (q('#editor [name=title]').value !== 'Newer working lesson' || !q('#feedback').textContent.includes('changed')) return false;
     q('#fresh').click();
     q('#applyDraftChange').click();
-    if (q('[name=title]').value || q('[name=key]').value || !q('#saved button') ||
+    if (q('#editor [name=title]').value || q('[name=key]').value || !q('#saved button') ||
         document.activeElement !== q('#draft-title')) return false;
     q('#saved button').click();
     q('#applyDraftChange').click();
-    if (q('[name=title]').value !== 'Checkpoint lesson' || q('[name=key]').value !== 'Private checkpoint key') return false;
+    if (q('#editor [name=title]').value !== 'Checkpoint lesson' || q('[name=key]').value !== 'Private checkpoint key') return false;
     q('#fresh').click();
     window.dispatchEvent(new Event('pagehide'));
-    return !q('#draftReview').open && !q('[name=title]').value && !q('[name=key]').value && !q('#saved button');
+    return !q('#draftReview').open && !q('#editor [name=title]').value && !q('[name=key]').value && !q('#saved button');
   })()`), true);
   const out = await page.eval(`(async () => {
     document.querySelector('#catalog button').click();
