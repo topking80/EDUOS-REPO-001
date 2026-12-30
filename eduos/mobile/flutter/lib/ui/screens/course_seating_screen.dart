@@ -52,6 +52,8 @@ class _ManagerSeatingState extends State<_ManagerSeating> {
   late bool _share;
   late final Map<String, TextEditingController> _rows;
   late final Map<String, TextEditingController> _cols;
+  // Labels are written on the web; a save from the phone sends them back unchanged.
+  late final Map<String, String> _labels;
 
   @override
   void initState() {
@@ -62,11 +64,13 @@ class _ManagerSeatingState extends State<_ManagerSeating> {
     final byStudent = {for (final a in objs(d['assignments'])) str(a['studentId']): a};
     _rows = {};
     _cols = {};
+    _labels = {};
     for (final s in objs(d['students'])) {
       final id = str(s['studentId']);
       final cur = byStudent[id];
       _rows[id] = TextEditingController(text: cur == null ? '' : '${cur['row']}');
       _cols[id] = TextEditingController(text: cur == null ? '' : '${cur['col']}');
+      _labels[id] = str(cur?['label']);
     }
   }
 
@@ -107,21 +111,34 @@ class _ManagerSeatingState extends State<_ManagerSeating> {
       const SizedBox(height: 12),
       FilledButton(
         onPressed: () async {
+          final chart = obj(d['chart']);
+          final rows = integer(chart['rowsCount']) < 1 ? 5 : integer(chart['rowsCount']);
+          final cols = integer(chart['colsCount']) < 1 ? 6 : integer(chart['colsCount']);
           final assignments = <Map<String, Object?>>[];
+          final taken = <(int, int), String>{};
           for (final s in students) {
             final id = str(s['studentId']);
-            final row = int.tryParse(_rows[id]?.text.trim() ?? '');
-            final col = int.tryParse(_cols[id]?.text.trim() ?? '');
-            if (row == null && col == null) continue;
-            assignments.add({'studentId': id, 'row': row, 'col': col, 'label': ''});
+            final name = str(s['name']);
+            final rowText = _rows[id]?.text.trim() ?? '';
+            final colText = _cols[id]?.text.trim() ?? '';
+            if (rowText.isEmpty && colText.isEmpty) continue;
+            final row = int.tryParse(rowText);
+            final col = int.tryParse(colText);
+            if (row == null || col == null || row < 1 || row > rows || col < 1 || col > cols) {
+              toast(context, 'Not saved. $name: use a row from 1 to $rows and a seat from 1 to $cols, or clear both boxes.');
+              return;
+            }
+            if (taken[(row, col)] case final other?) {
+              toast(context, 'Not saved. $other and $name have the same seat.');
+              return;
+            }
+            taken[(row, col)] = name;
+            assignments.add({'studentId': id, 'row': row, 'col': col, 'label': _labels[id] ?? ''});
           }
           try {
-            final chart = obj(d['chart']);
-            final rows = integer(chart['rowsCount']);
-            final cols = integer(chart['colsCount']);
             await AppScope.read(context).api.put('/api/learning/courses/${widget.courseId}/seating', {
-              'rowsCount': rows < 1 ? 5 : rows,
-              'colsCount': cols < 1 ? 6 : cols,
+              'rowsCount': rows,
+              'colsCount': cols,
               'roomId': chart['roomId'],
               'shareWithFamilies': _share,
               'assignments': assignments,

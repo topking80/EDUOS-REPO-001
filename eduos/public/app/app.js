@@ -10242,18 +10242,27 @@ function seatingChartPanel(courseId) {
       const rIn = h("input", { type: "number", min: 1, max: 20, placeholder: "Row", value: cur ? String(cur.row) : "", "aria-label": `Row for ${st.name}` });
       const cIn = h("input", { type: "number", min: 1, max: 20, placeholder: "Seat", value: cur ? String(cur.col) : "", "aria-label": `Seat for ${st.name}` });
       const lIn = h("input", { type: "text", maxlength: 40, placeholder: "Note (e.g. Front)", value: cur?.label || "", "aria-label": `Label for ${st.name}` });
-      inputs.set(st.studentId, { rIn, cIn, lIn });
+      inputs.set(st.studentId, { name: st.name, rIn, cIn, lIn });
       return h("li", { class: "stack" }, h("span", {}, h("b", {}, st.name), h("span", { class: "small muted" }, ` · grade ${st.grade}`)),
         h("div", { class: "row wrap" }, rIn, cIn, lIn));
     });
     const save = async () => {
-      const assignments = [];
-      for (const [studentId, { rIn, cIn, lIn }] of inputs) {
-        if (!rIn.value && !cIn.value) continue;
-        assignments.push({ studentId, row: Number(rIn.value), col: Number(cIn.value), label: lIn.value });
+      const rows = Number(rowsIn.value), cols = Number(colsIn.value), assignments = [], taken = new Map();
+      const within = (n, max) => Number.isInteger(n) && n >= 1 && n <= max;
+      const refuse = why => toast(`Not saved. ${why}`);
+      if (!within(rows, 20) || !within(cols, 20)) return refuse("Use 1 to 20 rows and columns.");
+      for (const [studentId, { name, rIn, cIn, lIn }] of inputs) {
+        // A number box holding text reads as empty, so badInput tells it apart from an unseated learner.
+        if (!rIn.value && !cIn.value && !lIn.value.trim() && !rIn.validity?.badInput && !cIn.validity?.badInput) continue;
+        const row = Number(rIn.value), col = Number(cIn.value);
+        if (!within(row, rows) || !within(col, cols)) return refuse(`${name}: use a row from 1 to ${rows} and a seat from 1 to ${cols}, or clear all of their boxes.`);
+        const seat = `${row}:${col}`;
+        if (taken.has(seat)) return refuse(`${taken.get(seat)} and ${name} have the same seat.`);
+        taken.set(seat, name);
+        assignments.push({ studentId, row, col, label: lIn.value });
       }
       try {
-        await api.req("PUT", `/api/learning/courses/${courseId}/seating`, { roomId: roomSel.value || null, rowsCount: Number(rowsIn.value), colsCount: Number(colsIn.value), shareWithFamilies: shareChk.checked, assignments });
+        await api.req("PUT", `/api/learning/courses/${courseId}/seating`, { roomId: roomSel.value || null, rowsCount: rows, colsCount: cols, shareWithFamilies: shareChk.checked, assignments });
         toast(shareChk.checked ? "Seating chart saved. Families can see their own seat." : "Seating chart saved. Families cannot see seats.");
         load();
       } catch { toast("Check row/seat numbers: each learner needs a unique seat inside the grid."); }
