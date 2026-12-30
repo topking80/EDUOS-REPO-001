@@ -85,6 +85,88 @@ class QueueTests(unittest.TestCase):
         self.assertEqual([a["checks"]["unit"] for a in attempts], ["fail", "skip", "skip"])
         self.assertNotEqual(attempts[1]["evidence_sha256"], attempts[2]["evidence_sha256"])
 
+    def test_sync_dry_run(self):
+        script = SCRIPT.with_name("offline-sync-dry-run.py")
+        self.assertNotRegex(script.read_text(), r"(?i)subprocess\.run|os\.environ|getenv|http|token|ls-remote")
+        repo = self.root / "repo"
+        repo.mkdir()
+        env = {"PATH": os.defpath, "GIT_CONFIG_NOSYSTEM": "1",
+               "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ALLOW_PROTOCOL": ""}
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=repo, env=env, text=True).strip()
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.name", "Fixture")
+        git("config", "user.email", "fixture@example.invalid")
+        git("commit", "--allow-empty", "-qm", "base")
+        base = git("rev-parse", "HEAD")
+        branch = "offline/demo"
+        git("switch", "-qc", branch)
+        git("commit", "--allow-empty", "-qm", "tested")
+        commit = git("rev-parse", "HEAD")
+        self.ok("enqueue", "SRV-06", base, branch)
+
+        wrapper = self.root / "git"
+        wrapper.write_text("""#!/bin/sh
+set -eu
+test "$GIT_ALLOW_PROTOCOL" = ""
+case "$4" in
+  rev-parse|cat-file|merge-base|check-ref-format) ;;
+  *) echo "$4" > "$0.unexpected"; exit 1 ;;
+esac
+PATH=/usr/bin:/bin exec git "$@"
+""")
+        wrapper.chmod(0o700)
+
+        def snapshot():
+            return git("show-ref"), {p.name: p.read_bytes() for p in self.queue.iterdir()}
+
+        def preview(success=False, head=branch, target="main", check="unit", expected=base):
+            before = snapshot()
+            result = subprocess.run(
+                [sys.executable, str(script), str(repo), str(self.queue), "SRV-06",
+                 expected, head, commit, "--required-check", check, "--evidence", str(self.report),
+                 "--base-branch", target], env={"PATH": str(self.root)}, capture_output=True, text=True)
+            self.assertEqual(snapshot(), before)
+            self.assertFalse((self.root / "git.unexpected").exists())
+            if success:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return json.loads(result.stdout)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+
+        preview()  # queued
+        self.ok(*self.record(commit, "unit=pass"))
+        (self.queue / ".lock").unlink()
+        plan = preview(success=True)
+        self.assertIs(plan["dry_run"], True)
+        self.assertIn("separate owner authorization", plan["authorization"])
+        self.assertEqual(plan["push"], {"refspec": f"{commit}:refs/heads/{branch}", "force": False})
+        self.assertEqual(plan["pr"], {"draft": True, "head": branch, "base": "main", "title": "SRV-06"})
+        preview(head="main")
+        preview(target="bad..name")
+        preview(expected="HEAD")
+        preview(check="browser")
+        git("commit", "--allow-empty", "-qm", "drift")
+        preview()
+        git("switch", "-q", "main")
+        git("branch", "-f", branch, commit)
+        queue_file = self.queue / "queue.json"
+        original = queue_file.read_bytes()
+        unrelated = git("commit-tree", "HEAD^{tree}", "-m", "other root")
+        queue_file.write_bytes(original.replace(base.encode(), unrelated.encode()))
+        preview(expected=unrelated)
+        queue_file.write_bytes(original)
+        preview(success=True)
+        self.report.write_text("changed")
+        preview()
+        self.report.unlink()
+        preview()
+        self.report.write_text("synthetic test results\n")
+        queue_file.write_bytes(b"{")
+        preview()
+
     def test_real_local_commit_and_test_evidence_survives_restart(self):
         # Exercise the existing bundle, preflight, restore and queue as one
         # local-only journey. This is not the disconnected hardware drill.

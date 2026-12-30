@@ -203,3 +203,8 @@ python3 eduos/deploy/coding-server/offline-review-handoff.py /path/to/worktree "
 ```
 
 The command reuses the queue's evidence check, confirms the exact local branch ref points to the tested commit and the approved base is its ancestor. It refuses changed branch tips, unrelated history, mismatched identities, checks or report digests. The receipt contains only the matched task/commit/base/branch/checks/digest and `review: pending`; it does not print source or report contents. No remote access, push, PR creation or merge occurs. The result is a point-in-time local check, not proof of test authenticity, review approval, current remote main, a clean remote merge, or permission to synchronize. Recheck the exact commit and remote state independently before any authorized online handoff. The existing synthetic Git/queue test exercises the executable command with real local commits and both accepting and refusing cases.
+
+## Local synchronization dry run (SRV-07)
+For synthetic tasks, `offline-sync-dry-run.py` takes the same arguments as the review handoff command above, plus `--base-branch` for the intended PR target (e.g. `main`).
+It prints a non-force refspec pinned to the tested commit and a draft PR plan without writes or remote access.
+Credentials and actual synchronization require separate owner authorization.
