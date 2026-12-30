@@ -674,12 +674,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Couldn\'t open the visit.'), findsOneWidget);
 
+    // A network's sign-in page answers 200 with something that isn't an answer.
+    answer = () => http.Response('<html>', 200);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Couldn\'t open the visit.'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
     answer = () => {'data': visit};
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.text('Temp 38.9'), findsOneWidget);
     expect(find.text('Retry'), findsNothing);
-    expect(fake.sent('GET', '/api/health/visits/v1'), hasLength(4));
+    expect(fake.sent('GET', '/api/health/visits/v1'), hasLength(5));
     semantics.dispose();
   });
 
