@@ -89,6 +89,13 @@ test("SRV-02d: offline preflight verifies a complete pinned bundle and rejects c
   assert.equal(result.status, 0, result.error?.message || result.stdout + result.stderr);
 });
 
+test("SRV-02: a carried payload is received only with a matching signature and revision", () => {
+  const result = spawnSync("python3", [path.join(dir, "test-offline-receive.py")], {
+    encoding: "utf8", timeout: 120_000,
+  });
+  assert.equal(result.status, 0, result.error?.message || result.stdout + result.stderr);
+});
+
 test("SRV-02d: locked npm install rehearses from copied cache and refuses missing content", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "edos-npm-fixture-"));
   try {

@@ -27,6 +27,19 @@ For faster setup and recovery across approved school/district infrastructure, ev
 
 Acceptance design: compare approved manual USB/bundle transfer with a synthetic disconnected/reconnected transfer of the same pinned files; interrupt, resume, corrupt a block, send an unapproved artifact, replay an old release and revoke a test peer. Receive into a separate bounded quarantine directory; validate full digest, signature and expected revision before any operator-approved import. Preserve the existing sole-main-ref and Git integrity checks. Measure bytes transferred, elapsed time, disk/inodes, CPU/RAM and retry/restart behavior; missing artifacts remain unavailable rather than silently fetched. Reject altered, stale or partially verified packages and keep failure evidence. Transfer is never installation, automatic update, rollout or backup; no peer gets wider permissions. Separate approval for packages, exact license/dependency review, host limits and an actual isolated trial remains required. No network service, dependency, key or deployment was changed or tested here.
 
+## Signed receive into quarantine (SRV-02)
+
+For a payload carried by hand (USB or a bundle), with a public key already on the receiving machine by a route you trust:
+
+```sh
+python3 eduos/deploy/coding-server/offline-receive.py /media/payload /srv/quarantine/release \
+  --public-key publisher.pub --signature payload.sig --revision <40-character commit> --max-bytes <limit>
+```
+
+The publisher signs the payload's `manifest.json` on their own machine (`openssl pkeyutl -sign -inkey <key> -rawin -in manifest.json -out payload.sig`, Ed25519) and keeps the private key off the payload and off the receiver. The command copies the payload into a new quarantine directory within the size limit, refusing links and non-regular files, then checks the signature over the manifest, the expected revision, and the payload preflight below, all on the copy. A refused payload stays in quarantine as evidence. Nothing is imported or installed.
+
+Choosing and protecting the signing key, revoking it, resuming an interrupted transfer, network or peer transfer, and measurements on the real target are not covered. No key was generated for real use; the tests make throwaway ones.
+
 ## Payload preflight (SRV-02d)
 
 On a trusted local payload, after the existing manifest and repository bundle have been prepared, run:

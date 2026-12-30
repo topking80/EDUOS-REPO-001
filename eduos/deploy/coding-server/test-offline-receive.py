@@ -1,0 +1,112 @@
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+
+
+class ReceiveTests(unittest.TestCase):
+    """Throwaway keys and a synthetic payload, all inside a temporary directory."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.repo = self.root / "source"
+        self.payload = self.root / "payload"
+        self.git("init", "-q", "-b", "main", str(self.repo), cwd=self.root)
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        (self.repo / "file").write_text("initial")
+        self.git("add", "file")
+        self.git("commit", "-qm", "initial")
+        self.revision = self.git("rev-parse", "HEAD").strip()
+        subprocess.run(["bash", str(HERE / "offline-repository.sh"), "pack",
+                        str(self.repo), str(self.payload)], check=True, capture_output=True)
+        for category in ("apt", "npm", "flutter", "containers"):
+            (self.payload / category).mkdir()
+            (self.payload / category / "fixture").write_bytes(b"fixture")
+        subprocess.run([sys.executable, str(HERE / "offline-manifest.py"), "build",
+                        str(self.payload)], check=True, capture_output=True)
+        self.key, self.public = self.keypair("publisher")
+        self.signature = self.sign(self.key)
+        self.count = 0
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", *args], cwd=cwd or self.repo, check=True,
+                              text=True, capture_output=True).stdout
+
+    def openssl(self, *args):
+        subprocess.run(["openssl", *args], check=True, capture_output=True)
+
+    def keypair(self, name):
+        key, public = self.root / f"{name}.key", self.root / f"{name}.pub"
+        self.openssl("genpkey", "-algorithm", "ed25519", "-out", str(key))
+        self.openssl("pkey", "-in", str(key), "-pubout", "-out", str(public))
+        return key, public
+
+    def sign(self, key):
+        signature = self.root / f"{key.stem}.sig"
+        self.openssl("pkeyutl", "-sign", "-inkey", str(key), "-rawin",
+                     "-in", str(self.payload / "manifest.json"), "-out", str(signature))
+        return signature
+
+    def receive(self, **changes):
+        self.count += 1
+        self.quarantine = self.root / f"quarantine-{self.count}"
+        options = {"public-key": self.public, "signature": self.signature,
+                   "revision": self.revision, "max-bytes": 10_000_000, **changes}
+        command = [sys.executable, str(HERE / "offline-receive.py"), str(self.payload), str(self.quarantine)]
+        for name, value in options.items():
+            command += [f"--{name}", str(value)]
+        return subprocess.run(command, capture_output=True, text=True)
+
+    def rejected(self, reason, **changes):
+        result = self.receive(**changes)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(reason, result.stdout + result.stderr)
+        self.assertNotIn("received:", result.stdout)
+
+    def test_a_signed_payload_for_the_expected_revision_is_received(self):
+        result = self.receive()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Nothing was imported", result.stdout)
+        self.assertEqual((self.quarantine / "apt" / "fixture").read_bytes(), b"fixture")
+
+    def test_another_publisher_or_a_changed_manifest_is_refused(self):
+        other_key, other_public = self.keypair("other")
+        self.rejected("signature does not match", **{"public-key": other_public})
+        self.rejected("signature does not match", signature=self.sign(other_key))
+        with (self.payload / "manifest.json").open("a") as stream:
+            stream.write(" ")
+        self.rejected("signature does not match")
+
+    def test_a_changed_file_and_an_old_release_are_refused(self):
+        self.rejected("another revision", revision="0" * 40)
+        (self.payload / "apt" / "fixture").write_bytes(b"altered")
+        self.rejected("preflight failed")
+
+    def test_links_oversize_payloads_and_a_used_quarantine_are_refused(self):
+        inside = subprocess.run([sys.executable, str(HERE / "offline-receive.py"), str(self.payload),
+                                 str(self.payload / "quarantine"), "--public-key", str(self.public),
+                                 "--signature", str(self.signature), "--revision", self.revision,
+                                 "--max-bytes", "10000000"], capture_output=True, text=True)
+        self.assertIn("inside the payload", inside.stderr)
+        self.assertFalse((self.payload / "quarantine").exists())
+        self.rejected("larger than --max-bytes", **{"max-bytes": 10})
+        os.symlink("/etc/hostname", self.payload / "apt" / "link")
+        self.rejected("rejected:")
+        (self.payload / "apt" / "link").unlink()
+        os.symlink("/tmp", self.payload / "linked")
+        self.rejected("symlink refused")
+        (self.payload / "linked").unlink()
+        self.assertEqual(self.receive().returncode, 0)
+        self.count -= 1
+        self.rejected("File exists")
+
+
+if __name__ == "__main__":
+    unittest.main()
