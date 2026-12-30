@@ -22,6 +22,7 @@ the run, because the sessions share five accounts.
 
 One run on a 4-core development container, database on the same machine: 50 sessions, 2,000 students,
 about 500 requests a second, every route's p99 under 250 ms. That is not a production capacity figure.
+See the [INF-11 synthetic district benchmark design](INF-11-DISTRICT-LOAD-DESIGN.md) for the proposed run and results template.
 
 ## Results (60 ms simulated round trip)
 
