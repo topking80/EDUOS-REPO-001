@@ -80,6 +80,16 @@ describe("OPS-08 school supply requests", { skip, concurrency: false }, () => {
     assert.ok(audits.length >= 8 && audits.every(a => !/markers|graphs|budget/i.test(String(a.detail ?? ""))), "audit events carry ids and counts only");
   });
 
+  it("a request still waiting is not pushed off the list by newer closed ones", async () => {
+    const id = await mk("t1", { item: "Waiting request" });
+    await admin.query(`INSERT INTO school_supply_requests(district_id,school_id,requested_by,item,quantity,status,requested_at,decided_by,decided_at)
+      SELECT $1,$2,$3,'Closed '||n,1,'cancelled',now()+interval '1 minute',$3,now() FROM generate_series(1,200) n`, [ID.d1, ID.s1, USERS.t1[0]]);
+    for (const who of ["t1", "p1"]) {
+      const list = (await as(who)("GET", "/api/school-supplies")).body.data;
+      assert.deepEqual([list.length, list[0].id], [200, id], who);
+    }
+  });
+
   it("principal delegation grants only live same-school vice-principal supply authority", async () => {
     const request = await mk("t1");
     assert.equal((await step("vp1", request, "decide", { decision: "approved" })).status, 404, "a vice principal without a delegation cannot decide through the API");
