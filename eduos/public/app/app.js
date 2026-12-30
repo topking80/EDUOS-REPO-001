@@ -236,18 +236,21 @@ const DISMISSAL_CREW_ROLES = ["sro", "counselor", "school_secretary"];
 // db/415: staff a principal can name to the visitor desk. Named, they get the Visitors tab (a secretary always has it).
 const VISITOR_DESK_ROLES = ["teacher", "sro", "librarian", "counselor", "nurse", "maintenance", "lunch_staff", "coach", "driver"];
 // Only the server's "no" (all false, or 403) is a no. Any other failure is unknown: nothing is granted, and the person can check again.
+let visitorChecks = 0;
+// False when a newer check or another profile has taken over: only the newest answer may grant anything.
 async function loadVisitorDesk() {
-  const me = state.me, secretary = me?.role === "school_secretary", asks = secretary || VISITOR_DESK_ROLES.includes(me?.role);
+  const me = state.me, mine = ++visitorChecks, secretary = me?.role === "school_secretary", asks = secretary || VISITOR_DESK_ROLES.includes(me?.role);
   state.visitorRoster = state.visitorDesk = false;
   state.visitorUnknown = asks;
-  if (!asks) return;
+  if (!asks) return true;
   let may = null, refused = false;
   try { may = (await api.get("/api/visitors/me"))?.data; } catch (e) { if (e.status === 401) throw e; refused = e.status === 403; }
-  if (state.me !== me) return; // they switched profile meanwhile
+  if (state.me !== me || mine !== visitorChecks) return false;
   state.visitorUnknown = !refused && !["worksDesk", "decides", "viewsIds", "readsRoster"].every(k => typeof may?.[k] === "boolean");
-  if (refused || state.visitorUnknown) return;
+  if (refused || state.visitorUnknown) return true;
   state.visitorRoster = may.readsRoster;
   state.visitorDesk = !secretary && (may.worksDesk || may.decides || may.viewsIds); // an officer or safety contact decides on a waiting visitor
+  return true;
 }
 const VISITOR_UNKNOWN = "Couldn't check whether you work the visitor desk. Try again.";
 // Stands where the desk or roster would be. It answers in place, so a roll call being filled in on the same screen isn't lost.
@@ -259,11 +262,14 @@ function visitorUnknownCard(allowed = () => []) {
     const me = state.me;
     busy = true; said.textContent = "Checking…";
     try {
-      await loadVisitorDesk();
+      const newest = await loadVisitorDesk();
       if (state.me !== me) return;
+      if (!newest) { said.textContent = VISITOR_UNKNOWN; return; }
       renderTabs();
       if (state.visitorUnknown) { said.textContent = VISITOR_UNKNOWN; return; }
-      const next = await allowed(), focused = card.contains(document.activeElement);
+      const checked = visitorChecks, next = await allowed(), focused = card.contains(document.activeElement);
+      // A newer check may have taken the grant away while the list was loading.
+      if (state.me !== me || checked !== visitorChecks) { said.textContent = VISITOR_UNKNOWN; return; }
       card.replaceWith(...next);
       if (focused) $main().focus();
     } catch (e) { if (e.status === 401) return renderSignIn(); throw e; } finally { busy = false; }

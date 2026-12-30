@@ -40,6 +40,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 - APP-15: a shift time on the school's clock is shown as written, even when that hour is skipped by a clock change in the device's own time zone (web and phone).
 - Checking a visitor's name against a state's offender list worked out who was asking again for every name on the list (`db/425`). It now does so once, and the check is about seven times faster.
 - A connector's answer just over the size limit could be passed on cut short instead of refused.
+- VISIT-01: when two visitor desk checks overlap, only the newest answer can grant access, so an older yes can't undo a newer no.
 - SAFE-06: a notice to other schools whose send gets no answer or a server error now shows "Delivery uncertain" on the web and the phone, instead of "Couldn't send it." or "You're offline". The sent list is read again, a matching row is not treated as proof, and Send stays off until the person chooses to continue; nothing is sent again automatically. A refusal still says so. No server or database change.
 
 ### Added
