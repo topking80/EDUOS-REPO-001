@@ -30,6 +30,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Fixed
 
+- SAFE-06: a notice to other schools whose send gets no answer or a server error now shows "Delivery uncertain" on the web and the phone, instead of "Couldn't send it." or "You're offline". The sent list is read again, a matching row is not treated as proof, and Send stays off until the person chooses to continue; nothing is sent again automatically. A refusal still says so. No server or database change.
 - HSP-03b (`db/430`): invitation acceptance locks the operator before the invitation, matching replacement lock order, and checks expiry after waiting. No API or authorization change.
 - The equipment and asset register now names each asset's school for the superintendent and the IT administrator, on the web and on the phone, so two assets with the same tag at different schools no longer look the same. If the school list can't be loaded, the register still shows without the names. School staff, who only see their own school, see no change.
 - Messages on the web now has a heading above its list of conversations and announcements, so screen-reader users moving by heading no longer skip a level.

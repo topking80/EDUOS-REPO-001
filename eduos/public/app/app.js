@@ -9119,6 +9119,18 @@ async function safetyLeadsCard() {
 // A notice never starts an incident; receiving schools see only that one arrived.
 async function schoolNoticesCards() {
   const box = h("div", { class: "stack" });
+  // A send with no clear answer, kept per person and school so that a redraw or a switch can't lose it. Sending stays off until the person ends it.
+  const unsure = state.noticeUnsure ??= new Map(), who = `${state.me.userId}|${state.me.schoolId}`;
+  const unsureCard = listed => {
+    const tried = unsure.get(who);
+    if (!tried) return null;
+    return h("section", { class: "card stack", "aria-label": "Delivery uncertain" }, h("h2", { id: "sn-unsure", tabindex: "-1" }, "Delivery uncertain"),
+      h("p", { role: "status" }, `EduOS hasn't confirmed your notice “${tried.title}” to ${tried.schools}, tried at ${fmtTime(tried.at)}. It may or may not have been sent, and sending it again could send it twice.`),
+      h("p", {}, listed ? "The sent list below was read again. A notice there may be yours or a colleague's, so it doesn't settle it. If you can't tell, check with the other school before you send again."
+        : "The sent list couldn't be read again, so there is nothing to check against yet."),
+      h("button", { class: "btn", type: "button", onclick: async () => { await draw(); box.querySelector("#sn-unsure")?.focus(); } }, "Check the sent list again"),
+      listed ? h("button", { class: "btn", type: "button", onclick: async () => { unsure.delete(who); await draw(); box.querySelector("#sn-msg")?.focus(); } }, "I've checked. Let me send again") : null);
+  };
   const draw = async () => {
     const d = (await safe(api.get("/api/school-safety-notices")))?.data;
     const mine = (await safe(api.get("/api/district-alerts")))?.data;
@@ -9127,29 +9139,46 @@ async function schoolNoticesCards() {
       try { await request(); toast(done); } catch (e) { toast(e.status === 409 ? "That message already exists." : failed); }
       await draw();
     };
-    if (!d?.notices) return box.replaceChildren(h("section", { class: "card", "aria-label": "School notices to and from schools" }, h("p", { role: "alert" }, "Couldn't load the notices. Try again.")));
+    if (!d?.notices) return box.replaceChildren(...[unsureCard(false), h("section", { class: "card", "aria-label": "School notices to and from schools" }, h("p", { role: "alert" }, "Couldn't load the notices. Try again."))].filter(Boolean));
     const school = mine?.peerSchools && d.sent ? mine : null; // the server sends these to principals and vice principals only
     const clear = n => h("button", { class: "btn small", type: "button", "aria-label": `Clear notice from ${fmtDay(n.createdAt)} ${fmtTime(n.createdAt)}`,
       onclick: () => act(() => api.post(`/api/school-safety-notices/${n.id}/clear`, {}), "Notice cleared.", "Couldn't clear it.") }, "Clear");
     const received = d.notices.length ? h("section", { class: "card", "aria-label": "Notices from other schools" }, h("h2", {}, "Notices from other schools"),
       h("ul", { class: "list" }, d.notices.map(n => h("li", { class: "row wrap" }, h("div", { class: "grow" }, h("p", {}, n.message), h("p", { class: "small muted" }, `${fmtDay(n.createdAt)} ${fmtTime(n.createdAt)}`)),
         mine?.canSend ? clear(n) : null)))) : null;
-    if (!school) return box.replaceChildren(...[received].filter(Boolean));
+    if (!school) return box.replaceChildren(...[unsureCard(false), received].filter(Boolean));
     const messages = [...school.fixedMessages, ...school.schoolMessages.filter(m => m.active).map(m => ({ code: m.code, title: m.label }))];
     const titles = new Map([...school.fixedMessages, ...school.schoolMessages.map(m => ({ code: m.code, title: m.label }))].map(m => [m.code, m.title]));
     const pick = h("select", { id: "sn-msg" }, messages.map(m => h("option", { value: m.code }, m.title)));
     const boxes = school.peerSchools.map(s => ({ school: s, input: h("input", { type: "checkbox", class: "check", value: s.id }) }));
     const label = h("input", { id: "sm-label", required: true, minlength: 2, maxlength: 60 });
-    box.replaceChildren(...[received,
+    const sendBtn = h("button", { class: "btn primary", type: "submit", disabled: unsure.has(who), "aria-describedby": unsure.has(who) ? "sn-unsure" : null }, "Send notice");
+    // Only an ID back means sent and only a 4xx means refused. Anything else is uncertain, and nothing here tries again by itself.
+    const send = async (code, schoolIds) => {
+      if (unsure.has(who)) return;
+      const tried = { title: titles.get(code) || "Notice", schools: school.peerSchools.filter(s => schoolIds.includes(s.id)).map(s => s.name).join(", "), at: new Date().toISOString() };
+      unsure.set(who, tried);
+      sendBtn.disabled = true;
+      const slow = setTimeout(draw, 20000); // fetch has no time limit of its own: say so after 20 seconds, as the phone does
+      let said = null;
+      try { if ((await api.post("/api/school-safety-notices", { code, schoolIds }))?.data?.id) said = "Notice sent."; }
+      catch (e) { if (e.status >= 400 && e.status < 500) said = "Couldn't send it."; }
+      clearTimeout(slow);
+      if (said && unsure.get(who) === tried) unsure.delete(who);
+      toast(said || "Delivery uncertain. Check before you send again.");
+      await draw();
+      if (!said) box.querySelector("#sn-unsure")?.focus();
+    };
+    box.replaceChildren(...[unsureCard(true), received,
       h("section", { class: "card stack", "aria-label": "Send a notice to other schools" }, h("h2", {}, "Send a notice to other schools"),
         h("p", { class: "small muted" }, "They see that they received an administrative notice. It never starts an emergency there."),
         school.peerSchools.length ? h("form", { class: "stack", onsubmit: e => {
           e.preventDefault();
           const schoolIds = boxes.filter(b => b.input.checked).map(b => b.school.id);
           if (!schoolIds.length) return toast("Choose at least one school.");
-          act(() => api.post("/api/school-safety-notices", { code: pick.value, schoolIds }), "Notice sent.", "Couldn't send it.");
+          return send(pick.value, schoolIds);
         } }, h("label", { for: "sn-msg" }, "Message"), pick, h("fieldset", { class: "caps" }, h("legend", {}, "Send to"), boxes.map(b => h("label", { class: "check" }, b.input, b.school.name))),
-          h("button", { class: "btn primary", type: "submit" }, "Send notice")) : empty("There is no other school in the district."),
+          sendBtn) : empty("There is no other school in the district."),
         d.sent.length ? [h("h3", {}, "Sent and not cleared"), h("ul", { class: "list" }, d.sent.map(n => h("li", { class: "row wrap" },
           h("div", { class: "grow" }, h("b", {}, titles.get(n.code) || "Notice"), h("p", { class: "small muted" }, `${fmtDay(n.createdAt)} ${fmtTime(n.createdAt)} · ${n.schools} ${n.schools === 1 ? "school" : "schools"}`)), clear(n))))] : null),
       h("section", { class: "card stack", "aria-label": "Your school's messages" }, h("h2", {}, "Your school's messages"),
