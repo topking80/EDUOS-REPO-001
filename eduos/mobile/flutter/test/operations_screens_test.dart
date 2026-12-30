@@ -363,7 +363,7 @@ void main() {
       'POST /api/school-operations/facilities/w9/escalate': (_) => {'data': {'ok': true}},
       'POST /api/school-operations/meal_service': (_) => {'data': {'id': 'w3'}},
       'GET /api/attendance/day': (r) {
-        expect(r.url.queryParameters['date'], today(), reason: "only today's marks are asked for");
+        expect(r.url.queryParameters['date'], 'today', reason: "the school's day, not this device's");
         return {'data': {'date': today(), 'counts': {'present': 411, 'absent': 1, 'tardy': 0, 'excused': 0},
           'exceptions': [{'student_id': 's1', 'status': 'absent', 'display_name': 'Bob B'}]}};
       },
@@ -644,6 +644,43 @@ void main() {
         reason: 'send the opened version and only fields the nurse changed');
     expect(jsonDecode(fake.sent('POST', '/api/health/visits/v1/checkout').single.body), {'outcome': 'sent_home'});
     expect(find.text('Sent home'), findsOneWidget, reason: 'back on the day list');
+  });
+
+  testWidgets('nurse: a visit that can\'t be opened says why and offers Retry, never an endless spinner', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final visit = {'id': 'v1', 'studentId': 's-a', 'student': 'Alice A', 'arrivedAt': now, 'reasonCategory': 'illness', 'outcome': null, 'leftAt': null,
+      'assessment': 'Temp 38.9', 'careGiven': null, 'familyNote': null, 'updatedAt': now, 'versions': 0};
+    Object? Function() answer = () => throw http.ClientException('network down');
+    final fake = FakeServer({
+      'GET /api/health/visits': (_) => {'data': {'day': today(), 'visits': [visit]}},
+      'GET /api/health/visits/v1': (_) => answer(),
+    }, role: 'nurse');
+    await launch(tester, fake);
+    await tester.tap(find.text('Alice A'));
+    await tester.pumpAndSettle();
+    const offline = 'You\'re offline. Health records need a connection.';
+    expect(find.text(offline), findsOneWidget);
+    expect(tester.getSemantics(find.text(offline)), isSemantics(isLiveRegion: true), reason: 'a screen reader hears it');
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(TextField), findsNothing, reason: 'no blank notes to type over the real ones');
+
+    answer = () => http.Response('{"error":"nurses_only"}', 403);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('You don\'t have access to this visit.'), findsOneWidget);
+
+    answer = () => http.Response('{"error":"unavailable"}', 503);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Couldn\'t open the visit.'), findsOneWidget);
+
+    answer = () => {'data': visit};
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Temp 38.9'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    expect(fake.sent('GET', '/api/health/visits/v1'), hasLength(4));
+    semantics.dispose();
   });
 
   testWidgets('nurse: until the district sets retention, no visits can be recorded', (tester) async {

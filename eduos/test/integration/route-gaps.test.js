@@ -51,6 +51,20 @@ describe("routes that had no test", { skip }, () => {
     assert.deepEqual((await one("SELECT acknowledged_at AS at FROM school_staff_handoffs WHERE id=$1", [made.body.data.id])).at, first, "the first acknowledgement time stands");
   });
 
+  it("staff handoffs: one still waiting is not pushed off the list by newer acknowledged ones", async () => {
+    const id = (await one(`INSERT INTO school_staff_handoffs(district_id,school_id,domain,summary,from_user_id,created_at)
+      VALUES($1,$2,'general','Still waiting',$3,now()-interval '1 day') RETURNING id`, [ID.d1, ID.s1, uid("p1")])).id;
+    await admin.query(`INSERT INTO school_staff_handoffs(district_id,school_id,domain,summary,from_user_id,acknowledged_at)
+      SELECT $1,$2,'general','Done '||n,$3,now() FROM generate_series(1,30) n`, [ID.d1, ID.s1, uid("p1")]);
+    const workspace = await as("p1")("GET", "/api/staff-workspace");
+    assert.equal(workspace.status, 200, JSON.stringify(workspace.body));
+    assert.equal(workspace.body.data.handoffs[0].id, id);
+    assert.equal(workspace.body.data.handoffs.length, 30);
+    const dashboard = await as("t1")("GET", "/api/teacher/dashboard");
+    assert.equal(dashboard.status, 200, JSON.stringify(dashboard.body));
+    assert.equal(dashboard.body.data.connections.recentHandoffs[0].id, id);
+  });
+
   it("the old staff notices are gone: no route, and the runtime role can't write to the table", async () => {
     assert.equal((await as("p1")("POST", "/api/staff-workspace/announcements", { title: "a", body: "b" })).status, 404);
     const workspace = await as("p1")("GET", "/api/staff-workspace");

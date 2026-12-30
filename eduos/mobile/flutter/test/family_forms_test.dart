@@ -146,6 +146,23 @@ void main() {
     expect(find.text('Give permission'), findsNothing);
   });
 
+  testWidgets('APP-02 slips that fail to load say so, and Retry reads only the slips', (tester) async {
+    var failing = true;
+    final fake = await pumpForms(tester, {
+      'GET /api/my/permission-slips': (_) => failing ? http.Response('{"error":"internal_error"}', 500) : {'data': [slip()]},
+      'GET /api/my/club-approvals': (_) => {'data': []},
+    });
+    expect(find.textContaining('couldn’t be loaded'), findsOneWidget);
+    expect(find.text('No permission slips right now.'), findsNothing);
+    failing = false;
+    await tester.tap(find.text('Retry permission slips'));
+    await tester.pumpAndSettle();
+    expect(find.text('Regional meet trip'), findsOneWidget);
+    expect(find.text('Retry permission slips'), findsNothing);
+    expect(fake.sent('GET', '/api/my/permission-slips'), hasLength(2));
+    expect(fake.sent('GET', '/api/my/club-approvals'), hasLength(1));
+  });
+
   testWidgets('nothing to sign says so', (tester) async {
     await pumpForms(tester, {
       'GET /api/my/permission-slips': (_) => {'data': []}

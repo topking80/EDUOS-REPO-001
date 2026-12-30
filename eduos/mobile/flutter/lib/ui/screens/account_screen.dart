@@ -226,10 +226,19 @@ class _Guide extends StatefulWidget {
 enum _Stage { idle, preview, help, display }
 
 class _GuideState extends State<_Guide> {
+  static const title = 'Find accessibility settings · Web guide v1';
   static const steps = [
     'Open Help in Account.',
     'Choose Display to find text size, contrast and motion settings.',
   ];
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
   _Stage stage = _Stage.idle;
   int revision = 0;
 
@@ -252,15 +261,40 @@ class _GuideState extends State<_Guide> {
       child: Text(label),
     );
 
+    final query = search.text.trim().toLowerCase();
+    final matches = [title, ...steps].any((line) => line.toLowerCase().contains(query));
     final preview = stage == _Stage.preview;
     final index = stage == _Stage.display ? 1 : 0;
     return CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => go(_Stage.idle)},
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Find accessibility settings · Web guide v1'),
-        if (stage == _Stage.idle)
-          action('Preview steps', _Stage.preview)
-        else ...[
+        if (stage == _Stage.idle) ...[
+          TextField(
+            key: const Key('guide-search'),
+            controller: search,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.search,
+            onChanged: (_) => setState(() => revision++),
+            decoration: InputDecoration(
+              labelText: 'Search guide title and steps',
+              suffixIcon: search.text.isEmpty ? null : IconButton(
+                tooltip: 'Clear guide search',
+                icon: const Icon(Icons.clear),
+                onPressed: () => setState(() {
+                  search.clear();
+                  revision++;
+                }),
+              ),
+            ),
+          ),
+          Semantics(liveRegion: true, child: Text(matches ? '1 guide' : 'No matching guides')),
+          if (matches) ...[
+            const Text(title),
+            action('Preview steps', _Stage.preview),
+          ],
+        ] else ...[
+          const Text(title),
           const Text('Practice only. Follow these steps on the web. This guide opens nothing and changes no settings.'),
           Semantics(liveRegion: true, child: Text(preview
               ? '1. ${steps.first}\n2. ${steps.last}'

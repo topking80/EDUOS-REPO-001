@@ -56,7 +56,9 @@ class _FacilityInspectionsScreenState extends State<FacilityInspectionsScreen> {
     super.dispose();
   }
 
-  Future<WriteResult?> _send(String path, Map<String, Object?> body, String failure) async {
+  /// With no answer, or a server error, it may have been saved: say so and reload.
+  /// [onUnconfirmed] empties a form that would add a second record if sent again.
+  Future<WriteResult?> _send(String path, Map<String, Object?> body, String failure, {VoidCallback? onUnconfirmed}) async {
     if (_busy) return null;
     setState(() => _busy = true);
     try {
@@ -64,7 +66,14 @@ class _FacilityInspectionsScreenState extends State<FacilityInspectionsScreen> {
       if (mounted) setState(() => _key = UniqueKey());
       return res;
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.isOffline ? 'You\'re offline. Nothing was changed.' : failure);
+      if (!mounted) return null;
+      if (e.isOffline || e.status >= 500) {
+        toast(context, 'We couldn\'t confirm that was saved. Check the list before trying again.');
+        onUnconfirmed?.call();
+        setState(() => _key = UniqueKey());
+      } else {
+        toast(context, failure);
+      }
       return null;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -82,7 +91,10 @@ class _FacilityInspectionsScreenState extends State<FacilityInspectionsScreen> {
       'result': _result,
       if (note.isNotEmpty) 'note': note,
       if (work) 'priority': _workPriority,
-    }, 'Couldn\'t record that inspection.');
+    }, 'Couldn\'t record that inspection.', onUnconfirmed: () {
+      _area.clear();
+      _note.clear();
+    });
     if (res == null || !mounted) return;
     toast(context, work ? 'Inspection recorded. A work order is open for it.' : 'Inspection recorded.');
     _area.clear();
@@ -103,7 +115,7 @@ class _FacilityInspectionsScreenState extends State<FacilityInspectionsScreen> {
       'cadence': _cadence,
       'priority': _priority,
       'nextRunAt': DateTime(_first.year, _first.month, _first.day, 7).toUtc().toIso8601String(),
-    }, 'Couldn\'t add that schedule.');
+    }, 'Couldn\'t add that schedule.', onUnconfirmed: _job.clear);
     if (res == null || !mounted) return;
     toast(context, 'Schedule added.');
     _job.clear();

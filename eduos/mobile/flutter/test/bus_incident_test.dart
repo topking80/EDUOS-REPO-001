@@ -129,6 +129,67 @@ void main() {
     expect(find.text('Breakdown · A route'), findsOneWidget);
   });
 
+  testWidgets('a principal and a driver see an open report on the second page', (tester) async {
+    Object? pages(http.Request r) => r.url.queryParameters['offset'] == '200'
+        ? {'data': [report('ti-old', 'open')..['summary'] = 'Old open report'], 'page': {'nextOffset': null}}
+        : {'data': [report('ti-new', 'open')], 'page': {'nextOffset': 200}};
+    final lead = FakeServer({
+      'GET /api/transport/today': (_) => {'data': {'routes': []}},
+      'GET /api/transport/routes': (_) => {'data': []},
+      'GET /api/transport/incident-reports': pages,
+    }, role: 'principal');
+    await launch(tester, lead);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('Open incident reports'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Flat tyre on Oak St'), findsOneWidget);
+    expect(find.textContaining('Old open report'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Follow up'), findsNWidgets(2));
+    expect(find.textContaining('The rest didn\'t load.'), findsNothing);
+
+    final driver = FakeServer({...driverToday, 'GET /api/transport/incident-reports': pages}, role: 'driver');
+    await tester.pumpWidget(const SizedBox());
+    await launch(tester, driver);
+    await tester.tap(find.text('Report an incident'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Old open report'), findsOneWidget);
+  });
+
+  testWidgets('a second page that fails shows an error and Retry, not a complete list', (tester) async {
+    var fail = true;
+    final fake = FakeServer({
+      'GET /api/transport/today': (_) => {'data': {'routes': []}},
+      'GET /api/transport/routes': (_) => {'data': []},
+      'GET /api/transport/incident-reports': (r) => r.url.queryParameters['offset'] == null
+          ? {'data': [report('ti-new', 'open')], 'page': {'nextOffset': 200}}
+          : fail
+              ? http.Response('{"error":"unavailable"}', 503)
+              : {'data': [report('ti-old', 'open')], 'page': {'nextOffset': null}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Transport');
+    await tester.tap(find.text('Open incident reports'));
+    await tester.pumpAndSettle();
+    expect(find.text('Something went wrong'), findsOneWidget);
+    expect(find.text('Follow up'), findsNothing);
+    fail = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(OutlinedButton, 'Follow up'), findsNWidgets(2));
+  });
+
+  testWidgets('a full list from a server without pages says the rest didn\'t load', (tester) async {
+    final fake = FakeServer({
+      ...driverToday,
+      // Short rows: a response of 48 KB or more is decoded in an isolate, which a widget test can't wait for.
+      'GET /api/transport/incident-reports': (_) => {'data': [for (var i = 0; i < 200; i++) {'id': 'ti$i', 'status': 'closed', 'kind': 'delay', 'summary': 'x', 'occurredAt': now}]},
+    }, role: 'driver');
+    await launch(tester, fake);
+    await tester.tap(find.text('Report an incident'));
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 200 reports. The rest didn\'t load.'), findsOneWidget);
+  });
+
   testWidgets('a crew member who opens bus status sees no incident reports', (tester) async {
     final fake = FakeServer({
       'GET /api/transport/today': (_) => {'data': {'routes': []}},

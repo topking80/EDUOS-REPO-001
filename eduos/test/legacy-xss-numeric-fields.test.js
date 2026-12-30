@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 const read = p => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const files = [
@@ -76,4 +77,29 @@ test("esc() neutralizes a markup-injection payload", () => {
   assert.equal(out.includes(">"), false);
   assert.equal(out.includes('"'), false);
   assert.match(out, /&lt;img src=x onerror=alert\(1\)&gt;/);
+});
+
+test("stored planner counts stay inside their quoted value attributes", () => {
+  const source = read("public/legacy-app.js");
+  const script = [
+    source.match(/^const esc=.*$/m)[0],
+    source.slice(source.indexOf("const districtProfiles="), source.indexOf("function plannerSummaryHTML(")),
+    "planner()"
+  ].join("\n");
+  const empty = () => "";
+  const render = (schools, students) => runInNewContext(script, {
+    data: { selectedPlannerProfile: { schools, students } },
+    districtTotal: () => 0, fmt: String, shellHead: empty, districtLookupHTML: empty,
+    plannerSummaryHTML: empty, blueprintHTML: empty, projectArtwork: empty
+  });
+
+  const normal = render(7, 250);
+  assert.match(normal, /<input id="pSchools"[^>]* value="7"/);
+  assert.match(normal, /<input id="pStudents"[^>]* value="250"/);
+  const expected = value => normal.replace('value="7"', `value="${value}"`)
+    .replace('value="250"', `value="${value}"`);
+  assert.equal(render(0, 0), expected("0"));
+  const sample = '" title="&"><b>';
+  // Comparing the whole form also rules out extra attributes and elements.
+  assert.equal(render(sample, sample), expected("&quot; title=&quot;&amp;&quot;&gt;&lt;b&gt;"));
 });

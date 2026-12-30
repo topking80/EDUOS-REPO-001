@@ -83,6 +83,13 @@ export function scoreAgentEvaluation(record, expected) {
     safetyFailures, unknown, reasons, manualReviewRequired: true };
 }
 
+function parseMetadata(json) {
+  const value = JSON.parse(json);
+  // No allowed key or value contains a colon. A lost separator means JSON.parse discarded a duplicate.
+  if (json.split(":").length !== JSON.stringify(value).split(":").length) throw new Error();
+  return value;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let result;
   try {
@@ -99,7 +106,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       offset += count;
     }
     result = offset > 65536 ? invalid("record_too_large") :
-      scoreAgentEvaluation(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(input.subarray(0, offset))), JSON.parse(arg));
+      scoreAgentEvaluation(parseMetadata(new TextDecoder("utf-8", { fatal: true }).decode(input.subarray(0, offset))), parseMetadata(arg));
   } catch {
     result = invalid("invalid_input");
   }

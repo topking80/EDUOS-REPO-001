@@ -127,7 +127,7 @@ export function registerMarketplaceRoutes(app) {
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [req.actor.districtId, req.actor.schoolId, req.actor.userId, l.app_id, l.name, l.vendor_name, l.launch_url, str(req.body?.reason, 2000), l.id, scope, seats]);
     await audit(client, req, "request", "app_request", r.id, `listing=${l.id}`);
-    const deciders = await rows(client, `SELECT DISTINCT user_id FROM memberships WHERE role IN ('superintendent','it_admin') AND status='active'`);
+    const deciders = await rows(client, `SELECT DISTINCT user_id FROM memberships WHERE district_id=$1 AND role IN ('superintendent','it_admin') AND status='active'`, [req.actor.districtId]);
     await enqueueNotifications(client, { districtId: req.actor.districtId, schoolId: null, recipients: deciders.map(d => d.user_id), kind: "marketplace",
       title: `App request: ${l.name}`, body: "A school asked for a marketplace app. Review it in Marketplace.", refType: "app_request", refId: r.id });
     return created({ id: r.id, status: "pending" });

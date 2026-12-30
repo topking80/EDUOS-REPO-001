@@ -6,7 +6,11 @@ import fs from "node:fs";
 import { runInNewContext } from "node:vm";
 
 const app = fs.readFileSync("public/app/app.js", "utf8");
-const source = app.slice(app.indexOf("const SUPPORT_CATEGORY"), app.indexOf("// HD-01:"));
+// The lists are read with the shared page follower, so the real one runs here.
+const follower = app.slice(app.indexOf("async function allPages("));
+const source = `${follower.slice(0, follower.indexOf("\n}\n") + 3)}
+const actList = v => Array.isArray(v) ? v : [];
+${app.slice(app.indexOf("const SUPPORT_CATEGORY"), app.indexOf("// HD-01:"))}`;
 
 const render = async ({ role = "teacher", supportId = null, status = "new" } = {}) => {
   const asked = [], sent = [];

@@ -234,6 +234,14 @@
           ><button id="print">Print handout</button>
         </div>
       </section>
+      <dialog class="box no-print" id="draftReview" aria-labelledby="draftReviewTitle" aria-describedby="draftReviewText">
+        <h2 id="draftReviewTitle">Review draft change</h2>
+        <p id="draftReviewText"></p>
+        <div class="buttons">
+          <button type="button" id="cancelDraftChange" autofocus>Keep working draft</button>
+          <button type="button" id="applyDraftChange">Replace draft</button>
+        </div>
+      </dialog>
       <template id="handoffTemplate">
         <section class="sep no-print" id="handoff" aria-labelledby="handoffTitle">
           <h2 id="handoffTitle">Save as curriculum draft</h2>

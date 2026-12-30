@@ -74,15 +74,17 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
       await _refresh();
     } on ApiException catch (e) {
       if (!mounted) return;
+      // No answer, or a server error, can come after the change was saved.
       toast(
           context,
-          switch (e.error) {
+          e.isOffline || e.status >= 500
+              ? 'We couldn\'t confirm that change. Check the list before trying again.'
+              : switch (e.error) {
             'shift_not_open' => 'Someone already took this shift.',
             'substitute_double_booked' =>
               'You already have a shift at that time.',
             'shift_not_completable' => 'This shift is not ready to complete.',
             'shift_not_submittable' => 'This shift was already sent or closed.',
-            _ when e.isOffline => 'You\'re offline. This needs a connection.',
             _ => 'Could not update coverage.',
           });
       await _refresh();
@@ -181,7 +183,7 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
                               '${str(x['roleNeeded']).replaceAll('_', ' ')} · ${str(x['shiftWindow']).replaceAll('_', ' ')}',
                               style: Theme.of(context).textTheme.titleMedium),
                           Text(
-                              '${fmtDay(date(x['shiftDate']))} · ${fmtTime(starts)}–${fmtTime(ends)}${strOrNull(x['locationLabel']) != null ? ' · ${str(x['locationLabel'])}' : ''}'),
+                              '${fmtDay(date(x['shiftDate']))} · ${fmtTime(date(x['startsLocal']) ?? starts)}–${fmtTime(date(x['endsLocal']) ?? ends)}${strOrNull(x['locationLabel']) != null ? ' · ${str(x['locationLabel'])}' : ''}'),
                           if (strOrNull(x['handoffNotes']) != null)
                             Text(str(x['handoffNotes'])),
                           if (x['status'] != null) StatusChip(str(x['status'])),

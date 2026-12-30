@@ -10,10 +10,24 @@ import { bundleKeys } from "../federation/policy-bundle.js";
 import { readProviderSecret } from "./identity.js";
 
 export async function runSecurityCheck(db, env = process.env) {
+  const alerts = [];
+  const failed = check => alerts.unshift({ severity: "critical", kind: "check_failed", detail: { check } });
   let fingerprint = null;
-  try { fingerprint = bundleKeys(readProviderSecret("MC_POLICY_SIGNING_SECRET"))?.fingerprint || null; } catch { fingerprint = null; }
+  if (env.MC_POLICY_SIGNING_SECRET || env.MC_POLICY_SIGNING_SECRET_FILE) {
+    try {
+      fingerprint = bundleKeys(readProviderSecret("MC_POLICY_SIGNING_SECRET", env))?.fingerprint;
+      if (!fingerprint) failed("signing_secret");
+    } catch { failed("signing_secret"); }
+  }
   const n = Number(env.MC_ALERT_DENIALS_PER_HOUR || 10);
-  const alerts = await securityAlerts(db, { currentFingerprint: fingerprint, threshold: Number.isInteger(n) && n >= 1 ? n : 10 });
+  try {
+    const results = await securityAlerts(db, { currentFingerprint: fingerprint, threshold: Number.isInteger(n) && n >= 1 ? n : 10 });
+    if (!Array.isArray(results)) failed("security_alerts");
+    else for (const alert of results) {
+      if (["critical", "high", "info"].includes(alert?.severity)) alerts.push(alert);
+      else failed("security_alerts");
+    }
+  } catch { failed("security_alerts"); }
   return { at: new Date().toISOString(), alerts, page: alerts.some(a => a.severity === "critical" || a.severity === "high") };
 }
 

@@ -198,4 +198,17 @@ describe("COS-01 Chief of Staff against real PostgreSQL", { skip }, () => {
     assert.equal((await as("supt2")("GET", "/api/cos/followups")).body.data.length, 0, "another district");
     assert.equal((await as("cos")("PATCH", `/api/cos/followups/${item.id}`, { delete: true })).body.error, "unknown_field");
   });
+
+  it("follow-ups past 300 come on the next page, none lost or repeated", async () => {
+    await admin.query(`INSERT INTO cos_followups(district_id,title,owner_user_id,created_by)
+      SELECT $1,'Paging item '||n,$2,$3 FROM generate_series(1,301) n`, [ID.d1, USERS.t1[0], cosId]);
+    const first = (await as("cos")("GET", "/api/cos/followups?status=active")).body;
+    assert.equal(first.data.length, 300);
+    assert.equal(first.page.nextOffset, 300);
+    const rest = (await as("cos")("GET", "/api/cos/followups?status=active&offset=300")).body;
+    assert.equal(rest.page.nextOffset, null);
+    const ids = [...first.data, ...rest.data].map(f => f.id);
+    assert.equal(ids.length, 302);
+    assert.equal(new Set(ids).size, 302);
+  });
 });
