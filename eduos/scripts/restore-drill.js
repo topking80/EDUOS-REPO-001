@@ -202,6 +202,7 @@ async function verify(db, expected, check, result) {
     // The own-district writes prove that a refusal comes from the district, not from a missing grant.
     requireCheck(await insert(own) === 1 && await rename(own) === 1);
     requireCheck(await insert(other) === "42501" && await rename(other) === 0);
+    requireCheck(await attempt("UPDATE public.students SET district_id=$2 WHERE id=$1", [own.id, other.district_id]) === "42501");
     await context("");
     requireCheck(await insert(own) === "42501" && await rename(own) === 0);
     await db.query("ROLLBACK");

@@ -22,14 +22,15 @@ PGHOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{e
 PGUSER=$("${dc[@]}" exec -T db printenv POSTGRES_USER)
 PGPASSWORD=$("${dc[@]}" exec -T db printenv POSTGRES_PASSWORD)
 export PGHOST PGUSER PGPASSWORD PGPORT=5432
-# What is free on the database's own disk (data and write-ahead log), measured inside its container.
-read -r DRILL_DATA_FREE_BYTES < <("${dc[@]}" exec -T db sh -c 'df -Pk "$PGDATA"' | awk 'NR==2 { printf "%.0f\n", $4 * 1024 }')
-read -r DRILL_DATA_FREE_INODES < <("${dc[@]}" exec -T db sh -c 'df -Pi "$PGDATA"' | awk 'NR==2 { print ($2 == 0 || $2 == "-") ? "none" : $4 }')
-export DRILL_DATA_FREE_BYTES DRILL_DATA_FREE_INODES
 umask 077
 mkdir "$out"   # fails if it already exists: a drill never reuses files
 target="eduos_drill_$(date -u +%Y%m%d%H%M%S)"
 PGDATABASE=eduos node scripts/restore-drill.js snapshot "$out/eduos.dump" "$out/eduos.sha256" "$out/eduos.json"
+# What is free on the database's own disk (data and write-ahead log), measured inside its container
+# after the dump is written, because the dump may share that disk.
+read -r DRILL_DATA_FREE_BYTES < <("${dc[@]}" exec -T db sh -c 'df -Pk "$PGDATA"' | awk 'NR==2 { printf "%.0f\n", $4 * 1024 }')
+read -r DRILL_DATA_FREE_INODES < <("${dc[@]}" exec -T db sh -c 'df -Pi "$PGDATA"' | awk 'NR==2 { print ($2 == 0 || $2 == "-") ? "none" : $4 }')
+export DRILL_DATA_FREE_BYTES DRILL_DATA_FREE_INODES
 PGDATABASE=postgres node scripts/restore-drill.js restore "$out/eduos.dump" "$out/eduos.sha256" "$out/eduos.json" \
   "$target" eduos_owner eduos_app "$out/report.json"
 echo "PASS: restored into $target. Report: $out/report.json"
