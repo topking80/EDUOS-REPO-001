@@ -6480,12 +6480,17 @@ VIEWS.overview = async () => {
   const onBoard = routes.reduce((n, r) => n + (r.counts?.onBoard || 0), 0), riders = routes.reduce((n, r) => n + (r.counts?.riders || 0), 0);
   const flagged = (review?.data || []).filter(x => x.needs_adult && !x.reviewed_at).length;
   const openReports = (reports?.data || []).filter(r => r.status === "open").length;
+  // A feed that failed is unknown, never zero.
+  const count = (feed, n, tone = "absent") => feed ? chip(n ? tone : "present", String(n)) : chip("expected", "Unavailable");
+  const missing = !bus || !review || !reports || !approvals;
   const stats = role === "principal"
     ? [stat(d.students, "students"), stat(d.absent_today, "absent today", true), stat(d.open_cases, "open support cases"), stat(d.overdue_follow_ups, "overdue follow-ups", true)]
     : [stat(d.schools, "schools"), stat(d.students, "students"), stat(d.urgent_cases, "urgent cases", true), stat(d.absences_7d, "absences (7 days)", true)];
   return [
     h("section", { class: "card hero", "aria-label": "Overview" }, heroIcon("ops-school-profile"), h("p", { class: "muted small" }, d.school_name || state.brand?.districtName || ""), h("h2", {}, role === "principal" ? "School overview" : "District overview"),
-      h("p", { class: "muted" }, `${routes.length} bus run${routes.length === 1 ? "" : "s"} today · ${onBoard} of ${riders} riders on board now`)),
+      h("p", { class: "muted" }, bus ? `${routes.length} bus run${routes.length === 1 ? "" : "s"} today · ${onBoard} of ${riders} riders on board now` : "Bus status unavailable."),
+      missing ? h("div", { role: "alert" }, h("p", {}, "Some counts couldn't be loaded. They aren't zero."),
+        h("button", { class: "btn", type: "button", onclick: () => go("overview", { push: false }) }, "Retry counts")) : null),
     hosted?.hosted ? h("section", { class: "card alertcard", "aria-label": "Failover" }, h("h2", {}, "Covering from a partner school"),
       h("p", {}, `Your school's own server is down, so you're signed in on a partner school's node until ${fmtTime(hosted.expiresAt)}. SafetyOS, pick-up, buses and attendance work here; everything you record goes back to your school automatically.`),
       h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => go("pickup") }, icon("car"), "Pick-up"), h("button", { class: "btn", type: "button", onclick: () => go("sos") }, icon("shield"), "Safety"), h("button", { class: "btn", type: "button", onclick: () => go("transport") }, icon("bus"), "Buses"))) : null,
@@ -6494,11 +6499,11 @@ VIEWS.overview = async () => {
       h("button", { class: "btn small", type: "button", "aria-label": "Node details", onclick: () => go("node") }, "Node details"))) : null,
     h("div", { class: "stats" }, stats),
     hosted?.hosted ? null : h("section", { class: "card", "aria-label": "Needs attention" }, h("h2", {}, "Needs attention"), h("ul", { class: "list" },
-      h("li", { class: "row" }, h("span", { class: "grow" }, "Christie chats where a learner asked for an adult"), chip(flagged ? "absent" : "present", String(flagged))),
-      h("li", { class: "row" }, h("span", { class: "grow" }, "Reported messages to review"), chip(openReports ? "absent" : "present", String(openReports))),
+      h("li", { class: "row" }, h("span", { class: "grow" }, "Christie chats where a learner asked for an adult"), count(review, flagged)),
+      h("li", { class: "row" }, h("span", { class: "grow" }, "Reported messages to review"), count(reports, openReports)),
       role === "principal" ? h("li", { class: "row" }, h("span", { class: "grow" }, "Pending guardian invitations"), chip(d.pending_invitations ? "expected" : "present", String(d.pending_invitations || 0))) : null)),
     hosted?.hosted ? null : h("section", { class: "card", "aria-label": "Learning" }, h("h2", {}, "Learning"), h("ul", { class: "list" },
-      h("li", { class: "row" }, h("span", { class: "grow" }, "Lessons, sources and practice skills waiting for approval"), chip(pending ? "expected" : "present", String(pending))),
+      h("li", { class: "row" }, h("span", { class: "grow" }, "Lessons, sources and practice skills waiting for approval"), count(approvals, pending, "expected")),
       ledger ? h("li", { class: "row" }, h("span", { class: "grow" }, `Records ledger: ${ledger.data.entries} records`), chip(ledger.data.ok ? "present" : "absent", ledger.data.ok ? "Verified" : "Problem")) : null),
       h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => go("approvals") }, icon("check"), "Approvals"),
         h("button", { class: "btn", type: "button", onclick: () => go("edal") }, icon("ledger"), "Records ledger"),

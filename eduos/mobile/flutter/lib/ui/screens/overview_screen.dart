@@ -31,8 +31,8 @@ class _Overview {
   const _Overview({required this.home, required this.routes, required this.flagged, required this.openReports,
       required this.pendingApprovals, required this.announcements});
   final Json home;
-  final List<Json> routes;
-  final int flagged, openReports, pendingApprovals;
+  final List<Json>? routes;
+  final int? flagged, openReports, pendingApprovals;
   final List<Announcement> announcements;
 }
 
@@ -68,12 +68,13 @@ class _OverviewScreenState extends State<OverviewScreen> {
       optional('/api/comms/announcements'),
     ]);
     final approvals = obj(r[4]?['data']);
+    // A feed that failed is unknown (null), never zero.
     return _Overview(
       home: obj(r[0]?['data']),
-      routes: objs(obj(r[1]?['data'])['routes']),
-      flagged: objs(r[2]?['data']).where((x) => x['needs_adult'] == true && x['reviewed_at'] == null).length,
-      openReports: objs(r[3]?['data']).where((x) => x['status'] == 'open').length,
-      pendingApprovals: objs(approvals['lessons']).length + objs(approvals['sources']).length + objs(approvals['skills']).length,
+      routes: r[1] == null ? null : objs(obj(r[1]!['data'])['routes']),
+      flagged: r[2] == null ? null : objs(r[2]!['data']).where((x) => x['needs_adult'] == true && x['reviewed_at'] == null).length,
+      openReports: r[3] == null ? null : objs(r[3]!['data']).where((x) => x['status'] == 'open').length,
+      pendingApprovals: r[4] == null ? null : objs(approvals['lessons']).length + objs(approvals['sources']).length + objs(approvals['skills']).length,
       announcements: objs(r[5]?['data']).map(Announcement.fromJson).toList(),
     );
   }
@@ -87,13 +88,19 @@ class _OverviewScreenState extends State<OverviewScreen> {
       load: _load,
       builder: (context, o, reload) {
         final d = o.home;
-        final onBoard = o.routes.fold<int>(0, (n, r) => n + integer(obj(r['counts'])['onBoard']));
-        final riders = o.routes.fold<int>(0, (n, r) => n + integer(obj(r['counts'])['riders']));
+        final routes = o.routes;
+        final onBoard = routes?.fold<int>(0, (n, r) => n + integer(obj(r['counts'])['onBoard']));
+        final riders = routes?.fold<int>(0, (n, r) => n + integer(obj(r['counts'])['riders']));
+        final missing = routes == null || o.flagged == null || o.openReports == null || o.pendingApprovals == null;
         return ListView(padding: const EdgeInsets.all(16), children: [
           SectionCard(children: [
             Text(str(d['school_name'], app.brand?.placeName ?? ''), style: Theme.of(context).textTheme.bodySmall),
             Semantics(header: true, child: Text(principal ? 'School overview' : 'District overview', style: Theme.of(context).textTheme.titleLarge)),
-            Text('${o.routes.length} bus run${o.routes.length == 1 ? '' : 's'} today · $onBoard of $riders riders on board now'),
+            Text(routes == null ? 'Bus status unavailable.' : '${routes.length} bus run${routes.length == 1 ? '' : 's'} today · $onBoard of $riders riders on board now'),
+            if (missing) ...[
+              Semantics(liveRegion: true, child: const Text('Some counts couldn’t be loaded. They aren’t zero.')),
+              OutlinedButton(onPressed: reload, child: const Text('Retry counts')),
+            ],
             const SizedBox(height: 12),
             Row(children: principal
                 ? [
@@ -161,7 +168,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
 class _CountRow extends StatelessWidget {
   const _CountRow(this.label, this.count, {this.tone});
   final String label;
-  final int count;
+  final int? count;
   final ChipTone? tone;
 
   @override
@@ -169,7 +176,7 @@ class _CountRow extends StatelessWidget {
         dense: true,
         contentPadding: EdgeInsets.zero,
         title: Text(label),
-        trailing: StatusChip('', text: '$count', tone: count == 0 ? ChipTone.good : (tone ?? ChipTone.bad)),
+        trailing: StatusChip('', text: count == null ? 'Unavailable' : '$count', tone: count == 0 ? ChipTone.good : count == null ? ChipTone.waiting : (tone ?? ChipTone.bad)),
       );
 }
 
