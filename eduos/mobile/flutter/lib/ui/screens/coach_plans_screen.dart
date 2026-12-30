@@ -130,8 +130,14 @@ class _SharedScreenState extends State<_SharedScreen> {
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       if (!mounted) return;
+      // No answer, or a server error: the copy may have been made. Show the plans instead of the button.
+      if (e.isOffline || e.status >= 500) {
+        toast(context, 'We couldn\'t confirm the copy. Check your plans before copying again.');
+        Navigator.of(context).pop(true);
+        return;
+      }
       setState(() => _busy = false);
-      toast(context, e.isOffline ? 'You\'re offline. Nothing was copied.' : 'Couldn\'t copy it.');
+      toast(context, 'Couldn\'t copy it.');
     }
   }
 

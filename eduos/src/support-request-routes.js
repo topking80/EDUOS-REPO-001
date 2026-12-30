@@ -3,7 +3,7 @@
 // same rules. The school's leads work its queue; the district sees its own
 // staff's requests and those a school escalates. Notices carry no request text.
 //
-//   GET  /api/support/requests              own, in this school context, newest first
+//   GET  /api/support/requests              own, in this school context, unresolved first, paged
 //   POST /api/support/requests              {category, impact, subject, description}
 //   GET  /api/support/requests/:id          with its replies
 //   POST /api/support/requests/:id/replies  {body}
@@ -19,6 +19,7 @@ import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { enqueueNotifications, registerNotificationKind } from "./notify.js";
 import { audit, rows, one, validId, trimmedText, keysOnly, HttpError, sendError } from "./role-app-util.js";
+import { pageOf, pageSql, paged } from "./paging.js";
 
 const CATEGORIES = ["account", "accessibility", "teaching", "family", "school_operations", "finance", "technical", "other"];
 const IMPACTS = ["blocked", "degraded", "question"];
@@ -46,7 +47,10 @@ export function registerSupportRequestRoutes(app) {
   // Runs fn in the caller's tenant transaction. A bad :id never reaches the database.
   const handle = (status, fn) => async (req, res, next) => {
     if (req.params.id !== undefined && !validId(req.params.id)) return res.status(400).json({ error: "invalid_request_id" });
-    try { res.status(status).json({ data: await withTenantTransaction(req.actor, c => fn(c, req)) }); }
+    try {
+      const data = await withTenantTransaction(req.actor, c => fn(c, req));
+      res.status(status).json(data?.envelope || { data });
+    }
     catch (e) {
       if (e?.code === "23514" && REFUSALS.includes(e.message)) return res.status(409).json({ error: e.message });
       sendError(res, next, e);
@@ -113,10 +117,13 @@ export function registerSupportRequestRoutes(app) {
     return found;
   };
 
-  app.get("/api/support/requests", requireSession, limit, adult, handle(200, (c, req) =>
-    // shortcut: newest 100 only; add paging when someone has more.
-    rows(c, `SELECT ${COLUMNS} FROM support_requests WHERE requester_user_id=$1 AND school_id IS NOT DISTINCT FROM $2 ORDER BY created_at DESC LIMIT 100`,
-      [req.actor.userId, req.actor.schoolId || null])));
+  // Unresolved first, so an old open request is never behind newer finished ones.
+  app.get("/api/support/requests", requireSession, limit, adult, handle(200, async (c, req) => {
+    const page = pageOf(req, { defaultLimit: 100 });
+    const found = await rows(c, `SELECT ${COLUMNS} FROM support_requests WHERE requester_user_id=$1 AND school_id IS NOT DISTINCT FROM $2
+        ORDER BY status IN ('resolved','closed'), created_at DESC, id ${pageSql(page)}`, [req.actor.userId, req.actor.schoolId || null]);
+    return { envelope: paged(found, page) };
+  }));
 
   app.post("/api/support/requests", requireSession, limit, requireCsrf, adult, (req, res, next) => {
     const b = req.body, subject = text(b?.subject, 120), description = text(b?.description, 4000);
@@ -162,11 +169,12 @@ export function registerSupportRequestRoutes(app) {
     const status = req.query.status ?? null;
     if (status !== null && !STATUSES.includes(status)) return res.status(400).json({ error: "invalid_status" });
     return handle(200, async c => {
-      // shortcut: 200 oldest open first; add paging when a queue outgrows it.
-      const list = await rows(c, `SELECT ${QUEUE_COLUMNS} FROM support_requests r WHERE $1::text IS NULL OR r.status=$1
-        ORDER BY r.status IN ('resolved','closed'), r.created_at LIMIT 200`, [status]);
-      await audit(c, req, "read", "support_queue", null, `count=${list.length}`);
-      return list;
+      // Oldest open first, 200 a page.
+      const page = pageOf(req, { defaultLimit: 200 });
+      const found = paged(await rows(c, `SELECT ${QUEUE_COLUMNS} FROM support_requests r WHERE $1::text IS NULL OR r.status=$1
+        ORDER BY r.status IN ('resolved','closed'), r.created_at, r.id ${pageSql(page)}`, [status]), page);
+      await audit(c, req, "read", "support_queue", null, `count=${found.data.length}`);
+      return { envelope: found };
     })(req, res, next);
   });
 

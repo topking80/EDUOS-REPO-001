@@ -45,7 +45,7 @@ test("install refuses a missing or altered payload before it changes anything", 
 test("the model service has no network, no privileges and a memory limit, and never starts by itself", () => {
   const u = read("edos-model.service");
   for (const line of ["User=edos-model", "PrivateNetwork=yes", "RestrictAddressFamilies=AF_UNIX", "NoNewPrivileges=yes",
-    "ProtectSystem=strict", "ProtectHome=yes", "CapabilityBoundingSet=", "MemoryMax=4G"]) assert.ok(u.split("\n").includes(line), line);
+    "ProtectSystem=strict", "ProtectHome=yes", "CapabilityBoundingSet=", "MemoryMax=4G", "MemorySwapMax=0", "TimeoutStartSec=15min", "PrivateDevices=yes"]) assert.ok(u.split("\n").includes(line), line);
   assert.match(u, /--host \/run\/edos-model\/model\.sock/);
   assert.match(u, /--offline/);
   // Started means ready to answer, so the check or a worker can follow at once.
@@ -90,4 +90,37 @@ test("the check says unavailable when no model is running", async t => {
   const r = await check(path.join(scratch(t), "none.sock"));
   assert.equal(r.code, 3);
   assert.equal(r.receipt.status, "unavailable");
+});
+
+const fixtures = read("model-benchmark-fixtures.json");
+
+function validateFixtures(json) {
+  const { baseline, request, jobs } = JSON.parse(json);
+  const installer = read("offline-model.sh");
+  assert.deepEqual(baseline, {
+    runtime_commit: installer.match(/^RUNTIME_COMMIT=(\w+)$/m)[1],
+    model_sha256: installer.match(/^MODEL_SHA256=(\w+)$/m)[1]
+  }, "baseline pins");
+  assert.deepEqual(request, { temperature: 0, max_tokens: 300, chat_template_kwargs: { enable_thinking: false } });
+  assert.ok(Array.isArray(jobs) && jobs.length > 0);
+  for (const { source, instruction, wanted, old_string, new_string } of jobs) {
+    for (const value of [source, instruction, wanted, old_string]) assert.match(value, /\S/);
+    assert.equal(typeof new_string, "string");
+    assert.notEqual(wanted, source, "unchanged file");
+    assert.equal(source.split(old_string).length, 2, "old_string must occur once");
+    assert.equal(source.replace(old_string, () => new_string), wanted);
+  }
+}
+
+test("synthetic benchmark jobs match the approved pins and need one exact edit", () => {
+  validateFixtures(fixtures);
+});
+
+test("benchmark validation rejects pin drift, unchanged files and malformed JSON", () => {
+  const { baseline, jobs, request } = JSON.parse(fixtures);
+  const wrong = { ...baseline, model_sha256: "0".repeat(64) };
+  assert.throws(() => validateFixtures(JSON.stringify({ baseline: wrong, jobs, request })), /baseline pins/);
+  jobs[0].wanted = jobs[0].source;
+  assert.throws(() => validateFixtures(JSON.stringify({ baseline, jobs, request })), /unchanged file/);
+  assert.throws(() => validateFixtures("{broken"), SyntaxError);
 });

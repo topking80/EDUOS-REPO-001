@@ -120,6 +120,19 @@ void main() {
     }
   });
 
+  testWidgets('APP-14 devices past the first page are read too', (tester) async {
+    Map<String, Object?> device(String name) => {'id': name, 'name': name, 'kind': 'display', 'school': 'Oak', 'status': 'approved', 'capabilities': ['show']};
+    final fake = FakeServer({...api(), 'GET /api/devices': (r) {
+      if (r.url.queryParameters['offset'] == null) return {'data': [device('First')], 'page': {'nextOffset': 2000}};
+      return {'data': [device('Later')], 'page': {'nextOffset': null}};
+    }}, role: 'it_admin');
+    await launch(tester, fake);
+    await openTab(tester, 'Classroom devices');
+    expect(find.text('First'), findsOneWidget);
+    expect(find.text('Later'), findsOneWidget);
+    expect(find.textContaining('didn’t load'), findsNothing);
+  });
+
   testWidgets('devices: IT approves one and turns one down with a reason', (tester) async {
     final fake = FakeServer(api(), role: 'it_admin');
     await launch(tester, fake);

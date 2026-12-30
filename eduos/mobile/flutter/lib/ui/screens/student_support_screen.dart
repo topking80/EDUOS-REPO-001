@@ -23,6 +23,31 @@ const _referralNext = <String, List<String>>{
   'resolved': ['closed'],
 };
 
+/// What is typed for one plan's next session. Each plan has its own, so text for
+/// one student's plan can't be saved to another's.
+class _SessionDraft {
+  _SessionDraft() {
+    reset();
+  }
+
+  final start = TextEditingController();
+  final end = TextEditingController();
+  final summary = TextEditingController();
+
+  void reset() {
+    final now = DateTime.now().toUtc();
+    start.text = now.toIso8601String();
+    end.text = now.add(const Duration(minutes: 30)).toIso8601String();
+    summary.clear();
+  }
+
+  void dispose() {
+    start.dispose();
+    end.dispose();
+    summary.dispose();
+  }
+}
+
 class StudentSupportScreen extends StatefulWidget {
   const StudentSupportScreen({super.key});
 
@@ -35,20 +60,16 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
   bool _busy = false;
   final _description = TextEditingController();
   final _goals = TextEditingController();
-  final _sessionStart =
-      TextEditingController(text: DateTime.now().toUtc().toIso8601String());
-  final _sessionEnd = TextEditingController(
-      text: DateTime.now()
-          .toUtc()
-          .add(const Duration(minutes: 30))
-          .toIso8601String());
-  final _sessionSummary = TextEditingController();
+  final _sessionDrafts = <String, _SessionDraft>{};
+  // Always the draft for _caseNoteStudentId: it is cleared before that changes.
   final _caseNote = TextEditingController();
   final _outcome = TextEditingController();
   final _teamName = TextEditingController();
   final _nextReferralStatus = <String, String>{};
   final _assigneeIds = <String, String?>{};
   String? _caseNoteStudentId;
+  bool _caseNoteEnded = false;
+  int _caseNotePicker = 0;
   String? _teamSchoolId;
   String? _studentId;
   String _teamType = 'mtss';
@@ -65,9 +86,9 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
   void dispose() {
     _description.dispose();
     _goals.dispose();
-    _sessionStart.dispose();
-    _sessionEnd.dispose();
-    _sessionSummary.dispose();
+    for (final draft in _sessionDrafts.values) {
+      draft.dispose();
+    }
     _caseNote.dispose();
     _outcome.dispose();
     _teamName.dispose();
@@ -77,8 +98,91 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
     super.dispose();
   }
 
-  Future<void> _write(
-      String method, String path, Map<String, Object?> values) async {
+  _SessionDraft _sessionDraft(Object? planId) =>
+      _sessionDrafts.putIfAbsent(str(planId), _SessionDraft.new);
+
+  /// The server refused this person. A stale CSRF token is also a 403, but
+  /// access hasn't changed.
+  bool _denied(ApiException e) =>
+      e.status == 404 ||
+      (e.status == 403 && e.error != 'csrf_validation_failed');
+
+  void _endCaseNoteAccess() {
+    _caseNote.clear();
+    _caseNoteStudentId = null;
+    _caseNoteEnded = true;
+  }
+
+  /// Clears every confidential draft when the whole screen is refused.
+  Future<T> _clearIfRefused<T>(int reload, Future<T> Function() load) async {
+    try {
+      return await load();
+    } on ApiException catch (e) {
+      if (mounted && reload == _reload && e.status == 403) {
+        _endCaseNoteAccess();
+        for (final draft in _sessionDrafts.values) {
+          draft.reset();
+        }
+        toast(context, 'You don\'t have access to student support.');
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _pickCaseNoteStudent(String? value) async {
+    if (value == null || value == _caseNoteStudentId) return;
+    if (_caseNote.text.trim().isNotEmpty) {
+      // The picker already shows the new student: rebuild it on the one the
+      // draft belongs to until the person decides.
+      setState(() => _caseNotePicker++);
+      final discard = await confirm(context,
+          title: 'Discard this draft?',
+          text:
+              'Your confidential note for the current student isn\'t saved. Changing student discards it.',
+          action: 'Discard draft',
+          dismiss: 'Keep draft',
+          danger: true);
+      if (!mounted || !discard) return;
+    }
+    setState(() {
+      _caseNote.clear();
+      _caseNoteEnded = false;
+      _caseNoteStudentId = value;
+      _reload++;
+    });
+  }
+
+  bool _caseNoteFailed(ApiException e) {
+    if (e.isUnauthorized) return false;
+    if (_denied(e)) {
+      setState(() {
+        _endCaseNoteAccess();
+        _reload++;
+      });
+      toast(context, 'Your access to this student\'s case notes has ended.');
+    } else {
+      toast(
+          context,
+          e.isOffline
+              ? 'No connection. Your draft is still here. Check whether the note was saved before you try again.'
+              : 'Couldn\'t save the note. Your draft is still here.');
+    }
+    return true;
+  }
+
+  bool _sessionFailed(_SessionDraft draft, ApiException e) {
+    if (!_denied(e)) return false;
+    setState(() {
+      draft.reset();
+      _reload++;
+    });
+    toast(context, 'Your access to this plan has ended. The draft was cleared.');
+    return true;
+  }
+
+  /// [onError] returns true when it has told the person what happened.
+  Future<void> _write(String method, String path, Map<String, Object?> values,
+      {VoidCallback? onSaved, bool Function(ApiException)? onError}) async {
     if (_busy) return;
     final body = Map<String, Object?>.fromEntries(
         values.entries.where((e) => e.value != null && e.value != ''));
@@ -91,10 +195,11 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
         await api.patch(path, body);
       }
       if (!mounted) return;
+      onSaved?.call();
       toast(context, 'Saved.');
       setState(() => _reload++);
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || (onError?.call(e) ?? false)) return;
       toast(
           context,
           switch (e.error) {
@@ -116,6 +221,8 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
     final counselor = app.me?.role == 'counselor';
     final manager =
         {'superintendent', 'principal', 'counselor'}.contains(app.me?.role);
+    // A load that finishes after a newer one started must not change the drafts.
+    final reload = _reload;
     return Scaffold(
       appBar: AppBar(title: const Text('Student support')),
       body: Column(children: [
@@ -127,12 +234,12 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
             List<Json>,
             List<Json>,
             List<Json>,
-            List<Json>,
+            List<Json>?,
             List<Json>,
             Map<String, List<Json>>
           )>(
         key: ValueKey(_reload),
-        load: () async {
+        load: () => _clearIfRefused(reload, () async {
           final api = app.api;
           final teams =
               objs((await api.get('/api/interventions/teams'))['data']);
@@ -142,6 +249,13 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
           final referrals = objs((await api.get(referralsPath))['data']);
           final plans =
               objs((await api.get('/api/interventions/plans'))['data']);
+          if (mounted && reload == _reload) {
+            for (final entry in _sessionDrafts.entries) {
+              if (!plans.any((plan) => str(plan['id']) == entry.key)) {
+                entry.value.reset();
+              }
+            }
+          }
           final sessions = <String, List<Json>>{};
           for (final plan in plans) {
             sessions[str(plan['id'])] = objs((await api.get(
@@ -155,16 +269,33 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                   .where((school) => school['status'] != 'inactive')
                   .toList()
               : <Json>[];
-          var notes = <Json>[];
-          if (counselor && objs(people['students']).isNotEmpty) {
+          // null: the notes couldn't be read, which isn't the same as none.
+          List<Json>? notes = <Json>[];
+          if (counselor && mounted && reload == _reload) {
             final students = objs(people['students']);
-            final noteStudentId = students.any((student) =>
-                    student['id'] == _caseNoteStudentId)
-                ? _caseNoteStudentId
-                : str(students.first['id']);
-            notes = objs((await api.get(
-                    '/api/interventions/case-notes?studentId=$noteStudentId'))[
-                'data']);
+            if (_caseNoteStudentId != null &&
+                !students.any((x) => x['id'] == _caseNoteStudentId)) {
+              _endCaseNoteAccess();
+            }
+            // Never move on to another student once access to one ended.
+            if (!_caseNoteEnded && students.isNotEmpty) {
+              _caseNoteStudentId ??= str(students.first['id']);
+            }
+            final noteStudentId = _caseNoteStudentId;
+            if (noteStudentId != null) {
+              try {
+                notes = objs((await api.get(
+                        '/api/interventions/case-notes?studentId=$noteStudentId'))[
+                    'data']);
+              } on ApiException catch (e) {
+                if (e.isUnauthorized) rethrow;
+                if (!_denied(e)) {
+                  notes = null;
+                } else if (mounted && reload == _reload) {
+                  _endCaseNoteAccess();
+                }
+              }
+            }
           }
           return (
             teams,
@@ -176,7 +307,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
             schools,
             sessions
           );
-        },
+        }),
         builder: (context, data, _) {
           final (
             teams,
@@ -192,7 +323,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
               students.any((x) => x['id'] == _studentId) ? _studentId : null;
           final noteStudentId = students.any((x) => x['id'] == _caseNoteStudentId)
               ? _caseNoteStudentId
-              : students.isEmpty ? null : str(students.first['id']);
+              : null;
           return ListView(padding: const EdgeInsets.all(16), children: [
             SectionCard(title: 'Support teams', children: [
               if (teams.isEmpty) const EmptyState('No support teams.'),
@@ -625,29 +756,35 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                   ),
                 if (plan['status'] == 'active') ...[
                   TextField(
-                      key: const Key('session-start'),
-                      controller: _sessionStart,
+                      key: Key('session-start-${plan['id']}'),
+                      controller: _sessionDraft(plan['id']).start,
+                      readOnly: _busy,
                       decoration: const InputDecoration(
                           labelText:
                               'Session start (ISO timestamp with offset)')),
                   TextField(
-                      key: const Key('session-end'),
-                      controller: _sessionEnd,
+                      key: Key('session-end-${plan['id']}'),
+                      controller: _sessionDraft(plan['id']).end,
+                      readOnly: _busy,
                       decoration: const InputDecoration(
                           labelText:
                               'Session end (ISO timestamp with offset)')),
                   TextField(
-                      controller: _sessionSummary,
+                      key: Key('session-summary-${plan['id']}'),
+                      controller: _sessionDraft(plan['id']).summary,
+                      readOnly: _busy,
                       maxLength: 1000,
                       decoration: const InputDecoration(
                           labelText: 'Session summary (optional)')),
                   FilledButton(
+                      key: Key('log-session-${plan['id']}'),
                       onPressed: _busy
                           ? null
                           : () {
+                              final draft = _sessionDraft(plan['id']);
                               final started =
-                                  DateTime.tryParse(_sessionStart.text);
-                              final ended = DateTime.tryParse(_sessionEnd.text);
+                                  DateTime.tryParse(draft.start.text);
+                              final ended = DateTime.tryParse(draft.end.text);
                               if (started == null ||
                                   ended == null ||
                                   !ended.isAfter(started)) {
@@ -662,8 +799,10 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                                     'startedAt':
                                         started.toUtc().toIso8601String(),
                                     'endedAt': ended.toUtc().toIso8601String(),
-                                    'summary': _sessionSummary.text.trim(),
-                                  });
+                                    'summary': draft.summary.text.trim(),
+                                  },
+                                  onSaved: draft.reset,
+                                  onError: (e) => _sessionFailed(draft, e));
                             },
                       child: const Text('Log session')),
                 ],
@@ -678,25 +817,33 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
               SectionCard(
                 title: 'Confidential counselor case notes',
                 children: [
-                  DropdownButtonFormField<String>(
-                    key: const Key('case-note-student-picker'),
-                    initialValue: noteStudentId,
-                    decoration: const InputDecoration(labelText: 'Student'),
-                    items: [
-                      for (final student in students)
-                        DropdownMenuItem(
-                          value: str(student['id']),
-                          child: Text(str(student['displayName'])),
-                        ),
-                    ],
-                    onChanged: (value) => setState(() {
-                      _caseNoteStudentId = value;
-                      _reload++;
-                    }),
+                  if (_caseNoteEnded)
+                    Semantics(
+                      liveRegion: true,
+                      child: const Text(
+                          'Your access to that student\'s case notes has ended. The notes and any draft were cleared from this screen.'),
+                    ),
+                  KeyedSubtree(
+                    key: ValueKey(_caseNotePicker),
+                    child: DropdownButtonFormField<String>(
+                      key: const Key('case-note-student-picker'),
+                      initialValue: noteStudentId,
+                      decoration: const InputDecoration(labelText: 'Student'),
+                      items: [
+                        for (final student in students)
+                          DropdownMenuItem(
+                            value: str(student['id']),
+                            child: Text(str(student['displayName'])),
+                          ),
+                      ],
+                      onChanged: _busy ? null : _pickCaseNoteStudent,
+                    ),
                   ),
                   TextField(
                     key: const Key('case-note-text'),
                     controller: _caseNote,
+                    enabled: noteStudentId != null,
+                    readOnly: _busy,
                     onChanged: (_) => setState(() {}),
                     maxLength: 4000,
                     minLines: 3,
@@ -709,16 +856,30 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                             noteStudentId == null ||
                             _caseNote.text.trim().isEmpty
                         ? null
-                        : () =>
-                            _write('POST', '/api/interventions/case-notes', {
-                              'studentId': noteStudentId,
-                              'note': _caseNote.text.trim(),
-                            }),
+                        : () => _write(
+                              'POST',
+                              '/api/interventions/case-notes',
+                              {
+                                'studentId': noteStudentId,
+                                'note': _caseNote.text.trim(),
+                              },
+                              onSaved: _caseNote.clear,
+                              onError: _caseNoteFailed,
+                            ),
                     child: const Text('Save confidential note'),
                   ),
-                  if (notes.isEmpty) const EmptyState('No case notes.'),
-                  for (final note in notes)
-                    ListTile(title: Text(str(note['note']))),
+                  if (noteStudentId == null)
+                    EmptyState(students.isEmpty
+                        ? 'No students to display.'
+                        : 'Choose a student to see case notes.')
+                  else if (notes == null)
+                    const EmptyState(
+                        'Couldn\'t load case notes. Pull down to try again.')
+                  else if (notes.isEmpty)
+                    const EmptyState('No case notes.')
+                  else
+                    for (final note in notes)
+                      ListTile(title: Text(str(note['note']))),
                 ],
               ),
             const ReadinessEntry(),

@@ -5,6 +5,8 @@ Open a filename to inspect the original PNG from the Riverside demo. The six mob
 These 23 captures document three earlier main builds. They do not establish the current build’s appearance, full role coverage, independent acceptance, compliance or release readiness. The collection base was [a50cdedce5eb9ed4a2e0c153764f321ecce01ce7](https://github.com/topking80/EDUOS-REPO-001/commit/a50cdedce5eb9ed4a2e0c153764f321ecce01ce7). The capture script is [browser-smoke.mjs](../../../dev/browser-smoke.mjs).
 
 For each group, compare the downloaded e2e-screenshots ZIP with its SHA-256, then compare each named member with the linked file by SHA-256. Actions artifacts may expire or require repository access.
+See the [30 December 2026 set](../2026-12-30/README.md) for desktop and mobile home screens from a single main build.
+
 
 ## Run [52307938236](https://github.com/topking80/EDUOS-REPO-001/actions/runs/52307938236)
 

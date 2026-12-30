@@ -169,4 +169,22 @@ describe("HD-04 support queue", { skip, concurrency: false }, () => {
     assert.deepEqual(Object.keys(rows[0]), ["queue", "state", "jobs", "oldest_seconds"]);
     assert.equal((await appDb.query("SELECT count(*)::int AS n FROM support_requests")).rows[0].n, 0, "the role itself still sees no rows without a tenant");
   });
+
+  it("an old open request stays on the first page, and the rest follow", async () => {
+    const insert = (status, ageDays, n) => admin.query(`INSERT INTO support_requests(district_id,school_id,requester_user_id,category,impact,subject,description,status,created_at)
+      SELECT $1,$2,$3,'technical','question','Paging '||g,'d',$4,now()-make_interval(days=>$5::int) FROM generate_series(1,$6::int) g`, [ID.d1, ID.s1, USERS.vp1[0], status, ageDays, n]);
+    await insert("new", 90, 1);
+    await insert("closed", 1, 100);
+    const total = (await admin.query("SELECT count(*)::int AS n FROM support_requests WHERE requester_user_id=$1", [USERS.vp1[0]])).rows[0].n;
+    const first = (await as("vp1")("GET", "/api/support/requests")).body;
+    assert.equal(first.data.length, 100);
+    assert.equal(first.page.nextOffset, 100);
+    assert.equal(first.data[0].status, "new", "the 90-day-old open request leads");
+    const rest = (await as("vp1")("GET", "/api/support/requests?offset=100")).body;
+    assert.equal(rest.page.nextOffset, null);
+    assert.equal(new Set([...first.data, ...rest.data].map(r => r.id)).size, total);
+    const queue = (await as("vp1")("GET", "/api/support/queue?limit=50")).body;
+    assert.equal(queue.data.length, 50);
+    assert.equal(queue.page.nextOffset, 50);
+  });
 });

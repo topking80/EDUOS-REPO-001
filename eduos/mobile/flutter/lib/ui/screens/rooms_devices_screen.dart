@@ -13,6 +13,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
+import '../../core/paging.dart';
 import '../widgets.dart';
 import 'it_admin_screens.dart' show deviceCapText, deviceKindCaps, deviceKindText;
 import 'media_center_screen.dart';
@@ -100,8 +101,8 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
       case 'rooms':
         return {'rooms': objs((await api.get('/api/rooms'))['data'])};
       default:
-        final (rooms, devices) = await (api.get('/api/rooms'), api.get('/api/devices')).wait;
-        return {'rooms': objs(rooms['data']), 'devices': objs(devices['data'])};
+        final (rooms, devices) = await (api.get('/api/rooms'), allPages(api, Uri.parse('/api/devices'), serverCap: 2000)).wait;
+        return {'rooms': objs(rooms['data']), 'devices': devices.rows, 'devicesIncomplete': devices.incomplete};
     }
   }
 
@@ -237,6 +238,7 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
     final devices = objs(data['devices']), rooms = objs(data['rooms']);
     return [
       SectionCard(title: 'Devices', children: [
+        if (data['devicesIncomplete'] == true) Notice('Showing ${devices.length} devices. The rest didn’t load.'),
         if (devices.isEmpty) const EmptyState('No devices yet. Ask district IT for one below.'),
         for (final d in devices) _device(d, rooms),
         FilledButton.icon(

@@ -8,6 +8,7 @@ source directory or successful cross-platform unit test is not evidence that a
 store-ready binary has been built, signed, or certified on that platform.
 
 ## 1. Current platform inventory
+[INF-10 physical device acceptance matrix and test receipt](INF-10-DEVICE-ACCEPTANCE-MATRIX.md)
 
 | Platform | Implementation on main | Automated validation | Release status |
 |---|---|---|---|

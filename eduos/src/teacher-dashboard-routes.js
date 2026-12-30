@@ -120,7 +120,7 @@ export function registerTeacherDashboardRoutes(app) {
         const handoffs = await rows(client, `SELECT id,domain,summary,next_action,from_user_id,to_user_id,acknowledged_at,created_at
             FROM school_staff_handoffs
             WHERE district_id=$1 AND school_id=$2 AND (to_user_id IS NULL OR to_user_id=$3)
-            ORDER BY created_at DESC LIMIT 30`, [a.districtId, a.schoolId, a.userId]);
+            ORDER BY (acknowledged_at IS NOT NULL), created_at DESC LIMIT 30`, [a.districtId, a.schoolId, a.userId]);
         const shifts = await rows(client, `SELECT id,shift_date::text AS shift_date,starts_at,ends_at,department,assignment,status
             FROM staff_shift_assignments
             WHERE district_id=$1 AND school_id=$2 AND staff_user_id=$3 AND shift_date>=$4::date AND shift_date<=$4::date + 7

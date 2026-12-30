@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/app/app_controller.dart';
@@ -44,11 +45,17 @@ class _FakeApi {
     }
   ];
   String? responseError;
+  /// Students who have left this person's list.
+  final gone = <String>{};
+  /// Answers a request itself, or throws like a lost connection; null lets it through.
+  Future<http.Response?> Function(http.Request request)? intercept;
   final requests = <http.Request>[];
 
   http.Client client() => MockClient((request) async {
         requests.add(request);
         final key = '${request.method} ${request.url.path}';
+        final answered = await intercept?.call(request);
+        if (answered != null) return answered;
         if (responseError != null &&
             (request.method == 'POST' || request.method == 'PATCH')) {
           return http.Response('{"error":"$responseError"}',
@@ -100,8 +107,8 @@ class _FakeApi {
           data = {
             'data': {
               'students': [
-                _student,
-                if (twoStudents)
+                if (!gone.contains('s1')) _student,
+                if (twoStudents && !gone.contains('s2'))
                   {
                     'id': 's2',
                     'displayName': 'Learner Two',
@@ -188,6 +195,58 @@ Future<void> _selectPlanStudent(WidgetTester tester) async {
   await tester.tap(find.text('Learner One').last);
   await tester.pumpAndSettle();
 }
+
+const _notesPath = '/api/interventions/case-notes';
+final _notePicker = find.byKey(const Key('case-note-student-picker'));
+final _noteField = find.byKey(const Key('case-note-text'));
+const _noteEnded =
+    'Your access to that student\'s case notes has ended. The notes and any draft were cleared from this screen.';
+
+String _textIn(WidgetTester tester, Finder field) =>
+    tester.widget<TextField>(field).controller!.text;
+
+String? _pickedStudent(WidgetTester tester) => tester
+    .state<FormFieldState<String>>(_notePicker)
+    .value;
+
+Future<void> _typeNote(WidgetTester tester, String text) async {
+  await tester.ensureVisible(_noteField);
+  await tester.enterText(_noteField, text);
+  await tester.pump();
+}
+
+Future<void> _pickNoteStudent(WidgetTester tester, String name) async {
+  await tester.ensureVisible(_notePicker);
+  await tester.tap(_notePicker);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(name).last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _saveNote(WidgetTester tester) async {
+  // An earlier message must not cover the button.
+  ScaffoldMessenger.of(tester.element(_noteField)).clearSnackBars();
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('Save confidential note'));
+  await tester.tap(find.text('Save confidential note'));
+  await tester.pumpAndSettle();
+}
+
+/// Loads the screen again, as a change anywhere on it does.
+Future<void> _reloadScreen(WidgetTester tester, {String status = 'open'}) async {
+  final filter = find.byKey(const Key('referral-status-filter'));
+  await tester.ensureVisible(filter);
+  await tester.tap(filter);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(status).last);
+  await tester.pumpAndSettle();
+}
+
+List<Object?> _savedNotes(_FakeApi fake) => [
+      for (final request in fake.requests)
+        if (request.method == 'POST' && request.url.path == _notesPath)
+          jsonDecode(request.body)
+    ];
 
 void main() {
   testWidgets('staffing opens teams and submits a referral without empty keys',
@@ -327,16 +386,16 @@ void main() {
     await _launch(tester, fake);
     final start = DateTime.utc(2026, 12, 3, 14);
     await tester.enterText(
-        find.byKey(const Key('session-start')), start.toIso8601String());
+        find.byKey(const Key('session-start-plan-1')), start.toIso8601String());
     await tester.enterText(
-        find.byKey(const Key('session-end')), start.toIso8601String());
+        find.byKey(const Key('session-end-plan-1')), start.toIso8601String());
     await tester.tap(find.text('Log session'));
     await tester.pumpAndSettle();
     expect(
         fake.requests.where((request) =>
             request.method == 'POST' && request.url.path.endsWith('/sessions')),
         isEmpty);
-    await tester.enterText(find.byKey(const Key('session-end')),
+    await tester.enterText(find.byKey(const Key('session-end-plan-1')),
         start.add(const Duration(hours: 1)).toIso8601String());
     await tester.tap(find.text('Log session'));
     await tester.pumpAndSettle();
@@ -650,7 +709,7 @@ void main() {
       }
     ]);
     await _launch(tester, fake);
-    expect(find.byKey(const Key('session-start')), findsNothing);
+    expect(find.byKey(const Key('session-start-plan-1')), findsNothing);
     expect(find.text('Log session'), findsNothing);
   });
 
@@ -752,9 +811,9 @@ void main() {
       ..responseError = 'plan_not_active';
     await _launch(tester, conflict);
     await tester.enterText(
-        find.byKey(const Key('session-start')), '2026-12-03T14:00:00Z');
+        find.byKey(const Key('session-start-plan-1')), '2026-12-03T14:00:00Z');
     await tester.enterText(
-        find.byKey(const Key('session-end')), '2026-12-03T15:00:00Z');
+        find.byKey(const Key('session-end-plan-1')), '2026-12-03T15:00:00Z');
     await tester.tap(find.text('Log session'));
     await tester.pumpAndSettle();
     expect(find.text('Sessions can be logged only on active plans.'),
@@ -769,5 +828,244 @@ void main() {
         fake.requests.any(
             (request) => request.url.path == '/api/interventions/case-notes'),
         isFalse);
+  });
+
+  group('case note drafts', () {
+    testWidgets('a saved note clears the box', (tester) async {
+      final fake = _FakeApi('counselor', twoStudents: true);
+      await _launch(tester, fake, direct: true);
+      await _typeNote(tester, 'About One');
+      await _saveNote(tester);
+      expect(_savedNotes(fake), [
+        {'studentId': 's1', 'note': 'About One'}
+      ]);
+      expect(_textIn(tester, _noteField), '');
+      expect(find.text('Saved.'), findsOneWidget);
+    });
+
+    testWidgets('changing student asks first and never moves the draft',
+        (tester) async {
+      final fake = _FakeApi('counselor', twoStudents: true);
+      await _launch(tester, fake, direct: true);
+      await _typeNote(tester, 'About One');
+
+      await _pickNoteStudent(tester, 'Learner Two');
+      expect(find.text('Discard this draft?'), findsOneWidget);
+      await tester.tap(find.text('Keep draft'));
+      await tester.pumpAndSettle();
+      expect(_pickedStudent(tester), 's1');
+      expect(_textIn(tester, _noteField), 'About One');
+      expect(find.text('First student note'), findsOneWidget);
+
+      await _pickNoteStudent(tester, 'Learner Two');
+      await tester.tap(find.text('Discard draft'));
+      await tester.pumpAndSettle();
+      expect(_pickedStudent(tester), 's2');
+      expect(_textIn(tester, _noteField), '');
+      expect(find.text('Second student note'), findsOneWidget);
+
+      await _typeNote(tester, 'About Two');
+      await _saveNote(tester);
+      expect(_savedNotes(fake), [
+        {'studentId': 's2', 'note': 'About Two'}
+      ]);
+    });
+
+    testWidgets('changing student with nothing written does not ask',
+        (tester) async {
+      await _launch(tester, _FakeApi('counselor', twoStudents: true),
+          direct: true);
+      await _pickNoteStudent(tester, 'Learner Two');
+      expect(find.text('Discard this draft?'), findsNothing);
+      expect(_pickedStudent(tester), 's2');
+    });
+
+    testWidgets('a student who leaves the list is not swapped for the first',
+        (tester) async {
+      final fake = _FakeApi('counselor', twoStudents: true);
+      await _launch(tester, fake, direct: true);
+      await _pickNoteStudent(tester, 'Learner Two');
+      await _typeNote(tester, 'About Two');
+      fake.gone.add('s2');
+      await _reloadScreen(tester);
+      expect(_pickedStudent(tester), isNull);
+      expect(_textIn(tester, _noteField), '');
+      expect(find.text(_noteEnded), findsOneWidget);
+      expect(find.text('First student note'), findsNothing);
+      expect(find.text('Second student note'), findsNothing);
+      expect(
+          tester
+              .widget<FilledButton>(find.widgetWithText(
+                  FilledButton, 'Save confidential note'))
+              .onPressed,
+          isNull);
+      expect(_savedNotes(fake), isEmpty);
+    });
+
+    for (final (status, error) in [
+      (403, 'forbidden'),
+      (404, 'student_not_found')
+    ]) {
+      for (final method in ['POST', 'GET']) {
+        testWidgets('$status on $method clears the draft and the notes',
+            (tester) async {
+          final fake = _FakeApi('counselor', twoStudents: true);
+          await _launch(tester, fake, direct: true);
+          await _typeNote(tester, 'About One');
+          fake.intercept = (request) async =>
+              request.method == method && request.url.path == _notesPath
+                  ? http.Response('{"error":"$error"}', status)
+                  : null;
+          if (method == 'POST') {
+            await _saveNote(tester);
+          } else {
+            await _reloadScreen(tester);
+          }
+          expect(_textIn(tester, _noteField), '');
+          expect(_pickedStudent(tester), isNull);
+          expect(find.text(_noteEnded), findsOneWidget);
+          expect(find.text('First student note'), findsNothing);
+          expect(find.text('No case notes.'), findsNothing);
+          expect(find.text('Saved.'), findsNothing);
+
+          fake.intercept = null;
+          await _pickNoteStudent(tester, 'Learner Two');
+          expect(find.text(_noteEnded), findsNothing);
+          expect(find.text('Second student note'), findsOneWidget);
+        });
+      }
+    }
+
+    testWidgets('a refused screen drops the draft', (tester) async {
+      final fake = _FakeApi('counselor');
+      await _launch(tester, fake, direct: true);
+      await _typeNote(tester, 'About One');
+      fake.intercept = (request) async =>
+          request.url.path == '/api/interventions/teams'
+              ? http.Response('{"error":"forbidden"}', 403)
+              : null;
+      await _reloadScreen(tester);
+      expect(find.text('You don\'t have access to student support.'),
+          findsOneWidget);
+      expect(find.text('First student note'), findsNothing);
+      fake.intercept = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(_textIn(tester, _noteField), '');
+      expect(find.text(_noteEnded), findsOneWidget);
+    });
+
+    testWidgets('offline and server errors keep the draft unsaved',
+        (tester) async {
+      final fake = _FakeApi('counselor');
+      await _launch(tester, fake, direct: true);
+      await _typeNote(tester, 'About One');
+      for (final (answer, message) in [
+        (
+          () => throw http.ClientException('offline'),
+          'No connection. Your draft is still here. Check whether the note was saved before you try again.'
+        ),
+        (
+          () => http.Response('{"error":"unavailable"}', 503),
+          'Couldn\'t save the note. Your draft is still here.'
+        ),
+      ]) {
+        fake.intercept = (request) async =>
+            request.method == 'POST' ? answer() : null;
+        await _saveNote(tester);
+        expect(find.text(message), findsOneWidget);
+        expect(find.text('Saved.'), findsNothing);
+        expect(_textIn(tester, _noteField), 'About One');
+        expect(_pickedStudent(tester), 's1');
+        expect(find.text('First student note'), findsOneWidget);
+      }
+    });
+
+    testWidgets('a failed notes read is not shown as no notes', (tester) async {
+      final fake = _FakeApi('counselor');
+      await _launch(tester, fake, direct: true);
+      await _typeNote(tester, 'About One');
+      fake.intercept = (request) async => request.url.path == _notesPath
+          ? http.Response('{"error":"unavailable"}', 500)
+          : null;
+      await _reloadScreen(tester);
+      expect(find.text('Couldn\'t load case notes. Pull down to try again.'),
+          findsOneWidget);
+      expect(find.text('No case notes.'), findsNothing);
+      expect(_textIn(tester, _noteField), 'About One');
+      expect(find.text(_noteEnded), findsNothing);
+    });
+
+    testWidgets('the box and picker are locked while a note is being saved',
+        (tester) async {
+      final fake = _FakeApi('counselor', twoStudents: true);
+      await _launch(tester, fake, direct: true);
+      await _typeNote(tester, 'About One');
+      final held = Completer<http.Response?>();
+      fake.intercept = (request) async =>
+          request.method == 'POST' ? held.future : null;
+      await tester.ensureVisible(find.text('Save confidential note'));
+      await tester.tap(find.text('Save confidential note'));
+      await tester.pump();
+      expect(tester.widget<TextField>(_noteField).readOnly, isTrue);
+      expect(
+          tester
+              .widget<DropdownButtonFormField<String>>(_notePicker)
+              .onChanged,
+          isNull);
+      held.complete(null);
+      await tester.pumpAndSettle();
+      expect(_savedNotes(fake), hasLength(1));
+      expect(tester.widget<TextField>(_noteField).readOnly, isFalse);
+    });
+  });
+
+  group('session drafts', () {
+    const plans = [
+      {'id': 'plan-1', 'tier': 1, 'status': 'active', 'goals': 'Goal one'},
+      {'id': 'plan-2', 'tier': 1, 'status': 'active', 'goals': 'Goal two'},
+    ];
+    final first = find.byKey(const Key('session-summary-plan-1'));
+    final second = find.byKey(const Key('session-summary-plan-2'));
+
+    testWidgets('each plan keeps and saves only its own text', (tester) async {
+      final fake = _FakeApi('teacher', activePlans: plans);
+      await _launch(tester, fake, direct: true);
+      await tester.ensureVisible(first);
+      await tester.enterText(first, 'About one');
+      expect(_textIn(tester, second), '');
+      await tester.ensureVisible(second);
+      await tester.enterText(second, 'About two');
+      final log = find.byKey(const Key('log-session-plan-2'));
+      await tester.ensureVisible(log);
+      await tester.tap(log);
+      await tester.pumpAndSettle();
+      final request = fake.requests.singleWhere((r) => r.method == 'POST');
+      expect(request.url.path, '/api/interventions/plans/plan-2/sessions');
+      expect((jsonDecode(request.body) as Map)['summary'], 'About two');
+      expect(_textIn(tester, first), 'About one');
+      expect(_textIn(tester, second), '');
+    });
+
+    for (final (status, kept) in [(503, true), (404, false)]) {
+      testWidgets('$status ${kept ? 'keeps' : 'clears'} that plan\'s text',
+          (tester) async {
+        final fake = _FakeApi('teacher', activePlans: plans);
+        await _launch(tester, fake, direct: true);
+        await tester.ensureVisible(first);
+        await tester.enterText(first, 'About one');
+        await tester.enterText(second, 'About two');
+        fake.intercept = (request) async => request.method == 'POST'
+            ? http.Response('{"error":"refused"}', status)
+            : null;
+        final log = find.byKey(const Key('log-session-plan-1'));
+        await tester.ensureVisible(log);
+        await tester.tap(log);
+        await tester.pumpAndSettle();
+        expect(_textIn(tester, first), kept ? 'About one' : '');
+        expect(_textIn(tester, second), 'About two');
+        expect(find.text('Saved.'), findsNothing);
+      });
+    }
   });
 }

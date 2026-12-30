@@ -30,6 +30,8 @@ Link the actual results for the exact release candidate:
 
 A check is passing only when its result is visible and tied to the release candidate. A green run on a different commit, a skipped job, or an unverified local assertion is not release evidence.
 
+See the [Grok Bot buildout evidence and independent review ledger](ENG-07-EVIDENCE-LEDGER.md).
+
 ## 3. Review security, privacy, and governance
 
 Confirm the change has an accountable review of:

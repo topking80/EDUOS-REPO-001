@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 
 import 'operations_screens_test.dart' show FakeServer, Handler, incident, launch, now, openTab;
 
+const unknownText = 'Couldn\'t check whether you work the visitor desk. Try again.';
 const visitId = 'aaaaaaaa-0000-4000-8000-000000000001';
 
 Map<String, Handler> me(Set<String> may) => {
@@ -220,6 +221,42 @@ void main() {
     expect(find.text('Visitor desk'), findsNothing);
   });
 
+  testWidgets('when the check fails, Alerts and Account offer only to check again, and a yes opens the desk', (tester) async {
+    Object? answer = http.Response('{"error":"unavailable"}', 503);
+    final fake = FakeServer({'GET /api/visitors/me': (_) => answer, 'GET /api/memberships': (_) => {'data': []}}, role: 'teacher');
+    await launch(tester, fake);
+    await push(tester, const AccountScreen());
+    expect(find.text(unknownText), findsOneWidget);
+    expect(find.text('Visitor desk'), findsNothing);
+    await push(tester, const AlertsScreen());
+    expect(find.text(unknownText), findsOneWidget);
+    for (final still in <Object>[http.Response('{"error":"rate_limited"}', 429), http.Response('<html>', 200), {'data': <String, Object?>{}}]) {
+      answer = still;
+      await tapOn(tester, find.text('Try again'));
+      expect(find.text(unknownText), findsOneWidget);
+      expect(find.text('Visitor desk'), findsNothing);
+    }
+    answer = me({'worksDesk'})['GET /api/visitors/me']!(http.Request('GET', Uri()));
+    await tapOn(tester, find.text('Try again'));
+    expect(find.text(unknownText), findsNothing);
+    expect(find.text('Visitor desk'), findsOneWidget);
+    expect(fake.sent('GET', '/api/visitors'), isEmpty);
+  });
+
+  testWidgets('offline is unknown too, and a refusal is a no', (tester) async {
+    var offline = true;
+    final fake = FakeServer({
+      'GET /api/visitors/me': (_) => offline ? throw http.ClientException('offline') : http.Response('{"error":"forbidden"}', 403),
+    }, role: 'nurse');
+    await launch(tester, fake);
+    await push(tester, const AlertsScreen());
+    expect(find.text(unknownText), findsOneWidget);
+    offline = false;
+    await tapOn(tester, find.text('Try again'));
+    expect(find.text(unknownText), findsNothing);
+    expect(find.text('Visitor desk'), findsNothing);
+  });
+
   testWidgets('a principal adds to the no-entry list and names a safety contact', (tester) async {
     final fake = FakeServer({
       ...me({'namesStaff', 'keepsList'}),
@@ -280,6 +317,22 @@ void main() {
       await launch(tester, fake);
       expect(find.text('Visitors'), findsNothing);
       expect(fake.sent('GET', path), isEmpty);
+    });
+
+    testWidgets('when the check fails, staff can check again, and the list is asked for only after a yes', (tester) async {
+      Object? answer = http.Response('{"error":"unavailable"}', 503);
+      final fake = FakeServer({'GET /api/visitors/me': (_) => answer, 'GET $path': (_) => roster(canMark: true)}, role: 'counselor', incidents: [live()]);
+      await launch(tester, fake);
+      expect(find.text(unknownText), findsOneWidget);
+      await tapOn(tester, find.text('Try again'));
+      expect(find.text(unknownText), findsOneWidget);
+      expect(find.text('Sam Fixit'), findsNothing);
+      expect(fake.sent('GET', path), isEmpty);
+      answer = me({'readsRoster'})['GET /api/visitors/me']!(http.Request('GET', Uri()));
+      await tapOn(tester, find.text('Try again'));
+      expect(find.text(unknownText), findsNothing);
+      expect(find.text('Sam Fixit'), findsOneWidget);
+      expect(fake.sent('GET', path), hasLength(1));
     });
 
     testWidgets('a family is never asked about', (tester) async {

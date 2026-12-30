@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_controller.dart';
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+
+/// A notice send that EduOS hasn't confirmed.
+class _Tried {
+  _Tried(this.title, this.schools);
+  final String title, schools;
+  final DateTime at = DateTime.now();
+}
 
 /// SAFE-06 school messages and school-to-school notices (db/296, db/404): the
 /// web Safety screen's cards. Everyone here sees what their school received;
@@ -23,6 +31,17 @@ class _SchoolSafetyNoticesScreenState extends State<SchoolSafetyNoticesScreen> {
   String? _code;
   final _schools = <String>{};
   final _label = TextEditingController();
+
+  /// Unconfirmed sends by person and school. Kept with the app, not this
+  /// screen, so leaving and coming back can't lose one. Sending stays off
+  /// until the person ends it.
+  static final _unsureIn = Expando<Map<String, _Tried>>();
+
+  /// The send this screen is waiting on: not uncertain yet.
+  _Tried? _sending;
+
+  Map<String, _Tried> _unsure(AppController app) => _unsureIn[app] ??= {};
+  String _who(AppController app) => '${app.me?.userId}|${app.me?.schoolId}';
 
   @override
   void dispose() {
@@ -51,6 +70,54 @@ class _SchoolSafetyNoticesScreenState extends State<SchoolSafetyNoticesScreen> {
     }
   }
 
+  /// Only an ID back means sent and only a 4xx means refused. Anything else
+  /// (a timeout, a 5xx, an answer that can't be read) is uncertain, and
+  /// nothing here tries again by itself.
+  Future<void> _send(String code, List<String> schoolIds, String title, String schools) async {
+    final app = AppScope.read(context);
+    final unsure = _unsure(app), who = _who(app);
+    if (unsure.containsKey(who)) return;
+    final tried = _Tried(title, schools);
+    unsure[who] = tried;
+    setState(() {
+      _busy = true;
+      _sending = tried;
+    });
+    String? said;
+    try {
+      final r = await app.api.post('/api/school-safety-notices', {'code': code, 'schoolIds': schoolIds});
+      if (obj(r.data)['id'] != null) said = 'Notice sent.';
+    } on Object catch (e) {
+      if (e is ApiException && e.status >= 400 && e.status < 500) said = 'Couldn\'t send it.';
+    }
+    if (said != null && identical(unsure[who], tried)) unsure.remove(who);
+    if (!mounted) return;
+    toast(context, said ?? 'Delivery uncertain. Check before you send again.');
+    setState(() {
+      _busy = false;
+      _sending = null;
+      if (said != 'Couldn\'t send it.') {
+        _schools.clear();
+        _key = UniqueKey();
+      }
+    });
+  }
+
+  Widget _unsureCard(_Tried tried, VoidCallback resume, {required bool listed}) => SectionCard(title: 'Delivery uncertain', children: [
+        Semantics(
+          liveRegion: true,
+          child: Text('EduOS hasn\'t confirmed your notice “${tried.title}” to ${tried.schools}, tried at ${fmtTime(tried.at)}. '
+              'It may or may not have been sent, and sending it again could send it twice.'),
+        ),
+        const SizedBox(height: 8),
+        Text(listed
+            ? 'The sent list below was read again. A notice there may be yours or a colleague\'s, so it doesn\'t settle it. If you can\'t tell, check with the other school before you send again.'
+            : 'The sent list couldn\'t be read again, so there is nothing to check against yet.'),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: _busy ? null : () => setState(() => _key = UniqueKey()), child: const Text('Check the sent list again')),
+        if (listed) OutlinedButton(onPressed: _busy ? null : resume, child: const Text('I\'ve checked. Let me send again')),
+      ]);
+
   Future<void> _clear(String id) async {
     if (!await confirm(context, title: 'Clear this notice?', text: 'The schools that received it no longer see it.', action: 'Clear') || !mounted) return;
     await _write('/api/school-safety-notices/$id/clear', {}, 'Notice cleared.', 'Couldn\'t clear it.');
@@ -71,22 +138,36 @@ class _SchoolSafetyNoticesScreenState extends State<SchoolSafetyNoticesScreen> {
     final app = AppScope.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Notices between schools')),
-      body: Loader<(Json, Json?)>(
+      body: Loader<(Json?, Json?)>(
         key: _key,
         load: () async {
-          final notices = obj((await app.api.get('/api/school-safety-notices'))['data']);
+          final Json notices;
+          try {
+            notices = obj((await app.api.get('/api/school-safety-notices'))['data']);
+          } on Object {
+            if (!_unsure(app).containsKey(_who(app))) rethrow;
+            return (null, null); // keep the uncertain send on screen
+          }
           try {
             return (notices, obj((await app.api.get('/api/district-alerts'))['data']));
-          } on ApiException {
+          } on Object {
             return (notices, null);
           }
         },
-        builder: (context, data, _) => ListView(padding: const EdgeInsets.all(16), children: _cards(data.$1, data.$2, app.readOnly)),
+        builder: (context, data, _) => ListView(padding: const EdgeInsets.all(16), children: _cards(app, data.$1, data.$2)),
       ),
     );
   }
 
-  List<Widget> _cards(Json d, Json? mine, bool readOnly) {
+  List<Widget> _cards(AppController app, Json? d, Json? mine) {
+    final readOnly = app.readOnly;
+    final waiting = _unsure(app)[_who(app)];
+    final tried = identical(waiting, _sending) ? null : waiting;
+    void resume() => setState(() => _unsure(app).remove(_who(app)));
+    final listed = d != null && mine?['peerSchools'] != null;
+    final unsure = [if (tried != null) _unsureCard(tried, resume, listed: listed)];
+    if (d == null) return [...unsure, const Notice('Couldn\'t load the notices. Pull down to try again.')];
+
     Widget clearButton(Json n) {
       final when = '${fmtDay(date(n['createdAt']))} ${fmtTime(date(n['createdAt']))}';
       return OutlinedButton(onPressed: _busy ? null : () => _clear(str(n['id'])), child: Text('Clear', semanticsLabel: 'Clear notice from $when'));
@@ -94,6 +175,7 @@ class _SchoolSafetyNoticesScreenState extends State<SchoolSafetyNoticesScreen> {
 
     final received = objs(d['notices']);
     final cards = <Widget>[
+      ...unsure,
       SectionCard(title: 'Notices from other schools', children: [
         if (received.isEmpty) const EmptyState('No notices.'),
         for (final n in received)
@@ -141,9 +223,10 @@ class _SchoolSafetyNoticesScreenState extends State<SchoolSafetyNoticesScreen> {
               onChanged: (on) => setState(() => on == true ? _schools.add(str(s['id'])) : _schools.remove(str(s['id']))),
             ),
           FilledButton(
-            onPressed: _busy || code == null || picked.isEmpty
+            onPressed: _busy || waiting != null || code == null || picked.isEmpty
                 ? null
-                : () => _write('/api/school-safety-notices', {'code': code, 'schoolIds': picked}, 'Notice sent.', 'Couldn\'t send it.', _schools.clear),
+                : () => _send(code, picked, titles[code] ?? 'Notice',
+                    [for (final s in peers) if (_schools.contains(str(s['id']))) str(s['name'])].join(', ')),
             child: const Text('Send notice'),
           ),
         ],

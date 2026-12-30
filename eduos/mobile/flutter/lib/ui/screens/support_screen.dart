@@ -4,6 +4,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
+import '../../core/paging.dart';
 import '../widgets.dart';
 
 /// HD-03: a person's own support requests (src/support-request-routes.js).
@@ -64,9 +65,10 @@ class SupportScreen extends StatelessWidget {
     final app = AppScope.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Help requests')),
-      body: Loader<List<Json>>(
-        load: () async => objs((await app.api.get('/api/support/requests'))['data']),
-        builder: (context, list, reload) {
+      body: Loader<({List<Json> rows, bool incomplete})>(
+        load: () => allPages(app.api, Uri.parse('/api/support/requests'), serverCap: 100),
+        builder: (context, found, reload) {
+          final list = found.rows;
           Future<void> show(String id) async {
             await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SupportRequestScreen(id: id)));
             await reload();
@@ -75,6 +77,7 @@ class SupportScreen extends StatelessWidget {
           return ListView(padding: const EdgeInsets.all(16), children: [
             _emergency,
             SectionCard(title: 'My requests', children: [
+              if (found.incomplete) Notice('Showing ${list.length} requests. The rest didn’t load.'),
               if (list.isEmpty) const EmptyState("You haven't asked for help yet."),
               for (final r in list)
                 ListTile(
@@ -290,15 +293,16 @@ class _SupportQueueScreenState extends State<SupportQueueScreen> {
     final api = AppScope.of(context).api;
     return Scaffold(
       appBar: AppBar(title: const Text('Support queue')),
-      body: Loader<List<Json>>(
+      body: Loader<({List<Json> rows, bool incomplete})>(
         key: ValueKey(_filter),
-        load: () async => objs((await api.get(_filter.isEmpty ? '/api/support/queue' : '/api/support/queue?status=$_filter'))['data']),
-        builder: (context, list, reload) => ListView(padding: const EdgeInsets.all(16), children: [
+        load: () => allPages(api, Uri.parse(_filter.isEmpty ? '/api/support/queue' : '/api/support/queue?status=$_filter'), serverCap: 200),
+        builder: (context, found, reload) => ListView(padding: const EdgeInsets.all(16), children: [
           _pick('Show', {'': 'All', for (final s in _next.keys) s: _queueLabel(s)}, _filter, (v) => setState(() => _filter = v ?? '')),
           const SizedBox(height: 12),
           SectionCard(children: [
-            if (list.isEmpty) const EmptyState('No requests here.'),
-            for (final r in list)
+            if (found.incomplete) Notice('Showing ${found.rows.length} requests. The rest didn’t load.'),
+            if (found.rows.isEmpty) const EmptyState('No requests here.'),
+            for (final r in found.rows)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(str(r['subject'])),

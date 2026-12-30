@@ -33,6 +33,20 @@ Future<void> openHelp(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('HD-02 requests past the first page are read too', (tester) async {
+    Map<String, Object?> named(String subject) => {...request('new'), 'id': subject, 'subject': subject};
+    final fake = FakeServer({
+      _profiles: (_) => {'data': <Object?>[]},
+      'GET $_path': (r) => r.url.queryParameters['offset'] == null
+          ? {'data': [named('First page')], 'page': {'nextOffset': 100}}
+          : {'data': [named('Second page')], 'page': {'nextOffset': null}},
+    }, role: 'teacher');
+    await launch(tester, fake);
+    await openHelp(tester);
+    await tester.scrollUntilVisible(find.text('Second page'), 150, scrollable: page());
+    expect(find.textContaining('didn’t load'), findsNothing);
+  });
+
   testWidgets('a teacher sends a request with exactly the four fields', (tester) async {
     var status = 'new';
     final fake = FakeServer({

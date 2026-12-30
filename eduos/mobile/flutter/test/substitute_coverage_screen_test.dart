@@ -28,6 +28,7 @@ const _shift = {
 class _Api {
   _Api(this.role,
       {this.claimError,
+      this.claimStatus = 409,
       this.shifts = const [],
       this.assigned = const [],
       this.pool = const [],
@@ -35,6 +36,7 @@ class _Api {
       this.schools = const []});
   final String role;
   final String? claimError;
+  final int claimStatus;
   final List<Map<String, Object?>> shifts;
   final List<Map<String, Object?>> assigned;
   final List<Map<String, Object?>> pool;
@@ -95,7 +97,7 @@ class _Api {
         } else if (key ==
                 'POST /api/substitute-coverage/shifts/$_shiftId/claim' &&
             claimError != null) {
-          return http.Response(jsonEncode({'error': claimError}), 409);
+          return http.Response(jsonEncode({'error': claimError}), claimStatus);
         } else if (r.method == 'POST') {
           data = {'data': {}};
         } else {
@@ -186,6 +188,17 @@ void main() {
     expect(customBody['endTime'], '15:00');
   });
 
+  testWidgets('APP-15 a shift shows the school clock, not this device clock', (tester) async {
+    final fake = _Api('teacher', shifts: [
+      {..._shift, 'startsLocal': '2027-01-12T07:45', 'endsLocal': '2027-01-12T14:45'}
+    ]);
+    await _launch(tester, fake);
+    await _openStaffing(tester);
+    await tester.tap(find.text('Open substitute coverage'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('7:45 AM–2:45 PM'), findsWidgets);
+  });
+
   testWidgets('lead must choose absent staff before posting', (tester) async {
     final leadApi = _Api('principal');
     await _launch(tester, leadApi);
@@ -217,6 +230,25 @@ void main() {
     expect(
         fake.requests
             .any((r) => r.method == 'POST' && r.url.path.endsWith('/claim')),
+        isTrue);
+  });
+
+  testWidgets('a claim with no confirmed answer says so and reloads the list',
+      (tester) async {
+    final fake = _Api('teacher',
+        claimError: 'unavailable', claimStatus: 503, shifts: [_shift]);
+    await _launch(tester, fake);
+    await _openStaffing(tester);
+    await tester.tap(find.text('Open substitute coverage'));
+    await tester.pumpAndSettle();
+    fake.requests.clear();
+    await tester.tap(find.text('Claim').first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('couldn\'t confirm that change'), findsOneWidget);
+    expect(fake.requests.where((r) => r.method == 'POST'), hasLength(1));
+    expect(
+        fake.requests
+            .any((r) => r.url.path == '/api/substitute-coverage/shifts' && r.method == 'GET'),
         isTrue);
   });
 
