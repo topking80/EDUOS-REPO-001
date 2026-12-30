@@ -234,11 +234,40 @@ const STAFF_ROLES = ["teacher", "principal", "vice_principal", "superintendent"]
 const DISMISSAL_CREW_ROLES = ["sro", "counselor", "school_secretary"];
 // db/415: staff a principal can name to the visitor desk. Named, they get the Visitors tab (a secretary always has it).
 const VISITOR_DESK_ROLES = ["teacher", "sro", "librarian", "counselor", "nurse", "maintenance", "lunch_staff", "coach", "driver"];
+// Only the server's "no" (all false, or 403) is a no. Any other failure is unknown: nothing is granted, and the person can check again.
 async function loadVisitorDesk() {
-  const secretary = state.me?.role === "school_secretary";
-  const may = secretary || VISITOR_DESK_ROLES.includes(state.me?.role) ? (await safe(api.get("/api/visitors/me")))?.data : null;
-  state.visitorRoster = may?.readsRoster === true;
-  state.visitorDesk = !secretary && (may?.worksDesk === true || may?.decides === true || may?.viewsIds === true); // an officer or safety contact decides on a waiting visitor
+  const me = state.me, secretary = me?.role === "school_secretary", asks = secretary || VISITOR_DESK_ROLES.includes(me?.role);
+  state.visitorRoster = state.visitorDesk = false;
+  state.visitorUnknown = asks;
+  if (!asks) return;
+  let may = null, refused = false;
+  try { may = (await api.get("/api/visitors/me"))?.data; } catch (e) { if (e.status === 401) throw e; refused = e.status === 403; }
+  if (state.me !== me) return; // they switched profile meanwhile
+  state.visitorUnknown = !refused && !["worksDesk", "decides", "viewsIds", "readsRoster"].every(k => typeof may?.[k] === "boolean");
+  if (refused || state.visitorUnknown) return;
+  state.visitorRoster = may.readsRoster;
+  state.visitorDesk = !secretary && (may.worksDesk || may.decides || may.viewsIds); // an officer or safety contact decides on a waiting visitor
+}
+const VISITOR_UNKNOWN = "Couldn't check whether you work the visitor desk. Try again.";
+// Stands where the desk or roster would be. It answers in place, so a roll call being filled in on the same screen isn't lost.
+function visitorUnknownCard(allowed = () => []) {
+  let busy = false;
+  const said = h("p", { role: "status" }, VISITOR_UNKNOWN);
+  const card = h("section", { class: "card stack", "aria-label": "Visitor desk" }, said, h("button", { class: "btn", type: "button", onclick: async () => {
+    if (busy) return;
+    const me = state.me;
+    busy = true; said.textContent = "Checking…";
+    try {
+      await loadVisitorDesk();
+      if (state.me !== me) return;
+      renderTabs();
+      if (state.visitorUnknown) { said.textContent = VISITOR_UNKNOWN; return; }
+      const next = await allowed(), focused = card.contains(document.activeElement);
+      card.replaceWith(...next);
+      if (focused) $main().focus();
+    } catch (e) { if (e.status === 401) return renderSignIn(); throw e; } finally { busy = false; }
+  } }, "Try again"));
+  return card;
 }
 const onDismissalCrew = () => api.get("/api/dismissal-crew/me").then(r => r.data?.onCrew === true, () => false);
 
@@ -9181,6 +9210,7 @@ VIEWS.safety = async () => {
       out.push(h("button", { class: "btn school block", type: "button", onclick: () => go("pickup") }, icon("car"), "Pick-up line: release to approved adults"));
     if (["principal", "vice_principal", "superintendent"].includes(role) || state.visitorRoster) out.push(await visitorRosterCard(i));
   }
+  if (state.visitorUnknown) out.push(visitorUnknownCard(() => state.visitorRoster ? Promise.all(liveIncidents().map(visitorRosterCard)) : []));
   return out;
 };
 // VISIT-01 slice 3: every visitor in the building, for the roster readers the principal chose. Marks work like roll call: the latest counts.
@@ -11939,6 +11969,7 @@ VIEWS.alerts = async () => {
   const items = n.data.items;
   const out = [h("div", { class: "row" }, h("h2", { class: "grow" }, titleIcon("family-alerts"), "Alerts"),
     n.data.unread ? h("button", { class: "btn", type: "button", onclick: async () => { await api.post("/api/notifications/read", {}); state.unread = 0; renderTop(); go("alerts", { push: false }); } }, "Mark all read") : null),
+    state.visitorUnknown ? visitorUnknownCard() : null,
     h("section", { class: "card", "aria-label": "Notifications" }, items.length ? h("ul", { class: "list" }, items.map(i => h("li", { class: "row" },
       h("span", { "aria-hidden": "true" }, icon(i.kind === "transport" ? "bus" : i.kind === "christie" ? "spark" : i.kind === "announcement" ? "news" : i.kind === "safety" ? "shield" : i.kind === "pickup" ? "car" : "chat")),
       h("div", { class: "grow" }, h("h3", {}, i.title), i.body ? h("p", { class: "small" }, i.body) : null, h("p", { class: "small muted" }, ago(i.created_at))),
@@ -16848,6 +16879,7 @@ VIEWS.me = async () => {
   if (navSeq !== state.navSeq) return [];
   const memberships = state.profiles;
   return [h("h2", {}, "Account"), h("section", { class: "card" }, h("h3", {}, state.me.displayName), h("p", { class: "muted" }, `${roleName()} · ${state.brand?.school?.name || state.brand?.districtName || ""}`)),
+    state.visitorUnknown ? visitorUnknownCard() : null,
     await myPhotoCard(),
     staffHelp(),
     themePicker(),
