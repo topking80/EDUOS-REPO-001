@@ -254,12 +254,13 @@ PATH=/usr/bin:/bin exec git "$@"
         # queue identity, commit, full required checks and actual report.
         handoff = here / "offline-review-handoff.py"
         def review(task="SRV-05", expected_base=base, branch="offline/srv05",
-                   tested=commits[-1], required="unit", evidence=report):
+                   tested=commits[-1], required=("unit",), evidence=report, repository=restored):
+            checks = [arg for name in required for arg in ("--required-check", name)]
             before = (self.queue / "queue.json").read_bytes()
             refs = run("git", "show-ref", cwd=restored)
             result = subprocess.run(
-                [sys.executable, str(handoff), str(restored), str(self.queue),
-                 task, expected_base, branch, tested, "--required-check", required,
+                [sys.executable, str(handoff), str(repository), str(self.queue),
+                 task, expected_base, branch, tested, *checks,
                  "--evidence", str(evidence)], env=env, capture_output=True, text=True)
             self.assertEqual((self.queue / "queue.json").read_bytes(), before)
             self.assertEqual(run("git", "show-ref", cwd=restored), refs)
@@ -273,26 +274,46 @@ PATH=/usr/bin:/bin exec git "$@"
             "evidence_sha256": digests[-1], "state": "review_inputs_match",
             "review": "pending",
         })
+        def refuse_review(**values):
+            refused = review(**values)
+            self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+            self.assertEqual(refused.stdout, "")
+            return refused.stderr
+
+        subdir = restored / "subdir"
+        subdir.mkdir()
+        linked_report = self.root / "linked-report.txt"
+        linked_report.symlink_to(report)
         changed_report = self.root / "changed-report.txt"
         changed_report.write_text("not the recorded report")
         for values in (
+            {"task": "SRV-07"},
             {"expected_base": commits[0]},
             {"branch": "offline/other"},
             {"tested": commits[0]},
-            {"required": "browser"},
+            {"required": ("browser",)},
+            {"required": ("unit", "unit")},
+            {"repository": subdir},
+            {"evidence": linked_report},
+            {"evidence": self.root / "missing.txt"},
             {"evidence": changed_report},
         ):
             with self.subTest(values=values):
-                refused = review(**values)
-                self.assertEqual(refused.returncode, 1, refused.stdout)
-                self.assertEqual(refused.stdout, "")
+                refuse_review(**values)
+
+        queue_file = self.queue / "queue.json"
+        saved = queue_file.read_bytes()
+        queue_file.write_bytes(b"{")
+        refuse_review()
+        queue_file.write_bytes(saved)
+
+        run("git", "branch", "-m", "offline/renamed", cwd=restored)
+        refuse_review()
+        run("git", "branch", "-m", "offline/srv05", cwd=restored)
 
         # A further commit advances the branch but not its immutable evidence.
         run("git", "commit", "--allow-empty", "-qm", "untested branch advance", cwd=restored)
-        drifted = review()
-        self.assertEqual(drifted.returncode, 1, drifted.stdout)
-        self.assertIn("no longer points", drifted.stderr)
-        self.assertEqual(drifted.stdout, "")
+        self.assertIn("no longer points", refuse_review())
 
         # Even matching branch and evidence are insufficient if the expected
         # base is not an ancestor. This fixture creates only a local commit.
@@ -301,9 +322,13 @@ PATH=/usr/bin:/bin exec git "$@"
         run("git", "branch", "offline/unrelated", unrelated, cwd=restored)
         self.ok("enqueue", "SRV-08", base, "offline/unrelated")
         self.ok("record", "SRV-08", unrelated, "--check", "unit=pass", "--evidence", str(report))
-        rejected = review(task="SRV-08", branch="offline/unrelated", tested=unrelated)
-        self.assertEqual(rejected.returncode, 1, rejected.stdout)
-        self.assertEqual(rejected.stdout, "")
+        refuse_review(task="SRV-08", branch="offline/unrelated", tested=unrelated)
+
+        run("git", "branch", "offline/tree", commits[-1], cwd=restored)
+        self.ok("enqueue", "SRV-07", tree, "offline/tree")
+        self.ok("record", "SRV-07", commits[-1], "--check", "unit=pass", "--evidence", str(report))
+        self.assertIn("expected base is not a commit",
+                      refuse_review(task="SRV-07", expected_base=tree, branch="offline/tree"))
         self.assertEqual(run("git", "remote", cwd=restored), "")
         self.assertEqual(run("git", "status", "--porcelain", cwd=restored), "")
 
