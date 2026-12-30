@@ -3118,11 +3118,14 @@ VIEWS.interventions = async () => {
   const role = state.me?.role;
   const counselor = role === "counselor";
   const manager = ["superintendent", "principal", "counselor"].includes(role);
+  const me = state.me;
+  // Like safe(), but keeps the error: case notes must tell a refusal from a failed connection.
+  const read = p => p.then(result => result || {}, error => { if (error.status === 401) throw error; return { error }; });
   const [teamResult, referralResult, planResult, peopleResult] = await Promise.all([
     safe(api.get("/api/interventions/teams")),
     safe(api.get("/api/interventions/referrals")),
     safe(api.get("/api/interventions/plans")),
-    safe(api.get("/api/interventions/people"))
+    read(api.get("/api/interventions/people"))
   ]);
   const teams = teamResult?.data || [];
   const referrals = referralResult?.data || [];
@@ -3131,9 +3134,22 @@ VIEWS.interventions = async () => {
   const schools = staffDistrict()
     ? (await safe(api.get("/api/schools")))?.data || []
     : [];
+  // A stale CSRF token is also a 403, but the counselor still has access.
+  const denied = error => error?.status === 404 || (error?.status === 403 && error.body?.error !== "csrf_validation_failed");
+  const endCaseNoteAccess = () => {
+    state.caseNoteDraft = null;
+    state.caseNoteStudentId = null;
+    state.caseNoteEnded = true;
+  };
+  if (counselor && state.me === me && (denied(peopleResult.error)
+      || (peopleResult.data && state.caseNoteStudentId && !people.students.some(student => student.id === state.caseNoteStudentId)))) {
+    endCaseNoteAccess();
+  }
+  // Never move on to another student by itself after access to one ended.
   let caseNoteStudentId = people.students.some(student => student.id === state.caseNoteStudentId)
     ? state.caseNoteStudentId
-    : people.students[0]?.id;
+    : state.caseNoteEnded ? null : people.students[0]?.id;
+  if (counselor && state.me === me && caseNoteStudentId) state.caseNoteStudentId = caseNoteStudentId;
   const field = (label, type, id, attrs = {}) => {
     const input = h(type === "textarea" ? "textarea" : "input", {
       id,
@@ -3160,16 +3176,17 @@ VIEWS.interventions = async () => {
     };
     toast(messages[error.body?.error] || "Could not save student support changes.");
   };
-  const write = async (method, path, body) => {
+  const write = async (method, path, body, { onSaved, onError = showError } = {}) => {
     if (interventionsWriteBusy) return false;
     interventionsWriteBusy = true;
     try {
       await api[method](path, interventionBody(body));
+      onSaved?.();
       toast("Saved.");
       await go("interventions", { push: false });
       return true;
     } catch (error) {
-      showError(error);
+      await onError(error);
       return false;
     } finally {
       interventionsWriteBusy = false;
@@ -3432,47 +3449,93 @@ VIEWS.interventions = async () => {
   ];
   if (manager) sections.push(await workforceCredentialPanel(people.students));
   if (manager) sections.push(await cteParticipationCard(people.students, schools));
+  let notes = null;
   if (counselor && caseNoteStudentId) {
-    const notes = await safe(api.get(
+    notes = await read(api.get(
       `/api/interventions/case-notes?studentId=${encodeURIComponent(caseNoteStudentId)}`
     ));
+    if (denied(notes.error)) {
+      if (state.me === me && state.caseNoteStudentId === caseNoteStudentId) endCaseNoteAccess();
+      caseNoteStudentId = null;
+    }
+  }
+  if (counselor) {
     const noteStudent = h("select", { id: "case-note-student", required: true },
+      caseNoteStudentId ? null : h("option", { value: "" }, "Choose a student"),
       ...people.students.map(student => h("option", { value: student.id }, student.displayName)));
-    noteStudent.value = caseNoteStudentId;
-    noteStudent.addEventListener("change", () => {
+    noteStudent.value = caseNoteStudentId || "";
+    const note = field("Confidential note", "textarea", "case-note-text", { required: true, maxlength: 4000, disabled: !caseNoteStudentId });
+    // The draft is kept in memory with its student, so a refresh of this screen can't lose it or move it.
+    if (caseNoteStudentId && state.caseNoteDraft?.studentId === caseNoteStudentId) note.input.value = state.caseNoteDraft.text;
+    note.input.addEventListener("input", () => {
+      state.caseNoteDraft = { studentId: caseNoteStudentId, text: note.input.value };
+    });
+    noteStudent.addEventListener("change", async () => {
+      if (note.input.value.trim() && !await ask({
+        title: "Discard this draft?",
+        text: "Your confidential note for the current student isn't saved. Changing student discards it.",
+        confirm: "Discard draft",
+        cancel: "Keep draft",
+        danger: true
+      })) {
+        noteStudent.value = caseNoteStudentId;
+        return;
+      }
+      // The screen can change behind the dialog (a safety alert, a new profile).
+      if (!noteStudent.isConnected) return;
+      state.caseNoteDraft = null;
+      state.caseNoteEnded = false;
       state.caseNoteStudentId = noteStudent.value;
       go("interventions", { push: false });
     });
-    const note = field("Confidential note", "textarea", "case-note-text", { required: true, maxlength: 4000 });
     const noteForm = h("form", {
       class: "stack",
-      onsubmit: event => {
+      onsubmit: async event => {
         event.preventDefault();
-        write("post", "/api/interventions/case-notes", {
-          studentId: noteStudent.value,
-          note: note.input.value
+        if (interventionsWriteBusy || !caseNoteStudentId) return;
+        const text = note.input.value;
+        const current = () => state.me === me && state.caseNoteStudentId === caseNoteStudentId;
+        note.input.readOnly = noteStudent.disabled = true;
+        await write("post", "/api/interventions/case-notes", { studentId: caseNoteStudentId, note: text }, {
+          onSaved: () => {
+            if (current() && state.caseNoteDraft?.text === text) state.caseNoteDraft = null;
+          },
+          onError: async error => {
+            if (denied(error)) {
+              if (!current()) return;
+              endCaseNoteAccess();
+              toast("Your access to this student's case notes has ended.");
+              if (state.tab === "interventions") await go("interventions", { push: false });
+              return;
+            }
+            toast(error instanceof ApiError
+              ? "Couldn't save the note. Your draft is still here."
+              : "No connection. Your draft is still here. Check whether the note was saved before you try again.");
+          }
         });
+        note.input.readOnly = noteStudent.disabled = false;
       }
     },
     h("label", { for: "case-note-student" }, "Student"),
     noteStudent,
     note.node,
-    h("button", { class: "btn", type: "submit" }, "Save confidential note"));
+    h("button", { class: "btn", type: "submit", disabled: !caseNoteStudentId }, "Save confidential note"));
     sections.push(h("section", {
       class: "card confidential",
       "aria-label": "Confidential counselor case notes"
     },
     h("h3", {}, "Confidential counselor case notes"),
     h("p", { class: "small muted" }, "Visible to active counselors at this school."),
-    noteForm,
-    notes?.data?.length
-      ? h("ul", { class: "list" }, notes.data.map(note => h("li", {}, note.note)))
+    state.caseNoteEnded
+      ? h("p", { class: "notice", role: "status" }, "Your access to that student's case notes has ended. The notes and any draft were cleared from this screen.")
+      : null,
+    people.students.length ? noteForm : null,
+    peopleResult.error && !denied(peopleResult.error) ? empty("Couldn't load students. Open this screen again to retry.")
+      : !people.students.length ? empty("No students to display.")
+      : !caseNoteStudentId ? empty("Choose a student to see case notes.")
+      : notes.error ? empty("Couldn't load case notes. Open this screen again to retry.")
+      : notes.data?.length ? h("ul", { class: "list" }, notes.data.map(note => h("li", {}, note.note)))
       : empty("No case notes.")));
-  } else if (counselor) {
-    sections.push(h("section", {
-      class: "card confidential",
-      "aria-label": "Confidential counselor case notes"
-    }, h("h3", {}, "Confidential counselor case notes"), empty("No students to display.")));
   }
   const readingResults = await readingResultsCard(people.students);
   if (readingResults) sections.push(readingResults);
@@ -18644,6 +18707,7 @@ window.addEventListener("offline", renderNetBar);
 
 function renderSignIn() {
   state.discardGuide?.();
+  state.caseNoteDraft = state.caseNoteStudentId = state.caseNoteEnded = null; // confidential: never carried to another sign-in or profile
   state.brand = null;
   delete document.documentElement.dataset.theme;
   document.getElementById("top").replaceChildren();
@@ -19686,6 +19750,7 @@ async function webhookOperations() {
 
 async function boot() {
   state.discardGuide?.();
+  state.caseNoteDraft = state.caseNoteStudentId = state.caseNoteEnded = null; // confidential: never carried to another sign-in or profile
   try {
     state.me = await api.get("/api/me");
   } catch (e) { if (e.status === 401) { await OQ.clear().catch(() => {}); return renderSignIn(); } put(empty(navigator.onLine ? "EduOS is unavailable right now." : "You're offline.")); return; }
