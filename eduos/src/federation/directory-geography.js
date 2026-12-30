@@ -26,7 +26,11 @@ function ringLocation(ring,x,y){
  for(let i=1;i<ring.length;i++){
   const [a,b]=ring[i-1],[c,d]=ring[i];
   const cross=(x-a)*(d-b)-(y-b)*(c-a);
-  if(cross===0&&x>=Math.min(a,c)&&x<=Math.max(a,c)&&y>=Math.min(b,d)&&y<=Math.max(b,d))return 2;
+  // Allow roundoff in both cross products, scaled by coordinate magnitude
+  // and edge span. Keep the segment bounds exact, even for short edges.
+  const tolerance=4*Number.EPSILON*(Math.max(Math.abs(a),Math.abs(c))*Math.abs(d-b)
+   +Math.max(Math.abs(b),Math.abs(d))*Math.abs(c-a));
+  if(Math.abs(cross)<=tolerance&&x>=Math.min(a,c)&&x<=Math.max(a,c)&&y>=Math.min(b,d)&&y<=Math.max(b,d))return 2;
   if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)inside=!inside;
  }
  return inside?1:0;
