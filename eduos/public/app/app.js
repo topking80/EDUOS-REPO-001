@@ -15254,9 +15254,14 @@ async function libraryLoanToReturn(item, activeLoans) {
   const who = /^[0-9a-f-]{36}$/i.test(card) ? card : (await safe(api.post("/api/library/borrower-cards/lookup", { barcode: card })))?.data?.borrowerUserId;
   return out.find(x => x.borrower_user_id === who) || null;
 }
+function libraryFeedError(what, retry) {
+  return h("div", { role: "alert" }, h("p", { class: "muted" }, navigator.onLine ? `Couldn't load ${what}. This list may be incomplete.` : "You're offline. EduOS needs a connection to show school data."),
+    h("button", { class: "btn small", type: "button", onclick: retry }, `Retry ${what}`));
+}
 async function libraryHoldCards(canCirculate, inventory, refresh) {
   const school = state.me?.schoolId;
-  const open = s => safe(api.get(`/api/library/reservations?status=${s}`)).then(r => (r?.data || []).filter(x => x.status === s));
+  // null means the feed failed, which is not the same as an empty list.
+  const open = s => safe(api.get(`/api/library/reservations?status=${s}`)).then(r => r ? (r.data || []).filter(x => x.status === s) : null);
   const [queued, ready, overdue, notices] = await Promise.all([open("queued"), open("ready"), safe(api.get("/api/library/overdue")), school ? safe(api.get("/api/library/notices")) : null]);
   const act = async (fn, msg) => { try { const v = await fn(); toast(typeof msg === "function" ? msg(v) : msg); } catch (e) { toast(HOLD_ERRORS[e.body?.error] || "That didn't work."); } refresh(); };
   const move = (r, status, label, msg) => h("button", { class: "btn small", type: "button", "aria-label": `${label}: ${r.title}`, onclick: () => act(() => api.post(`/api/library/reservations/${r.id}/status`, { status }), msg) }, label);
@@ -15278,14 +15283,15 @@ async function libraryHoldCards(canCirculate, inventory, refresh) {
   const send = (noticeType, label, text) => h("button", { class: "btn small", type: "button", onclick: async () => {
     if (await ask({ title: `${label}?`, text, confirm: label }))
       act(async () => (await api.post("/api/library/notices/prepare-overdue", { noticeType })).data, r => r?.queued ? `Sent for ${r.queued} ${r.queued === 1 ? "book" : "books"}.` : "Nothing new to send today."); } }, label);
-  const late = overdue?.data || [], sent = (notices?.data || []).slice(0, 20), holds = [...ready, ...queued];
+  const late = overdue?.data || [], sent = (notices?.data || []).slice(0, 20), holds = [...ready || [], ...queued || []], holdsFailed = !ready || !queued;
   return [
     h("section", { class: "card", "aria-label": "Holds" }, h("h3", {}, "Holds"),
       h("p", { class: "muted small" }, "A student waiting for a book that's out. When it comes back, mark it ready, then picked up."),
-      holds.length ? h("ul", { class: "list" }, holds.slice(0, 100).map(holdRow)) : empty("No one is waiting for a book."),
+      holdsFailed ? libraryFeedError("holds", refresh) : null,
+      holds.length ? h("ul", { class: "list" }, holds.slice(0, 100).map(holdRow)) : holdsFailed ? null : empty("No one is waiting for a book."),
       canCirculate ? h("details", {}, h("summary", { class: "tap" }, "Place a hold"), place) : null),
     h("section", { class: "card", "aria-label": "Overdue books" }, h("h3", {}, "Overdue books"),
-      late.length ? h("ul", { class: "list" }, late.slice(0, 100).map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"),
+      !overdue ? libraryFeedError("overdue books", refresh) : late.length ? h("ul", { class: "list" }, late.slice(0, 100).map(l => h("li", { class: "row" }, h("span", { class: "grow" }, h("b", {}, l.title), h("br"),
         h("span", { class: "muted small" }, `${l.barcode || l.isbn || "No barcode"} · Due ${fmtDay(l.due_at)}`)), chip("absent", "Overdue")))) : empty("No overdue books."),
       school && canCirculate ? [h("p", { class: "muted small" }, "Notices go to the student and their family in EduOS. They say a library book is overdue or due soon and name no book."),
         h("div", { class: "row wrap" }, send("overdue_digest", "Send overdue notices", "Each student with an overdue book, and their family, gets a notice. A book gets one a day."),
@@ -15631,13 +15637,13 @@ VIEWS.library = async () => {
   ]);
   const inventory = inv?.data || [], activeLoans = (loans?.data || []).filter(x => !x.returned_at);
   const out = [h("h2", {}, "Librarian console"), h("p", { class: "muted" }, "Fast desk workflows for USB, Bluetooth and wireless barcode scanners that type like a keyboard. Scan into the focused field; most scanners send Enter automatically."),
-    h("section", { class: "card" }, h("h3", {}, "Library snapshot"), h("div", { class: "stats" }, stat(summary?.data?.totals?.titles || 0, "Titles"), stat(summary?.data?.totals?.copies || 0, "Copies"), stat(summary?.data?.totals?.available || 0, "Available"), stat(activeLoans.length, "Checked out")))];
+    h("section", { class: "card" }, h("h3", {}, "Library snapshot"), h("div", { class: "stats" }, stat(summary?.data?.totals?.titles || 0, "Titles"), stat(summary?.data?.totals?.copies || 0, "Copies"), stat(summary?.data?.totals?.available || 0, "Available"), stat(loans ? activeLoans.length : "–", loans ? "Checked out" : "Checked out (unavailable)")))];
   let scanInput, borrowerInput, dueInput, status;
   const feedback = (msg, good=true) => { if(status){status.textContent=msg;status.className=good?"notice":"notice alertcard";} };
   const refresh = () => go("library",{push:false});
   out.push(h("section", { class: "card" }, h("h3", {}, "Check in a book"), h("p", { class: "muted small" }, "Scan the book barcode. The console finds its active loan and processes the return."),
     scanInput = h("input", { class: "field", type: "text", placeholder: "Scan book barcode…", autocomplete: "off", "aria-label": "Book barcode for check-in" }),
-    h("div", { class: "row wrap" }, h("button", { class: "btn", type: "button", onclick: async () => { const code=scanInput.value.trim(); if(!code)return feedback("Scan a barcode first.",false); try { const item=await libraryItemByBarcode(code); if(!item)return feedback("No matching book barcode found in this school's inventory.",false); const loan=await libraryLoanToReturn(item,activeLoans); if(loan===undefined)return feedback("No active loan found for this book.",false); if(!loan)return feedback("Check-in stopped: no loan of this book for that student.",false); await api.post(`/api/library/loans/${loan.id}/return`,{disposition:"returned"}); feedback(`Returned: ${item.title}`); scanInput.value=""; refresh(); } catch(e){feedback(e.body?.error||"Return could not be completed.",false);} } }, "Check in"), h("button", { class: "btn secondary", type: "button", onclick:()=>{scanInput.value="";scanInput.focus();}}, "Clear")), status=h("p",{class:"notice","aria-live":"polite"},"Ready for scan.")));
+    h("div", { class: "row wrap" }, h("button", { class: "btn", type: "button", onclick: async () => { const code=scanInput.value.trim(); if(!code)return feedback("Scan a barcode first.",false); try { const item=await libraryItemByBarcode(code); if(!item)return feedback("No matching book barcode found in this school's inventory.",false); if(!loans)return feedback("Check-in stopped: loans couldn't be loaded. Retry loans first.",false); const loan=await libraryLoanToReturn(item,activeLoans); if(loan===undefined)return feedback("No active loan found for this book.",false); if(!loan)return feedback("Check-in stopped: no loan of this book for that student.",false); await api.post(`/api/library/loans/${loan.id}/return`,{disposition:"returned"}); feedback(`Returned: ${item.title}`); scanInput.value=""; refresh(); } catch(e){feedback(e.body?.error||"Return could not be completed.",false);} } }, "Check in"), h("button", { class: "btn secondary", type: "button", onclick:()=>{scanInput.value="";scanInput.focus();}}, "Clear")), status=h("p",{class:"notice","aria-live":"polite"},"Ready for scan.")));
   if (canCirculate) {
     let checkoutBarcode, borrower, due;
     out.push(h("section", { class: "card" }, h("h3", {}, "Check out a book"), h("p", { class: "muted small" }, "Scan the book, then enter the borrower's district account ID. Badge-to-account lookup can be connected to the district SIS barcode mapping."),
@@ -15649,7 +15655,7 @@ VIEWS.library = async () => {
     const loanDays = policy?.data?.loan_days;
     due.value=localDay(Number.isInteger(loanDays) ? loanDays : 14);
   }
-  out.push(h("section",{class:"card"},h("h3",{},"Active loans"),activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out"),canCirculate?libraryRenewButton(l):null))):empty("No active loans.")));
+  out.push(h("section",{class:"card"},h("h3",{},"Active loans"),!loans?libraryFeedError("loans",refresh):activeLoans.length?h("ul",{class:"list"},activeLoans.slice(0,100).map(l=>h("li",{class:"row"},h("span",{class:"grow"},h("b",{},l.title),h("br"),h("span",{class:"muted small"},`${l.barcode||l.isbn||"No barcode"} · Due ${fmtDay(l.due_at)}`)),chip(l.overdue?"absent":"expected",l.overdue?"Overdue":"Checked out"),canCirculate?libraryRenewButton(l):null))):empty("No active loans.")));
   out.push(...await libraryHoldCards(canCirculate, inventory, refresh), ...await libraryReadingCards(inventory));
   const schools = await libSchools();
   out.push(...(await Promise.all([libraryInsightCard(), libraryRequestsCard(schools), LIB_MANAGERS.includes(state.me.role) ? libraryImportCard(schools) : null, libraryPolicyCard(schools)])).filter(Boolean));

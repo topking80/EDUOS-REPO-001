@@ -22,7 +22,10 @@ const _holdErrors = {
 const _noticeName = {'overdue_digest': 'Overdue notice', 'due_soon': 'Due-soon reminder'};
 
 class _Desk {
-  const _Desk(this.inventory, this.activeLoans, this.totals, this.holds, this.overdue, this.notices);
+  const _Desk(this.inventory, this.activeLoans, this.totals, this.holds, this.overdue, this.notices,
+      {required this.loansFailed, required this.holdsFailed, required this.overdueFailed});
+  // A failed feed is not an empty list.
+  final bool loansFailed, holdsFailed, overdueFailed;
   final List<Json> inventory, activeLoans, holds, overdue;
   final Json totals;
   // Null when the caller has no school (district roles): notices are per school.
@@ -92,6 +95,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
     }
 
     if (code.isEmpty) return problem('Scan a barcode first.');
+    if (d.loansFailed) return problem('Check-in stopped: loans couldn’t be loaded. Retry loans first.');
     final api = AppScope.read(context).api;
     setState(() => _busy = true);
     try {
@@ -252,6 +256,23 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
     }
   }
 
+  Widget _feedError(String what, Future<void> Function() reload) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Semantics(liveRegion: true, child: Text('Couldn’t load $what. This list may be incomplete.')),
+        OutlinedButton(
+          onPressed: () {
+            // Clear a "Check-in stopped" left from before the retry.
+            if (_status.startsWith('Check-in stopped')) {
+              setState(() {
+                _status = 'Ready for scan.';
+                _ok = true;
+              });
+            }
+            reload();
+          },
+          child: Text('Retry $what'),
+        ),
+      ]);
+
   Widget _holdTile(Json r, bool circulate, Future<void> Function() reload) {
     final ready = r['status'] == 'ready';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -311,6 +332,9 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
           [...only(r[3], 'ready'), ...only(r[4], 'queued')],
           objs(r[5]?['data']),
           school ? objs(r[6]?['data']) : null,
+          loansFailed: r[1] == null,
+          holdsFailed: r[3] == null || r[4] == null,
+          overdueFailed: r[5] == null,
         );
       },
       builder: (context, d, reload) => ListView(padding: const EdgeInsets.all(16), children: [
@@ -322,7 +346,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
             Expanded(child: StatTile(integer(d.totals['titles']), 'titles')),
             Expanded(child: StatTile(integer(d.totals['copies']), 'copies')),
             Expanded(child: StatTile(integer(d.totals['available']), 'available')),
-            Expanded(child: StatTile(d.activeLoans.length, 'checked out')),
+            Expanded(child: d.loansFailed ? const Text('checked out unavailable', textAlign: TextAlign.center) : StatTile(d.activeLoans.length, 'checked out')),
           ]),
         ]),
         Semantics(
@@ -371,7 +395,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
             FilledButton(onPressed: _busy ? null : () => _checkout(d, reload), child: const Text('Check out')),
           ]),
         SectionCard(title: 'Active loans', children: [
-          if (d.activeLoans.isEmpty) const EmptyState('No active loans.'),
+          if (d.loansFailed) _feedError('loans', reload) else if (d.activeLoans.isEmpty) const EmptyState('No active loans.'),
           for (final l in d.activeLoans.take(100))
             ListTile(
               dense: true,
@@ -388,7 +412,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
         ]),
         SectionCard(title: 'Holds', children: [
           Text('A student waiting for a book that\'s out. When it comes back, mark it ready, then picked up.', style: Theme.of(context).textTheme.bodySmall),
-          if (d.holds.isEmpty) const EmptyState('No one is waiting for a book.'),
+          if (d.holdsFailed) _feedError('holds', reload) else if (d.holds.isEmpty) const EmptyState('No one is waiting for a book.'),
           for (final r in d.holds.take(100)) _holdTile(r, circulate, reload),
           if (circulate)
             ExpansionTile(
@@ -410,7 +434,7 @@ class _LibraryDeskScreenState extends State<LibraryDeskScreen> {
             ),
         ]),
         SectionCard(title: 'Overdue books', children: [
-          if (d.overdue.isEmpty) const EmptyState('No overdue books.'),
+          if (d.overdueFailed) _feedError('overdue books', reload) else if (d.overdue.isEmpty) const EmptyState('No overdue books.'),
           for (final l in d.overdue.take(100))
             ListTile(
               dense: true,
