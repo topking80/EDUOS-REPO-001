@@ -135,6 +135,20 @@ void main() {
     expect(find.text('Retry practice'), findsNothing);
   });
 
+  testWidgets('APP-01 another feed saying unlinked does not hide failed practice or its Retry', (tester) async {
+    var failing = true;
+    await launch(tester, FakeServer({
+      'GET /api/christie/path': (_) => failing ? http.Response('{"error":"internal_error"}', 500) : pathJson(),
+      'GET /api/learning/courses': (_) => http.Response('{"error":"no_linked_learner"}', 403),
+    }));
+    expect(find.text('Practice didn’t load'), findsOneWidget);
+    expect(find.text('Practice isn’t set up yet'), findsNothing);
+    failing = false;
+    await tester.tap(find.text('Retry practice'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry practice'), findsNothing);
+  });
+
   testWidgets('APP-01 a path with no skills still says none is assigned', (tester) async {
     await launch(tester, FakeServer({'GET /api/christie/path': (_) => {'data': {'learner': {'grade': '4'}, 'skills': [], 'activeSessionId': null}}}));
     expect(find.text('No practice assigned yet'), findsOneWidget);
