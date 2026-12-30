@@ -3676,7 +3676,8 @@ async function substituteCoverageView(date) {
       h("div", {class:"row"},
         h("strong", {class:"grow"}, `${shift.roleNeeded.replaceAll("_", " ")} · ${fmtDay(shift.shiftDate)} · ${shift.shiftWindow}`),
         chip(shift.status || "open")),
-      h("p", {class:"small muted"}, `${fmtTime(shift.startsAt)}–${fmtTime(shift.endsAt)}`),
+      // startsLocal is the school's wall clock, with no zone, so it shows unshifted.
+      h("p", {class:"small muted"}, `${fmtTime(shift.startsLocal || shift.startsAt)}–${fmtTime(shift.endsLocal || shift.endsAt)}`),
       shift.locationLabel ? h("p", {}, shift.locationLabel) : null,
       shift.handoffNotes ? h("p", {class:"small muted"}, shift.handoffNotes) : null,
       !lead && (shift.status === "submitted" || kind !== "mine" &&
@@ -8083,7 +8084,7 @@ async function driverPanels(schoolNames) {
     const options = shifts?.data.filter(s => school && s.schoolId === school && s.roleNeeded === "bus_driver" && s.status === "assigned") || [];
     shift.replaceChildren(h("option", { value: "" }, !school ? "Choose a route first" : options.length ? "Choose a shift" : "Assign a bus driver in Staffing first"),
       ...options.map(s => {
-        const time = s.shiftWindow === "custom" ? `${fmtTime(s.startsAt)}–${fmtTime(s.endsAt)}` : s.shiftWindow.replaceAll("_", " ");
+        const time = s.shiftWindow === "custom" ? `${fmtTime(s.startsLocal || s.startsAt)}–${fmtTime(s.endsLocal || s.endsAt)}` : s.shiftWindow.replaceAll("_", " ");
         return h("option", { value: s.id }, [s.shiftDate.slice(0, 10), nameOf(s.substituteUserId), time, s.locationLabel].filter(Boolean).join(" · "));
       }));
   });
