@@ -3625,12 +3625,7 @@ async function substituteCoverageView(date) {
     return h("div", {class:"btns"}, buttons);
   };
 
-  // A list that failed to load must not look empty: that is what the unconfirmed message asks the person to check.
-  const shiftsLoaded = allResponse && openResponse && assignedResponse;
-  const shiftList = (rows, kind) => !shiftsLoaded
-    ? h("div", {role:"alert"}, h("p", {}, "Shifts didn't load. Check them before you request or change cover."),
-      h("button", {class:"btn", type:"button", onclick: refresh}, "Retry shifts"))
-    : rows.length
+  const shiftList = (rows, kind) => rows.length
     ? h("ul", {class:"list"}, rows.map(shift => h("li", {class:"item"},
       h("div", {class:"row"},
         h("strong", {class:"grow"}, `${shift.roleNeeded.replaceAll("_", " ")} · ${fmtDay(shift.shiftDate)} · ${shift.shiftWindow}`),
@@ -3644,6 +3639,11 @@ async function substituteCoverageView(date) {
         : null,
       shiftActions(shift, kind))))
     : empty("No shifts to display.");
+  // A list that failed to load must not look empty: that is what the unconfirmed message asks the person to check.
+  const shiftsLoaded = allResponse && openResponse && assignedResponse;
+  const loadedShiftList = (rows, kind) => shiftsLoaded ? shiftList(rows, kind)
+    : h("div", {role:"alert"}, h("p", {}, "Shifts didn't load. Check them before you request or change cover."),
+      h("button", {class:"btn", type:"button", onclick: refresh}, "Retry shifts"));
 
   const day = staffField("Date", "date", {required:true, value:date});
   const start = staffField("Start time", "time", {value:"08:00"});
@@ -3761,11 +3761,11 @@ async function substituteCoverageView(date) {
     requestForm,
     ...(!lead ? [
       h("h3", {}, "My coverage requests"),
-      shiftList(own, "own"),
-      ...(openOnly.length ? [h("h3", {}, "Open shifts"), shiftList(openOnly, "open")] : []),
+      loadedShiftList(own, "own"),
+      ...(openOnly.length ? [h("h3", {}, "Open shifts"), loadedShiftList(openOnly, "open")] : []),
       h("h3", {}, "My assigned shifts"),
-      shiftList(assignedOnly, "mine")
-    ] : [h("h3", {}, "All shifts"), shiftList(shifts, "all")]),
+      loadedShiftList(assignedOnly, "mine")
+    ] : [h("h3", {}, "All shifts"), loadedShiftList(shifts, "all")]),
     ...(lead ? [h("h3", {}, "Substitute pool"), poolList, poolForm] : []))];
 }
 async function reviewAbsence(id, decision) {

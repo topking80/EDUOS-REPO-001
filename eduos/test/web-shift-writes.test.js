@@ -52,8 +52,8 @@ it("APP-15: shift lists that failed to load say so instead of looking empty", ()
   const text = [];
   const h = (tag, props, ...children) => { for (const c of children.flat()) if (typeof c === "string") text.push(c); return { tag }; };
   const context = { h, refresh: () => {}, empty: t => h("p", {}, t), allResponse: { data: [] }, openResponse: null, assignedResponse: { data: [] } };
-  runInNewContext(`${list}\nthis.shiftList = shiftList;`, context);
-  context.shiftList([], "all");
+  runInNewContext(`${list}\nthis.list = loadedShiftList;`, context);
+  context.list([], "all");
   assert.ok(text.includes("Retry shifts"));
   assert.ok(!text.includes("No shifts to display."));
 });
