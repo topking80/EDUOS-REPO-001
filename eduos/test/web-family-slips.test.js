@@ -1,0 +1,42 @@
+// APP-02: permission slips that fail to load must not read as "none to sign".
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { runInNewContext } from "node:vm";
+
+const app = fs.readFileSync("public/app/app.js", "utf8");
+const from = app.indexOf("function familySlipsCard(");
+const source = app.slice(from, app.indexOf("\n}\n", from) + 3);
+
+it("APP-02: a failed load offers Retry, which reads only the slips again", async () => {
+  const gets = [];
+  let answer = () => { throw Object.assign(new Error("boom"), { status: 500 }); };
+  let shown;
+  const h = (tag, attrs = {}, ...kids) => {
+    const node = { tag, attrs, kids: kids.flat(Infinity).filter(Boolean) };
+    node.replaceWith = next => { shown = next; };
+    node.querySelector = () => all(node).find(n => n.tag === "button" && n !== node) && { focus: () => {} };
+    return node;
+  };
+  const all = node => node && typeof node === "object" ? [node, ...node.kids.flatMap(all)] : [];
+  const text = () => all(shown).flatMap(n => n.kids.filter(k => typeof k === "string")).join(" | ");
+  const retry = () => all(shown).find(n => n.tag === "button");
+  const context = {
+    h, navigator: { onLine: true }, actList: v => v || [],
+    safe: async p => { try { return await p; } catch { return null; } },
+    api: { get: async url => { gets.push(url); return answer(); } }
+  };
+  runInNewContext(`${source}\nthis.card = familySlipsCard;`, context);
+
+  shown = context.card(null, true);
+  assert.match(text(), /couldn't be loaded/);
+  assert.doesNotMatch(text(), /No permission slips right now/);
+  await retry().attrs.onclick();
+  assert.match(text(), /couldn't be loaded/, "a second failure still says so");
+
+  answer = () => ({ data: [] });
+  await retry().attrs.onclick();
+  assert.match(text(), /No permission slips right now/);
+  assert.equal(retry(), undefined);
+  assert.deepEqual(gets, ["/api/my/permission-slips", "/api/my/permission-slips"]);
+});

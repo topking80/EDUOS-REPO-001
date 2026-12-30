@@ -55,16 +55,34 @@ class FamilyFormsScreen extends StatelessWidget {
         ],
       ]),
       builder: (context, d, reload) {
-        final slips = objs(d[0]);
         return RefreshIndicator(
           onRefresh: reload,
           child: ListView(padding: const EdgeInsets.all(16), children: [
             Text('Permission slips', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
-            if (slips.isEmpty) const EmptyState('No permission slips right now.'),
-            for (final s in slips)
-              // Keyed on the text's hash too: changed words always start a fresh, unticked form.
-              _Slip(key: ValueKey('${str(s['id'])}/${str(s['studentId'])}/${str(s['bodySha256'])}'), slip: s, canSign: parent, onChanged: reload),
+            // Its own rebuild, so Retry reads only the slips and leaves the other forms as typed.
+            StatefulBuilder(builder: (context, rebuild) {
+              // null means the slips couldn't be read, which is not "none to sign".
+              if (d[0] == null) {
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Semantics(liveRegion: true, child: const EmptyState('Permission slips couldn’t be loaded. Check your connection and try again.')),
+                  OutlinedButton(
+                    onPressed: () async {
+                      d[0] = await data('/api/my/permission-slips');
+                      if (context.mounted) rebuild(() {});
+                    },
+                    child: const Text('Retry permission slips'),
+                  ),
+                ]);
+              }
+              final slips = objs(d[0]);
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (slips.isEmpty) const EmptyState('No permission slips right now.'),
+                for (final s in slips)
+                  // Keyed on the text's hash too: changed words always start a fresh, unticked form.
+                  _Slip(key: ValueKey('${str(s['id'])}/${str(s['studentId'])}/${str(s['bodySha256'])}'), slip: s, canSign: parent, onChanged: reload),
+              ]);
+            }),
             if (parent) ...[
               // OPS-11: trips to answer and before/after-school places.
               for (final t in objs(d[1])) _Trip(trip: t, onChanged: reload),

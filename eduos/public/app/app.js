@@ -4249,7 +4249,20 @@ function familyClubApprovalsCard(rows, canApprove) {
         h("button", { class: "btn small", type: "button", onclick: () => act(r.id, "declined") }, "Decline")
       ] : null))));
 }
+// slips is null when they couldn't be read: that must not look like "none to sign".
 function familySlipsCard(slips, canSign) {
+  if (!slips) {
+    const retry = h("button", { class: "btn block", type: "button", onclick: async () => {
+      retry.disabled = true;
+      const r = await safe(api.get("/api/my/permission-slips"));
+      const next = familySlipsCard(r ? actList(r.data) : null, canSign);
+      card.replaceWith(next);
+      next.querySelector("button")?.focus();
+    } }, "Retry permission slips");
+    const card = h("section", { class: "card" }, h("h3", {}, "Permission slips"),
+      h("p", { class: "muted", role: "alert" }, navigator.onLine ? "Permission slips couldn't be loaded. Try again." : "You're offline. EduOS needs a connection to show school data."), retry);
+    return card;
+  }
   if (!slips.length) return h("section", { class: "card" }, h("h3", {}, "Permission slips"), h("p", { class: "muted" }, "No permission slips right now."));
   return h("section", { class: "card" }, h("h3", {}, "Permission slips"), h("ul", { class: "list" }, slips.map(s => {
     const name = h("input", { maxlength: 120, autocomplete: "name", placeholder: "Your full name" });
@@ -4984,7 +4997,7 @@ async function activitiesLiveView() {
   const staff = ["teacher", "principal", "vice_principal", "superintendent", "it_admin"].includes(role);
   const [acts, events, roles, slips, clubApprovals, commerce] = await Promise.all([
     safe(allPages("/api/activities"), { data: [] }), safe(api.get("/api/events?upcoming=true"), { data: [] }),
-    staff ? safe(api.get("/api/sports/my-roles"), { data: {} }) : null, family ? safe(api.get("/api/my/permission-slips"), { data: [] }) : null, family ? safe(api.get("/api/my/club-approvals"), { data: [] }) : null,
+    staff ? safe(api.get("/api/sports/my-roles"), { data: {} }) : null, family ? safe(api.get("/api/my/permission-slips")) : null, family ? safe(api.get("/api/my/club-approvals"), { data: [] }) : null,
     safe(api.get("/api/commerce/status"))]);
   const activities = actList(acts?.data), upcoming = actList(events?.data).filter(e => new Date(e.ends_at || e.starts_at) >= new Date()).slice(0, 10);
   const my = roles?.data && !Array.isArray(roles.data) ? roles.data : {};
@@ -5015,7 +5028,7 @@ async function activitiesLiveView() {
     ["principal", "teacher"].includes(role) && state.me.schoolId ? await associationNoticesCard({ mine: role === "teacher" && !my.athleticDirector }) : null,
     role === "parent" ? await familyAlertsCard("activities") : null,
     role === "teacher" ? await staffRollCard() : null,
-    family ? familySlipsCard(actList(slips?.data), role === "parent") : null,
+    family ? familySlipsCard(slips ? actList(slips.data) : null, role === "parent") : null,
     role === "pupil" ? await myClearanceCard() : null,
     role === "parent" ? await familyTripsCard() : null,
     role === "parent" ? await familyProgramsCard() : null,
