@@ -106,6 +106,47 @@ describe("TRN-05 transport incident reports", { skip }, () => {
     assert.equal((await step("p1", "close")).status, 409, "closed stays closed");
   });
 
+  // Rows as the superuser, so the guard doesn't restamp them; `age` is minutes since the newest report.
+  const seedReports = (status, count, age, summary) => admin.query(`INSERT INTO transport_incident_reports(district_id,school_id,route_id,kind,summary,occurred_at,reported_by,reported_at,status,follow_up_note,follow_up_by,follow_up_at,closed_by,closed_at)
+    SELECT $1::uuid,$2::uuid,$3::uuid,'delay',$4::text,t.at,$5::uuid,t.at,$6::text,
+      CASE WHEN $6::text='closed' THEN 'Done.' END, CASE WHEN $6::text='closed' THEN $7::uuid END, CASE WHEN $6::text='closed' THEN now() END,
+      CASE WHEN $6::text='closed' THEN $7::uuid END, CASE WHEN $6::text='closed' THEN now() END
+    FROM (SELECT now() - ($8::int + g) * interval '1 minute' AS at FROM generate_series(1,$9::int) g) t`,
+  [ID.d1, ID.s1, route, summary, DRV_A, status, USERS.p1[0], age, count]);
+  const readers = ["trn05-a", "p1", "supt1"];
+  const page = async (who, query = "") => { const r = await as(who)("GET", `/api/transport/incident-reports${query}`); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
+
+  it("an old open report comes before 200 newer closed ones", async () => {
+    await seedReports("closed", 200, 0, "Closed.");
+    await seedReports("open", 1, 1000, "Old open.");
+    for (const who of readers) {
+      const first = await page(who);
+      assert.deepEqual([first.data.length, first.data[0].summary, first.data[0].status, first.page.nextOffset], [200, "Old open.", "open", 200], who);
+      const last = await page(who, "?offset=200");
+      assert.deepEqual([last.data.length, last.page.nextOffset], [1, null], who);
+      assert.deepEqual((await page(who, "?status=open")).data.map(r => r.summary), ["Old open."], who);
+      const closed = await page(who, "?status=closed");
+      assert.deepEqual([closed.data.length, closed.page.nextOffset, closed.data.every(r => r.status === "closed")], [200, null, true], who);
+    }
+  });
+
+  it("201 open reports span two pages with none repeated or missed; other drivers and schools see none on either", async () => {
+    // One shared time: only the id tie-break keeps the pages apart.
+    await seedReports("open", 201, 0, "Open.");
+    await admin.query("UPDATE transport_incident_reports SET reported_at=now()");
+    for (const who of readers) for (const filter of ["", "status=open&"]) {
+      const first = await page(who, `?${filter}`), second = await page(who, `?${filter}offset=${first.page.nextOffset}`);
+      assert.deepEqual([first.data.length, second.data.length, second.page.nextOffset], [200, 1, null], who);
+      assert.equal(new Set([...first.data, ...second.data].map(r => r.id)).size, 201, who);
+    }
+    for (const who of ["trn05-b", "p2"]) for (const query of ["", "?offset=200"]) {
+      const none = await page(who, query);
+      assert.deepEqual([none.data.length, none.page.nextOffset], [0, null], who + query);
+    }
+    assert.equal((await as("p1")("GET", "/api/transport/incident-reports?status=nope&offset=200")).status, 400);
+    for (const who of ["t1", "pa", "pu"]) assert.equal((await as(who)("GET", "/api/transport/incident-reports?offset=200")).status, 403, who);
+  });
+
   it("a vice principal acts as the school's principal here, as they already do for routes", async () => {
     assert.equal((await report("vp1")).status, 201);
   });
