@@ -89,6 +89,24 @@ class ReceiveTests(unittest.TestCase):
         (self.payload / "apt" / "fixture").write_bytes(b"altered")
         self.rejected("preflight failed")
 
+    def test_a_key_from_the_payload_or_of_another_kind_is_refused(self):
+        carried = self.payload / "publisher.pub"
+        carried.write_bytes(self.public.read_bytes())
+        self.rejected("can't come from the payload", **{"public-key": carried})
+        self.assertFalse(self.quarantine.exists())
+        carried.unlink()
+        key, public = self.root / "rsa.key", self.root / "rsa.pub"
+        self.openssl("genpkey", "-algorithm", "rsa", "-out", str(key))
+        self.openssl("pkey", "-in", str(key), "-pubout", "-out", str(public))
+        self.rejected("Ed25519 public key", **{"public-key": public})
+        self.rejected("Ed25519 public key", **{"public-key": self.root / "missing.pub"})
+        self.rejected("signature file", signature=self.root / "missing.sig")
+
+    def test_empty_files_count_against_the_size_limit(self):
+        for number in range(100):
+            (self.payload / "apt" / f"empty-{number}").touch()
+        self.rejected("larger than --max-bytes", **{"max-bytes": 200_000})
+
     def test_links_oversize_payloads_and_a_used_quarantine_are_refused(self):
         inside = subprocess.run([sys.executable, str(HERE / "offline-receive.py"), str(self.payload),
                                  str(self.payload / "quarantine"), "--public-key", str(self.public),
