@@ -56,8 +56,8 @@ const icon = (name) => svg("svg", { viewBox: "0 0 24 24", fill: "none", stroke: 
 class ApiError extends Error { constructor(status, body) { super(body?.error || `HTTP ${status}`); this.status = status; this.body = body; } }
 const api = {
   csrf: null,
-  async req(method, path, body) {
-    const headers = { accept: "application/json" };
+  async req(method, path, body, extra) {
+    const headers = { accept: "application/json", ...extra };
     const queueable = typeof OQ !== "undefined" && OQ.queueable(method, path);
     if (method !== "GET") {
       // Offline: a queueable write is kept even if no CSRF token could be fetched (flush gets a fresh one).
@@ -76,12 +76,15 @@ const api = {
     return json;
   },
   get(p) { return this.req("GET", p); },
-  write(method, p, b) { return this.req(method, p, b).catch(e => { e.write = true; throw e; }); },
-  post(p, b = {}) { return this.write("POST", p, b); },
+  write(method, p, b, extra) { return this.req(method, p, b, extra).catch(e => { e.write = true; throw e; }); },
+  post(p, b = {}, extra) { return this.write("POST", p, b, extra); },
   put(p, b = {}) { return this.write("PUT", p, b); },
   patch(p, b = {}) { return this.write("PATCH", p, b); },
   del(p) { return this.write("DELETE", p); }
 };
+// A write whose reply was lost keeps its key, so the server can tell the same entry sent again.
+const unanswered = new Map();
+const keyFor = entry => unanswered.get(entry) || unanswered.set(entry, crypto.randomUUID()).get(entry);
 // A change that failed and that no screen caught still tells the person. Reads and background polls stay quiet.
 function writeFailedText(e) {
   if (!e?.write) return null;
@@ -14677,12 +14680,15 @@ async function facilityPartsPanels() {
       if (!change) return toast(reason.value === "correction" ? "That matches what's on hand." : "Enter how many.");
       if (reason.value === "used" && !order.value) return toast("Pick the work order the part was used on.");
       save.disabled = true;
+      const body = { reason: reason.value, change, ...(reason.value === "used" ? { workId: order.value } : {}), ...(note.value.trim() ? { note: note.value.trim() } : {}) };
+      const entry = JSON.stringify([p.id, body]);
       try {
-        const r = await api.post(`/api/facilities/parts/${p.id}/movements`, { reason: reason.value, change, ...(reason.value === "used" ? { workId: order.value } : {}), ...(note.value.trim() ? { note: note.value.trim() } : {}) });
-        toast(`Saved. ${r.data.on_hand} ${p.unit} of ${p.name} on hand.`); refresh();
+        const r = await api.post(`/api/facilities/parts/${p.id}/movements`, body, { "idempotency-key": keyFor(entry) });
+        unanswered.delete(entry);
+        toast(`${r.data.duplicate ? "That entry was already saved, so nothing was added. Save it again if it's a second one." : "Saved."} ${r.data.on_hand} ${p.unit} of ${p.name} on hand.`); refresh();
       } catch (err) {
         // No answer, or a server error, can come after the movement was recorded: entering it again would count it twice.
-        if (!(err instanceof ApiError) || err.status >= 500) { toast("We couldn't confirm whether that stock change was saved. Check the part's history before entering it again."); return refresh(); }
+        if (!(err instanceof ApiError) || err.status >= 500) { toast("We couldn't confirm whether that stock change was saved. Enter it again if it isn't in the part's history; it won't be counted twice."); return refresh(); }
         save.disabled = false; toast(partError(err, "Couldn't save that."));
       }
     } }, h("h3", {}, "Record stock"), part, h("div", { class: "row wrap" }, reason, amount), orderRow, note, save);

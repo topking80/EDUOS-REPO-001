@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
@@ -121,6 +123,9 @@ class _FacilityPartsScreenState extends State<_ScopedFacilityPartsScreen> {
   String? _orderIn(_Data d) =>
       d.work.any((w) => str(w['id']) == _order) ? _order : (d.work.isEmpty || (_order != null && d.page.next != null) ? null : str(d.work.first['id']));
 
+  // A movement whose reply was lost keeps its key, so entering it again can't count it twice.
+  final _unanswered = <String, String>{};
+
   Future<void> _record(_Data d) async {
     final part = d.parts.where((p) => p['id'] == (_part ?? d.parts.first['id'])).firstOrNull;
     final n = int.tryParse(_amount.text.trim());
@@ -139,19 +144,26 @@ class _FacilityPartsScreenState extends State<_ScopedFacilityPartsScreen> {
       return;
     }
     final note = _note.text.trim();
+    final body = <String, Object?>{
+      'reason': _reason,
+      'change': change,
+      if (_reason == 'used') 'workId': order,
+      if (note.isNotEmpty) 'note': note,
+    };
+    final entry = jsonEncode([part['id'], body]);
+    final key = _unanswered[entry] ??= AppScope.read(context).api.newIdempotencyKey();
     var onHand = 0;
+    var already = false;
     final ok = await _run(() async {
-      final r = await AppScope.read(context).api.post('/api/facilities/parts/${part['id']}/movements', {
-        'reason': _reason,
-        'change': change,
-        if (_reason == 'used') 'workId': order,
-        if (note.isNotEmpty) 'note': note,
-      });
+      final r = await AppScope.read(context).api.post('/api/facilities/parts/${part['id']}/movements', body, key);
+      _unanswered.remove(entry);
       onHand = integer(obj(r.data)['on_hand']);
+      already = obj(r.data)['duplicate'] == true;
     }, 'Saved.', 'Couldn\'t save that.',
-        unconfirmed: 'We couldn\'t confirm whether that stock change was saved. Check the part\'s history before entering it again.');
+        unconfirmed: 'We couldn\'t confirm whether that stock change was saved. Enter it again if it isn\'t in the part\'s history; it won\'t be counted twice.');
     if (ok && mounted) {
-      toast(context, 'Saved. $onHand ${str(part['unit'])} of ${str(part['name'])} on hand.');
+      final said = already ? 'That entry was already saved, so nothing was added. Save it again if it\'s a second one.' : 'Saved.';
+      toast(context, '$said $onHand ${str(part['unit'])} of ${str(part['name'])} on hand.');
       _amount.clear();
       _note.clear();
     }

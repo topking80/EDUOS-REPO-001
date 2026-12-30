@@ -9,6 +9,8 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- APP-13: a stock entry whose reply was lost can be sent again without being counted twice. The web app and the phone app send an `Idempotency-Key`, and migration 431 lets its receipt use the route name `part_movement`. Receipts are kept for the replay retention period (7 days by default).
+
 - INF-16: CI now rehearses a rollback to the oldest supported release (`765344ca`, #1203) on every change, so a schema change can't silently make that release fail to start. `docs/ROLLBACK.md` records the floor and why earlier releases can't be redeployed. No runtime or database change.
 - TEACH-05: a teacher's portable work on the phone (Account, then My work). The teacher sees their units, lessons and coaching plans, claims a copyright or patent, makes a signed package, brings a package from another district in for review, adds its licenses and copies approved items into a course. Approved storage, package files and the principal's and superintendent's review stay on the web. No server or database change.
 - INF-16: the rollback rehearsal now has this release write assignments, submissions, grades and attendance first, then checks that the previous release reads and changes them, answers reads by id, and refuses another district's reads and writes. CI evidence only.

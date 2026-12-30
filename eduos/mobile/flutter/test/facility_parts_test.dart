@@ -223,6 +223,25 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, isEmpty);
   });
 
+  testWidgets('the same entry sent again after a lost reply keeps its key', (tester) async {
+    var lost = true;
+    final fake = FakeServer({
+      ...api(),
+      'POST /api/facilities/parts/pt1/movements': (_) => lost
+          ? http.Response('{"error":"unavailable"}', 503)
+          : {'data': {'duplicate': true, 'on_hand': 8}},
+    }, role: 'maintenance');
+    await open(tester, fake);
+    await save(tester, fake, '5');
+    lost = false;
+    await save(tester, fake, '5');
+    final keys = fake.sent('POST', '/api/facilities/parts/pt1/movements').map((r) => r.headers['idempotency-key']).toList();
+    expect(keys, hasLength(2));
+    expect(keys.first, isNotNull);
+    expect(keys.last, keys.first);
+    expect(find.textContaining('already saved, so nothing was added'), findsOneWidget);
+  });
+
   testWidgets('a work order that closed since it was picked is not used', (tester) async {
     var open2 = true;
     Map<String, Object?> work(String id, String summary) => {'id': id, 'school_id': 's1', 'domain': 'facilities', 'kind': 'repair', 'status': 'open', 'priority': 'high', 'summary': summary, 'escalation_level': 0, 'created_at': now};
