@@ -18603,30 +18603,56 @@ const OQ = {
   async all() { return (await this.tx("queue", "readonly", s => s.getAll())) || []; },
   async refresh() { this.count = (await this.all().catch(() => [])).length; renderNetBar(); return this.count; },
   async clear() { this.key = null; this.count = 0; if (this.db) { this.db.close(); this.db = null; } await new Promise(r => { const q = indexedDB.deleteDatabase("eduos-offline-queue"); q.onsuccess = q.onerror = q.onblocked = () => r(); }); renderNetBar(); },
+  changed: false, // the browser's session now belongs to another account or profile than this tab
+  // A CSRF token for the browser's current session, or null unless that session is still the person and profile in `me`.
+  // Another tab can replace the session cookie. The token is read first: if the session changes after that, the
+  // server refuses the token, so nothing is ever recorded under the new account.
+  async sessionToken(me) {
+    try {
+      const { csrfToken } = await api.get("/api/csrf"), now = await api.get("/api/me");
+      this.changed = !["userId", "districtId", "schoolId", "role", "membershipRole", "tenantKind"].every(k => (now[k] || "") === (me[k] || ""));
+      return this.changed ? null : csrfToken;
+    } catch (e) { this.changed = e.status === 403; return null; } // 403: a session with no district profile
+  },
   async flush() {
     if (this.flushing || !state.me) return; this.flushing = true;
     let sent = 0, dropped = 0, held = 0;
     try {
-      const items = (await this.all()).sort((a, b) => a.at - b.at);
+      const me = state.me, items = [];
+      this.changed = false;
+      for (const it of (await this.all()).sort((a, b) => a.at - b.at)) {
+        if (Date.now() - it.at > this.TTL) { await this.tx("queue", "readwrite", s => s.delete(it.id)); dropped++; } else items.push(it);
+      }
       if (!items.length) return;
+      // Checked before cryptoKey(), which clears a queue that isn't this tab's person's. The token stays in this
+      // function: api.csrf can already be another profile's while a switch is under way.
+      let csrf = await this.sessionToken(me);
+      if (!csrf) return;
       const key = await this.cryptoKey();
       for (const it of items) {
         const del = () => this.tx("queue", "readwrite", s => s.delete(it.id));
-        if (Date.now() - it.at > this.TTL) { await del(); dropped++; continue; }
         const { path, body, profile } = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: it.iv }, key, it.data)));
         // UI-05: made in another profile (e.g. as a teacher, now using the family profile): keep it for that profile.
         if (profile && profile !== profileKey()) { held++; continue; }
-        if (!api.csrf) api.csrf = (await api.get("/api/csrf")).csrfToken;
+        const send = () => fetch(path, { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": "application/json", "x-csrf-token": csrf, "idempotency-key": it.id, "x-eduos-queued-at": it.queuedAt }, body: JSON.stringify(body) });
         let res;
-        try { res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": "application/json", "x-csrf-token": api.csrf, "idempotency-key": it.id, "x-eduos-queued-at": it.queuedAt }, body: JSON.stringify(body) }); }
-        catch { break; } // still offline
+        try {
+          res = await send();
+          if (res.status === 403) { // only a refusal of the change itself, for this same person and profile, may drop it
+            const { error } = await res.json().catch(() => null) || {};
+            if (!(csrf = await this.sessionToken(me))) break;
+            if (error === "csrf_validation_failed") { res = await send(); if (res.status === 403) break; }
+          }
+        } catch { break; } // still offline
         if (res.ok) { await del(); sent++; continue; }
         if ([401, 408, 429].includes(res.status) || res.status >= 500) break; // try again later
         await del(); dropped++; // refused for good (e.g. incident closed long ago): never retried forever
       }
-    } finally { this.flushing = false; this.held = held; await this.refresh(); }
-    if (sent) toast(`Sent ${sent} saved change${sent > 1 ? "s" : ""}`);
-    if (dropped) toast(`${dropped} saved change${dropped > 1 ? "s were" : " was"} too old or refused and not sent`);
+    } finally {
+      this.flushing = false; this.held = held; await this.refresh();
+      if (sent) toast(`Sent ${sent} saved change${sent > 1 ? "s" : ""}`);
+      if (dropped) toast(`${dropped} saved change${dropped > 1 ? "s were" : " was"} too old or refused and not sent`);
+    }
   }
 };
 const profileKey = () => state.me ? `${state.me.districtId}|${state.me.schoolId || ""}|${state.me.role}` : "";
@@ -18636,6 +18662,7 @@ function renderNetBar() {
   const off = !navigator.onLine;
   bar.hidden = !off && !OQ.count;
   bar.textContent = off ? `You're offline.${OQ.count ? ` ${OQ.count} change${OQ.count > 1 ? "s" : ""} saved on this phone, waiting to send.` : " Roll call, bus check-ins and attendance are saved and sent later."}`
+    : OQ.count && OQ.changed ? `The account or profile signed in to this browser changed. ${OQ.count} saved change${OQ.count > 1 ? "s haven't" : " hasn't"} been sent. Switch back to send ${OQ.count > 1 ? "them" : "it"}.`
     : OQ.count && OQ.held === OQ.count ? `${OQ.count} saved change${OQ.count > 1 ? "s were" : " was"} made in another of your profiles. Switch back to it to send ${OQ.count > 1 ? "them" : "it"}.`
     : OQ.count ? `${OQ.count} saved change${OQ.count > 1 ? "s" : ""} waiting to send.` : "";
 }
