@@ -12,6 +12,9 @@ cd "$(dirname "$0")/.."
 dc=(docker compose "$@")
 app=$("${dc[@]}" ps -q app)
 [ -n "$app" ] || { echo "no running app service in that Compose project" >&2; exit 1; }
+# It stops the app, so it runs only against the private staging project.
+project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$app")
+[ "$project" = eduos-private-staging ] || { echo "refused: this drill stops the app and runs only on the eduos-private-staging project" >&2; exit 1; }
 net=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$app" | grep '_backend$')
 
 umask 077
