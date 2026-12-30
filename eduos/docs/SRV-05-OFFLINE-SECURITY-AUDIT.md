@@ -3,6 +3,19 @@
 **Status: audit only; offline security runner remains partial / HOLD.**
 Source baseline `a85029994e44a07045d5513278a3854b5e893234` (25 December 2026 roadmap; evidence checked 26 December). I35 is the existing [Batch I row](MASTER-ROADMAP-PR-BACKLOG.md#batch-i-offline-coding-server), under [SRV-05](MASTER-ROADMAP.md#cross-cutting-developer-infrastructure--edos-coding-server), and depends on I24 and I28. This report adds no new roadmap ID or scanner; it does not change the online CI gate, installer, credentials, policies, migrations or runtime permissions. Consult [Offline Edition requirements](SRV-02-OFFLINE-EDITION.md) and [master acceptance evidence](MASTER-ROADMAP-ACCEPTANCE.md) before any implementation.
 
+## SRV-05 readiness (I34 and I35)
+
+| Acceptance area | Repository coverage and remaining work |
+| --- | --- |
+| Node unit runner | [Manual command](SRV-02-OFFLINE-EDITION.md#manual-node-unit-checks) covers top-level tests. From `eduos/`, `node --test test/coding-server-unit-runner.test.js` checks receipts with fixtures. |
+| Integration/database | `test/integration/*.test.js` needs a prepared PostgreSQL runtime role and disconnected run evidence. |
+| Browser | `node --test test/browser/app-smoke.test.js` needs a disconnected run with browser dependencies ready. |
+| Flutter | `flutter test` in `mobile/flutter/` still needs offline dependency resolution and run evidence. |
+| Native iOS | Linux cannot run the iOS simulator. Verify separately on supported macOS. |
+| Security scanners | I35 awaits I24/I28 and owner/ENG-04 decisions on advisory age, redistribution and resource limits. |
+
+Scanner qualification and full offline coverage remain gated. No offline or Dell result is claimed.
+
 ## Existing controls: reuse, do not replace
 
 The source of truth is [CI](../../.github/workflows/ci.yml), not an installed scanner on a Dell node. [Exact-main run 51958010348](https://github.com/topking80/EDUOS-REPO-001/actions/runs/51958010348) completed successfully; relevant job logs were read separately.
