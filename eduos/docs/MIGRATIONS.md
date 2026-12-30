@@ -138,6 +138,7 @@ Exit 0 means success, 1 failure, 2 bad usage. Restore writes JSON with
 Timings measure this run only. The owner still supplies the approved recovery
 environment and evidence for real backups, retention, off-site copies,
 point-in-time recovery and recovery times.
+See [INF-04 disaster recovery acceptance](INF-04-DISASTER-RECOVERY-ACCEPTANCE.md) for the full sequence and sign-off.
 
 ## School and district backup candidate evaluation (INF-05)
 
