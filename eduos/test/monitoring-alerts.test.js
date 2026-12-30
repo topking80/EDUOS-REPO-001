@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
+import { readCiWorkflow } from "./helpers/ci-workflow.js";
 
 const read = path => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -117,4 +118,10 @@ test("queue guidance reflects available notification adapters without implying e
 test("every queue and API alert has a synthetic firing case", async () => {
   const [rules, cases] = await Promise.all([read("../monitoring/eduos-alerts.yml"), read("../monitoring/eduos-alerts.test.yml")]);
   for (const [, name] of rules.matchAll(/^      - alert: (\w+)$/gm)) assert.ok(cases.includes(`alertname="${name}"`), `${name} has no firing case`);
+});
+
+test("CI runs every promtool case file", async () => {
+  const run = /test rules (.+)/.exec(readCiWorkflow())[1].split(" ");
+  const files = (await readdir(new URL("../monitoring/", import.meta.url))).filter(f => f.endsWith(".test.yml"));
+  assert.deepEqual(run.sort(), files.sort());
 });

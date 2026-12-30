@@ -35,12 +35,13 @@ jobs:
             check rules /etc/prometheus/eduos-alerts.yml /etc/prometheus/eduos-slo.yml /etc/prometheus/federation-alerts.yml
       # CMP-05: SLO rules, run against synthetic traffic (healthy, outage, slow,
       # quiet hours, unreachable); each case lists which alerts must fire.
-      - name: Unit-test the SLO rules with promtool
+      # INF-17: every queue and API alert too, quiet, fired and cleared.
+      - name: Unit-test the alert and SLO rules with promtool
         run: |
           docker run --rm --entrypoint=promtool \
             --volume "$PWD/monitoring:/etc/prometheus:ro" --workdir /etc/prometheus \
             prom/prometheus:v3.5.0 \
-            test rules eduos-slo.test.yml federation-alerts.test.yml
+            test rules eduos-alerts.test.yml eduos-slo.test.yml federation-alerts.test.yml
 
   source-and-container-security:
     runs-on: ubuntu-24.04
@@ -284,7 +285,7 @@ jobs:
         run: |
           (umask 077
            { echo NODE_ENV=production
-             for name in POSTGRES_PASSWORD EDUOS_OWNER_PASSWORD EDUOS_APP_PASSWORD OIDC_CLIENT_SECRET EDUOS_REHEARSAL_PASSWORD; do
+             for name in POSTGRES_PASSWORD EDUOS_OWNER_PASSWORD EDUOS_APP_PASSWORD OIDC_CLIENT_SECRET EDUOS_REHEARSAL_PASSWORD METRICS_TOKEN; do
                echo "$name=$(openssl rand -hex 24)"
              done
            } > .env.staging)
@@ -310,6 +311,12 @@ jobs:
           cat .staging-idp/ca.crt >> "$ca"
           EDUOS_REHEARSAL_PASSWORD="$(grep '^EDUOS_REHEARSAL_PASSWORD=' .env.staging | cut -d= -f2-)" \
             NODE_EXTRA_CA_CERTS="$ca" node scripts/staging-signin-check.mjs
+      # Last, because it stops the app. No Alertmanager or receiver: nothing is sent.
+      - name: Scrape-loss alert fires and clears (INF-17)
+        run: |
+          export EDUOS_ENV_FILE=.env.staging
+          ./scripts/compose-alert-drill.sh --env-file .env.staging -p eduos-private-staging \
+            -f docker-compose.yml -f docker-compose.staging.yml -f docker-compose.staging-idp.yml --profile edge
       - name: Logs on failure
         if: failure()
         run: |
