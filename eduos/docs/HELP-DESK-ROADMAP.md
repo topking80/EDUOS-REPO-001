@@ -68,7 +68,7 @@ The roadmap keeps HD-06A's provider/privacy review and the existing dedicated He
 
 ## HD-02 as built
 
-`/api/support/requests` (`src/support-request-routes.js`, `db/375`, `test/integration/support-requests.test.js`): create, list, read, reply and close, for one's **own** requests in the school context they were made in. Category is `account`, `accessibility`, `teaching`, `family`, `school_operations`, `finance`, `technical` or `other`; impact is `blocked`, `degraded` or `question`. Every adult role except volunteer, chief of staff and athletic trainer (closed by default); never pupils. District accounts only: homeschool and private-school contexts are not covered. Text only; at most 200 replies a request and the newest 100 requests listed.
+`/api/support/requests` (`src/support-request-routes.js`, `db/375`, `test/integration/support-requests.test.js`): create, list, read, reply and close, for one's **own** requests in the school context they were made in. Category is `account`, `accessibility`, `teaching`, `family`, `school_operations`, `finance`, `technical` or `other`; impact is `blocked`, `degraded` or `question`. Every adult role except volunteer, chief of staff and athletic trainer (closed by default); never pupils. District accounts only: homeschool and private-school contexts are not covered. Text only; at most 200 replies a request. The list puts unresolved requests first and is paged, 100 a page.
 
 ## HD-04 as built
 

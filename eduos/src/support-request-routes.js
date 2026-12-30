@@ -3,7 +3,7 @@
 // same rules. The school's leads work its queue; the district sees its own
 // staff's requests and those a school escalates. Notices carry no request text.
 //
-//   GET  /api/support/requests              own, in this school context, newest first
+//   GET  /api/support/requests              own, in this school context, unresolved first, paged
 //   POST /api/support/requests              {category, impact, subject, description}
 //   GET  /api/support/requests/:id          with its replies
 //   POST /api/support/requests/:id/replies  {body}
