@@ -3926,7 +3926,7 @@ async function allPages(path) {
   const first = await api.get(path), data = [...actList(first?.data)];
   let next = first?.page?.nextOffset;
   for (let i = 1; i < 20 && Number.isInteger(next) && next > 0; i++) {
-    const more = await safe(api.get(`${path}?offset=${next}`));
+    const more = await safe(api.get(`${path}${path.includes("?") ? "&" : "?"}offset=${next}`));
     if (!more) break;
     data.push(...actList(more.data));
     next = more.page?.nextOffset > next ? more.page.nextOffset : null;
@@ -16533,6 +16533,8 @@ const SUPPORT_ERR = { request_closed: "This request is closed. Start a new one i
   too_many_replies: "This request has too many replies. Start a new one.", request_not_found: "That request isn't here any more." };
 const supportError = e => SUPPORT_ERR[e.body?.error] || (e.status === 429 ? "Too many tries. Wait a minute." : e.status === 409 ? "That can't be done now. Reload to see the request." : "Couldn't save that. Try again.");
 
+const supportIncomplete = (shown, view) => h("div", { role: "alert" }, h("p", {}, `Showing ${shown} requests. The rest didn't load.`),
+  h("button", { class: "btn small", type: "button", onclick: () => go(view, { push: false }) }, "Retry requests"));
 VIEWS.support = async () => {
   if (SUPPORT_NO_ACCESS.includes(state.me.membershipRole || state.me.role)) return (VIEWS[tabsFor()[0]?.[0]] || VIEWS.me)();
   const show = supportId => openView("support", { supportId });
@@ -16567,7 +16569,7 @@ VIEWS.support = async () => {
         } }, "Close request"))];
   }
 
-  const list = (await api.get("/api/support/requests")).data;
+  const { data: list, incomplete } = await allPages("/api/support/requests");
   const select = (id, options) => h("select", { id, required: true }, h("option", { value: "" }, "Choose one"),
     Object.entries(options).map(([value, label]) => h("option", { value }, label)));
   const category = select("support-category", SUPPORT_CATEGORY), impact = select("support-impact", SUPPORT_IMPACT);
@@ -16575,6 +16577,7 @@ VIEWS.support = async () => {
   const description = h("textarea", { id: "support-description", rows: 5, required: true, maxlength: 4000 });
   return [...heading,
     h("section", { class: "card", "aria-label": "My requests" }, h("h3", {}, "My requests"),
+      incomplete ? supportIncomplete(list.length, "support") : null,
       list.length ? h("ul", { class: "list" }, list.map(item => h("li", {}, h("button", { class: "row linkrow", type: "button", onclick: () => show(item.id) },
         h("span", { class: "grow" }, h("b", {}, item.subject), h("p", { class: "small muted" }, `${item.reference} · ${fmtDay(item.createdAt)}`)), statusChip(item.status)))))
         : empty("You haven't asked for help yet.")),
@@ -16657,12 +16660,12 @@ VIEWS.supportqueue = async () => {
   }
 
   const filter = state.queueFilter || "";
-  const list = (await api.get(`/api/support/queue${filter ? `?status=${filter}` : ""}`)).data;
+  const { data: list, incomplete } = await allPages(`/api/support/queue${filter ? `?status=${filter}` : ""}`);
   const pick = select("queue-filter", [["", "All"], ...Object.keys(SUPPORT_NEXT).map(x => [x, queueLabel(x)])], filter);
   pick.addEventListener("change", () => openView("supportqueue", { queueFilter: pick.value }));
   return [back("me", "Account"), h("h2", {}, "Support queue"),
     h("label", { for: "queue-filter" }, "Show"), pick,
-    h("section", { class: "card", "aria-label": "Requests" }, list.length ? h("ul", { class: "list" }, list.map(item => h("li", {},
+    h("section", { class: "card", "aria-label": "Requests" }, incomplete ? supportIncomplete(list.length, "supportqueue") : null, list.length ? h("ul", { class: "list" }, list.map(item => h("li", {},
       h("button", { class: "row linkrow", type: "button", onclick: () => show(item.id) },
         h("span", { class: "grow" }, h("b", {}, item.subject), h("p", { class: "small muted" },
           `${item.reference} · ${item.requesterName} · ${fmtDay(item.createdAt)}${item.priority ? ` · ${SUPPORT_PRIORITY[item.priority]} priority` : ""}`)),
