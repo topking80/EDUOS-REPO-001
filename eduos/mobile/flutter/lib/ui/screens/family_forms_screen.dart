@@ -41,6 +41,9 @@ class FamilyFormsScreen extends StatelessWidget {
       }
     }
 
+    // Outside the builder, so a rebuild doesn't re-enable Retry while one is still waiting.
+    var retrying = false;
+
     return Loader<List<Object?>>(
       load: () async => Future.wait([
         data('/api/my/permission-slips'),
@@ -55,7 +58,6 @@ class FamilyFormsScreen extends StatelessWidget {
         ],
       ]),
       builder: (context, d, reload) {
-        var retrying = false;
         return RefreshIndicator(
           onRefresh: reload,
           child: ListView(padding: const EdgeInsets.all(16), children: [
