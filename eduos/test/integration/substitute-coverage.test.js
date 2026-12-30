@@ -667,4 +667,20 @@ describe("APP-15 substitute coverage", { skip: !PG_URL && "EDUOS_TEST_PG_URL not
       await admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, before.rows[0].timezone]);
     }
   });
+
+  it("shift times are also given on the school's own clock", async () => {
+    const before = (await admin.query("SELECT timezone FROM schools WHERE id=$1", [ID.s1])).rows[0].timezone;
+    await admin.query("UPDATE schools SET timezone='Pacific/Honolulu' WHERE id=$1", [ID.s1]);
+    try {
+      const created = await makeShift("t1");
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+      const listed = await api("t1")("GET", "/api/substitute-coverage/shifts?mode=all");
+      const shift = listed.body.data.find(x => x.id === created.body.data.id);
+      assert.equal(shift.startsLocal, `${shift.shiftDate}T07:30`);
+      assert.equal(shift.endsLocal, `${shift.shiftDate}T15:30`);
+      assert.equal(new Date(shift.startsAt).toISOString().slice(11, 16), "17:30");
+    } finally {
+      await admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, before]);
+    }
+  });
 });

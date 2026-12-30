@@ -186,6 +186,17 @@ void main() {
     expect(customBody['endTime'], '15:00');
   });
 
+  testWidgets('APP-15 a shift shows the school clock, not this device clock', (tester) async {
+    final fake = _Api('teacher', shifts: [
+      {..._shift, 'startsLocal': '2027-01-12T07:45', 'endsLocal': '2027-01-12T14:45'}
+    ]);
+    await _launch(tester, fake);
+    await _openStaffing(tester);
+    await tester.tap(find.text('Open substitute coverage'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('7:45 AM–2:45 PM'), findsWidgets);
+  });
+
   testWidgets('lead must choose absent staff before posting', (tester) async {
     final leadApi = _Api('principal');
     await _launch(tester, leadApi);

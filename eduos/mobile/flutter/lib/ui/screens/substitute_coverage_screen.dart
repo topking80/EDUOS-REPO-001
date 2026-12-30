@@ -181,7 +181,7 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
                               '${str(x['roleNeeded']).replaceAll('_', ' ')} · ${str(x['shiftWindow']).replaceAll('_', ' ')}',
                               style: Theme.of(context).textTheme.titleMedium),
                           Text(
-                              '${fmtDay(date(x['shiftDate']))} · ${fmtTime(starts)}–${fmtTime(ends)}${strOrNull(x['locationLabel']) != null ? ' · ${str(x['locationLabel'])}' : ''}'),
+                              '${fmtDay(date(x['shiftDate']))} · ${fmtTime(date(x['startsLocal']) ?? starts)}–${fmtTime(date(x['endsLocal']) ?? ends)}${strOrNull(x['locationLabel']) != null ? ' · ${str(x['locationLabel'])}' : ''}'),
                           if (strOrNull(x['handoffNotes']) != null)
                             Text(str(x['handoffNotes'])),
                           if (x['status'] != null) StatusChip(str(x['status'])),
