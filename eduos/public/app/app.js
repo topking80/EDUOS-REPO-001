@@ -1749,7 +1749,8 @@ VIEWS.myattendance = async () => {
     h("p", { class: "notice" }, "Does a mark look wrong? Tell your teacher or the school office. Only school staff can change attendance.")];
 };
 VIEWS.home = async () => {
-  const [path, bus, news, home, courses, sched, loans, acts, att] = await Promise.all([safe(api.get("/api/christie/path")), safe(api.get("/api/transport/today")), safe(api.get("/api/comms/announcements")), safe(api.get("/api/home")), safe(api.get("/api/learning/courses")),
+  let pathError;
+  const [path, bus, news, home, courses, sched, loans, acts, att] = await Promise.all([safe(api.get("/api/christie/path").catch(e => { pathError = e; throw e; })), safe(api.get("/api/transport/today")), safe(api.get("/api/comms/announcements")), safe(api.get("/api/home")), safe(api.get("/api/learning/courses")),
     state.me.role === "pupil" ? safe(api.get("/api/learning/schedule?days=1")) : null, state.me.role === "pupil" ? safe(api.get("/api/library/my-loans")) : null, state.me.role === "pupil" ? safe(api.get("/api/activities")) : null,
     state.me.role === "pupil" ? safe(api.get("/api/learning/attendance?days=30")) : null]);
   const myCourses = courses?.data?.courses || [];
@@ -1758,14 +1759,19 @@ VIEWS.home = async () => {
   const skills = path?.data?.skills || [];
   const current = skills.find(s => s.state === "current") || skills[0];
   const mastered = skills.filter(s => s.state === "mastered").length;
+  // A sign-in with no student record can't be fixed by trying again.
+  const unlinked = pathError?.body?.error === "no_linked_learner";
   return [
     await scanCard(),
     await remoteLessonsCard(),
     h("section", { class: "card hero", "aria-label": "Today" }, heroIcon("lms-learning-path"),
       h("div", { class: "row" }, current ? ring(current.mastery, current.title) : null,
         h("div", { class: "grow" }, h("p", { class: "muted small" }, current ? `${current.subject} · up next` : "Learning path"),
-          h("h2", {}, current ? current.title : "No practice assigned yet"),
-          h("p", { class: "muted small" }, `${mastered} of ${skills.length} skills mastered`))),
+          h("h2", {}, current ? current.title : path ? "No practice assigned yet" : unlinked ? "Practice isn't set up yet" : "Practice didn't load"),
+          path ? h("p", { class: "muted small" }, `${mastered} of ${skills.length} skills mastered`)
+            : h("p", { class: "muted small", role: "alert" }, unlinked ? "Ask your school office to link your sign-in to your student record."
+              : navigator.onLine ? "Your skills couldn't be loaded. Try again." : "You're offline. EduOS needs a connection to show school data."))),
+      path || unlinked ? null : h("button", { class: "btn block", type: "button", onclick: () => go("home", { push: false }) }, "Retry practice"),
       current ? h("button", { class: "btn primary block big", type: "button", onclick: () => startSkill(current.id) }, icon("spark"), "Practice with Christie") : null),
     state.me.role === "pupil" ? learnerTodayCard(sched?.data, loans?.data, acts?.data) : null,
     state.me.role === "pupil" ? myAttendanceCard(att?.data) : null,
