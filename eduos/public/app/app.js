@@ -3989,9 +3989,11 @@ async function allPages(path) {
     const more = await safe(api.get(`${path}${path.includes("?") ? "&" : "?"}offset=${next}`));
     if (!more) break;
     data.push(...actList(more.data));
-    next = more.page?.nextOffset > next ? more.page.nextOffset : null;
+    const after = more.page?.nextOffset;
+    if (after != null && !(after > next)) break; // can't be followed, so this isn't the whole list
+    next = after;
   }
-  return { data, incomplete: Number.isInteger(next) };
+  return { data, incomplete: next != null };
 }
 const ELIG_LABEL = { eligible: "Eligible", not_eligible: "Not eligible", not_enough_records: "Not enough records" };
 // ATH-07 slice 1: what the district's physical rule means, in the reader's words.

@@ -22,3 +22,16 @@ it("APP-06: later pages add the offset to a path that already has a filter", asy
     assert.equal(result.incomplete, false);
   }
 });
+
+it("APP-06: a next page that can't be followed keeps the rows and says the list is incomplete", async () => {
+  for (const [first, later] of [[0], [-1], ["300"], [300, 300], [300, 0], [300, -1], [300, "600"]]) {
+    let calls = 0;
+    const context = { actList: v => v || [], safe: p => p,
+      api: { get: async () => ({ data: [1], page: { nextOffset: ++calls === 1 ? first : later } }) } };
+    runInNewContext(`${source}\nthis.run = allPages;`, context);
+    const result = await context.run("/api/activities");
+    assert.equal(result.incomplete, true, `${first} then ${later}`);
+    assert.equal(result.data.length, calls);
+    assert.ok(calls <= 2);
+  }
+});
