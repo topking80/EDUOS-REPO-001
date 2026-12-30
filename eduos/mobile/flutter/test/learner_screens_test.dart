@@ -116,6 +116,24 @@ void main() {
     }
   });
 
+  testWidgets('APP-01 practice that fails to load is not shown as none assigned, and Retry loads it', (tester) async {
+    var failing = true;
+    await launch(tester, FakeServer({'GET /api/christie/path': (_) => failing ? http.Response('{"error":"internal_error"}', 500) : pathJson()}));
+    expect(find.text('Practice didn’t load'), findsOneWidget);
+    expect(find.text('No practice assigned yet'), findsNothing);
+    failing = false;
+    await tester.tap(find.text('Retry practice'));
+    await tester.pumpAndSettle();
+    expect(find.text('Adding fractions'), findsOneWidget);
+    expect(find.text('Retry practice'), findsNothing);
+  });
+
+  testWidgets('APP-01 a path with no skills still says none is assigned', (tester) async {
+    await launch(tester, FakeServer({'GET /api/christie/path': (_) => {'data': {'learner': {'grade': '4'}, 'skills': [], 'activeSessionId': null}}}));
+    expect(find.text('No practice assigned yet'), findsOneWidget);
+    expect(find.text('Retry practice'), findsNothing);
+  });
+
   testWidgets('Home leads with Today at school: classes, club events, books due and my clubs', (tester) async {
     final fake = FakeServer({
       'GET /api/learning/schedule': (_) => {'data': {'timezone': 'America/New_York', 'today': '2027-03-08', 'from': '2027-03-08', 'days': [

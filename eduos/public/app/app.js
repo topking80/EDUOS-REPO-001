@@ -1764,8 +1764,10 @@ VIEWS.home = async () => {
     h("section", { class: "card hero", "aria-label": "Today" }, heroIcon("lms-learning-path"),
       h("div", { class: "row" }, current ? ring(current.mastery, current.title) : null,
         h("div", { class: "grow" }, h("p", { class: "muted small" }, current ? `${current.subject} · up next` : "Learning path"),
-          h("h2", {}, current ? current.title : "No practice assigned yet"),
-          h("p", { class: "muted small" }, `${mastered} of ${skills.length} skills mastered`))),
+          h("h2", {}, current ? current.title : path ? "No practice assigned yet" : "Practice didn't load"),
+          path ? h("p", { class: "muted small" }, `${mastered} of ${skills.length} skills mastered`)
+            : h("p", { class: "muted small", role: "alert" }, "Your skills couldn't be loaded. Try again."))),
+      path ? null : h("button", { class: "btn block", type: "button", onclick: () => go("home", { push: false }) }, "Retry practice"),
       current ? h("button", { class: "btn primary block big", type: "button", onclick: () => startSkill(current.id) }, icon("spark"), "Practice with Christie") : null),
     state.me.role === "pupil" ? learnerTodayCard(sched?.data, loans?.data, acts?.data) : null,
     state.me.role === "pupil" ? myAttendanceCard(att?.data) : null,

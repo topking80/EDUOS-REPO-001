@@ -233,11 +233,16 @@ class LearnerHomeScreen extends StatelessWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(current != null ? '${current.subject} · up next' : 'Learning path', style: Theme.of(context).textTheme.bodySmall),
-                  Semantics(header: true, child: Text(current?.title ?? 'No practice assigned yet', style: Theme.of(context).textTheme.titleLarge)),
+                  Semantics(header: true, child: Text(current?.title ?? (h.path == null ? 'Practice didn’t load' : 'No practice assigned yet'), style: Theme.of(context).textTheme.titleLarge)),
+                  if (h.path == null) Semantics(liveRegion: true, child: Text('Your skills couldn’t be loaded. Try again.', style: Theme.of(context).textTheme.bodySmall)),
                   if (h.path != null) Text('${h.path!.mastered} of ${h.path!.skills.length} skills mastered', style: Theme.of(context).textTheme.bodySmall),
                 ]),
               ),
             ]),
+            if (h.path == null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(onPressed: reload, child: const Text('Retry practice')),
+            ],
             if (current != null) ...[
               const SizedBox(height: 12),
               FilledButton.icon(
