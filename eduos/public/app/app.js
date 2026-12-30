@@ -14752,8 +14752,16 @@ async function healthEmergencyReviewCard() {
           try { await api.post(`/api/health/emergency-access/${g.id}/review`, { note: note.value }); toast("Reviewed."); go(state.tab, { push: false }); }
           catch (err) { toast(err.body?.error === "someone_else_reviews_your_own" ? "Someone else reviews your own." : "Couldn't review it."); } } }, `Mark ${g.student} reviewed`))); })));
 }
+// A failed health read is never shown as an empty list: it says so and offers another try.
+const hoFailed = (e, what, retry) => h("div", {},
+  h("p", { class: "notice", role: "alert" }, e.status === 401 ? "You've been signed out. Sign in again to see health records."
+    : e.status === 403 ? `You don't have access to ${what}.`
+    : navigator.onLine ? `Couldn't load ${what}.` : `You're offline. EduOS needs a connection to show ${what}.`),
+  h("button", { class: "btn small", type: "button", onclick: ev => { ev.currentTarget.disabled = true; return retry(); } }, "Try again"));
 async function healthVisitsSection() {
-  const [st, day] = await Promise.all([api.get("/api/health/settings"), safe(api.get("/api/health/visits"))]);
+  const loadDay = () => api.get("/api/health/visits").then(r => ({ visits: r.data.visits.slice() })).catch(error => ({ error }));
+  const [st, day] = await Promise.all([api.get("/api/health/settings"), loadDay()]);
+  if (day.error?.status === 401) throw day.error;
   const refresh = () => go("healthoffice", { push: false });
   const card = h("section", { class: "card", "aria-label": "Health office visits" }, h("h2", {}, "Health office visits"));
   if (!st.data.retentionSet) return [h("section", { class: "card", "aria-label": "Health office visits" }, h("h2", {}, "Health office visits"),
@@ -14762,9 +14770,14 @@ async function healthVisitsSection() {
   const q = h("input", { id: "ho-q", type: "search", placeholder: "Name or student number", minlength: 2, "aria-label": "Find a learner" });
   const reason = h("select", { id: "ho-reason", "aria-label": "Reason" }, cats.map(c => h("option", { value: c }, hoWords(c))));
   const found = h("ul", { class: "list" });
-  const find = async e => {
-    e.preventDefault();
-    const r = (await safe(api.get(`/api/health/students?q=${encodeURIComponent(q.value)}`)))?.data || [];
+  const search = async (text, retried) => {
+    let r;
+    try { r = (await api.get(`/api/health/students?q=${encodeURIComponent(text)}`)).data.slice(); }
+    catch (err) {
+      found.replaceChildren(h("li", {}, hoFailed(err, "the learner list", () => search(text, true))));
+      if (retried) found.querySelector("button").focus();
+      return;
+    }
     found.replaceChildren(...(r.length ? r.map(x => h("li", { class: "row" }, h("span", { class: "grow" }, `${x.name} · grade ${x.grade ?? "?"} · ${x.studentNumber}`),
       h("button", { class: "btn small", type: "button", onclick: () => hoPlansPanel(x, plansSlot) }, `Care plans for ${x.name}`),
       h("button", { class: "btn small", type: "button", onclick: async () => { plansSlot.replaceChildren(await healthReadsCard(x)); } }, `Who read ${x.name}'s records`),
@@ -14772,21 +14785,35 @@ async function healthVisitsSection() {
         try { await api.post("/api/health/visits", { studentId: x.id, reasonCategory: reason.value }); toast(`${x.name} checked in.`); refresh(); }
         catch (err) { toast({ already_in_the_health_office: "Already checked in.", retention_not_set: "Retention isn't set yet." }[err.body?.error] || "Couldn't check in."); } } }, `Check in ${x.name}`)))
       : [h("li", { class: "muted small" }, "Nobody at your school matches.")]));
+    if (retried) (found.querySelector("button") || q).focus();
   };
+  const find = e => { e.preventDefault(); return search(q.value); };
   const plansSlot = h("div", {});
   card.append(h("form", { class: "row wrap", onsubmit: find }, q, reason, h("button", { class: "btn", type: "submit" }, "Find")), found, plansSlot);
-  const visits = day?.data?.visits || [];
-  const detail = async (v, slot) => {
-    const d = (await api.get(`/api/health/visits/${v.id}`)).data;
+  const unsaved = new Map(); // visit id: whether its open form holds notes that aren't saved
+  const detail = async (v, slot, retried) => {
+    let d;
+    try { d = (await api.get(`/api/health/visits/${v.id}`)).data; if (!d) throw new Error("empty_answer"); }
+    catch (err) { // a form already open stays, with what was typed
+      slot.replaceChildren(...[hoFailed(err, `${v.student}'s visit`, () => detail(v, slot, true)), slot.querySelector("form")].filter(Boolean));
+      if (retried) slot.querySelector("button").focus();
+      return;
+    }
+    if (unsaved.get(v.id)?.()) {
+      slot.replaceChildren(slot.querySelector("form"));
+      if (!slot.isConnected || !(await ask({ title: "Replace the notes you typed?", text: "They aren't saved. Opening the visit again shows the saved notes instead.", confirm: "Replace them", cancel: "Keep my notes", danger: true }))) return;
+    }
     const ta = (id, label, val, max) => [h("label", { for: id }, label), h("textarea", { id, maxlength: max, rows: 3 }, val || "")];
     const [aL, a] = ta(`ho-a-${v.id}`, "Nurse notes (only nurses see these)", d.assessment, 4000);
     const [cL, c] = ta(`ho-c-${v.id}`, "Care given (the family sees this)", d.careGiven, 2000);
     const [fL, f] = ta(`ho-f-${v.id}`, "Note to the family", d.familyNote, 1000);
     const out = h("select", { id: `ho-o-${v.id}`, "aria-label": "Outcome" }, Object.entries(HO_OUTCOME).map(([k, t]) => h("option", { value: k }, t)));
     // IMP-05: send only what changed, with the version opened; another nurse's save in between is refused, not overwritten.
+    const changed = () => [["assessment", a], ["careGiven", c], ["familyNote", f]].filter(([k, el]) => (el.value || "") !== (d[k] || ""));
+    unsaved.set(v.id, () => changed().length > 0);
     const save = async () => {
       const body = { updatedAt: d.updatedAt };
-      for (const [k, el] of [["assessment", a], ["careGiven", c], ["familyNote", f]]) if ((el.value || "") !== (d[k] || "")) body[k] = el.value;
+      for (const [k, el] of changed()) body[k] = el.value;
       if (Object.keys(body).length === 1) return;
       const r = (await api.req("PATCH", `/api/health/visits/${v.id}`, body)).data;
       Object.assign(d, { assessment: r.assessment, careGiven: r.careGiven, familyNote: r.familyNote, updatedAt: r.updatedAt });
@@ -14802,13 +14829,18 @@ async function healthVisitsSection() {
             try { await save();
               await api.post(`/api/health/visits/${v.id}/checkout`, { outcome: out.value }); toast("Checked out."); refresh(); }
             catch (err) { toast(saveError(err) || "Couldn't check out."); } } }, "Check out"))));
+    if (retried) a.focus();
   };
-  card.append(h("h3", {}, `Today (${visits.length})`),
+  const today = h("div", {});
+  const showDay = ({ visits, error }) => today.replaceChildren(h("h3", { tabindex: -1 }, error ? "Today" : `Today (${visits.length})`),
+    error ? hoFailed(error, "today's visits", async () => { showDay(await loadDay()); today.querySelector("h3").focus(); }) :
     visits.length ? h("ul", { class: "list" }, visits.map(v => { const slot = h("div", {});
       return h("li", {}, h("div", { class: "row wrap" }, h("span", { class: "grow" }, h("b", {}, v.student), h("span", { class: "small muted" }, ` · ${hoWords(v.reasonCategory)} · arrived ${fmtTime(v.arrivedAt)}`)),
         chip(v.leftAt ? "present" : "expected", v.leftAt ? HO_OUTCOME[v.outcome] : "In the health office"),
         h("button", { class: "btn small", type: "button", onclick: () => detail(v, slot) }, `Open ${v.student}`)), slot); }))
       : empty("No visits yet today."));
+  showDay(day);
+  card.append(today);
   return [card];
 }
 VIEWS.healthoffice = async () => state.me.role === "nurse"
