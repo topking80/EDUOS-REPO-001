@@ -363,7 +363,7 @@ void main() {
       'POST /api/school-operations/facilities/w9/escalate': (_) => {'data': {'ok': true}},
       'POST /api/school-operations/meal_service': (_) => {'data': {'id': 'w3'}},
       'GET /api/attendance/day': (r) {
-        expect(r.url.queryParameters['date'], today(), reason: "only today's marks are asked for");
+        expect(r.url.queryParameters['date'], 'today', reason: "the school's day, not this device's");
         return {'data': {'date': today(), 'counts': {'present': 411, 'absent': 1, 'tardy': 0, 'excused': 0},
           'exceptions': [{'student_id': 's1', 'status': 'absent', 'display_name': 'Bob B'}]}};
       },

@@ -55,7 +55,7 @@ about 500 requests a second, every route's p99 under 250 ms. That is not a produ
     and judges every mark by when it happened.
 - **Tabs.** The four most recent tabs stay built, so going back shows them at
   once. `Loader` refreshes the tab in the background.
-- **Attendance today.** `GET /api/attendance/day?date=` returns each student's
+- **Attendance today.** `GET /api/attendance/day?date=` (a date, or `today` for the school's own day) returns each student's
   latest mark that day counted by status, plus the students who weren't
   present. Visibility is the same as `GET /api/attendance`. The web app and
   the Flutter app both use it; the list is built lazily as it scrolls.

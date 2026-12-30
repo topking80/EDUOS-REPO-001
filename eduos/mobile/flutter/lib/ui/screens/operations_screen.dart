@@ -362,8 +362,9 @@ class AttendanceTodayScreen extends StatelessWidget {
         // page at a time (a snow day can be thousands).
         // Every page is fetched (no ceiling); if a later page fails, what
         // arrived is shown with a notice instead of silently stopping short.
-        final base = '/api/attendance/day?date=${isoDate(DateTime.now())}';
-        final day = obj((await app.api.get(base))['data']);
+        // The server picks the school's day; later pages ask for the same date.
+        final day = obj((await app.api.get('/api/attendance/day?date=today'))['data']);
+        final base = '/api/attendance/day?date=${str(day['date'], 'today')}';
         final all = [...objs(day['exceptions'])];
         var next = obj(day['page'])['nextOffset'];
         var incomplete = false;
