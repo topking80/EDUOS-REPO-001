@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 
@@ -127,6 +128,36 @@ class ReceiveTests(unittest.TestCase):
         quarantine = self.root / "quarantine-swap"
         module.receive(self.payload, quarantine, self.public, self.signature, self.revision, 10_000_000)
         self.assertTrue((self.payload / "apt").is_symlink())
+        self.assertEqual((quarantine / "apt" / "fixture").read_bytes(), b"fixture")
+
+    def test_a_link_above_the_payload_is_refused_and_a_later_swap_reads_nothing_outside(self):
+        spec = importlib.util.spec_from_file_location("offline_receive", HERE / "offline-receive.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        private = self.root / "private"
+        (private / "payload").mkdir(parents=True)
+        (private / "payload" / "secret.txt").write_bytes(b"host secret")
+        staging = self.root / "staging"
+        staging.mkdir()
+        self.payload = self.payload.rename(staging / "payload")
+        os.symlink(staging, self.root / "linked-staging")
+        self.payload, real = self.root / "linked-staging" / "payload", self.payload
+        self.rejected("without following a link")
+        self.payload = real
+
+        run = subprocess.run
+
+        def swap_parent(command, *args, **kwargs):
+            if "pkey" in command:  # the last step before the walk
+                staging.rename(self.root / "staging-moved")
+                os.symlink(private, staging)
+            return run(command, *args, **kwargs)
+
+        quarantine = self.root / "quarantine-parent"
+        with mock.patch.object(module.subprocess, "run", swap_parent):
+            module.receive(real, quarantine, self.public, self.signature, self.revision, 10_000_000)
+        self.assertTrue(staging.is_symlink())
+        self.assertFalse((quarantine / "secret.txt").exists())
         self.assertEqual((quarantine / "apt" / "fixture").read_bytes(), b"fixture")
 
     def test_links_oversize_payloads_and_a_used_quarantine_are_refused(self):

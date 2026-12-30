@@ -33,11 +33,27 @@ def copy(folder_fd, source, target, room):
     return room
 
 
+def open_folder(path):
+    """Open a folder one name at a time, refusing a link anywhere in its path."""
+    fd = os.open("/", os.O_PATH | os.O_DIRECTORY)
+    for name in Path(os.path.abspath(path)).parts[1:]:
+        try:
+            child = os.open(name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        except OSError as error:
+            raise ValueError(f"can't open the payload path without following a link: {str(path)!r}") from error
+        finally:
+            os.close(fd)
+        fd = child
+    return fd
+
+
 def receive(source, quarantine, key, signature, revision, max_bytes):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("--revision must be the 40-character commit you expect")
     if source.is_symlink() or not source.is_dir():
         raise ValueError("payload must be a directory, not a symlink")
+    # Held from here on, so swapping the payload or a folder above it can't move the walk elsewhere.
+    root = open_folder(source)
     if quarantine.resolve().is_relative_to(source.resolve()):
         raise ValueError("the quarantine directory can't be inside the payload")
     if key.resolve().is_relative_to(source.resolve()):
@@ -56,17 +72,18 @@ def receive(source, quarantine, key, signature, revision, max_bytes):
 
     # Every name is looked up in an already-open folder, so swapping a folder for a link mid-walk can't
     # send a read outside the payload. A folder swapped before it is opened is skipped, then found missing.
-    for folder, folders, files, folder_fd in os.fwalk(source, onerror=refuse, follow_symlinks=False):
+    for folder, folders, files, folder_fd in os.fwalk(".", onerror=refuse, follow_symlinks=False, dir_fd=root):
         room -= ENTRY * (len(folders) + len(files))
         if room < 0:
             raise ValueError("payload is larger than --max-bytes")
-        relative = Path(folder).relative_to(source)
+        relative = Path(folder)
         for name in folders:
             if stat.S_ISLNK(os.stat(name, dir_fd=folder_fd, follow_symlinks=False).st_mode):
                 raise ValueError(f"symlink refused: {str(relative / name)!r}")
             os.mkdir(quarantine / relative / name, 0o700)
         for name in files:
-            room = copy(folder_fd, Path(folder) / name, quarantine / relative / name, room)
+            room = copy(folder_fd, source / relative / name, quarantine / relative / name, room)
+    os.close(root)
     # From here only the quarantined copy is read, so the media can't change what was checked.
     checked = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(key), "-rawin",
                               "-in", str(quarantine / "manifest.json"), "-sigfile", str(signature)],
