@@ -131,6 +131,7 @@ void main() {
   testWidgets('APP-01 a sign-in with no student record is told who can fix it, with no Retry', (tester) async {
     await launch(tester, FakeServer({'GET /api/christie/path': (_) => http.Response('{"error":"no_linked_learner"}', 403)}));
     expect(find.text('Practice isn’t set up yet'), findsOneWidget);
+    expect(find.textContaining('school office'), findsOneWidget);
     expect(find.text('Retry practice'), findsNothing);
   });
 
