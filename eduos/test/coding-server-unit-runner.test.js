@@ -43,7 +43,9 @@ test("SRV-05: real Node exits, skips and retries stay bound to each clean commit
   assert.equal(skipped.exit_code, 0);
   assert.equal(skipped.counts.skipped, 1);
   write("test/a.test.js", 'import test from "node:test"; test("one", () => { throw Error("fixture"); });');
-  check(3, "unavailable");
+  const dirty = check(3, "unavailable");
+  assert.equal(dirty.reason, "checkout is dirty");
+  assert.equal(dirty.exit_code, null);
   commit();
   const failed = check(1, "fail");
   assert.equal(failed.exit_code, 1);
@@ -57,6 +59,68 @@ test("SRV-05: real Node exits, skips and retries stay bound to each clean commit
   assert.equal(passed.exit_code, 0);
   assert.equal(passed.counts.pass, 2);
   assert.deepEqual(passed.files, ["test/a.test.js", "test/b.test.js"]);
+});
+
+test("SRV-05: todo is incomplete and cancellation fails", t => {
+  const { write, commit, check } = fixture(t);
+  write("test/a.test.js", 'import test from "node:test"; test.todo("later");');
+  commit();
+  const todo = check(2, "skip");
+  assert.equal(todo.exit_code, 0);
+  assert.equal(todo.counts.todo, 1);
+  write("test/a.test.js", `
+    import test from "node:test";
+    test("cancel", { timeout: 10 }, () => new Promise(() => {}));
+  `);
+  commit();
+  const cancelled = check(1, "fail");
+  assert.equal(cancelled.exit_code, 1);
+  assert.equal(cancelled.counts.cancelled, 1);
+  assert.equal(cancelled.counts.fail, 0);
+});
+
+test("SRV-05: without TAP a nonzero exit fails and a zero exit proves nothing", t => {
+  const { cwd, write, commit, check } = fixture(t);
+  write("test/a.test.js", 'import "node:test";');
+  const env = { PATH: join(cwd, "eduos") + ":" + process.env.PATH };
+  for (const code of [7, 0]) {
+    writeFileSync(join(cwd, "eduos/node"), `#!/bin/sh
+      if [ "$1" = "--test" ]; then exit ${code}; fi
+      exit 0
+    `, { mode: 0o755 });
+    commit();
+    const report = code ? check(1, "fail", env) : check(3, "unavailable", env);
+    assert.equal(report.exit_code, code);
+    assert.deepEqual(report.counts, {});
+  }
+});
+
+test("SRV-05: even ignored extra unit files must match the HEAD inventory", t => {
+  const { write, commit, check } = fixture(t);
+  write("test/a.test.js", 'import "node:test";');
+  write(".gitignore", "test/ignored.test.js");
+  commit();
+  write("test/extra.test.js", "");
+  assert.equal(check(3, "unavailable").reason, "checkout is dirty");
+  commit();
+  write("test/ignored.test.js", "");
+  const mismatch = check(3, "unavailable");
+  assert.equal(mismatch.reason, "unit tests missing or different from HEAD");
+  assert.equal(mismatch.exit_code, null);
+});
+
+test("SRV-05: a clean HEAD change invalidates passing evidence", t => {
+  const { write, commit, check } = fixture(t);
+  write("test/a.test.js", `
+    import { execFileSync } from "node:child_process";
+    execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+      "commit", "--allow-empty", "-qm", "move HEAD"]);
+  `);
+  const head = commit();
+  const report = check(3, "unavailable");
+  assert.equal(report.commit, head);
+  assert.equal(report.exit_code, 0);
+  assert.equal(report.reason, "HEAD changed during tests");
 });
 
 test("SRV-05: missing tests, dependencies and checkout changes cannot pass", t => {
