@@ -50,6 +50,17 @@ describe("performance paths against real PostgreSQL", { skip }, () => {
     assert.equal(r.status, 200);
     assert.deepEqual(r.body.data.counts, { present: 0, absent: 0, tardy: 1, excused: 0 }, "a parent gets their own child's day, nothing else");
     assert.deepEqual(r.body.data.exceptions.map(e => e.display_name), ["Alice A"]);
+    // date=today is resolved in the school's own zone by the database.
+    // UTC-11 and UTC+14 are never on the same date, so one of them differs from any device's.
+    const before = (await admin.query("SELECT timezone FROM schools WHERE id=$1", [ID.s1])).rows[0].timezone;
+    for (const zone of ["Pacific/Pago_Pago", "Pacific/Kiritimati"]) {
+      await admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, zone]);
+      r = await day("p1", "today");
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(r.body.data.date, (await admin.query("SELECT (now() AT TIME ZONE $1)::date::text AS d", [zone])).rows[0].d);
+    }
+    await admin.query("UPDATE schools SET timezone=$2 WHERE id=$1", [ID.s1, before]);
+    assert.equal((await day("supt1", "today")).status, 200);
     assert.equal((await day("p1", "2026-02-30")).status, 400);
     assert.equal((await as("p1")("GET", "/api/attendance/day")).status, 400);
   });

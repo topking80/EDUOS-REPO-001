@@ -14164,12 +14164,12 @@ VIEWS.integrations = async () => {
     h("button", { class: "btn", type: "submit" }, "Add"))));
   return out;
 };
-const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 // Today at a glance from the server (counts plus who wasn't present), instead
 // of the latest 500 marks of every day filtered here.
 VIEWS.attendance = async () => {
-  const base = `/api/attendance/day?date=${isoDay(new Date())}`;
-  const r = await api.get(base);
+  // The server picks the school's day; later pages ask for the same date.
+  const r = await api.get("/api/attendance/day?date=today");
+  const base = `/api/attendance/day?date=${r.data?.date || "today"}`;
   const counts = r.data?.counts || {}, exceptions = [...(r.data?.exceptions || [])];
   // The students who weren't present come a page at a time; every page is
   // fetched, and if one fails what arrived is shown with a notice.
