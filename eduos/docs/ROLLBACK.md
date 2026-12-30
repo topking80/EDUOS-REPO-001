@@ -34,6 +34,12 @@ its parameterless `/api` GET routes as each test account. Every test account mus
 return its expected identity from `/api/me`. The rehearsal fails on a migrator or sign-in error,
 an identity mismatch, or any 5xx response.
 
+Before rolling back, it also starts this release and records an assignment, a submission, a grade
+and attendance. The previous server must read those rows, answer a few reads by id, accept the same
+kinds of write, and refuse another district's reads and writes. Sessions opened on this release are
+used on the previous one. Other writes and reads by id are not covered; rehearse the ones the failed
+release changed by hand.
+
 ## If the rehearsal passes
 
 Redeploy the previous release's image. Let its `migrate` step run as usual: it applies no new

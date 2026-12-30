@@ -10,6 +10,8 @@ double? number(Object? v) => v is num ? v.toDouble() : v == null ? null : double
 int integer(Object? v) => v is int ? v : v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 bool boolean(Object? v) => v == true;
 DateTime? date(Object? v) => v == null ? null : DateTime.tryParse('$v')?.toLocal();
+/// A time sent with no zone (the school's wall clock). Held as UTC so the device's clock change can't move it.
+DateTime? wallTime(Object? v) => v == null ? null : DateTime.tryParse('${v}Z');
 Json obj(Object? v) => v is Map ? Map<String, Object?>.from(v) : const {};
 List<Json> objs(Object? v) => v is List ? v.whereType<Map>().map((m) => Map<String, Object?>.from(m)).toList() : const [];
 

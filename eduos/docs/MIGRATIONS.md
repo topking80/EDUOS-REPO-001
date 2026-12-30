@@ -93,9 +93,26 @@ roles above and at least two districts with students (demo seed alone has one):
 
 ```sh
 export PGHOST=127.0.0.1 PGPORT=5481 PGUSER=postgres
+export DRILL_MIN_FREE_BYTES=<bytes> DRILL_MIN_FREE_INODES=<inodes>
+# Free space on the database server's data disk now, from `df` there. Inodes: `none` if it has no fixed count.
+export DRILL_DATA_FREE_BYTES=<bytes> DRILL_DATA_FREE_INODES=<inodes>
 PGDATABASE=eduos_demo npm run db:restore-drill -- snapshot demo.dump demo.sha256 demo.json
 PGDATABASE=postgres npm run db:restore-drill -- restore demo.dump demo.sha256 demo.json eduos_copy eduos_owner eduos_app report.json
 ```
+
+Both `DRILL_MIN_FREE_*` settings are required positive whole numbers with no
+default: the free bytes and inodes the operator requires to remain. The byte
+check first subtracts the source database's size, for the dump and again for
+the copy. Leave room in the setting for write-ahead log and other work. The
+inode check doesn't estimate the files a copy adds, so allow for those too. The
+snapshot checks the dump's directory before it creates a file. The restore
+needs `DRILL_DATA_FREE_BYTES` and `DRILL_DATA_FREE_INODES`, what `df` shows free
+on the database server's data disk, and checks them before `CREATE DATABASE`.
+The drill runs no command on that server, so these are the operator's
+measurement; `compose-restore-drill.sh` takes them from the database container.
+If the write-ahead log is on another disk, give the smaller figures. A disk with
+no fixed inode count takes `none`. Low headroom stops the drill with nothing
+created.
 
 Snapshot needs all-table read access, RLS bypass and permission to run
 `pg_control_system()`. It keeps a read-only
@@ -104,7 +121,9 @@ is a bare SHA-256 hex digest. JSON contains `source` (database name), `systemId`
 (cluster system identifier as a string), `sha256`, `constraints` (public
 constraint entries with `relname`, `conname` and `convalidated`),
 `counts` (public table names to decimal strings), `forced` (forced RLS table
-names) and `districts` (number with students).
+names), `districts` (number with students), `snapshotAt` (UTC start of the
+snapshot transaction) and `databaseBytes` (source size). Manifests made before
+these last two fields existed are refused; take a new snapshot.
 
 For restore, point the environment at the target cluster's maintenance
 database as superuser. After the three files, pass the new database, existing
@@ -124,7 +143,18 @@ template as owner, then rolls back the transaction. When the runtime role
 has another name, direct table, column, sequence or function grants to
 `eduos_app` also fail the check. It tests the restored permissions for
 own-district visibility and cross-district denial under runtime session
-authorization. Fewer than two populated districts fails. Master Control
+authorization. For every forced-RLS table with a `district_id` that the runtime
+role may read, it also requires no rows of another district and no rows at all
+without a district, as no role and as superintendent, from two districts. No
+forced table is exempt: the policies on `transferred_records` and
+`viewer_pass_orders` that let a named family, private school or viewer see
+across districts must show nothing when no such person is set. The report's
+`isolation` gives how many tables were checked, how many of those held rows (an empty
+table proves nothing), and the names of district tables outside the check
+because the runtime role can't read them or row security isn't forced
+(reviewed in `test/integration/rls-coverage.test.js`). Student inserts and
+updates across districts, or without one, must be refused while the same
+own-district writes work; all are rolled back. Fewer than two populated districts fails. Master Control
 archives stop before creation with instructions to run `npm run mc:after-restore`
 before serving a separately restored Master Control instance. With migration
 017, recording a restore appends a clear to existing boundary selection history.
@@ -134,7 +164,8 @@ release ID. Districts need no such step.
 
 Exit 0 means success, 1 failure, 2 bad usage. Restore writes JSON with
 `ok`, `created`, total `ms`, `checks` keyed by attempted step with `ok` and
-`ms`, and `afterRestore` once identified. It stops at the first failure.
+`ms`, `afterRestore` once identified, `dumpBytes`, `sourceDatabaseBytes`,
+`databaseBytes` (the restored copy), `snapshotAt`, `headroom` and `isolation`. It stops at the first failure.
 Timings measure this run only. The owner still supplies the approved recovery
 environment and evidence for real backups, retention, off-site copies,
 point-in-time recovery and recovery times.

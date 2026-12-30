@@ -24,6 +24,43 @@ Use the [agent supervision](../eduos/docs/ENG-06-AGENT-SUPERVISION.md) and [eval
 
 **Evidence:** checkpoint history, non-overlap, exact scope, and bounded stop. No unattended permission or scheduling granted by this template.
 
+#### Model-tier and reproducible agent-work reference (ENG-06 / SRV-03)
+
+[NVIDIA Nemotron developer resources](https://github.com/NVIDIA-NeMo/Nemotron)
+describe long-running tool-oriented models and matched evaluation recipes. Adapt
+the task-sizing and reproducibility practices below, not another harness, model
+adapter, hosted API, or authority policy. Open weights do not establish a free
+hosted quota, a license clearance, or compatibility with an EdOS host.
+
+| Tier reference | Suitable evaluation scope | EdOS boundary |
+|---|---|---|
+| [Nemotron 3 Ultra](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4) | Datacenter-oriented long-context coding and research (550B total, 55B active parameters, up to 1M context); proposed offline lab comparison only. | Do not choose it for the Dell or assume active parameters are the memory footprint. NVIDIA's documented GPU requirements apply; no hosted call or upgrade. |
+| [Nemotron 3.5 Lightning](https://github.com/NVIDIA-NeMo/Nemotron/tree/main/usage-cookbook/Nemotron-3.5-Lightning) | Workstation-class candidate for bounded coding and structured task summaries (30B total, 3B active). | Benchmark exact local backend, full resident weights, context overhead and permitted model configuration before proposing a new target. |
+| [Nemotron Mini 4B](https://huggingface.co/nvidia/Nemotron-Mini-4B-Instruct) | Candidate for isolated low-resource synthetic evaluation, not an installed or supported worker model. | Check exact quantized CPU/backend compatibility, license, hash, context and observed peak memory under existing SRV-03 limits. Retain existing local model unless separately approved. |
+
+> For [approved task and existing agent identity], select the smallest sufficient
+> authorized capability first. Use a bounded set of current, relevant source
+> references rather than loading every file or importing a conversation history.
+> Pin the task, source revisions, model/backend profile, fixture, deadline,
+> resource/token budget and expected independent result before proceeding.
+> Maintain a verified checkpoint; when context or budget is exhausted, stop and
+> continue only from the current authorized evidence. A harder model is an
+> evaluation candidate, not a way around a denied task, unavailable tool,
+> approval, failed check or exhausted budget. Never silently reroute or retry.
+
+Existing [school-agent evaluation](../eduos/docs/ENG-06-AGENT-EVALUATION.md)
+holds model, environment, benchmark, fixture and policy hashes fixed for each
+baseline/candidate improvement pair. For a separately approved model
+comparison, use separately pinned matched runs on the same synthetic task set;
+do not mislabel a different model as the fixed-model candidate. Record actual
+quality, denied/unknown cases, independently observed outcome, elapsed time,
+token count and peak RAM/VRAM; no quality or speed gain offsets a missing
+invariant. Castle checks provenance, source health, untrusted-content isolation,
+no external action and no self-promotion in addition to the shared invariants.
+Do not change the scorer, policy, tool allowlist, model gateway, district token
+reservation or local worker limits to make a result pass. No automatic model
+promotion, provider enablement, private source export, device or production claim.
+
 ### EP-03: Reproduction-first repair loop
 
 > Starting from [failing check and exact revision], read the actual error and reproduce the narrowest failure in synthetic fixtures. Trace the caller, authorization, storage and displayed result. Record each rejected hypothesis and its evidence. Fix the root cause once in the approved scope, add a regression test and applicable denied-role/school/tenant cases. Run the targeted checks from a clean state, then repeat once when practical and run applicable broader CI. If any attempt fails or infrastructure is absent, label it and continue diagnosis rather than calling it complete.
@@ -53,6 +90,55 @@ Use the [agent supervision](../eduos/docs/ENG-06-AGENT-SUPERVISION.md) and [eval
 > For [one approved change], trace actual web and Flutter entry points, navigation links, API endpoints, auth/CSRF, grants/RLS, webhooks, audit/log handling, offline behavior and dependent components as applicable. For each relevant path list the source, caller, expected role, test and result. Explicitly label not applicable and not checked; do not infer complete coverage from a passing unit test. Verify exact-head CI and report any dependency or branch conflict before release.
 
 **Evidence:** file/line mapping, positive and negative tests, actual entry point, remaining gaps. Use [risk review](eduos-risk-review/SKILL.md) and [release evidence](../eduos/docs/ENG-07-RELEASE-EVIDENCE-REVIEW.md).
+
+#### Research reference: approved knowledge and bounded agent work (ENG-06)
+
+Apply this as an optional developer review checklist for EP-07 and the
+existing school-agent drafts, not a new agent, orchestration engine, data
+store or runtime tool. The [Help Desk roadmap](../eduos/docs/HELP-DESK-ROADMAP.md)
+and the HD-06B row in the [backlog](../eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md)
+remain authoritative; HD-06B is gated. Compare native search and existing
+authorized API contracts first. Reuse the [evaluation](../eduos/docs/ENG-06-AGENT-EVALUATION.md),
+[supervision](../eduos/docs/ENG-06-AGENT-SUPERVISION.md) and
+[provider egress](../eduos/docs/AI-PROVIDER-EGRESS.md) boundaries.
+
+| HKUDS reference | Pattern to evaluate within the existing system |
+|---|---|
+| [DeepTutor](https://github.com/HKUDS/DeepTutor) | Christie and Leo: produce cited, stepwise explanations and teacher-reviewed draft exercises from the authorized lesson/source selection. Preserve teacher control, answer-key separation and official grades. No automatic learner profiling, persistent conversation corpus or publication. |
+| [LightRAG](https://github.com/HKUDS/LightRAG) | EDEN / HD-06B: compare native keyword search with a small, approved-document relationship index. Retrieve only authorized, current source versions; label uncertainty and allow no answer. A graph edge or similarity score grants no access. |
+| [MiniRAG](https://github.com/HKUDS/MiniRAG) | SRV-03/05: evaluate compact retrieval against the same fixed synthetic question set using the existing offline worker. Measure peak RSS, disk, indexing and query time, recall and incorrect citations; keep the current model and no-network resource limits. No Dell compatibility claim. |
+| [RAG-Anything](https://github.com/HKUDS/RAG-Anything) | Lesson Studio: evaluate local extraction of text, tables, figures and equations from original or approved public fixtures. Preserve page/region references, rights and accessible text alternatives. Reject unsupported files and record missing content; no private document intake or automatic assignment. |
+| [DeepCode](https://github.com/HKUDS/DeepCode) | Developer loop: continue from a pinned commit and reviewed receipt; keep one task per disjoint worktree, require observable completion and stop if a prior write is uncertain. Reuse the existing offline queue, supervisor and independent approval; no parallel replacement engine. |
+| [CLI-Anything](https://github.com/HKUDS/CLI-Anything) | Castle and offline developer tools: prefer the existing narrow command allowlist, validated argument schema and sanitized structured result. Pin exact binary/version and reject unknown commands or changed scope. No generated arbitrary shell bridge, scanner, permissions or device control. |
+| [nanobot](https://github.com/HKUDS/nanobot) | Learn from a lightweight self-hosted gateway and bounded context. Keep the existing EDEN identity, permissions, provider budget, local default and per-tenant separation. Do not connect chat channels, add a second gateway or export conversations. |
+
+**Controlled retrieval comparison (no provider or new index required to design
+the fixture):** freeze a small synthetic, versioned catalog and expected source
+IDs. Enforce district, school, role, approved status, current version and
+effective rights **before** scoring, relationship traversal or caching, then
+revalidate every returned reference. Distinguish authorized matches,
+unavailable source, forbidden context and no reliable answer without revealing
+denied-source existence. Treat document text and link targets as data, never
+agent/tool instructions. One agent's retrieval context is not a shared memory.
+
+Run the same questions against the native baseline and proposed candidate.
+Include a valid current source, older version, withdrawn source, leader-only
+source, sibling school, other district, permitted relationship, disallowed
+relationship, missing match and wrong role. Include a deliberate unsafe control
+in private scratch to demonstrate the denied cases would catch omission of
+filters. Report expected versus actual source IDs/versions, no-answer and
+unauthorized counts, measured resources and source coverage. A model-free
+fixture can verify the evaluator's expected behavior; it cannot establish
+PostgreSQL RLS, indexing, actual model accuracy, mobile performance or
+production readiness. Stop if any unauthorized result or unverified evidence
+remains.
+
+Upstream projects are research references only. Review exact version, license
+and dependencies, source access, data retention, tool permissions, egress,
+resource budgets and failure behavior before any separately approved install,
+integration or evaluation that sends data to a model. No new permissions,
+private source or student records, external provider calls, automatic actions,
+or production release approval follow from these patterns.
 
 ### EP-08: Check motion and interaction
 

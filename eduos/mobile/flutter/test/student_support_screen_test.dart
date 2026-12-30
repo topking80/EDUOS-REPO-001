@@ -654,6 +654,32 @@ void main() {
     });
   }
 
+  testWidgets('an outcome typed for one referral is never sent for another', (tester) async {
+    final fake = _FakeApi('principal', referrals: [
+      for (final id in ['ref-1', 'ref-2'])
+        {'id': id, 'category': 'academic', 'urgency': 'routine', 'description': 'Help $id', 'status': 'in_progress'}
+    ]);
+    await _launch(tester, fake);
+    Iterable<http.Request> patches() => fake.requests.where((r) => r.method == 'PATCH');
+    final first = find.byKey(const Key('referral-outcome-ref-1'));
+    // Both referrals start on the next status, "resolved", which needs an outcome.
+    await tester.ensureVisible(first);
+    await tester.enterText(first, 'About the first student');
+    final updateSecond = find.text('Update referral').at(1);
+    await tester.ensureVisible(updateSecond);
+    await tester.tap(updateSecond);
+    await tester.pumpAndSettle();
+    expect(find.text('Add an outcome before this change.'), findsOneWidget);
+    expect(patches(), isEmpty);
+    final updateFirst = find.text('Update referral').first;
+    await tester.ensureVisible(updateFirst);
+    await tester.tap(updateFirst);
+    await tester.pumpAndSettle();
+    expect(patches().single.url.path, '/api/interventions/referrals/ref-1');
+    expect(jsonDecode(patches().single.body), {'status': 'resolved', 'outcomeNote': 'About the first student'});
+    expect(find.text('About the first student'), findsNothing, reason: 'a saved outcome is not kept to be sent again');
+  });
+
   testWidgets('team rename and archive patch only changed keys',
       (tester) async {
     final fake = _FakeApi('principal');

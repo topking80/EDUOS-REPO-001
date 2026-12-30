@@ -27,7 +27,7 @@ function open(role, answer) {
     fetch: async path => {
       asked.push(path);
       if (path === "/api/visitors/me") return typeof page.answer === "function" ? page.answer() : page.answer;
-      if (path === ROSTER) return reply(200, { data: { canMark: false, visitors: [], totals: {} } });
+      if (path === ROSTER) return page.roster || reply(200, { data: { canMark: false, visitors: [], totals: {} } });
       return reply(200, { data: { items: [], unread: 0 } });
     },
     isVP: () => false, $main: () => ({ focus: () => { page.mainFocused++; } }), renderTabs: () => { page.tabsDrawn++; }, renderSignIn: () => { page.signedOut++; }, go: () => {},
@@ -91,6 +91,38 @@ test("trying again during an alert: still unknown keeps the card, a yes puts the
   assert.deepEqual(page.asked.filter(p => p === ROSTER), [ROSTER]);
   assert.ok(view.some(n => n.attrs["aria-label"] === "Roll call" && !n.replaced));
   assert.equal(page.mainFocused, 1, "keyboard focus isn't lost with the button");
+});
+
+test("an older check that answers after a newer refusal grants nothing", async () => {
+  const page = open("teacher", offline);
+  await page.load();
+  const older = retryOf(await page.view("safety")), newer = retryOf(await page.view("alerts"));
+  let answer; page.answer = new Promise(r => { answer = r; });
+  const first = older.attrs.onclick();
+  page.answer = reply(403, { error: "forbidden" });
+  await newer.attrs.onclick();
+  answer(may("worksDesk", "readsRoster"));
+  await first;
+  assert.deepEqual(page.grants(), [false, false]);
+  assert.equal(page.tab(), false);
+  assert.ok(!page.asked.includes(ROSTER));
+});
+
+test("a roster that arrives after a newer refusal is not shown", async () => {
+  const page = open("teacher", offline);
+  await page.load();
+  const older = await page.view("safety"), newer = retryOf(await page.view("alerts"));
+  let answer; page.roster = new Promise(r => { answer = r; });
+  page.answer = may("worksDesk", "readsRoster");
+  const first = retryOf(older).attrs.onclick();
+  await new Promise(r => setImmediate(r)); // the older check has granted and is loading the roster
+  assert.ok(page.asked.includes(ROSTER));
+  page.answer = reply(403, { error: "forbidden" });
+  await newer.attrs.onclick();
+  answer(reply(200, { data: { canMark: false, visitors: [], totals: {} } }));
+  await first;
+  assert.deepEqual(page.grants(), [false, false]);
+  assert.deepEqual([...deskCard(older).replaced || []], []);
 });
 
 test("trying again: a desk worker who doesn't read the roster gets the tab only, and a no takes the card away", async () => {

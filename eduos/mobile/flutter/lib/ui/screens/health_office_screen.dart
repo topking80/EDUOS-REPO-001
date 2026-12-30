@@ -191,6 +191,9 @@ class _HealthVisitScreenState extends State<HealthVisitScreen> {
       if (!mounted) return;
       setState(() => _problem = e.isOffline ? 'You\'re offline. Health records need a connection.'
           : e.status == 403 ? 'You don\'t have access to this visit.' : 'Couldn\'t open the visit.');
+    } on FormatException {
+      // An answer that can't be read (a sign-in page from a network, say) must not spin forever.
+      if (mounted) setState(() => _problem = 'Couldn\'t open the visit.');
     }
   }
 

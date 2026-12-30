@@ -46,13 +46,15 @@ Accounts, with the subject to give EduOS when creating each one:
 | superintendent-b | superintendent-b@example.test | `b0000000-0000-4000-8000-000000000001` |
 | not-provisioned | not-provisioned@example.test | never set up: it must be refused |
 
-Signing out of EduOS does not sign out of the provider, so use a new private window for each account. To check sign-in without a browser, after the bootstrap of district A, give Node both authorities in one file as `NODE_EXTRA_CA_CERTS`, set `EDUOS_REHEARSAL_PASSWORD` and run `node scripts/staging-signin-check.mjs`. CI does this on every pull request.
+Signing out of EduOS does not sign out of the provider, so use a new private window for each account. To check sign-in without a browser, after the bootstrap of districts A and B, give Node both authorities in one file as `NODE_EXTRA_CA_CERTS`, set `EDUOS_REHEARSAL_PASSWORD` and run `node scripts/staging-signin-check.mjs`. Run it before creating principal-a or teacher-a by hand, because it expects them in the school it makes. It creates a school, a principal and a teacher in district A, checks that district B can't see or change them, and that signing out ends the session. It doesn't set up or sign in the parent or student account. CI does this on every pull request.
 
 ## Restore drill
 
 The database publishes no port and the app image has no backup tools, so the drill runs on the host. The host needs Node 24 with the app's packages (`npm ci --omit=dev` in `eduos/`) and PostgreSQL 16 client tools. Both districts need at least one student, or the drill refuses to pass. From `eduos/`, with the stack running and `EDUOS_ENV_FILE` exported as above:
 
 ```bash
+# Your decision, no default: what must stay free on the host and on the database's disk after the copy.
+export DRILL_MIN_FREE_BYTES=<bytes> DRILL_MIN_FREE_INODES=<inodes>
 ./scripts/compose-restore-drill.sh ~/eduos-drill-1 --env-file .env.staging -p eduos-private-staging \
   -f docker-compose.yml -f docker-compose.staging.yml --profile edge
 ```

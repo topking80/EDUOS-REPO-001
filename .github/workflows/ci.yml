@@ -261,7 +261,8 @@ jobs:
             SELECT district_id, id, 'DRILL-1', 'Drill Learner' FROM s;
           SQL
           npm ci --omit=dev
-          PG_BIN=/usr/lib/postgresql/16/bin ./scripts/compose-restore-drill.sh "$RUNNER_TEMP/drill" \
+          DRILL_MIN_FREE_BYTES=1073741824 DRILL_MIN_FREE_INODES=10000 \
+            PG_BIN=/usr/lib/postgresql/16/bin ./scripts/compose-restore-drill.sh "$RUNNER_TEMP/drill" \
             --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml --profile edge
       - name: Logs on failure
         if: failure()
@@ -299,13 +300,16 @@ jobs:
           docker compose --env-file .env.staging -p eduos-private-staging -f docker-compose.yml -f docker-compose.staging.yml \
             -f docker-compose.staging-idp.yml --profile edge up -d --build edge
           for i in $(seq 1 30); do curl -ksf https://localhost:8443/health >/dev/null && break; sleep 2; done
-      - name: Set up district A and sign in through the test provider
+      - name: Set up districts A and B and sign in through the test provider
         run: |
           export EDUOS_ENV_FILE=.env.staging
           dc="docker compose --env-file .env.staging -p eduos-private-staging -f docker-compose.yml -f docker-compose.staging.yml -f docker-compose.staging-idp.yml --profile edge"
           $dc run --rm migrate node src/bootstrap-district.js --district "Rehearsal District A" \
             --sub a0000000-0000-4000-8000-000000000001 --name "Superintendent A" --email superintendent-a@example.test \
             --location "Riverside, CA, US" --time-zone America/Los_Angeles --time-server off
+          $dc run --rm migrate node src/bootstrap-district.js --district "Rehearsal District B" \
+            --sub b0000000-0000-4000-8000-000000000001 --name "Superintendent B" --email superintendent-b@example.test \
+            --location "Austin, TX, US" --time-zone America/Chicago --time-server off
           ca="$RUNNER_TEMP/rehearsal-cas.pem"
           $dc cp edge:/data/caddy/pki/authorities/local/root.crt "$ca"
           cat .staging-idp/ca.crt >> "$ca"

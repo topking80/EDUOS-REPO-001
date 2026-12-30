@@ -372,7 +372,7 @@ class _DriverAssignmentsScreenState extends State<DriverAssignmentsScreen> {
                             str(s['shiftDate']).split('T').first,
                             names[s['substituteUserId']] ?? 'Driver unavailable',
                             s['shiftWindow'] == 'custom'
-                                ? '${fmtTime(date(s['startsLocal'] ?? s['startsAt']))}–${fmtTime(date(s['endsLocal'] ?? s['endsAt']))}'
+                                ? '${fmtTime(wallTime(s['startsLocal']) ?? date(s['startsAt']))}–${fmtTime(wallTime(s['endsLocal']) ?? date(s['endsAt']))}'
                                 : str(s['shiftWindow']).replaceAll('_', ' '),
                             if (s['locationLabel'] != null) str(s['locationLabel']),
                           ].join(' · '))),
