@@ -14304,6 +14304,19 @@ async function facilityPlanningPanels() {
     readsSchedules ? safe(api.get("/api/school-operations/schedules")) : null, district ? safe(api.get("/api/schools")) : null]);
   const schoolName = id => (schools?.data || []).find(x => x.id === id)?.name;
   const out = [];
+  // One save at a time. No answer, or a server error, can come after it was saved: a second try would
+  // record a second inspection (and work order) or schedule, so show the list instead.
+  const addOnce = async (button, call, done, failed) => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try { await call(); }
+    catch (err) {
+      if (!(err instanceof ApiError) || err.status >= 500) { toast("We couldn't confirm that was saved. Check the list before trying again."); return refresh(); }
+      button.disabled = false;
+      return toast(failed);
+    }
+    toast(done); refresh();
+  };
   if (readsInspections) {
     const list = ins?.data;
     const area = h("input", { type: "text", maxlength: 120, required: true, "aria-label": "Area checked", placeholder: "Area checked, like Gym or Room 12" });
@@ -14312,15 +14325,14 @@ async function facilityPlanningPanels() {
     const note = h("textarea", { maxlength: 500, rows: 2, "aria-label": "Note (optional)", placeholder: "Note (optional)" });
     const prioRow = h("div", { hidden: true }, priority);
     result.addEventListener("change", () => { prioRow.hidden = result.value !== "needs_work"; });
+    const record = h("button", { class: "btn primary", type: "submit" }, "Record inspection");
     const form = h("form", { class: "stack", "aria-label": "Record an inspection", onsubmit: async e => {
       e.preventDefault();
       if (!area.value.trim()) return toast("Add the area you checked.");
       const work = result.value === "needs_work";
-      try {
-        await api.post("/api/facilities/inspections", { area: area.value.trim(), result: result.value, ...(note.value.trim() ? { note: note.value.trim() } : {}), ...(work ? { priority: priority.value } : {}) });
-        toast(work ? "Inspection recorded. A work order is open for it." : "Inspection recorded."); refresh();
-      } catch { toast("Couldn't record that inspection."); }
-    } }, h("h3", {}, "Record an inspection"), area, h("div", { class: "row wrap" }, result, prioRow), note, h("button", { class: "btn primary", type: "submit" }, "Record inspection"));
+      await addOnce(record, () => api.post("/api/facilities/inspections", { area: area.value.trim(), result: result.value, ...(note.value.trim() ? { note: note.value.trim() } : {}), ...(work ? { priority: priority.value } : {}) }),
+        work ? "Inspection recorded. A work order is open for it." : "Inspection recorded.", "Couldn't record that inspection.");
+    } }, h("h3", {}, "Record an inspection"), area, h("div", { class: "row wrap" }, result, prioRow), note, record);
     out.push(h("section", { class: "card stack", "aria-label": "Facilities inspections" }, h("h2", {}, "Facilities inspections"),
       h("p", { class: "small muted" }, district ? "Every school's recent checks. School staff record them." : "Record a check of an area. Needs work opens a facilities work order."),
       INSPECTORS.includes(role) ? form : null,
@@ -14337,15 +14349,13 @@ async function facilityPlanningPanels() {
     const cadence = h("select", { "aria-label": "How often" }, Object.entries(CADENCE).map(([v, t]) => h("option", { value: v }, t)));
     const priority = h("select", { "aria-label": "Priority" }, ["normal", "low", "high", "urgent"].map(p => h("option", { value: p }, opsWords(p))));
     const first = h("input", { type: "date", required: true, value: rlToday(), "aria-label": "First due" });
+    const add = h("button", { class: "btn primary", type: "submit" }, "Add schedule");
     const form = h("form", { class: "stack", "aria-label": "Add a maintenance schedule", onsubmit: async e => {
       e.preventDefault();
       if (!summary.value.trim()) return toast("Add the job.");
-      try {
-        await api.post("/api/school-operations/schedules", { domain: "facilities", kind: kind.value, summary: summary.value.trim(), cadence: cadence.value, priority: priority.value,
-          nextRunAt: new Date(`${first.value}T07:00:00`).toISOString() });
-        toast("Schedule added."); refresh();
-      } catch { toast("Couldn't add that schedule."); }
-    } }, h("h3", {}, "Add a schedule"), summary, h("div", { class: "row wrap" }, kind, cadence, priority, first), h("button", { class: "btn primary", type: "submit" }, "Add schedule"));
+      await addOnce(add, () => api.post("/api/school-operations/schedules", { domain: "facilities", kind: kind.value, summary: summary.value.trim(), cadence: cadence.value, priority: priority.value,
+        nextRunAt: new Date(`${first.value}T07:00:00`).toISOString() }), "Schedule added.", "Couldn't add that schedule.");
+    } }, h("h3", {}, "Add a schedule"), summary, h("div", { class: "row wrap" }, kind, cadence, priority, first), add);
     const setActive = async (x, active) => {
       try { await api.post(`/api/school-operations/schedules/${x.id}/active`, { active }); toast(active ? "Schedule resumed." : "Schedule paused."); refresh(); }
       catch { toast("Couldn't change that schedule."); }

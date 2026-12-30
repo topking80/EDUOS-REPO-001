@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import 'operations_screens_test.dart' show FakeServer, Handler, launch, now, openTab, today;
 
@@ -48,6 +49,22 @@ void main() {
     await tester.tap(find.text(option).last);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('an inspection with no confirmed answer empties the entry and reloads', (tester) async {
+    final fake = FakeServer({
+      ...api(),
+      'POST /api/facilities/inspections': (_) => http.Response('{"error":"unavailable"}', 503),
+    }, role: 'principal');
+    await open(tester, fake);
+    fake.requests.clear();
+    final area = find.widgetWithText(TextField, 'Area checked, like Gym or Room 12');
+    await tester.enterText(area, 'Library');
+    await tapButton(tester, find.widgetWithText(FilledButton, 'Record inspection'));
+    expect(find.textContaining('couldn\'t confirm that was saved'), findsOneWidget);
+    expect(fake.sent('POST', '/api/facilities/inspections'), hasLength(1));
+    expect(fake.sent('GET', '/api/facilities/inspections'), isNotEmpty);
+    expect(tester.widget<TextField>(area).controller!.text, isEmpty);
+  });
 
   testWidgets('a principal records a pass and a needs-work inspection', (tester) async {
     final fake = FakeServer(api(), role: 'principal');
