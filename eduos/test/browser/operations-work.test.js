@@ -11,6 +11,7 @@ const views = [
   between("function h(tag,", "function svg("),
   between("const OPS_TABS =", "const ASSET_CATEGORIES"),
   ...ui.split("\n").filter(line => /^const (safe|INSPECTORS|stat|chip|empty) = /.test(line)),
+  between("const unanswered =", "// A change that failed"),
   between("const PART_ERRORS =", "VIEWS.operations ="),
 ].join("\n");
 

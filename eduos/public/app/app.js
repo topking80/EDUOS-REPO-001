@@ -84,7 +84,7 @@ const api = {
 };
 // A write whose reply was lost keeps its key, so the server can tell the same entry sent again.
 const unanswered = new Map();
-const keyFor = entry => unanswered.get(entry) || unanswered.set(entry, crypto.randomUUID()).get(entry);
+const keyFor = entry => unanswered.get(entry) || unanswered.set(entry, [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("")).get(entry);
 // A change that failed and that no screen caught still tells the person. Reads and background polls stay quiet.
 function writeFailedText(e) {
   if (!e?.write) return null;
@@ -14688,7 +14688,7 @@ async function facilityPartsPanels() {
         toast(`${r.data.duplicate ? "That entry was already saved, so nothing was added. Save it again if it's a second one." : "Saved."} ${r.data.on_hand} ${p.unit} of ${p.name} on hand.`); refresh();
       } catch (err) {
         // No answer, or a server error, can come after the movement was recorded: entering it again would count it twice.
-        if (!(err instanceof ApiError) || err.status >= 500) { toast("We couldn't confirm whether that stock change was saved. Enter it again if it isn't in the part's history; it won't be counted twice."); return refresh(); }
+        if (!(err instanceof ApiError) || err.status >= 500) { toast("We couldn't confirm whether that stock change was saved. Check the part's history, and enter it again only if it isn't there."); return refresh(); }
         save.disabled = false; toast(partError(err, "Couldn't save that."));
       }
     } }, h("h3", {}, "Record stock"), part, h("div", { class: "row wrap" }, reason, amount), orderRow, note, save);

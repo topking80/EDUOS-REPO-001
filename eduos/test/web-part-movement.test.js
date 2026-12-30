@@ -65,7 +65,7 @@ it("APP-13: the same entry sent again keeps its key, and a saved one is reported
   let lost = true;
   const s = stock(() => { if (lost) throw new TypeError("fetch failed"); return { data: { duplicate: true, on_hand: 8 } }; });
   await s.submit();
-  assert.match(s.said.at(-1), /won't be counted twice/);
+  assert.match(s.said.at(-1), /enter it again only if it isn't there/);
   lost = false;
   s.save.disabled = false; // the reload builds a new form
   await s.submit();

@@ -209,8 +209,6 @@ class ApiClient {
     return token;
   }
 
-  Future<Map<String, Object?>> _postJson(String path, Map<String, Object?> body) => _writeJson('POST', path, body);
-
   Future<Map<String, Object?>> _writeJson(String method, String path, Map<String, Object?> body, [String? key]) async {
     Future<http.Response> send(String csrf) => switch (method) {
           'PUT' => _http.put(_uri(path), headers: _headers(write: true, csrf: csrf), body: jsonEncode(body)),
@@ -233,6 +231,12 @@ class ApiClient {
       };
 
   String newIdempotencyKey() => List.generate(16, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+
+  /// Keys for writes that haven't been answered yet, so sending the same entry
+  /// again can't count it twice. Held here so leaving a screen doesn't drop them.
+  final _unanswered = <String, String>{};
+  String keyFor(String path, Object body) => _unanswered['$path ${jsonEncode(body)}'] ??= newIdempotencyKey();
+  void answered(String path, Object body) => _unanswered.remove('$path ${jsonEncode(body)}');
 
   Future<http.Response> _sendRaw(Future<http.Response> Function() request) async {
     try {

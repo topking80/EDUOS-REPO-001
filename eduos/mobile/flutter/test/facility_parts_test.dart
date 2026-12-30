@@ -232,13 +232,14 @@ void main() {
           : {'data': {'duplicate': true, 'on_hand': 8}},
     }, role: 'maintenance');
     await open(tester, fake);
+    String? sentKey() => fake.sent('POST', '/api/facilities/parts/pt1/movements').single.headers['idempotency-key'];
     await save(tester, fake, '5');
+    final first = sentKey();
     lost = false;
+    // `save` clears the recorded requests, so each call shows only its own.
     await save(tester, fake, '5');
-    final keys = fake.sent('POST', '/api/facilities/parts/pt1/movements').map((r) => r.headers['idempotency-key']).toList();
-    expect(keys, hasLength(2));
-    expect(keys.first, isNotNull);
-    expect(keys.last, keys.first);
+    expect(first, isNotNull);
+    expect(sentKey(), first);
     expect(find.textContaining('already saved, so nothing was added'), findsOneWidget);
   });
 

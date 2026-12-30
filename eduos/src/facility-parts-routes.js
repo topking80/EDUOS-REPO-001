@@ -115,7 +115,7 @@ export function registerFacilityPartsRoutes(app) {
         const part = await findPart(c, a, req.params.id);
         if (!part) throw new HttpError(404, "part_not_found");
         // Before the stock check: the first copy may have used the last of it.
-        if (await claimReplay(c, req, "part_movement")) return { duplicate: true, on_hand: part.on_hand };
+        if (await claimReplay(c, req, "part_movement")) return { duplicate: true, on_hand: (await findPart(c, a, part.id)).on_hand }; // read again: the first copy may have just committed
         if (b.workId && !(await one(c, "SELECT id FROM school_service_work WHERE id=$1 AND district_id=$2 AND school_id=$3 AND domain='facilities'",
           [b.workId, a.districtId, a.schoolId]))) throw new HttpError(404, "work_order_not_found");
         if (part.on_hand + b.change < 0) throw new HttpError(409, "not_enough_stock");
