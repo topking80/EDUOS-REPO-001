@@ -73,6 +73,17 @@ class QueueTests(unittest.TestCase):
         self.ok("enqueue", "SRV-06", BASE, "offline/srv06")
         self.assertEqual(before, (self.queue / "queue.json").read_bytes())
         self.refuse(*self.record(SECOND, "unit=pass"))
+        self.report.write_text("different evidence\n")
+        self.refuse(*self.record(FIRST, "unit=pass"))
+
+    def test_same_commit_with_changed_checks_or_evidence_adds_attempts(self):
+        self.enqueue()
+        self.ok(*self.record(FIRST, "unit=fail"))
+        self.ok(*self.record(FIRST, "unit=skip"))
+        self.report.write_text("new report\n")
+        attempts = self.ok(*self.record(FIRST, "unit=skip"))["SRV-06"]["attempts"]
+        self.assertEqual([a["checks"]["unit"] for a in attempts], ["fail", "skip", "skip"])
+        self.assertNotEqual(attempts[1]["evidence_sha256"], attempts[2]["evidence_sha256"])
 
     def test_real_local_commit_and_test_evidence_survives_restart(self):
         # Exercise the existing bundle, preflight, restore and queue as one
@@ -503,6 +514,8 @@ class RecoveryTests(unittest.TestCase):
 
     def retry(self, ok=True):
         a = self.args
+        queue = a.queue / "queue.json"
+        before = queue.read_bytes()
         result = subprocess.run([sys.executable, str(self.script), "recover", str(self.path),
                                  "--repository", str(a.repository), "--queue", str(a.queue),
                                  "--spool", str(a.spool), "--receipt", self.pin],
@@ -510,6 +523,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0 if ok else 2, result.stderr)
         if ok:
             self.assertEqual(json.loads(result.stdout)["commit"], self.commit)
+        else:
+            self.assertEqual(queue.read_bytes(), before)
+            return result.stderr
 
     def record(self):
         return self.queue("list")["tasks"]["SRV-06"]
@@ -557,6 +573,33 @@ class RecoveryTests(unittest.TestCase):
         self.ticket.write_bytes(original)
         self.assertEqual(self.record()["state"], "queued")
         self.retry()
+
+    def test_malformed_recovery_digest_refused(self):
+        self.collect("before")
+        for self.pin in ("a" * 63, "A" * 64, "g" * 64):
+            self.assertIn("expected the original recovery digest", self.retry(False))
+
+    def test_symlinked_receipt_or_report_refused(self):
+        self.collect("before")
+        for path in (self.ticket, self.report):
+            original = path.rename(path.with_suffix(".saved"))
+            path.symlink_to(original)
+            self.retry(False)
+            original.replace(path)
+        self.retry()
+
+    def test_changed_or_missing_queue_scope_refused(self):
+        self.collect("before")
+        path = self.args.queue / "queue.json"
+        original = path.read_bytes()
+        for change in ({"base": FIRST}, {"branch": "offline/other"}, None):
+            data = json.loads(original)
+            if change:
+                data["tasks"]["SRV-06"].update(change)
+            else:
+                del data["tasks"]["SRV-06"]
+            path.write_text(json.dumps(data))
+            self.assertIn("queue scope changed", self.retry(False))
 
     def test_intervening_record_is_not_overwritten(self):
         self.collect("before")
