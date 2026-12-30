@@ -53,6 +53,8 @@ Signing out of EduOS does not sign out of the provider, so use a new private win
 The database publishes no port and the app image has no backup tools, so the drill runs on the host. The host needs Node 24 with the app's packages (`npm ci --omit=dev` in `eduos/`) and PostgreSQL 16 client tools. Both districts need at least one student, or the drill refuses to pass. From `eduos/`, with the stack running and `EDUOS_ENV_FILE` exported as above:
 
 ```bash
+# Your decision, no default: what must stay free on the host and on the database's disk after the copy.
+export DRILL_MIN_FREE_BYTES=<bytes> DRILL_MIN_FREE_INODES=<inodes>
 ./scripts/compose-restore-drill.sh ~/eduos-drill-1 --env-file .env.staging -p eduos-private-staging \
   -f docker-compose.yml -f docker-compose.staging.yml --profile edge
 ```
