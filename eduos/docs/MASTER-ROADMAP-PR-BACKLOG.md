@@ -507,7 +507,7 @@ Scope and rules: [Help Desk roadmap](HELP-DESK-ROADMAP.md) and [HD-06 agent cont
 | ID | PR scope | Depends on | Acceptance test | Who | Status | PRs left |
 |---|---|---|---|---|---|---|
 | HD-00 | Requirements and phased plan | — | Requirements, role boundaries and phased delivery accepted | Owner/reviewer | Merged #573 | 0 |
-| HD-01 | Help home, approved article search and guided walkthrough player | HD-00 | Web + Flutter tests, role/content filtering, accessibility and preserve pupil safety Help | Owner | Synthetic web walkthrough #861, preview #941, teacher guide search #1176 and Flutter preview #1210. Help home, approved article search, catalogue publication and enablement remain | 2 ready |
+| HD-01 | Help home, approved article search and guided walkthrough player | HD-00 | Web + Flutter tests, role/content filtering, accessibility and preserve pupil safety Help | Owner | Synthetic web walkthrough #861, preview #941, teacher guide search #1176, Flutter manual preview #1210 and Flutter guide search #1322. Help home, approved article search, catalogue publication and enablement remain | 2 ready |
 | HD-02 | Support requests: own create, list, read, reply, close (server only) | HD-00 | `test/integration/support-requests.test.js` | Agent API/DB | Merged #880 (`db/375`) | 0 |
 | HD-03 | Requester screens on web and Flutter | HD-02 | End-to-end create/reply/status and offline/error states | Agent | Merged: web #928, phone #931. The screens say to call 911; whether that meets HD-00's "routed to the emergency process" needs a check | 1 audit |
 | HD-04 | School and district support queue: triage, assign, reply, escalate, resolve | HD-02 | `test/integration/support-queue.test.js` | Agent | Merged: server #890 (`db/380`), web #934, phone #939 | 0 |

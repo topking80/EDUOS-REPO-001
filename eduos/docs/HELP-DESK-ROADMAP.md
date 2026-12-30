@@ -1,6 +1,6 @@
 # Help Desk and guided walkthroughs — HD-00
 
-**Status:** HD-00, HD-02, HD-03 and HD-04 built; HD-01 is a synthetic web prototype; HD-05 lacks retention and legal holds. What is left is counted in the [PR backlog](MASTER-ROADMAP-PR-BACKLOG.md#cross-cutting-help-desk-hd)  
+**Status:** HD-00, HD-02, HD-03 and HD-04 built; HD-01 is a synthetic teacher guide on web and Flutter; HD-05 lacks retention and legal holds. What is left is counted in the [PR backlog](MASTER-ROADMAP-PR-BACKLOG.md#cross-cutting-help-desk-hd)  
 **Target:** EduOS web and Flutter apps; district, school, homeschool and private-school contexts  
 **Owner:** EduOS product and engineering owner
 
@@ -50,11 +50,11 @@ Walkthroughs are instructional. They must not initiate financial approvals, chan
 
 ## HD-01 follow-up: preview a walkthrough before starting
 
-**Status:** Built in the web prototype (synthetic only; `test/help-guide.test.js` and the HD-01 browser journey); a follow-up to [#861](https://github.com/topking80/EDUOS-REPO-001/pull/861), the merged synthetic accessibility-settings walkthrough. That prototype is not production-enabled and does not establish Flutter parity.
+**Status:** The synthetic teacher walkthrough for accessibility settings ([#861](https://github.com/topking80/EDUOS-REPO-001/pull/861)) supports preview (#941) and local title and step search (#1176) on the web. Flutter Account Help lets teachers preview and manually rehearse the web steps (#1210) and search the title and steps locally (#1322). Rehearsal opens no screens and changes no settings. Production remains on HOLD.
 
 **Reference:** [Freefall](https://github.com/walidboulanouar/freefall#safety), reviewed 22 December 2026. Adapt its preview-before-action, visible guidance and immediate stop pattern, not its desktop controller. The upstream app can capture and send screen/audio/accessibility data to model providers; it is not an approved dependency, installer or provider for EduOS.
 
-**Next reviewable PR (HD-01, preview slice):** In the existing synthetic teacher Account → Help → Show me how → Find accessibility settings journey, offer **Preview steps** before starting. Show the published guide title/version, ordered manual steps, target labels, and what the guide will not do. The person chooses Start or Cancel; no target highlighting, navigation, or setting change occurs in the preview. The same reviewed guide is then used by the existing player, with a visible Stop and keyboard-accessible Escape. If the role, school, district, guide version or live-incident context changes between preview and Start, discard the preview and refuse stale Start. No new route, data store, provider or permissions in the synthetic slice.
+**Web preview scope:** In the existing synthetic teacher Account → Help → Show me how → Find accessibility settings journey, offer **Preview steps** before starting. Show the published guide title/version, ordered manual steps, target labels, and what the guide will not do. The person chooses Start or Cancel; no target highlighting, navigation, or setting change occurs in the preview. The same reviewed guide is then used by the existing player, with a visible Stop and keyboard-accessible Escape. If the role, school, district, guide version or live-incident context changes between preview and Start, discard the preview and refuse stale Start. No new route, data store, provider or permissions in the synthetic slice.
 
 **Acceptance:** One browser journey through the actual Account/Help entry on desktop and 390px phone:
 
@@ -62,7 +62,7 @@ Walkthroughs are instructional. They must not initiate financial approvals, chan
 - Start requires a fresh explicit user click and current role/school/district/catalog context; denied pupil/guardian, stale profile/version and active safety incident cannot start.
 - No click simulation, arbitrary selectors, external navigation, capture, microphone, clipboard, desktop access, background clicking, provider requests, local/session storage writes or save-setting calls; the user performs normal EduOS actions.
 - Visible Stop/Escape, keyboard and axe checks, reduced-motion/high-contrast text fallback, missing-target behavior and no late callbacks after stop/route change; preserve existing pupil safety Help.
-- Verify actual changed paths and exact-head CI; label synthetic-only until reviewed. Flutter adaptation, physical accessibility verification, authorized published catalog and production enablement remain separate gates.
+- Verify actual changed paths and exact-head CI; label synthetic-only until reviewed. Physical accessibility verification, authorized published catalog and production enablement remain separate gates.
 
 The roadmap keeps HD-06A's provider/privacy review and the existing dedicated Help Desk Agent contract intact. A preview is never an action approval and must not become a background or Drive mode.
 
