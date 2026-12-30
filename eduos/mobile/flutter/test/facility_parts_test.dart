@@ -211,6 +211,18 @@ void main() {
     expect(body(fake, 'POST', '/api/facilities/parts/pt1/movements'), {'reason': 'used', 'change': -1, 'workId': 'second'});
   });
 
+  testWidgets('a movement with no confirmed answer empties the entry and reloads', (tester) async {
+    final fake = FakeServer({
+      ...api(),
+      'POST /api/facilities/parts/pt1/movements': (_) => http.Response('{"error":"unavailable"}', 503),
+    }, role: 'maintenance');
+    await open(tester, fake);
+    await save(tester, fake, '5');
+    expect(find.textContaining('couldn\'t confirm whether that stock change was saved'), findsOneWidget);
+    expect(fake.sent('GET', '/api/facilities/parts'), isNotEmpty);
+    expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, isEmpty);
+  });
+
   testWidgets('a work order that closed since it was picked is not used', (tester) async {
     var open2 = true;
     Map<String, Object?> work(String id, String summary) => {'id': id, 'school_id': 's1', 'domain': 'facilities', 'kind': 'repair', 'status': 'open', 'priority': 'high', 'summary': summary, 'escalation_level': 0, 'created_at': now};

@@ -14518,18 +14518,25 @@ async function facilityPartsPanels() {
     const orderRow = h("div", { hidden: true }, order, orders.control());
     const note = h("input", { type: "text", maxlength: 200, "aria-label": "Note (optional)", placeholder: "Note (optional)" });
     reason.addEventListener("change", () => { orderRow.hidden = reason.value !== "used"; amount.setAttribute("aria-label", reason.value === "correction" ? "How many you counted" : "How many"); });
+    const save = h("button", { class: "btn primary", type: "submit" }, "Save");
     return h("form", { class: "stack", "aria-label": "Record stock", onsubmit: async e => {
       e.preventDefault();
+      if (save.disabled) return; // one save at a time
       const p = parts.find(x => x.id === part.value), n = Number(amount.value);
       if (!p || !Number.isInteger(n) || n < 0) return toast("Enter a whole number.");
       const change = reason.value === "received" ? n : reason.value === "used" ? -n : n - p.on_hand;
       if (!change) return toast(reason.value === "correction" ? "That matches what's on hand." : "Enter how many.");
       if (reason.value === "used" && !order.value) return toast("Pick the work order the part was used on.");
+      save.disabled = true;
       try {
         const r = await api.post(`/api/facilities/parts/${p.id}/movements`, { reason: reason.value, change, ...(reason.value === "used" ? { workId: order.value } : {}), ...(note.value.trim() ? { note: note.value.trim() } : {}) });
         toast(`Saved. ${r.data.on_hand} ${p.unit} of ${p.name} on hand.`); refresh();
-      } catch (err) { toast(partError(err, "Couldn't save that.")); }
-    } }, h("h3", {}, "Record stock"), part, h("div", { class: "row wrap" }, reason, amount), orderRow, note, h("button", { class: "btn primary", type: "submit" }, "Save"));
+      } catch (err) {
+        // No answer, or a server error, can come after the movement was recorded: entering it again would count it twice.
+        if (!(err instanceof ApiError) || err.status >= 500) { toast("We couldn't confirm whether that stock change was saved. Check the part's history before entering it again."); return refresh(); }
+        save.disabled = false; toast(partError(err, "Couldn't save that."));
+      }
+    } }, h("h3", {}, "Record stock"), part, h("div", { class: "row wrap" }, reason, amount), orderRow, note, save);
   };
   const addForm = () => {
     const name = h("input", { type: "text", maxlength: 120, required: true, "aria-label": "Part name", placeholder: "Part name, like Furnace filter 20x25" });
