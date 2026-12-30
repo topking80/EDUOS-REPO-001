@@ -1,0 +1,41 @@
+{
+  "baseline": {
+    "runtime_commit": "3bc92c8914db251f1eab3c01feddd2162ec3a71c",
+    "model_sha256": "a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50"
+  },
+  "request": {
+    "temperature": 0,
+    "max_tokens": 300,
+    "chat_template_kwargs": { "enable_thinking": false }
+  },
+  "jobs": [
+    {
+      "source": "export const fits = size => size < 64;\n",
+      "instruction": "Fix fits to include size 64 by changing only the comparison operator.",
+      "old_string": "<",
+      "new_string": "<=",
+      "wanted": "export const fits = size => size <= 64;\n"
+    },
+    {
+      "source": "export const label = 'Mode=FAST';\n",
+      "instruction": "Correct the label to exactly Mode=Fast. Preserve the quotes.",
+      "old_string": "FAST",
+      "new_string": "Fast",
+      "wanted": "export const label = 'Mode=Fast';\n"
+    },
+    {
+      "source": "export const colors = ['red', 'blue'];\n",
+      "instruction": "Append 'green' to colors using the existing formatting.",
+      "old_string": "]",
+      "new_string": ", 'green']",
+      "wanted": "export const colors = ['red', 'blue', 'green'];\n"
+    },
+    {
+      "source": "export const WIDTH = 12;\n",
+      "instruction": "Add export const HEIGHT = 8; on the next line. Keep the final newline.",
+      "old_string": ";",
+      "new_string": ";\nexport const HEIGHT = 8;",
+      "wanted": "export const WIDTH = 12;\nexport const HEIGHT = 8;\n"
+    }
+  ]
+}

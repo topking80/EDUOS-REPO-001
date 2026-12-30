@@ -45,6 +45,9 @@ Eight jobs is a guide, not proof. The one failure (`Priority=HIGH` where `Priori
 
 Of the 3.3 GB, 2.6 GB is the model file, which Linux can drop from memory and read again.
 
+[Synthetic edit fixtures](../deploy/coding-server/model-benchmark-fixtures.json) are for future llama.cpp comparisons.
+They are separate from the eight jobs above and provide no Dell or speed measurements.
+
 ## Build order
 
 1. **SRV-03, the model.** `offline-model.sh` prepares a pinned payload on a connected machine and installs it without one; `edos-model.service` runs it with no network; `offline-model-check.py` proves it can edit and reports its speed. Remaining: the check's result on the Dell, before the model counts as the default.
