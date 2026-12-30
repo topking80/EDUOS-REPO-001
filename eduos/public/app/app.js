@@ -3540,6 +3540,22 @@ async function substituteCoverageView(date) {
   const displayedIds = new Set([...ownIds, ...assignedOnly.map(x => x.id)]);
   const openOnly = openShifts.filter(x => !displayedIds.has(x.id));
   const refresh = () => go("staffing", {push:false});
+  // One write per control. No answer, or a server error, can come after the change was saved, so say it is
+  // unconfirmed and show the list as it stands. keep leaves a refused form as it was typed.
+  const write = async (control, call, done, refused, keep = false) => {
+    if (control.disabled) return;
+    control.disabled = true;
+    try { await call(); }
+    catch (error) {
+      const lost = !(error instanceof ApiError) || error.status >= 500;
+      toast(lost ? "We couldn't confirm that change. Check the list before trying again." : refused(error));
+      if (lost || !keep) return refresh();
+      control.disabled = false;
+      return;
+    }
+    if (done) toast(done);
+    refresh();
+  };
 
   const shiftActions = (shift, kind) => {
     const eligible = poolRows.filter(person =>
@@ -3552,34 +3568,16 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn primary",
         type: "button",
-        onclick: async () => {
-          try {
-            await api.post(`/api/substitute-coverage/shifts/${shift.id}/claim`, {});
-            refresh();
-          } catch (error) {
-            const message = error.body?.error === "shift_not_open"
-              ? "Someone already took this shift."
-              : error.body?.error === "substitute_double_booked"
-                ? "You already have a shift at that time."
-                : "Could not claim this shift.";
-            toast(message);
-            refresh();
-          }
-        }
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/claim`, {}), null,
+          error => error.body?.error === "shift_not_open" ? "Someone already took this shift."
+            : error.body?.error === "substitute_double_booked" ? "You already have a shift at that time." : "Could not claim this shift.")
       }, "Claim"));
     }
     if (kind === "own" && shift.status === "open") {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
-        onclick: async () => {
-          try {
-            await api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {});
-            refresh();
-          } catch {
-            toast("Could not cancel this request.");
-          }
-        }
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this request.", true)
       }, "Cancel"));
     }
     if (kind === "mine" && Date.parse(shift.startsAt) > Date.now() &&
@@ -3587,14 +3585,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn",
         type: "button",
-        onclick: async () => {
-          try {
-            await api.post(`/api/substitute-coverage/shifts/${shift.id}/release`, {});
-            refresh();
-          } catch {
-            toast("Could not release this shift.");
-          }
-        }
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/release`, {}), null, () => "Could not release this shift.", true)
       }, "Release"));
     }
     if (kind === "mine" && Date.parse(shift.endsAt) <= Date.now() &&
@@ -3602,33 +3593,16 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn primary",
         type: "button",
-        onclick: async () => {
-          try {
-            await api.post(`/api/substitute-coverage/shifts/${shift.id}/submit`, {});
-            toast("Shift sent to the school office to confirm.");
-          } catch (error) {
-            toast(error.body?.error === "shift_not_submittable"
-              ? "This shift was already sent or closed."
-              : "Could not send this shift.");
-          }
-          refresh();
-        }
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/submit`, {}), "Shift sent to the school office to confirm.",
+          error => error.body?.error === "shift_not_submittable" ? "This shift was already sent or closed." : "Could not send this shift.")
       }, "Mark as done"));
     }
     if (lead && kind === "all" && shift.status === "open") {
       const substituteSelect = h("select", {
         "aria-label": "Eligible substitute",
-        onchange: async event => {
-          if (!event.target.value) return;
-          try {
-            await api.post(`/api/substitute-coverage/shifts/${shift.id}/assign`, {
-              substituteUserId: event.target.value
-            });
-            toast("Shift assigned.");
-            refresh();
-          } catch {
-            toast("Could not assign this shift.");
-          }
+        onchange: event => {
+          const substituteUserId = event.target.value;
+          if (substituteUserId) return write(event.target, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/assign`, { substituteUserId }), "Shift assigned.", () => "Could not assign this shift.", true);
         }
       },
       h("option", {value:""}, "Assign substitute"),
@@ -3640,14 +3614,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
-        onclick: async () => {
-          try {
-            await api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {});
-            refresh();
-          } catch {
-            toast("Could not cancel this shift.");
-          }
-        }
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this shift.", true)
       }, "Cancel"));
     }
     if (lead && ["claimed", "assigned", "submitted"].includes(shift.status)) {
@@ -3658,14 +3625,7 @@ async function substituteCoverageView(date) {
         type: "button",
         disabled: completeDisabled,
         title: completeDisabled ? "Available after the shift ends." : "",
-        onclick: async () => {
-          try {
-            await api.post(`/api/substitute-coverage/shifts/${shift.id}/complete`, {});
-            refresh();
-          } catch {
-            toast("Could not complete this shift.");
-          }
-        }
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/complete`, {}), null, () => "Could not complete this shift.", true)
       }, "Complete"));
     }
     return h("div", {class:"btns"}, buttons);
@@ -3686,6 +3646,11 @@ async function substituteCoverageView(date) {
         : null,
       shiftActions(shift, kind))))
     : empty("No shifts to display.");
+  // A list that failed to load must not look empty: that is what the unconfirmed message asks the person to check.
+  const shiftsLoaded = allResponse && openResponse && assignedResponse;
+  const loadedShiftList = (rows, kind) => shiftsLoaded ? shiftList(rows, kind)
+    : h("div", {role:"alert"}, h("p", {}, "Shifts didn't load. Check them before you request or change cover."),
+      h("button", {class:"btn", type:"button", onclick: refresh}, "Retry shifts"));
 
   const day = staffField("Date", "date", {required:true, value:date});
   const start = staffField("Start time", "time", {value:"08:00"});
@@ -3713,6 +3678,7 @@ async function substituteCoverageView(date) {
         .map(person => h("option", {value:person.userId}, `${person.displayName} · ${person.role.replaceAll("_", " ")}`))));
   }
 
+  const requestButton = h("button", {class:"btn primary", type:"submit"}, "Request coverage");
   const requestForm = h("form", {class:"stack", novalidate:true, onsubmit:async event => {
     event.preventDefault();
     if (lead && !absent.value) return toast("Choose a staff member.");
@@ -3727,14 +3693,9 @@ async function substituteCoverageView(date) {
       ...(location.input.value.trim() ? {locationLabel:location.input.value.trim()} : {}),
       ...(notes.input.value.trim() ? {handoffNotes:notes.input.value.trim()} : {})
     };
-    try {
-      await api.post("/api/substitute-coverage/shifts", body);
-      toast("Coverage requested.");
-      refresh();
-    } catch (error) {
-      toast({ handoff_note_not_allowed: `The handoff notes can't be sent. ${error.body?.message || "Remove any student details."}`,
-        invalid_shift_date: "Choose a date from today to 180 days from now." }[error.body?.error] || "Could not request coverage.");
-    }
+    await write(requestButton, () => api.post("/api/substitute-coverage/shifts", body), "Coverage requested.",
+      error => ({ handoff_note_not_allowed: `The handoff notes can't be sent. ${error.body?.message || "Remove any student details."}`,
+        invalid_shift_date: "Choose a date from today to 180 days from now." }[error.body?.error] || "Could not request coverage."), true);
   }},
   school?.node,
   absent ? h("label", {}, h("span", {}, "Staff member"), absent) : null,
@@ -3745,7 +3706,7 @@ async function substituteCoverageView(date) {
   h("label", {}, h("span", {}, "Role needed"), needed),
   location.node,
   notes.node,
-  h("button", {class:"btn primary", type:"submit"}, "Request coverage"));
+  requestButton);
 
   const memberSelect = h("select", {required:true},
     h("option", {value:""}, "Choose staff"),
@@ -3807,11 +3768,11 @@ async function substituteCoverageView(date) {
     requestForm,
     ...(!lead ? [
       h("h3", {}, "My coverage requests"),
-      shiftList(own, "own"),
-      ...(openOnly.length ? [h("h3", {}, "Open shifts"), shiftList(openOnly, "open")] : []),
+      loadedShiftList(own, "own"),
+      ...(openOnly.length ? [h("h3", {}, "Open shifts"), loadedShiftList(openOnly, "open")] : []),
       h("h3", {}, "My assigned shifts"),
-      shiftList(assignedOnly, "mine")
-    ] : [h("h3", {}, "All shifts"), shiftList(shifts, "all")]),
+      loadedShiftList(assignedOnly, "mine")
+    ] : [h("h3", {}, "All shifts"), loadedShiftList(shifts, "all")]),
     ...(lead ? [h("h3", {}, "Substitute pool"), poolList, poolForm] : []))];
 }
 async function reviewAbsence(id, decision) {
