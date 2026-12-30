@@ -660,6 +660,19 @@ class RecoveryTests(unittest.TestCase):
         self.retry()
         self.assertEqual(self.record()["state"], "incomplete")
 
+    def test_symlink_cannot_bypass_held_spool_lock(self):
+        import fcntl
+        self.collect("before")
+        path = self.args.spool / ".lock"
+        with path.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            original = path.rename(path.with_suffix(".saved"))
+            path.symlink_to(self.report)
+            self.assertIn("cannot safely open spool/.lock", self.retry(False))
+            original.replace(path)
+            self.assertIn("another job is running", self.retry(False))
+        self.retry()
+
     def test_ref_report_job_and_receipt_must_match(self):
         self.collect("before")
         self.git("update-ref", "refs/heads/" + self.branch, self.base)
