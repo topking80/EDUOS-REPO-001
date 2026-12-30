@@ -106,4 +106,17 @@ describe("DEV-01 classroom devices against real PostgreSQL", { skip }, () => {
     assert.deepEqual(ok(await as("p1")("GET", "/api/devices?status=retired")).map(d => d.id), [display.id]);
     assert.equal((await as("p1")("PUT", `/api/devices/${display.id}`, { kind: "display", name: "x", capabilities: ["show"] })).body.error, "device_retired");
   });
+
+  it("a list past 2,000 devices comes in pages, none lost or repeated", async () => {
+    await admin.query(`INSERT INTO classroom_devices(district_id,school_id,kind,name,capabilities,requested_by)
+      SELECT $1,$2,'equipment','Paging '||n,ARRAY['power'],$3 FROM generate_series(1,2001) n`, [ID.d1, ID.s1, USERS.p1[0]]);
+    const first = (await as("it1")("GET", "/api/devices?status=pending")).body;
+    assert.equal(first.data.length, 2000);
+    assert.equal(first.page.nextOffset, 2000);
+    const rest = (await as("it1")("GET", "/api/devices?status=pending&offset=2000")).body;
+    assert.equal(rest.page.nextOffset, null);
+    const ids = [...first.data, ...rest.data].map(d => d.id);
+    assert.ok(ids.length >= 2001);
+    assert.equal(new Set(ids).size, ids.length);
+  });
 });

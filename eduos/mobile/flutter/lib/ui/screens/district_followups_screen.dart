@@ -114,20 +114,34 @@ class _FollowupsState extends State<_Followups> {
           if (added == true && mounted) setState(() => _added++);
         },
       ),
-      Expanded(child: Loader<List<Json>>(
+      Expanded(child: Loader<({List<Json> rows, bool incomplete})>(
         key: ValueKey((filter, _added)),
         load: () async {
-          final path = Uri(
-            path: '/api/cos/followups',
-            queryParameters: filter == 'all' ? null : {'status': filter},
-          ).toString();
-          final data = (await api.get(path))['data'];
-          if (data is! List || data.any((row) => row is! Json || row['title'] is! String || !_states.containsKey(row['status']))) {
-            throw const FormatException('Invalid follow-up list');
+          final rows = <Json>[];
+          int? offset;
+          // Follows page.nextOffset; a later page that fails keeps what arrived and says so.
+          while (true) {
+            final query = {if (filter != 'all') 'status': filter, if (offset != null) 'offset': '$offset'};
+            Map<String, Object?> body;
+            try {
+              body = await api.get(Uri(path: '/api/cos/followups', queryParameters: query.isEmpty ? null : query).toString());
+            } on ApiException catch (e) {
+              if (offset == null || e.isUnauthorized) rethrow;
+              return (rows: rows, incomplete: true);
+            }
+            final data = body['data'];
+            if (data is! List || data.any((row) => row is! Json || row['title'] is! String || !_states.containsKey(row['status']))) {
+              throw const FormatException('Invalid follow-up list');
+            }
+            rows.addAll(objs(data));
+            final next = obj(body['page'])['nextOffset'];
+            if (next is! int || next <= (offset ?? 0)) return (rows: rows, incomplete: false);
+            offset = next;
           }
-          return objs(data);
         },
-        builder: (context, rows, reload) => ListView.builder(
+        builder: (context, found, reload) {
+          final rows = found.rows;
+          return ListView.builder(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           physics: const AlwaysScrollableScrollPhysics(),
           itemCount: rows.length + 1,
@@ -138,8 +152,8 @@ class _FollowupsState extends State<_Followups> {
                 const Text("District coordination only. Leave students' names and numbers out."),
                 Semantics(liveRegion: true, child: Text(rows.isEmpty
                     ? 'No follow-ups match this status.'
-                    : rows.length >= 300
-                        ? 'Showing the first 300 results. More may exist.'
+                    : found.incomplete
+                        ? 'Showing the first ${rows.length} results. The rest didn’t load.'
                         : 'Results shown: ${rows.length}')),
                 TextButton.icon(
                   style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
@@ -160,7 +174,8 @@ class _FollowupsState extends State<_Followups> {
               ..._actions(row, reload),
             ]);
           },
-        ),
+        );
+        },
       )),
     ]);
   }

@@ -9,6 +9,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
+import '../../core/paging.dart';
 import '../widgets.dart';
 
 const busIncidentKinds = {'collision': 'Collision', 'breakdown': 'Breakdown', 'delay': 'Delay', 'road_hazard': 'Road hazard', 'other': 'Other'};
@@ -22,6 +23,13 @@ const _errors = {
   'wrong_status': 'That report has already moved on. Pull down to refresh.',
   'report_not_found': 'That report isn\'t there any more.',
 };
+
+typedef _Reports = ({List<Json> rows, bool incomplete});
+
+// 200: a server from before paging sent the newest 200 and no page.
+Future<_Reports> _reports(ApiClient api) => allPages(api, Uri.parse('/api/transport/incident-reports'), serverCap: 200);
+
+Widget _incomplete(int count) => Semantics(liveRegion: true, child: Notice('Showing $count reports. The rest didn\'t load.'));
 
 String _error(ApiException e, String fallback) => e.isOffline
     ? 'Incident reports need a connection. Nothing was sent.'
@@ -110,12 +118,13 @@ class _BusIncidentReportScreenState extends State<BusIncidentReportScreen> {
               child: const Text('Send report'),
             ),
           ]),
-          InlineLoader<List<Json>>(
+          InlineLoader<_Reports>(
             key: _listKey,
-            load: () async => objs((await AppScope.read(context).api.get('/api/transport/incident-reports'))['data']),
+            load: () => _reports(AppScope.read(context).api),
             builder: (context, list) => SectionCard(title: 'Your reports', children: [
-              if (list.isEmpty) const EmptyState('You haven\'t sent any reports.'),
-              for (final r in list) _ReportTile(r),
+              if (list.incomplete) _incomplete(list.rows.length),
+              if (list.rows.isEmpty) const EmptyState('You haven\'t sent any reports.'),
+              for (final r in list.rows) _ReportTile(r),
             ]),
           ),
         ]),
@@ -170,20 +179,21 @@ class _BusIncidentsScreenState extends State<BusIncidentsScreen> {
     }
   }
 
-  Future<(List<Json>, Map<String, String>)> _load() async {
+  Future<(_Reports, Map<String, String>)> _load() async {
     final api = AppScope.read(context).api;
-    final r = await Future.wait([api.get('/api/transport/incident-reports'), api.get('/api/transport/routes')]);
-    return (objs(r[0]['data']), {for (final x in objs(r[1]['data'])) str(x['id']): '${str(x['bus_label'])} · ${str(x['name'])}'});
+    // Future.wait passes on the ApiException itself, so Loader can say "offline".
+    final r = await Future.wait([_reports(api), api.get('/api/transport/routes').then((d) => (rows: objs(d['data']), incomplete: false))]);
+    return (r[0], {for (final x in r[1].rows) str(x['id']): '${str(x['bus_label'])} · ${str(x['name'])}'});
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Bus incident reports')),
-        body: Loader<(List<Json>, Map<String, String>)>(
+        body: Loader<(_Reports, Map<String, String>)>(
           key: _key,
           load: _load,
           builder: (context, d, _) {
-            final open = d.$1.where((r) => r['status'] != 'closed').toList(), closed = d.$1.where((r) => r['status'] == 'closed').toList();
+            final open = d.$1.rows.where((r) => r['status'] != 'closed').toList(), closed = d.$1.rows.where((r) => r['status'] == 'closed').toList();
             Widget item(Json r) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   _ReportTile(r, route: d.$2[r['routeId']] ?? 'A route'),
                   if (r['status'] == 'open')
@@ -218,6 +228,7 @@ class _BusIncidentsScreenState extends State<BusIncidentsScreen> {
                 ]);
             return ListView(padding: const EdgeInsets.all(16), children: [
                 const Notice('Drivers report breakdowns, delays, collisions and road hazards. No student is named and no place is kept.'),
+                if (d.$1.incomplete) _incomplete(d.$1.rows.length),
                 SectionCard(title: 'Open', children: [
                   if (open.isEmpty) const EmptyState('No open reports.'),
                   for (final r in open) item(r),

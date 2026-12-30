@@ -76,6 +76,23 @@ These prompts do not add a new role or capability. Where an adapter does not yet
 
 **Evidence:** source and rights review, grade-appropriate examples, answer-key exclusion, accessibility, teacher approval. No student-media intake, automatic assignment or grading.
 
+#### Teacher workflow reference library (APP-03)
+
+Read-only upstream design references; no installation, external provider, content import, or license grant is implied. Reuse the existing Lesson Studio and authorized curriculum draft handoff, assessment bank and calendar rather than adding a parallel LMS. Review the exact upstream revision and license before any code reuse or dependency proposal.
+
+| Reference | Reviewed license / scope | Apply to existing EdOS workflows |
+|---|---|---|
+| [W3C ARIA APG](https://github.com/w3c/aria-practices) | W3C Software and Document License | Use the [modal dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) for teacher-confirmed destructive changes: initial focus on Keep, Escape cancels, focus returns, keyboard and axe checks. |
+| [Kolibri](https://github.com/learningequality/kolibri) | MIT | Make source availability and offline print alternatives explicit; no external learner records or second LMS. |
+| [eXeLearning](https://github.com/exelearning/exelearning) | AGPL-3.0-or-later | Learn from authoring/export review; build an original pre-export checklist in the existing storyboard workflow. No code incorporation. |
+| [FullCalendar](https://github.com/fullcalendar/fullcalendar) | Standard MIT; premium terms separate | Learn from weekly agenda/list layouts for existing teacher planning. No drag-to-mutate or new permission. |
+| [1EdTech QTI examples](https://github.com/1EdTech/qti-examples) | Specification Document License | Study synthetic assessment mapping for existing item types; no XML import, automatic grading, or certification claim. |
+| [H5P Interactive Book](https://github.com/h5p/h5p-interactive-book) | MIT component; [PHP core](https://github.com/h5p/h5p-php-library) GPL-3.0 | Learn from chapter navigation and formative practice; use current local practice templates, not embedded H5P or new grading paths. |
+| [KaTeX](https://github.com/KaTeX/KaTeX) | MIT | Candidate local math rendering only after a measured gap and separately approved version/security review: trust disabled, bounded input, no external calls, printable text alternative. |
+| [Mermaid](https://github.com/mermaid-js/mermaid) | MIT | Candidate original teaching diagrams, static-first with textual alternatives; prefer existing SVG workflow. No real school layouts, personal data, or unsanitized diagram execution. |
+
+Reference design candidates are not completed roadmap items. No autonomous publishing, pupil tracking, grade mutation, uploads or live-provider calls. Preserve independent review and release HOLD.
+
 ### SP-03: Original mascot storyboard (MSW-09/31/32/34/35)
 
 For multi-shot production, use the [animation production skill](eduos-animation-production/SKILL.md) and its [independent verification companion](eduos-animation-verification/SKILL.md).

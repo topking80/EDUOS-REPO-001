@@ -1537,10 +1537,14 @@ app.post("/api/assignments/:assignmentId/submissions/:submissionId/grade",requir
 // Same visibility as GET /api/attendance (studentVisibleSql): a parent or
 // pupil gets their own children's day.
 app.get("/api/attendance/day",requireSession,requirePermission("attendance","read"),async(req,res,next)=>{
-  const date=String(req.query.date||"");
-  if(!isCalendarDate(date))return res.status(400).json({error:"invalid_date"});
+  // date=today is the school's own day, whatever zone the caller's device is in.
+  const asked=String(req.query.date||"");
+  if(asked!=="today"&&!isCalendarDate(asked))return res.status(400).json({error:"invalid_date"});
   try{
     const data=await withTenantTransaction(req.actor,async client=>{
+      const date=asked!=="today"?asked:(await client.query(
+        "SELECT CASE WHEN $1::uuid IS NULL THEN eduos_district_today($2::uuid) ELSE eduos_school_today($1::uuid) END::text AS d",
+        [req.actor.schoolId||null,req.actor.districtId])).rows[0].d;
       const latest=`WITH day AS (
           SELECT DISTINCT ON (e.student_id) e.student_id,e.status,e.family_acknowledged_at,s.display_name
             FROM attendance_events e JOIN students s ON s.id=e.student_id AND s.district_id=e.district_id

@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import 'operations_screens_test.dart' show FakeServer, Handler, launch, now, openTab, today;
 
@@ -69,6 +70,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(body(fake, '/api/library/notices/prepare-overdue'), {'noticeType': 'overdue_digest'});
     expect(find.text('Sent for 2 books.'), findsOneWidget);
+  });
+
+  testWidgets('APP-09 failed loan and hold feeds are not shown as empty, and check-in waits', (tester) async {
+    var failing = true;
+    Object failed(Object data) => failing ? http.Response('{"error":"internal_error"}', 500) : {'data': data};
+    final fake = FakeServer({
+      ...desk(),
+      'GET /api/library/loans': (_) => failed([]),
+      'GET /api/library/reservations': (_) => failed([]),
+      'GET /api/library/overdue': (_) => failed([]),
+    }, role: 'librarian');
+    await launch(tester, fake);
+    expect(find.text('No active loans.'), findsNothing);
+    expect(find.text('No one is waiting for a book.'), findsNothing);
+    expect(find.text('No overdue books.'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, 'Book barcode for check-in'), '3900001');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Check in'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Check in'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Check-in stopped: loans couldn’t be loaded'), findsOneWidget);
+
+    failing = false;
+    await tester.ensureVisible(find.text('Retry loans'));
+    await tester.tap(find.text('Retry loans'));
+    await tester.pumpAndSettle();
+    expect(find.text('No active loans.'), findsOneWidget);
+    expect(find.text('No one is waiting for a book.'), findsOneWidget);
+    expect(find.text('Retry loans'), findsNothing);
+    expect(find.textContaining('Check-in stopped'), findsNothing);
   });
 
   testWidgets('a superintendent with no school sees holds but cannot send notices', (tester) async {

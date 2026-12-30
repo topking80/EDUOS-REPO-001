@@ -71,8 +71,9 @@ Future<void> startSkill(BuildContext context, String skillId) async {
 
 class _Home {
   const _Home({required this.path, required this.courses, required this.riders, required this.news, required this.young,
-      this.today, this.loans = const [], this.clubs = const [], this.attendance, this.remote = const []});
+      this.unlinked = false, this.today, this.loans = const [], this.clubs = const [], this.attendance, this.remote = const []});
   final LearningPath? path;
+  final bool unlinked;
   final List<LearnerCourse> courses;
   final List<Rider> riders;
   final List<Announcement> news;
@@ -181,11 +182,14 @@ class LearnerHomeScreen extends StatelessWidget {
 
   Future<_Home> _load(BuildContext context) async {
     final api = AppScope.read(context).api;
+    // A sign-in with no student record can't be fixed by trying again.
+    var unlinked = false;
     Future<Map<String, Object?>?> optional(String path) async {
       try {
         return await api.get(path);
       } on ApiException catch (e) {
         if (e.isUnauthorized || e.isOffline) rethrow;
+        if (e.error == 'no_linked_learner') unlinked = true;
         return null;
       }
     }
@@ -207,6 +211,7 @@ class LearnerHomeScreen extends StatelessWidget {
     final loans = objs(r[6]?['data']).where((l) => l['returned_at'] == null && (l['overdue'] == true || (date(l['due_at'])?.isBefore(soon) ?? false))).toList();
     return _Home(
       path: r[0] == null ? null : LearningPath.fromJson(obj(r[0]!['data'])),
+      unlinked: unlinked,
       courses: objs(obj(r[1]?['data'])['courses']).map(LearnerCourse.fromJson).toList(),
       riders: objs(obj(r[2]?['data'])['riders']).map(Rider.fromJson).toList(),
       news: objs(r[3]?['data']).map(Announcement.fromJson).toList(),
@@ -233,11 +238,16 @@ class LearnerHomeScreen extends StatelessWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(current != null ? '${current.subject} · up next' : 'Learning path', style: Theme.of(context).textTheme.bodySmall),
-                  Semantics(header: true, child: Text(current?.title ?? 'No practice assigned yet', style: Theme.of(context).textTheme.titleLarge)),
+                  Semantics(header: true, child: Text(current?.title ?? (h.path != null ? 'No practice assigned yet' : h.unlinked ? 'Practice isn’t set up yet' : 'Practice didn’t load'), style: Theme.of(context).textTheme.titleLarge)),
+                  if (h.path == null) Semantics(liveRegion: true, child: Text(h.unlinked ? 'Ask your school office to link your sign-in to your student record.' : 'Your skills couldn’t be loaded. Try again.', style: Theme.of(context).textTheme.bodySmall)),
                   if (h.path != null) Text('${h.path!.mastered} of ${h.path!.skills.length} skills mastered', style: Theme.of(context).textTheme.bodySmall),
                 ]),
               ),
             ]),
+            if (h.path == null && !h.unlinked) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(onPressed: reload, child: const Text('Retry practice')),
+            ],
             if (current != null) ...[
               const SizedBox(height: 12),
               FilledButton.icon(

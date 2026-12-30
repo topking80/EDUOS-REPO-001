@@ -5,6 +5,7 @@ automatically on every change and what is not. It is **not** a conformance
 claim or a VPAT: automated tools find only part of WCAG failures, and a
 conformance statement needs the manual review listed at the end, done and
 documented by a qualified reviewer.
+See [INF-12 automated findings and review gaps](INF-12-ACCESSIBILITY-REVIEW.md).
 
 ## Checked in CI on every pull request
 

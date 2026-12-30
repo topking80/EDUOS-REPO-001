@@ -75,6 +75,7 @@ Keep the JSON receipt and stderr log together. The receipt covers top-level `edu
 Hosted evidence at reconciliation: the [main unit log at a25321b](https://github.com/topking80/EDUOS-REPO-001/actions/runs/52021335515/job/160846171418) shows the durable queue test and three Node runner regressions passing. The [deadline merge’s main unit job at 3a8d5b6](https://github.com/topking80/EDUOS-REPO-001/actions/runs/52029153541/job/160871134997) was pending at this check. Hosted PR checks do not establish disconnected installation, full offline coverage or Dell performance.
 
 ## Acceptance
+Use the [SRV-09 evidence checklist and disconnected VM receipt](SRV-09-OFFLINE-ACCEPTANCE.md) to record each run.
 
 1. Fresh BIOS and UEFI VM installation with WAN disconnected, including first boot.
 2. Verify manifest and repository bundle; reject missing or corrupted payload.

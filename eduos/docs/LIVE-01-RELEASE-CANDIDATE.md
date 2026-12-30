@@ -49,3 +49,63 @@ Before any real pilot or production rollout, the accountable owner must record e
 ## Audit boundary
 
 Read the pinned roadmap, backlog and acceptance documents; checked repository rules, private staging, release evidence standard, open PR search and main workflow metadata. No full source/ancestry audit, local test execution, real host or deployment verification. Recheck main and open PRs before each follow-up. LIVE-01 is a plan/audit only; no runtime, permission, workflow or deployment changes.
+
+## Reconciliation — 30 December 2026
+
+**Production remains on HOLD.** Reconciliation base is `main` at `4c414663`. This register defines 9 integration checkpoints. No 12-checkpoint list was found in the repository. **Owner question** — Which list does “12 launch checkpoints” refer to?
+
+The PRs below show selected merges since the 26 December snapshot. They establish no checkpoint completion, verification or approval.
+
+| Checkpoint | Merged evidence | Remaining blockers | Status |
+| --- | --- | --- | --- |
+| 1. Baseline | Roadmap reconciliation #1299, budget-day test fix #1323, [evidence ledger](ENG-07-EVIDENCE-LEDGER.md) #1326 | Refresh ancestry and open PRs, exact-head CI, version and migration inventory | Open |
+| 2. Private staging | No rehearsal evidence identified | Owner-approved isolated host, preflight, synthetic bootstrap, TLS and second-machine isolation checks | Blocked |
+| 3. Identity and core school day | Family slips #1301, attendance date #1304, teacher handoffs #1313, offline queue session handling #1316 | Rehearse sign-in through sign-out, attendance, assignments, grades, family and delegated access, role and district denials | Open |
+| 4. Transport and safety | Bus incident pages #1317, uncertain notice sends #1320 | Decide notice scope and demonstrate boarding, handoff, alerts, dismissal and reunification on devices in a contingency drill | Open |
+| 5. Other school operations | Library #1303, support queue #1308, staffing #1311, inspections #1312, case notes #1315, health visits #1319 | Retention decisions and role-based rehearsals including meals, finance separation and help escalation | Open |
+| 6. Recovery and capacity | [Load design](INF-11-DISTRICT-LOAD-DESIGN.md) #1334 and [recovery plan](INF-04-DISASTER-RECOVERY-ACCEPTANCE.md) #1341 | Approve recovery targets and routing. Real restore, rollback and alert drill and district-scale target-hardware run outstanding | Blocked |
+| 7. Independent review | Alert triage #1324, accessibility findings #1336 and #1338, security plan #1337, architecture handoff #1339, incident scenarios #1340 | INF-12 and INF-14 reviewers unappointed. Penetration test and INF-15 exercises unrun. Findings remain open | Blocked |
+| 8. Device and federation expansion | [Device matrix](INF-10-DEVICE-ACCEPTANCE-MATRIX.md) #1335 | No physical-device runs. Hardware, keys, Apple account, distribution, failover and governance approvals outstanding | Deferred |
+| 9. Release decision | ENG-07 ledger #1326 records earlier merges | Missing candidate digest, approved target and cohort, pilot evidence, support, training, monitoring, stop criteria and named rollback owner | HOLD |
+
+### Carried findings and owner decisions
+
+- [INF-12](INF-12-ACCESSIBILITY-REVIEW.md) retains 30 serious axe `target-size` findings on the “Automatic import” summary at `app.js:14098`. Local reproduction and a passing CI scan remain unexplained.
+- SRV-06 — `offline-worker.py:472` opens `spool/.lock` with `open("a")`, which follows symlinks. Owner decision pending. [Offline image acceptance](SRV-09-OFFLINE-ACCEPTANCE.md) remains separate from web staging.
+- [INF-13](INF-13-SECURITY-TEST-PLAN.md) awaits owner dismissal decisions for CodeQL #269 and #259 and owner triage of `legacy-app.js:284–285`.
+
+The [owner’s 12 milestones](#owners-12-milestones--30-december-2026) resolve the list question. The owner must authorize the private synthetic rehearsal, appoint reviewers and assign recovery and rollback responsibility. Production stays on HOLD pending the outstanding checks, drills, findings disposition and an artifact-specific ENG-07 decision.
+
+## Owner's 12 milestones — 30 December 2026
+
+**Production remains on HOLD.** The 9-vs-12 question is resolved. The register lists 9 integration checkpoints. Mathew supplied a separate list of 12 product milestones on 30 December 2026 at 7:19 AM EST, reproduced verbatim below.
+
+1. Rehearse one fictional school privately.
+2. Verify Master Control and EDEN separately.
+3. Complete role-based school-day acceptance.
+4. Verify parent-to-school communications.
+5. Complete transportation and SafetyOS drills.
+6. Verify school and district isolation.
+7. Verify backup, restore and rollback.
+8. Complete independent security and accessibility reviews.
+9. Complete administrator training and support procedures.
+10. Authorize a controlled pilot.
+11. Complete pilot acceptance.
+12. Obtain production release approval.
+
+| Milestone | Matching checkpoint(s) | Remaining blockers |
+| --- | --- | --- |
+| 1 | 2. Private staging | Owner-approved isolated host, preflight, synthetic bootstrap, TLS and second-machine checks |
+| 2 | no direct checkpoint | Master Control requires separate acceptance. The register records no EDEN-specific blockers. |
+| 3 | 3. Identity and core school day, 5. Other school operations | Role-based rehearsals across classrooms, families, delegated leadership and school operations |
+| 4 | no direct checkpoint | Family access rehearsal remains open under 3. The register identifies no specific parent-to-school communication blocker. |
+| 5 | 4. Transport and safety | Notice scope and device drill covering boarding, handoff, alerts, dismissal and reunification |
+| 6 | 2. Private staging, 3. Identity and core school day | Second-machine isolation checks and role and district denials. Neither checkpoint explicitly covers school-to-school denials. |
+| 7 | 6. Recovery and capacity | Recovery targets, backup evidence, separate database restore and rollback drill |
+| 8 | 7. Independent review | Reviewer appointments, penetration test and disposition of security and accessibility findings |
+| 9 | 9. Release decision | Training and support evidence |
+| 10 | 9. Release decision | Candidate digest, approved target and cohort, monitoring, stop criteria and named rollback owner |
+| 11 | 9. Release decision | Pilot and post-deployment acceptance evidence |
+| 12 | 9. Release decision | Outstanding checks, drills, findings and artifact-specific ENG-07 decision |
+
+**Open owner decisions.** Authorize the private synthetic rehearsal, appoint reviewers, approve recovery targets and routing, assign recovery and rollback responsibility, and resolve the SRV-06 and INF-13 items above. Pilot and production authorization remain open.

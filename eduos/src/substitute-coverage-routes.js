@@ -42,8 +42,13 @@ const resultShift = shift => ({
   status: shift.status,
   ...(shift.substitute_user_id ? { substituteUserId: shift.substitute_user_id } : {}),
   ...(shift.submitted_at ? { submittedAt: shift.submitted_at } : {}),
-  ...(shift.handoff_notes ? { handoffNotes: shift.handoff_notes } : {})
+  ...(shift.handoff_notes ? { handoffNotes: shift.handoff_notes } : {}),
+  ...(shift.starts_local ? { startsLocal: shift.starts_local, endsLocal: shift.ends_local } : {})
 });
+// The school's own wall-clock times for display; a device may be in another zone.
+const LOCAL_TIMES = ["starts", "ends"].map(x =>
+  `CASE WHEN sc.id IS NOT NULL THEN to_char(s.${x}_at AT TIME ZONE eduos_zone_or_utc(sc.timezone), 'YYYY-MM-DD"T"HH24:MI') END AS ${x}_local`).join(", ");
+const SCHOOL_ZONE = "LEFT JOIN schools sc ON sc.id = s.school_id AND sc.district_id = s.district_id";
 const resultOpenShift = shift => {
   const result = resultShift(shift);
   delete result.absentUserId;
@@ -271,8 +276,8 @@ export function registerSubstituteCoverageRoutes(app) {
     if (!["open", "mine", "all"].includes(mode)) throw new HttpError(400, "invalid_shift_mode");
     if (mode === "open") {
       const shifts = await rows(client, `
-        SELECT s.*
-        FROM coverage_shifts s
+        SELECT s.*, ${LOCAL_TIMES}
+        FROM coverage_shifts s ${SCHOOL_ZONE}
         WHERE s.status = 'open' AND s.ends_at > now()
           AND eduos_coverage_eligible($1::uuid, s.school_id, s.role_needed)
           AND s.absent_user_id <> $1
@@ -281,8 +286,8 @@ export function registerSubstituteCoverageRoutes(app) {
       return shifts.map(resultOpenShift);
     }
     const shifts = await rows(client, `
-      SELECT s.*, h.notes AS handoff_notes
-      FROM coverage_shifts s
+      SELECT s.*, h.notes AS handoff_notes, ${LOCAL_TIMES}
+      FROM coverage_shifts s ${SCHOOL_ZONE}
       LEFT JOIN coverage_shift_handoffs h ON h.shift_id = s.id
       WHERE ($1 = 'mine' AND s.substitute_user_id = $2)
         OR ($1 = 'all' AND (s.requested_by = $2 OR s.absent_user_id = $2 OR $3))

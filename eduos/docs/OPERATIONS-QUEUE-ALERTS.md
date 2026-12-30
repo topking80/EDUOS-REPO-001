@@ -127,3 +127,4 @@ The defaults follow `docs/RELEASE-GATE.md`: webhook oldest-ready age above
 10 minutes. The dead-letter/failed and backlog-read alerts are warning-level
 signals for operator review. Tune thresholds from measured district workload;
 these are operational starting points, not measured service-level objectives.
+Use the [INF-15 tabletop exercises](INF-15-INCIDENT-RESPONSE-EXERCISES.md) to rehearse outage and notification response with synthetic signals.

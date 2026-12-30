@@ -17,6 +17,7 @@ import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./ro
 import { findStudentIdentifiers } from "./student-identifiers.js";
 import { normalizeName } from "./redact-names.js";
 import { prepareSchoolMorningBrief } from "./school-morning-brief.js";
+import { pageOf, pageSql, paged } from "./paging.js";
 
 export const COS_OFFICE = Object.freeze(["chief_of_staff", "superintendent"]);
 const NOT_STAFF = ["parent", "pupil"];
@@ -59,7 +60,7 @@ export function registerChiefOfStaffRoutes(app) {
       if (who === "staff" && !office && NOT_STAFF.includes(req.actor.role)) throw new HttpError(403, "staff_only");
       const data = await withTenantTransaction(req.actor, c => fn(c, req, office));
       res.setHeader("Cache-Control", "no-store");
-      res.status(data?.created ? 201 : 200).json({ data: data?.created ? data.item : data });
+      res.status(data?.created ? 201 : 200).json(data?.envelope || { data: data?.created ? data.item : data });
     } catch (e) { sendError(res, next, e); }
   };
 
@@ -106,8 +107,10 @@ export function registerChiefOfStaffRoutes(app) {
     if (!office) { params.push(req.actor.userId); where.push(`f.owner_user_id=$${params.length}`); }
     if (status === "active") where.push("f.status IN ('open','in_progress')");
     else if (status) { params.push(status); where.push(`f.status=$${params.length}`); }
-    return (await rows(c, `${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-        ORDER BY (f.status IN ('done','cancelled')), f.due_on NULLS LAST, f.created_at LIMIT 300`, params)).map(view);
+    const page = pageOf(req, { defaultLimit: 300 });
+    const found = await rows(c, `${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+        ORDER BY (f.status IN ('done','cancelled')), f.due_on NULLS LAST, f.created_at, f.id ${pageSql(page)}`, params);
+    return { envelope: paged(found.map(view), page) };
   }));
 
   app.post("/api/cos/followups", requireSession, limiter, requireCsrf, run("office", async (c, req) => {

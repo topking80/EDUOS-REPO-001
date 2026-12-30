@@ -47,3 +47,32 @@ test("Rejects unsupported, open, degenerate and unsplit antimeridian geometries"
   {type:"Polygon",coordinates:[[[179,0],[-179,0],[-179,1],[179,1],[179,0]]]}
  ])assert.throws(()=>run([feature("0100001","elementary",geometry)]),/geometry|ring/);
 });
+test("Decimal shared edges retain both candidates without absorbing nearby points",()=>{
+ for(const [offset,scale] of [[0,1],[60,1],[0,1e-6]]){
+  const point=(x,y)=>[offset+x*scale,offset+y*scale];
+  const a=point(.1,.1),b=point(.3,.5);
+  for(const [start,end] of [[a,b],[b,a]]){
+   const r=run([
+    feature("0100001","elementary",{type:"Polygon",coordinates:[[start,end,point(0,.3),start]]}),
+    feature("0100002","secondary",{type:"Polygon",coordinates:[[end,start,point(.4,.3),end]]})
+   ]);
+   const find=x=>geographicCandidates(r,{longitude:offset+x*scale,latitude:offset+.3*scale});
+   const at=find(.2);
+   assert.deepEqual(at.candidates.map(c=>[c.ncesLeaId,c.onBoundary]),[["0100001",true],["0100002",true]]);
+   assert.equal(at.manualSelectionRequired,true);
+   assert.equal(at.eligibilityVerified,false);
+   assert.equal(at.productionAuthorized,false);
+   for(const [delta,id] of [[-1e-10,"0100001"],[1e-10,"0100002"]]){
+    assert.deepEqual(find(.2+delta).candidates.map(c=>[c.ncesLeaId,c.onBoundary]),[[id,false]]);
+   }
+  }
+ }
+});
+test("Decimal hole edge is a boundary but the hole interior is excluded",()=>{
+ const hole=[[.1,.1],[.3,.5],[.4,.3],[.1,.1]];
+ const r=run([feature("0100001","elementary",{type:"Polygon",coordinates:[ring(0,0,1),hole]})]);
+ const flags=longitude=>geographicCandidates(r,{longitude,latitude:.3}).candidates.map(c=>c.onBoundary);
+ assert.deepEqual(flags(.2),[true]);
+ assert.deepEqual(flags(.2-1e-10),[false]);
+ assert.deepEqual(flags(.2+1e-10),[]);
+});

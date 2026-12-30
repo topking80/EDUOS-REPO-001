@@ -67,7 +67,9 @@ class _FacilityPartsScreenState extends State<_ScopedFacilityPartsScreen> {
     super.dispose();
   }
 
-  Future<bool> _run(Future<void> Function() call, String success, String failure) async {
+  /// [unconfirmed] is for a write that counts twice if repeated: with no answer, or a
+  /// server error, it says so, empties the entry and reloads instead of inviting a resend.
+  Future<bool> _run(Future<void> Function() call, String success, String failure, {String? unconfirmed}) async {
     if (_busy) return false;
     setState(() => _busy = true);
     try {
@@ -77,7 +79,15 @@ class _FacilityPartsScreenState extends State<_ScopedFacilityPartsScreen> {
       setState(() => _key = UniqueKey());
       return true;
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.isOffline ? 'You\'re offline. Nothing was changed.' : _errors[e.error] ?? failure);
+      if (!mounted) return false;
+      if (unconfirmed != null && (e.isOffline || e.status >= 500)) {
+        toast(context, unconfirmed);
+        _amount.clear();
+        _note.clear();
+        setState(() => _key = UniqueKey());
+        return false;
+      }
+      toast(context, e.isOffline ? 'You\'re offline. Nothing was changed.' : _errors[e.error] ?? failure);
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -138,7 +148,8 @@ class _FacilityPartsScreenState extends State<_ScopedFacilityPartsScreen> {
         if (note.isNotEmpty) 'note': note,
       });
       onHand = integer(obj(r.data)['on_hand']);
-    }, 'Saved.', 'Couldn\'t save that.');
+    }, 'Saved.', 'Couldn\'t save that.',
+        unconfirmed: 'We couldn\'t confirm whether that stock change was saved. Check the part\'s history before entering it again.');
     if (ok && mounted) {
       toast(context, 'Saved. $onHand ${str(part['unit'])} of ${str(part['name'])} on hand.');
       _amount.clear();

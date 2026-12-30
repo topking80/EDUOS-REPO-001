@@ -1,5 +1,5 @@
 // Large-district load check for a running LOCAL dev stack (32.2.0).
-//   node dev/seed-large.mjs            (after `make up`; adds data to the demo district)
+//   NODE_EXTRA_CA_CERTS=./caddy-local-root.crt node dev/seed-large.mjs  (after `make up` and `make trust-ca`)
 // Env: EDUOS_BASE (default https://localhost:8443), LARGE_SCHOOLS (50),
 //      LARGE_STUDENTS_PER_SCHOOL (1000), LARGE_OUT (write a JSON timing report here),
 //      LARGE_SINGLE_BATCH (0; e.g. 50000 = also import that many students in ONE
@@ -16,7 +16,9 @@ if (process.env.NODE_ENV === "production") { console.error("seed-large is a deve
 const BASE = (process.env.EDUOS_BASE || "https://localhost:8443").replace(/\/$/, "");
 const SCHOOLS = Number(process.env.LARGE_SCHOOLS || 50), PER = Number(process.env.LARGE_STUDENTS_PER_SCHOOL || 1000);
 const RUN = Date.now().toString(36);
-if (BASE.startsWith("https://localhost") || BASE.startsWith("https://127.0.0.1")) process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // local Caddy CA only
+if (!process.env.NODE_EXTRA_CA_CERTS && ["localhost", "127.0.0.1"].includes(new URL(BASE).hostname)) {
+  console.error("For local Caddy TLS, run make trust-ca then NODE_EXTRA_CA_CERTS=./caddy-local-root.crt node dev/seed-large.mjs");
+}
 
 class Session {
   constructor() { this.jar = new Map(); }

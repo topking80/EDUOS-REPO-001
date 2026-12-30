@@ -62,7 +62,7 @@ describe("staff assistant with an external provider against real PostgreSQL", { 
     for (const [n, name] of Object.entries(INTERNATIONAL))
       await admin.query("INSERT INTO students(district_id, school_id, local_student_number, display_name, grade_level) VALUES ($1,$2,$3,$4,'4')", [ID.d1, ID.s2, `INTL-${n}`, name]);
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["supt1", "supt2", "p1", "t1", "vp1", "pu"]) s[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of ["supt1", "supt2", "p1", "t1", "p2", "tp", "vp1", "pu"]) s[name] = await login(server.base, idp, name, { email_verified: true });
     const p = await as("supt1")("PUT", "/api/ai/policy", { enabledUsecases: ["lesson_draft", "resource_summary", "writing_feedback"], dailyTokenCap: 1000000, userDailyTokenCap: 1000000, externalProviderEnabled: true, privacyAcknowledged: true });
     assert.equal(p.status, 200, JSON.stringify({ body: p.body, serverLog: server.log() }));
   });
@@ -398,8 +398,15 @@ describe("staff assistant with an external provider against real PostgreSQL", { 
     }
   });
 
+  async function usageToday(userId = null) {
+    return (await admin.query(`SELECT
+        coalesce(sum(tokens_in + tokens_out) FILTER (WHERE created_at >= date_trunc('day', now())), 0)::int AS n,
+        count(*) FILTER (WHERE outcome = 'pending')::int AS pending
+      FROM ai_usage WHERE district_id = $1 AND (user_id = $2 OR $2 IS NULL)`, [ID.d1, userId])).rows[0];
+  }
+
   it("one person's 20 simultaneous requests stay within their own budget", async () => {
-    const u = (await admin.query("SELECT coalesce(sum(tokens_in + tokens_out), 0)::int AS n FROM ai_usage WHERE user_id = $1", [USERS.vp1[0]])).rows[0].n;
+    const u = (await usageToday(USERS.vp1[0])).n;
     // A "Volcanoes" lesson draft reserves about 1,300 tokens (system prompt +
     // text + framing + 900 output) and uses 950: room for two, never three.
     await as("supt1")("PUT", "/api/ai/policy", { enabledUsecases: ["lesson_draft"], dailyTokenCap: 1000000, userDailyTokenCap: u + 2700, externalProviderEnabled: true, privacyAcknowledged: true });
@@ -409,24 +416,31 @@ describe("staff assistant with an external provider against real PostgreSQL", { 
     assert.ok(ok >= 1 && ok <= 2, `${ok} got through`);
     assert.ok(results.every(r => r.status === 200 || r.body.error === "ai_your_budget_reached"), JSON.stringify(results.map(r => r.body?.error)));
     assert.equal(provider.received.length - before, ok);
-    const after = (await admin.query("SELECT coalesce(sum(tokens_in + tokens_out), 0)::int AS n FROM ai_usage WHERE user_id = $1", [USERS.vp1[0]])).rows[0].n;
+    const after = (await usageToday(USERS.vp1[0])).n;
     assert.ok(after <= u + 2700, `${after - u} of 2,700`);
   });
 
-  it("20 simultaneous requests against a nearly spent budget stay within it", async () => {
-    const used = (await admin.query("SELECT coalesce(sum(tokens_in + tokens_out), 0)::int AS n FROM ai_usage WHERE district_id = $1", [ID.d1])).rows[0].n;
+  it("20 simultaneous requests against a nearly spent budget stay within it", () => checkDistrictBudget("p1", "t1"));
+
+  it("yesterday's usage neither raises nor consumes today's district budget", async () => {
+    await admin.query("UPDATE ai_usage SET created_at = date_trunc('day', now()) - interval '1 hour' WHERE district_id = $1", [ID.d1]);
+    await checkDistrictBudget("p2", "tp");
+  });
+
+  async function checkDistrictBudget(principal, teacher) {
+    const used = (await usageToday()).n;
     // Each reserves about 1,300 tokens and uses 950: room for three at most
     // (four would use 3,800), however the requests interleave.
     const cap = used + 3700;
     await as("supt1")("PUT", "/api/ai/policy", { enabledUsecases: ["lesson_draft"], dailyTokenCap: cap, userDailyTokenCap: 1000000, externalProviderEnabled: true, privacyAcknowledged: true });
     const sentBefore = provider.received.length;
-    const results = await Promise.all(Array.from({ length: 20 }, (_, i) => runAi(i % 2 ? "p1" : "t1", "lesson_draft", "Volcanoes")));
+    const results = await Promise.all(Array.from({ length: 20 }, (_, i) => runAi(i % 2 ? principal : teacher, "lesson_draft", "Volcanoes")));
     const ok = results.filter(r => r.status === 200).length;
     assert.ok(ok >= 1 && ok <= 3, `${ok} requests got through (each uses 950 of the 3,700 left)`);
     assert.ok(results.every(r => r.status === 200 || r.body.error === "ai_district_budget_reached"), JSON.stringify(results.map(r => r.body?.error || r.status)));
     assert.equal(provider.received.length - sentBefore, ok, "only requests within budget reached the provider");
-    const after = (await admin.query("SELECT coalesce(sum(tokens_in + tokens_out), 0)::int AS n, count(*) FILTER (WHERE outcome = 'pending')::int AS pending FROM ai_usage WHERE district_id = $1", [ID.d1])).rows[0];
+    const after = await usageToday();
     assert.ok(after.n <= cap, `used ${after.n} of ${cap}`);
     assert.equal(after.pending, 0, "every reservation was settled");
-  });
+  }
 });

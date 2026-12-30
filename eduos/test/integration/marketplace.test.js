@@ -4,7 +4,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { PG_URL, ID, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
+import { PG_URL, ID, USERS, startIdp, baseEnv, run, createDatabase, seed, startServer, login, client } from "./harness.js";
 
 const skip = PG_URL ? false : "set EDUOS_TEST_PG_URL to a PostgreSQL 15+ superuser URL to run";
 const ALL = { dpa_signed: true, coppa: true, ferpa_school_official: true, data_minimized: true, no_ads_or_profiling: true, no_tracking_or_biometrics: true, deletion_on_request: true, security_reviewed: true };
@@ -50,8 +50,14 @@ describe("37.6.0 marketplace against real PostgreSQL", { skip }, () => {
   });
 
   it("a school requests; the generic PATCH can't approve it; the district approves through licensing", async () => {
+    await admin.query(`INSERT INTO memberships(user_id,district_id,role,is_default)
+      VALUES ($1,$2,'it_admin',false), ($3,$4,'it_admin',false)`, [USERS.vp1[0], ID.d1, USERS.pb[0], ID.d2]);
     const r = await as("t1")("POST", `/api/marketplace/listings/${listingId}/request`, { reason: "Grade 3 math practice", seats: 30, scope: "district" });
     assert.equal(r.status, 201); requestId = r.body.data.id;
+    const notices = await admin.query(`SELECT DISTINCT recipient_user_id FROM notification_outbox
+      WHERE ref_type='app_request' AND ref_id=$1`, [requestId]);
+    assert.deepEqual(new Set(notices.rows.map(row => row.recipient_user_id)),
+      new Set([USERS.supt1[0], USERS.supt1b[0], USERS.vp1[0]]), "only active deciders in the requesting district");
     assert.equal((await as("p1")("POST", `/api/marketplace/listings/${listingId}/request`, { reason: "again" })).status, 409, "already pending at S1");
     assert.equal((await admin.query("SELECT requested_scope FROM app_requests WHERE id=$1", [requestId])).rows[0].requested_scope, "school", "teachers can't ask for the district");
     assert.equal((await as("supt1")("PATCH", `/api/app-requests/${requestId}`, { decision: "approved" })).status, 409);

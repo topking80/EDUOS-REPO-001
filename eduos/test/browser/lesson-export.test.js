@@ -239,7 +239,10 @@ test("editable exports and curriculum handoff use the reviewed lesson and keep t
   assert.equal(posts[2].body.revision, "43");
   assert.match(await page.eval("document.querySelector('#draftStatus').textContent"), /did not overwrite/);
   assert.equal(await page.eval("document.querySelector('#reviewCheck').disabled && document.querySelector('#saveDraft').disabled"), true);
-  await page.eval("document.querySelector('#back').click(); window.confirm=()=>true; document.querySelector('#bookDiscovery').open=true; document.querySelector('#bookQuery').value='Old search'; document.querySelector('#bookSearchForm').requestSubmit(); document.querySelector('#bookTitle').value='Old candidate'; document.querySelector('#bookReview').checked=true; document.querySelector('#fresh').click()");
+  await page.eval("document.querySelector('#back').click(); document.querySelector('#bookDiscovery').open=true; document.querySelector('#bookQuery').value='Old search'; document.querySelector('#bookSearchForm').requestSubmit(); document.querySelector('#bookTitle').value='Old candidate'; document.querySelector('#bookReview').checked=true; document.querySelector('#fresh').click()");
+  assert.equal(await page.eval("document.querySelector('#draftReview').open"), true);
+  await page.eval("document.querySelector('#applyDraftChange').click()");
+  assert.equal(await page.eval("document.querySelector('#draftReview').open"), false);
   assert.equal(await page.eval("!document.querySelector('#bookDiscovery').open && !document.querySelector('#bookQuery').value && !document.querySelector('#bookTitle').value && !document.querySelector('#bookReview').checked && !document.querySelector('#bookLinks').children.length && !document.querySelector('#bookSearchStatus').textContent && !document.querySelector('#bookAttachStatus').textContent"),true);
   await page.eval("document.querySelector('#editor [name=title]').value='Fresh'; document.querySelector('[name=student]').value='Fresh directions'; document.querySelector('#showPreview').click()");
   for (let i = 0; i < 100 && !await page.eval("document.querySelector('#draftCourse')?.options.length > 1"); i++) await sleep(30);
