@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 const app = fs.readFileSync("public/app/app.js", "utf8");
 const from = app.indexOf("const shiftList = (rows, kind) =>");
 const source = app.slice(from, app.indexOf('empty("No shifts to display.");', from) + 'empty("No shifts to display.");'.length);
-const fmtTime = new Function(`${app.match(/^const fmtTime = .*$/m)[0]}\nreturn fmtTime;`)();
+const fmtTime = runInNewContext(`${app.match(/^const fmtTime = .*$/m)[0]}\nfmtTime;`);
 
 function text(shift) {
   const h = (tag, attrs = {}, ...kids) => ({ kids: kids.flat(Infinity).filter(Boolean) });
