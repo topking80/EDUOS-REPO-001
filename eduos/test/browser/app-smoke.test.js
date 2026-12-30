@@ -1788,6 +1788,10 @@ function startServer() {
           if (pathname === "/api/me") return reply(200, { ...body, userId: person, privateSchoolRole: billing.role });
           return reply(200, { data: { ...body.data, displayName: person, role: billing.role } });
         }
+        if (pathname === `${prefix}/mine` && req.method === "GET" && billing.mine) {
+          billing.mineReads++;
+          return reply(billing.mine.status, billing.mine.status === 200 ? { data: billing.mine.data } : { error: "test_unavailable" });
+        }
         if (pathname === `${prefix}/invoices` && req.method === "GET") return reply(200, { data: billing.invoices });
         if (pathname === `${prefix}/receivables/aging`) {
           const asOf = searchParams.get("asOf"), totals = { currentCents: 0, days31To60Cents: 12500, days61To90Cents: 0, over90Cents: 40000, totalCents: 52500, invoiceCount: 2 };
@@ -2938,6 +2942,54 @@ test("private-school billing supports three-person verification before issue or 
   await wait(`!${unpaid} && document.body.innerText.includes("Nothing was unpaid on")`);
   // The new invoice's title wraps to its own line before it is too narrow to use.
   assert.ok(await page.eval(`document.getElementById("pb-i-title").offsetWidth`) >= 100, "the invoice title field is squeezed");
+  assert.equal(a11y.length, 0, JSON.stringify(a11y));
+  assert.deepEqual(page.errors, []);
+});
+
+// PARENT-08: a failed tuition statement stays visible and can be refreshed without a write.
+test("private-school guardian billing distinguishes unavailable, recovered and empty statements",
+  { skip: !CHROME && !required && "Chrome not installed", timeout: 60000 }, async t => {
+  const { server, state, port } = await startServer();
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const chrome = await startChrome(t);
+  const page = await Page.open(chrome.port);
+  t.after(() => page.close());
+  state.role = "private_school";
+  state.billing = { person: "Fixture guardian", role: "guardian", invoices: [], providers: [], writes: [],
+    mine: { status: 503, data: [] }, mineReads: 0 };
+  const card = `document.querySelector('section[aria-label="Billing"]')`;
+  const retry = `[...${card}.querySelectorAll("button")].find(b => b.textContent === "Retry billing")`;
+  const wait = async expression => {
+    for (const end = Date.now() + 10000; Date.now() < end; await new Promise(r => setTimeout(r, 50))) {
+      if (await page.eval(`Boolean(${card} && (${expression}))`)) return;
+    }
+    assert.fail(`Billing did not reach ${expression}`);
+  };
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html` });
+  await wait(`${card}.querySelector('[role="alert"]') && ${retry}`);
+  assert.equal(state.billing.mineReads, 1);
+  assert.doesNotMatch(await page.eval(`${card}.innerText`), /No billing account/);
+  const a11y = [];
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await page.eval(`Object.assign(document.documentElement.dataset, { appearance: "light", contrast: "more", motion: "reduce", text: "large", spacing: "more" })`);
+  await axeScan(page, "guardian billing unavailable", a11y);
+  const accounts = [{ name: "Example account A", balanceCents: 3000, invoices: [] }, { name: "Example account B", balanceCents: 800, invoices: [] }];
+  state.billing.mine = { status: 200, data: accounts };
+  await page.eval(`${retry}.focus()`);
+  await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+  await wait(`${card}.textContent.includes("Example account A") && ${card}.textContent.includes("Example account B")`);
+  assert.equal(await page.eval(`document.activeElement === ${card}`), true);
+  assert.equal(state.billing.mineReads, 2);
+  await page.send("Emulation.clearDeviceMetricsOverride");
+  await page.eval(`document.documentElement.dataset.appearance = "dark"`);
+  await axeScan(page, "guardian billing recovered", a11y);
+  state.billing.mine = { status: 200, data: [] };
+  await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/app/index.html?empty=1` });
+  await wait(`${card}.textContent.includes("No billing account is set up")`);
+  assert.equal(await page.eval(`Boolean(${retry})`), false);
+  assert.equal(state.billing.mineReads, 3);
+  assert.deepEqual(state.billing.writes, []);
   assert.equal(a11y.length, 0, JSON.stringify(a11y));
   assert.deepEqual(page.errors, []);
 });
