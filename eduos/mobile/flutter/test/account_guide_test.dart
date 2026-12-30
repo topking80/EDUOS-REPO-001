@@ -1,4 +1,5 @@
 import 'package:eduos_mobile_branding/core/models.dart';
+import 'package:eduos_mobile_branding/ui/screens/account_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +29,61 @@ Future<void> _tap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  final search = find.byKey(const Key('guide-search'));
+
+  testWidgets('Teacher searches the title and steps locally before manual preview', (tester) async {
+    final fake = _server();
+    await launch(tester, fake);
+    await _account(tester);
+    fake.requests.clear();
+    await tester.ensureVisible(search);
+    for (final query in [' ACCESSIBILITY ', 'Contrast', 'open help']) {
+      await tester.enterText(search, query);
+      await tester.pumpAndSettle();
+      expect(find.text('1 guide'), findsOneWidget);
+      expect(find.text('Preview steps'), findsOneWidget);
+      expect(find.text('Start'), findsNothing);
+    }
+    await tester.enterText(search, 'missing topic');
+    await tester.pumpAndSettle();
+    expect(find.text('No matching guides'), findsOneWidget);
+    expect(find.text('Preview steps'), findsNothing);
+    expect(find.textContaining('Web guide v1'), findsNothing);
+    final clear = find.byTooltip('Clear guide search');
+    await tester.ensureVisible(clear);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+    await _tap(tester, 'Preview steps');
+    expect(find.text('Start'), findsOneWidget);
+    expect(find.textContaining('Step 1 of 2'), findsNothing);
+    expect(fake.requests, isEmpty);
+  });
+
+  testWidgets('Replacing the teacher resets search and removing eligibility hides it', (tester) async {
+    final app = await launch(tester, _server());
+    await _account(tester);
+    Future<void> replace(Json changes) async {
+      app.me = Me.fromJson({..._teacher, ...changes});
+      tester.element(find.byType(AccountScreen)).markNeedsBuild();
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(search, 'missing topic');
+    await tester.pumpAndSettle();
+    expect(find.text('No matching guides'), findsOneWidget);
+    await replace({'schoolId': 's2', 'userId': 'other'});
+    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+    expect(find.text('Preview steps'), findsOneWidget);
+    for (final changes in <Json>[{'membershipRole': 'parent'}, {'role': 'parent'}, {'helpGuideVersion': 2}]) {
+      await replace(changes);
+      expect(search, findsNothing);
+      expect(find.text('Preview steps'), findsNothing);
+      await replace({});
+      expect(search, findsOneWidget);
+    }
+  });
+
   testWidgets('Account Help previews the Web steps, cancels and plays manually with no requests', (tester) async {
     final fake = _server();
     await launch(tester, fake);
@@ -58,6 +114,7 @@ void main() {
   testWidgets('ordinary teacher Help stays available without a version', (tester) async {
     await launch(tester, _server({'helpGuideVersion': null}));
     await _account(tester);
+    expect(search, findsNothing);
     expect(find.text('Preview steps'), findsNothing);
   });
 
