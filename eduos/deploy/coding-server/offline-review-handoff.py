@@ -26,6 +26,12 @@ def handoff(args):
     receipt = queue(args, "verify-evidence", args.task, args.commit, *checks,
                     "--evidence", str(args.evidence))
 
+    verify_repository(args)
+    return {**receipt, "base": args.base, "branch": args.branch,
+            "state": "review_inputs_match", "review": "pending"}
+
+
+def verify_repository(args, base_branch=None):
     # Use the explicit local repository, not an inherited Git environment.
     env = {"PATH": os.environ.get("PATH", os.defpath), "GIT_CONFIG_NOSYSTEM": "1",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_OPTIONAL_LOCKS": "0",
@@ -39,6 +45,10 @@ def handoff(args):
 
     if Path(git("rev-parse", "--show-toplevel")).resolve() != args.repository.resolve():
         raise ValueError("repository must be the worktree root")
+    if base_branch is not None:
+        if base_branch == args.branch or base_branch.startswith("-") or base_branch == "HEAD":
+            raise ValueError("invalid draft base branch")
+        git("check-ref-format", "refs/heads/" + base_branch)
     ref = "refs/heads/" + args.branch
     if git("rev-parse", "--verify", ref) != args.commit:
         raise ValueError("local task branch no longer points to the tested commit")
@@ -47,12 +57,10 @@ def handoff(args):
     git("merge-base", "--is-ancestor", args.base, args.commit)
     if git("rev-parse", "--verify", ref) != args.commit:
         raise ValueError("local task branch changed while checking the handoff")
-    return {**receipt, "base": args.base, "branch": args.branch,
-            "state": "review_inputs_match", "review": "pending"}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def argument_parser(description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("repository", type=Path)
     parser.add_argument("queue", type=Path)
     parser.add_argument("task")
@@ -61,7 +69,11 @@ def main():
     parser.add_argument("commit")
     parser.add_argument("--required-check", action="append", required=True)
     parser.add_argument("--evidence", type=Path, required=True)
-    args = parser.parse_args()
+    return parser
+
+
+def main():
+    args = argument_parser(__doc__).parse_args()
     try:
         print(json.dumps(handoff(args), sort_keys=True))
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
