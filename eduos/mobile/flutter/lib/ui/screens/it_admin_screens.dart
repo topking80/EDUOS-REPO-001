@@ -9,6 +9,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
+import '../../core/paging.dart';
 import '../widgets.dart';
 import 'state_associations_screen.dart';
 import 'web_fallback_screen.dart';
@@ -172,7 +173,7 @@ class ClassroomDevicesScreen extends StatefulWidget {
 }
 
 class _ClassroomDevicesScreenState extends State<ClassroomDevicesScreen> with _ItWrites<ClassroomDevicesScreen> {
-  Future<List<Json>> _load() async => objs((await AppScope.read(context).api.get('/api/devices'))['data']);
+  Future<({List<Json> rows, bool incomplete})> _load() => allPages(AppScope.read(context).api, Uri.parse('/api/devices'), serverCap: 2000);
 
   Future<void> _decide(Json d, String decision) async {
     String? note;
@@ -211,15 +212,17 @@ class _ClassroomDevicesScreenState extends State<ClassroomDevicesScreen> with _I
   }
 
   @override
-  Widget build(BuildContext context) => Loader<List<Json>>(
+  Widget build(BuildContext context) => Loader<({List<Json> rows, bool incomplete})>(
         key: loadKey,
         load: _load,
-        builder: (context, devices, reload) {
+        builder: (context, found, reload) {
+          final devices = found.rows;
           final waiting = devices.where((d) => d['status'] == 'pending').toList();
           final rest = devices.where((d) => d['status'] != 'pending').toList();
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.all(16), children: [
+              if (found.incomplete) Notice('Showing ${devices.length} devices. The rest didn’t load.'),
               SectionCard(title: 'Waiting for approval', children: [
                 const Text('Approve what\'s on the district\'s list; the school then puts it in a room.'),
                 if (waiting.isEmpty) const EmptyState('Nothing waiting for approval.'),

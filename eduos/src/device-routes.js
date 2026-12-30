@@ -20,6 +20,7 @@ import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
 import { parseDevice } from "./device-registry.js";
+import { pageOf, pageSql, paged } from "./paging.js";
 
 const READERS = ["it_admin", "superintendent", "principal", "vice_principal", "teacher", "librarian"];
 const MANAGERS = ["it_admin", "principal", "vice_principal"];
@@ -37,7 +38,7 @@ export function registerDeviceRoutes(app) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, keyGenerator: req => req.actor.userId });
   const only = roles => (req, res, next) => roles.includes(req.actor?.role) ? next() : res.status(403).json({ error: "forbidden" });
   const run = (fn, ok = 200) => async (req, res, next) => {
-    try { const out = await withTenantTransaction(req.actor, c => fn(c, req)); res.setHeader("Cache-Control", "no-store"); res.status(ok).json({ data: out }); }
+    try { const out = await withTenantTransaction(req.actor, c => fn(c, req)); res.setHeader("Cache-Control", "no-store"); res.status(ok).json(out?.envelope || { data: out }); }
     catch (e) {
       if (e.code === "42501") return res.status(403).json({ error: "forbidden" });
       if (e.code === "23505") return res.status(409).json({ error: "already_exists" });
@@ -105,8 +106,11 @@ export function registerDeviceRoutes(app) {
   app.get("/api/devices", requireSession, only(READERS), run(async (c, req) => {
     const status = ["pending", "approved", "rejected", "retired"].includes(req.query.status) ? req.query.status : null;
     const school = validId(req.query.schoolId) ? req.query.schoolId : null;
-    return (await rows(c, `${DEVICE_SELECT} WHERE ($1::text IS NULL AND d.status<>'retired' OR d.status=$1) AND ($2::uuid IS NULL OR d.school_id=$2)
-        ORDER BY (d.status='pending') DESC,s.name,d.name LIMIT 2000`, [status, school])).map(deviceOut);
+    // 2,000 a page, as before; page.nextOffset reaches the rest.
+    const page = { limit: 2000, offset: pageOf(req).offset };
+    const found = await rows(c, `${DEVICE_SELECT} WHERE ($1::text IS NULL AND d.status<>'retired' OR d.status=$1) AND ($2::uuid IS NULL OR d.school_id=$2)
+        ORDER BY (d.status='pending') DESC,s.name,d.name,d.id ${pageSql(page)}`, [status, school]);
+    return { envelope: paged(found.map(deviceOut), page) };
   }));
 
   app.post("/api/devices", requireSession, limiter, requireCsrf, only(MANAGERS), run(async (c, req) => {
