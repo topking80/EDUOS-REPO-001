@@ -46,3 +46,14 @@ it("APP-15: every shift write goes through that rule", () => {
   assert.equal(writes.length, 8);
   assert.equal(view.match(/\(\) => api\.post\([`"]\/api\/substitute-coverage\/shifts/g).length, writes.length);
 });
+
+it("APP-15: shift lists that failed to load say so instead of looking empty", () => {
+  const list = app.slice(app.indexOf("  const shiftsLoaded = ", start), app.indexOf("  const day = staffField(\"Date\"", start));
+  const text = [];
+  const h = (tag, props, ...children) => { for (const c of children.flat()) if (typeof c === "string") text.push(c); return { tag }; };
+  const context = { h, refresh: () => {}, empty: t => h("p", {}, t), allResponse: { data: [] }, openResponse: null, assignedResponse: { data: [] } };
+  runInNewContext(`${list}\nthis.shiftList = shiftList;`, context);
+  context.shiftList([], "all");
+  assert.ok(text.includes("Retry shifts"));
+  assert.ok(!text.includes("No shifts to display."));
+});

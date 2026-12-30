@@ -3571,7 +3571,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
-        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this request.")
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this request.", true)
       }, "Cancel"));
     }
     if (kind === "mine" && Date.parse(shift.startsAt) > Date.now() &&
@@ -3579,7 +3579,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn",
         type: "button",
-        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/release`, {}), null, () => "Could not release this shift.")
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/release`, {}), null, () => "Could not release this shift.", true)
       }, "Release"));
     }
     if (kind === "mine" && Date.parse(shift.endsAt) <= Date.now() &&
@@ -3596,7 +3596,7 @@ async function substituteCoverageView(date) {
         "aria-label": "Eligible substitute",
         onchange: event => {
           const substituteUserId = event.target.value;
-          if (substituteUserId) return write(event.target, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/assign`, { substituteUserId }), "Shift assigned.", () => "Could not assign this shift.");
+          if (substituteUserId) return write(event.target, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/assign`, { substituteUserId }), "Shift assigned.", () => "Could not assign this shift.", true);
         }
       },
       h("option", {value:""}, "Assign substitute"),
@@ -3608,7 +3608,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
-        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this shift.")
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this shift.", true)
       }, "Cancel"));
     }
     if (lead && ["claimed", "assigned", "submitted"].includes(shift.status)) {
@@ -3619,13 +3619,18 @@ async function substituteCoverageView(date) {
         type: "button",
         disabled: completeDisabled,
         title: completeDisabled ? "Available after the shift ends." : "",
-        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/complete`, {}), null, () => "Could not complete this shift.")
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/complete`, {}), null, () => "Could not complete this shift.", true)
       }, "Complete"));
     }
     return h("div", {class:"btns"}, buttons);
   };
 
-  const shiftList = (rows, kind) => rows.length
+  // A list that failed to load must not look empty: that is what the unconfirmed message asks the person to check.
+  const shiftsLoaded = allResponse && openResponse && assignedResponse;
+  const shiftList = (rows, kind) => !shiftsLoaded
+    ? h("div", {role:"alert"}, h("p", {}, "Shifts didn't load. Check them before you request or change cover."),
+      h("button", {class:"btn", type:"button", onclick: refresh}, "Retry shifts"))
+    : rows.length
     ? h("ul", {class:"list"}, rows.map(shift => h("li", {class:"item"},
       h("div", {class:"row"},
         h("strong", {class:"grow"}, `${shift.roleNeeded.replaceAll("_", " ")} · ${fmtDay(shift.shiftDate)} · ${shift.shiftWindow}`),
