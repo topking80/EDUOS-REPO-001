@@ -135,7 +135,9 @@ class _FollowupsState extends State<_Followups> {
             }
             rows.addAll(objs(data));
             final next = obj(body['page'])['nextOffset'];
-            if (next is! int || next <= (offset ?? 0)) return (rows: rows, incomplete: false);
+            if (next == null) return (rows: rows, incomplete: false);
+            // A next page that can't be followed means this list isn't the whole one.
+            if (next is! int || next <= (offset ?? 0)) return (rows: rows, incomplete: true);
             offset = next;
           }
         },
