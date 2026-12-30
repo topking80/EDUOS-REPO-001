@@ -189,7 +189,8 @@ class LearnerHomeScreen extends StatelessWidget {
         return await api.get(path);
       } on ApiException catch (e) {
         if (e.isUnauthorized || e.isOffline) rethrow;
-        if (e.error == 'no_linked_learner') unlinked = true;
+        // Only the practice path says so: another feed's answer must not hide a failed practice load.
+        if (e.error == 'no_linked_learner' && path == '/api/christie/path') unlinked = true;
         return null;
       }
     }
