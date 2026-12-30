@@ -45,7 +45,7 @@ test("install refuses a missing or altered payload before it changes anything", 
 test("the model service has no network, no privileges and a memory limit, and never starts by itself", () => {
   const u = read("edos-model.service");
   for (const line of ["User=edos-model", "PrivateNetwork=yes", "RestrictAddressFamilies=AF_UNIX", "NoNewPrivileges=yes",
-    "ProtectSystem=strict", "ProtectHome=yes", "CapabilityBoundingSet=", "MemoryMax=4G"]) assert.ok(u.split("\n").includes(line), line);
+    "ProtectSystem=strict", "ProtectHome=yes", "CapabilityBoundingSet=", "MemoryMax=4G", "MemorySwapMax=0", "TimeoutStartSec=15min", "PrivateDevices=yes"]) assert.ok(u.split("\n").includes(line), line);
   assert.match(u, /--host \/run\/edos-model\/model\.sock/);
   assert.match(u, /--offline/);
   // Started means ready to answer, so the check or a worker can follow at once.
