@@ -8948,7 +8948,10 @@ async function copyMaterial(m, endpoint = `/api/materials/${m.id}/copy`) {
     const r = (await api.post(endpoint, target)).data;
     toast("Copied into your course as a draft.");
     r.kind === "lesson" ? openView("lesson", { lessonId: r.id }) : openView("course", { courseId: target.courseId });
-  } catch (e) { toast(e.body?.error === "draft_incomplete" ? "Fill in every title, goal and lesson text first." : "Couldn't copy it."); }
+  } catch (e) {
+    if (copyUnconfirmed(e)) { toast("We couldn't confirm the copy. Check your course before copying again."); return openView("course", { courseId: target.courseId }); }
+    toast(e.body?.error === "draft_incomplete" ? "Fill in every title, goal and lesson text first." : "Couldn't copy it.");
+  }
 }
 async function materialsSection() {
   const f = state.matFilters ||= { q: "", kind: "" };
@@ -17638,7 +17641,11 @@ async function copyLibraryItem(l, button) {
       value: () => ({ courseId: course.value, ...(l.kind === "lesson" ? { unitId: unit.value } : {}) }) };
   }, "Copy");
   if (!v) return;
-  try { await api.post(`/api/portfolio/library/${l.id}/copy`, v); toast("Copied as a draft. Review it before publishing."); } catch { toast("Couldn't copy it."); }
+  try { await api.post(`/api/portfolio/library/${l.id}/copy`, v); toast("Copied as a draft. Review it before publishing."); }
+  catch (e) {
+    if (copyUnconfirmed(e)) { toast("We couldn't confirm the copy. Check your course before copying again."); return openView("course", { courseId: v.courseId }); }
+    toast("Couldn't copy it.");
+  }
 }
 VIEWS.portfolioreview = async () => {
   const [claims, imports] = await Promise.all([api.get("/api/portfolio/claims").then(r => r.data), api.get("/api/portfolio/imports").then(r => r.data)]);
