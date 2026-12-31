@@ -250,6 +250,7 @@ jobs:
       - name: Live CSP through the edge (headers, every page and role screen in Chrome)
         run: EDUOS_PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" CHROME_PATH=$(command -v google-chrome) ./scripts/smoke.sh --csp
       - name: Restore drill against the stack's closed database network (INF-05)
+        id: restore-drill
         run: |
           dc="docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml --profile edge"
           export EDUOS_ENV_FILE=.env.dev
@@ -264,6 +265,25 @@ jobs:
           DRILL_MIN_FREE_BYTES=1073741824 DRILL_MIN_FREE_INODES=10000 \
             PG_BIN=/usr/lib/postgresql/16/bin ./scripts/compose-restore-drill.sh "$RUNNER_TEMP/drill" \
             --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml --profile edge
+      - name: Sanitize synthetic restore report (INF-05)
+        if: ${{ !cancelled() && (steps.restore-drill.outcome == 'success' || steps.restore-drill.outcome == 'failure') }}
+        run: node scripts/restore-report-evidence.js "$RUNNER_TEMP/drill/report.json" "$RUNNER_TEMP/restore-report-${{ steps.restore-drill.outcome }}.json" "${{ steps.restore-drill.outcome }}"
+      - name: Retain successful synthetic restore report
+        if: ${{ !cancelled() && steps.restore-drill.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: synthetic-restore-report
+          path: ${{ runner.temp }}/restore-report-success.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Retain failed synthetic restore report, if available
+        if: ${{ !cancelled() && steps.restore-drill.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: synthetic-restore-report-failed
+          path: ${{ runner.temp }}/restore-report-failure.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Logs on failure
         if: failure()
         run: EDUOS_ENV_FILE=.env.dev docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml --profile edge logs --tail 200

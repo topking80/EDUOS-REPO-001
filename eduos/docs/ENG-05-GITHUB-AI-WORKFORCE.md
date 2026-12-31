@@ -96,4 +96,21 @@ The owner supplied the tracking range and first three foundation tasks, not a pr
 
 **Next implementation candidate:** GAI-004, after foundation review, confirm a gap against `scripts/check-agent-handoff.js`, its tests and existing offline receipt tooling. If the exact behavior already exists, record its evidence and skip to the next eligible proposed assignment. Only one focused PR at a time, no new credentials/services/permissions. GAI-011–013 are mock evaluation candidates, not approved provider integrations. GAI-015, 017–019 remain gated as noted.
 
+## Claude queue (C01–C60), registered 31 December 2026
+
+The owner's "EdOS Production Engineering" assignment gives Claude ten waves. These rows record planned scope only: they are not approvals, new permanent IDs or a second backlog. Each item is still checked against current main, open PRs and this register before work starts, and one permanent roadmap ID goes in each PR. Status below was read from main `c99981e54027e5b6f8b72f3ec66cabc49a9f27d7`; dependencies and owner gates in the [backlog](MASTER-ROADMAP-PR-BACKLOG.md) still apply.
+
+| Claude items | Roadmap IDs | Where it stands | Disposition |
+| --- | --- | --- | --- |
+| C01–C06 repository stability | ENG-05, ATH-08 | #1373, #1376, #1377 and #1378 reviewed; #1379 fixes a browser-test timing failure | Claimed |
+| C07–C12 GitHub AI workforce | ENG-05, SRV-04 | GAI-001–003 above propose the ledger, registry, permission and review handoffs; Dell worker proof is the owner's | Covered by GAI-001–003 and GAI-004 onward; not claimed |
+| C13–C18 free AI providers | ENG-06, INF-07 | No Groq, OpenRouter or Cloudflare adapter in `src/`, `scripts/` or `test/` | Overlaps proposed GAI-009–014; not claimed until one owner is recorded. No external call, account or spend without owner approval |
+| C19–C24 family applications | APP-02, I18N-01 | APP-02 activities and finance parity partly built; appointment requirements and translation setup not started | Next eligible for Claude |
+| C25–C30 school operations | OPS-01, OPS-06, APP-13, OPS-16, HD-01, FIN-13 | Each partly or wholly built; OPS-01, OPS-06, APP-13 and FIN-13 need a gap audit first. HD-01 was assigned to Codex | Eligible after an audit, except HD-01 |
+| C31–C36 Master Control and EDEN | not yet mapped | The assignment names no roadmap IDs | Map to existing IDs before any claim |
+| C37–C42 mascots and animation | UI-02 | #1377 (draft) is the current UI-02 slice; pose packs need school approval | Wait for #1377 |
+| C43–C48 Dell infrastructure | SRV-02–SRV-09 | Partial; SRV-07 missing; Dell receipts are the owner's | Offline payload work eligible; hardware proof blocked |
+| C49–C54 production infrastructure | INF-03, INF-05, INF-11, INF-12, INF-16, INF-17 | #1373 covers INF-05 reporting; real environment, auditor and staging approval are the owner's | Partly blocked |
+| C55–C60 production acceptance | LIVE-01, ENG-07 | Release HOLD; the rehearsal on real machines is the owner's | Blocked on owner evidence |
+
 **Verification of this document:** source and workflow inventory only; review links, one-ID slices, unique proposed labels and dependency order. No deployed coordination service, live model call, physical Dell or school acceptance is established. All LIVE-01 gates remain in effect.

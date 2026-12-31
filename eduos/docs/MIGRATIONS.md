@@ -166,6 +166,7 @@ Exit 0 means success, 1 failure, 2 bad usage. Restore writes JSON with
 `ok`, `created`, total `ms`, `checks` keyed by attempted step with `ok` and
 `ms`, `afterRestore` once identified, `dumpBytes`, `sourceDatabaseBytes`,
 `databaseBytes` (the restored copy), `snapshotAt`, `headroom` and `isolation`. It stops at the first failure.
+The synthetic Compose CI run retains a sanitized JSON projection of check outcomes, timings, sizes, headroom and isolation counts: successful reports for 30 days, failed reports (when created and valid) for 7 days. No raw dump, checksum, manifest, table names, arbitrary text or credentials are uploaded. A failure before report creation retains no report; a missing or invalid successful report fails CI. This does not change operator backup retention or cleanup.
 Timings measure this run only. The owner still supplies the approved recovery
 environment and evidence for real backups, retention, off-site copies,
 point-in-time recovery and recovery times.
