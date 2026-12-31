@@ -259,6 +259,10 @@ Teachers file into those queues too (APP-03, db/433): `src/school-operations-rou
 student name or health, IEP or discipline words, and `GET /api/teacher/reports` returns only the teacher's own. The screens are
 `VIEWS.teacherreports` in `public/app/app.js` and `mobile/flutter/lib/ui/screens/teacher_reports_screen.dart`.
 
+The class report (APP-03) is `GET /api/teacher/class-report` in `src/teacher-dashboard-routes.js`: counts per class of school
+attendance over 30 days, gradebook results from `courseGradeData` and the open referrals and cases the teacher may already see.
+The screens are `VIEWS.classreport` and `mobile/flutter/lib/ui/screens/class_report_screen.dart`.
+
 The API starts `src/physical-expiry-notices.js`, which tells a learner's guardians, the school nurse and, for a current
 athlete, the trainer 30 days before a sports physical expires (ATH-07, migration 400, `PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS`).
 

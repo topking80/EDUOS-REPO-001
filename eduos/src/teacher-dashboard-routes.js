@@ -7,7 +7,8 @@ import { canPerform } from "./policy.js";
 import { queueFrom } from "./pickup-routes.js";
 import { HAZARD_LABEL } from "./safety-model.js";
 import { groupTransportEvents } from "./transport-rider-events.js";
-import { HttpError, one, roleIn, rows, sendError } from "./role-app-util.js";
+import { audit, HttpError, one, roleIn, rows, sendError } from "./role-app-util.js";
+import { courseGradeData } from "./learning-service.js";
 
 const hhmm = t => String(t).slice(0, 5);
 const DUTY_DOMAINS = [
@@ -18,6 +19,60 @@ const DUTY_DOMAINS = [
 ];
 
 export function registerTeacherDashboardRoutes(app) {
+  // APP-03: one view of each class a teacher leads: school attendance for its
+  // students, grades as the gradebook computes them, and the open support the
+  // teacher may already see. Counts only; names stay in the gradebook and Student support.
+  // shortcut: a handful of queries per class, fine for one teacher's own classes.
+  app.get("/api/teacher/class-report", requireSession, roleIn("teacher"), async (req, res, next) => {
+    const a = req.actor;
+    if (!a.schoolId) return res.status(403).json({ error: "school_scope_required" });
+    try {
+      const data = await withTenantTransaction(a, async client => {
+        const school = await one(client, `SELECT eduos_school_today(id)::text AS today,(eduos_school_today(id) - 29)::text AS since
+            FROM schools WHERE id=$1 AND district_id=$2`, [a.schoolId, a.districtId]);
+        if (!school) throw new HttpError(404, "school_not_found");
+        const courses = await rows(client, `SELECT c.id,c.title,c.term,
+              (SELECT count(*)::int FROM quiz_attempts q JOIN assignments x ON x.id=q.assignment_id WHERE x.course_id=c.id AND q.status='needs_review') AS to_review,
+              (SELECT count(*)::int FROM assignment_submissions s JOIN assignments x ON x.id=s.assignment_id WHERE x.course_id=c.id AND s.graded_at IS NULL) AS to_grade
+            FROM courses c WHERE eduos_can_manage_course(c.id) AND c.status='active' AND c.teacher_user_id=$1 ORDER BY c.title`, [a.userId]);
+        const out = [];
+        for (const c of courses) {
+          const ids = (await rows(client, `SELECT student_id FROM eduos_course_students($1)`, [c.id])).map(s => s.student_id);
+          const learners = [...(await courseGradeData(client, c.id, ids)).byStudent.values()];
+          const percents = learners.map(l => l.grade.percent).filter(p => p != null);
+          const marks = await rows(client, `SELECT status,count(*)::int AS n FROM attendance_current
+              WHERE district_id=$1 AND student_id=ANY($2::uuid[]) AND event_date BETWEEN $3::date AND $4::date GROUP BY status`,
+              [a.districtId, ids, school.since, school.today]);
+          const support = await one(client, `WITH referrals AS (
+                SELECT student_id FROM student_referrals WHERE school_id=$1 AND student_id=ANY($2::uuid[]) AND status IN ('open','triaged','assigned','in_progress')),
+              cases AS (
+                SELECT student_id FROM student_intervention_cases WHERE school_id=$1 AND student_id=ANY($2::uuid[]) AND status<>'closed')
+              SELECT (SELECT count(*)::int FROM referrals) AS referrals,
+                     (SELECT count(*)::int FROM cases) AS cases,
+                     (SELECT count(*)::int FROM (SELECT student_id FROM referrals UNION SELECT student_id FROM cases) s) AS students`,
+              [a.schoolId, ids]);
+          out.push({
+            id: c.id, title: c.title, term: c.term, students: ids.length,
+            attendance: Object.fromEntries(["present", "tardy", "absent", "excused"].map(k => [k, marks.find(m => m.status === k)?.n || 0])),
+            grades: {
+              average: percents.length ? Math.round(percents.reduce((x, p) => x + p, 0) / percents.length * 10) / 10 : null,
+              below70: percents.filter(p => p < 70).length,
+              ungraded: ids.length - percents.length,
+              missing: learners.reduce((x, l) => x + l.missing, 0),
+              toGrade: c.to_grade,
+              toReview: c.to_review
+            },
+            support
+          });
+        }
+        await audit(client, req, "read", "class_report", null, `courses=${out.length}`);
+        return { since: school.since, today: school.today, courses: out };
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ data });
+    } catch (e) { sendError(res, next, e); }
+  });
+
   app.get("/api/teacher/dashboard", requireSession, roleIn("teacher"), async (req, res, next) => {
     const a = req.actor;
     if (!a.schoolId) return res.status(403).json({ error: "school_scope_required" });

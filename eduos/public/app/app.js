@@ -1591,7 +1591,7 @@ VIEWS.more = () => {
       h("li", {}, h("a", { href: `#/${id}` }, icon(ic), h("span", {}, label), icon("chevron"))))));
 };
 // 32.6.0: screens opened from a tab keep that tab highlighted.
-const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker", "districtpages", "interventions", "teacherreports"];
+const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker", "districtpages", "interventions", "teacherreports", "classreport"];
 function parentTab(tab) {
   if (!SUBVIEWS.includes(tab) || tabsFor().some(t => t[0] === tab)) return tab;
   if (["review", "rubric"].includes(tab)) return "grading";
@@ -1607,7 +1607,7 @@ function parentTab(tab) {
   if (["teams", "coachplan", "coachlib"].includes(tab)) return tabsFor().some(t => t[0] === "teams") ? "teams" : "activities";
   const role = state.me?.role;
   if (tab === "node") return tabsFor().some(t => t[0] === "nodes") ? "nodes" : "overview";
-  if (tab === "teacherreports") return "dashboard";
+  if (tab === "teacherreports" || tab === "classreport") return "dashboard";
   if (tab === "staffing") return "staffing";
   // Student support opens from Staffing, so a link to it (#/interventions) lands on it under that tab.
   if (tab === "interventions") return tabsFor().some(t => t[0] === "staffing") ? "staffing" : tab;
@@ -5242,6 +5242,37 @@ VIEWS.teacherreports = async () => {
   ];
 };
 
+// APP-03: one view of attendance, grades and student support for each class.
+VIEWS.classreport = async () => {
+  const report = await safe(api.get("/api/teacher/class-report"));
+  if (!report) return [back("dashboard"), h("section", { class: "card" }, h("h2", {}, "Class report"),
+    h("p", { class: "notice" }, "Your class report couldn't be loaded."),
+    h("button", { class: "btn", type: "button", onclick: () => go("classreport", { push: false }) }, "Retry"))];
+  const n = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  const { courses, since, today } = report.data;
+  return [
+    back("dashboard"),
+    h("section", { class: "card" }, h("h2", {}, "Class report"),
+      h("p", { class: "muted" }, `Counts only. Attendance is school attendance for each class's students, ${since} to ${today}. Student support counts only what you can already open.`),
+      courses.length ? null : empty("You have no active classes.")),
+    ...courses.map(c => {
+      const at = c.attendance, gr = c.grades, sp = c.support;
+      return h("section", { class: "card", "aria-label": c.title },
+        h("h2", {}, c.title),
+        h("p", { class: "small muted" }, [c.term, n(c.students, "student")].filter(Boolean).join(" · ")),
+        h("h3", {}, "Attendance"),
+        h("p", {}, at.present + at.tardy + at.absent + at.excused
+          ? `${at.present} present · ${at.tardy} tardy · ${at.absent} absent · ${at.excused} excused` : "No attendance recorded in these 30 days."),
+        h("h3", {}, "Grades"),
+        h("p", {}, gr.average == null ? "No graded work yet." : `Class average ${gr.average}% · ${gr.below70} below 70% · ${gr.ungraded} with no grade`),
+        h("p", { class: "small muted" }, `${n(gr.missing, "missing item")} · ${gr.toGrade} to grade · ${n(gr.toReview, "quiz answer set")} to review`),
+        h("h3", {}, "Student support"),
+        h("p", {}, sp.students ? `${n(sp.students, "student")} with open support: ${n(sp.referrals, "referral")}, ${n(sp.cases, "case")}` : "No open referrals or cases that you can see."),
+        h("button", { class: "btn", type: "button", "aria-label": `Open gradebook: ${c.title}`, onclick: () => openView("gradebook", { courseId: c.id }) }, "Open gradebook"));
+    }),
+  ];
+};
+
 VIEWS.dashboard = async () => {
   const [dash, classroomCard] = await Promise.all([api.get("/api/teacher/dashboard"), myClassroomCard()]);
   const d = dash.data || {};
@@ -5265,7 +5296,8 @@ VIEWS.dashboard = async () => {
       h("div", { class: "btns" },
         h("button", { class: "btn", type: "button", onclick: () => go("dashboard", { push: false }) }, "Refresh"),
         h("button", { class: "btn primary", type: "button", onclick: () => go("classes") }, icon("grid"), "Today in class"),
-        h("button", { class: "btn", type: "button", onclick: () => go("teacherreports") }, "Report a problem"))),
+        h("button", { class: "btn", type: "button", onclick: () => go("teacherreports") }, "Report a problem"),
+        h("button", { class: "btn", type: "button", onclick: () => go("classreport") }, "Class report"))),
 
     h("div", { class: "stats" },
       stat(ov.students ?? 0, "learners"),
