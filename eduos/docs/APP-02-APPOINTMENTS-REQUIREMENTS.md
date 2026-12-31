@@ -1,6 +1,6 @@
 # APP-02: parent–teacher appointments (ENG-04 brief)
 
-Status: **server part built (db/434), 31 December 2026; no screens yet.** The owner approved building it with the **assumed** defaults below. Source read at main `c99981e54027e5b6f8b72f3ec66cabc49a9f27d7`. Choices marked **assumed** are defaults for the owner to change.
+Status: **server part (db/434) and web screens built, 31 December 2026; no phone screens yet.** The owner approved building it with the **assumed** defaults below. Source read at main `c99981e54027e5b6f8b72f3ec66cabc49a9f27d7`. Choices marked **assumed** are defaults for the owner to change.
 
 ## 1. Problem
 
@@ -65,7 +65,7 @@ Forced row-level security and runtime grants on both new tables, with guardians 
 ## 7. Slices, one PR each
 
 1. Migration, API, grants and integration tests.
-2. Web screens for teacher and guardian.
+2. Web screens for teacher and guardian, plus a principal and vice-principal list with cancel.
 3. Flutter screens for teacher and guardian.
 
 ## 8. Owner decisions
