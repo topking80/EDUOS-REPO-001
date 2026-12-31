@@ -1591,7 +1591,7 @@ VIEWS.more = () => {
       h("li", {}, h("a", { href: `#/${id}` }, icon(ic), h("span", {}, label), icon("chevron"))))));
 };
 // 32.6.0: screens opened from a tab keep that tab highlighted.
-const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker", "districtpages", "interventions"];
+const SUBVIEWS = ["staffing", "course", "lesson", "quiz", "attempt", "mastery", "gradebook", "progress", "proof", "review", "rubric", "approvals", "edal", "roster", "node", "history", "portfolio", "capsule", "draft", "plan", "present", "teams", "coachplan", "coachlib", "states", "stateinfo", "licenses", "room", "scan", "roll", "mywork", "portfolioreview", "rankings", "historyprivacy", "emergencyrecords", "historyimport", "statepicker", "territory", "districtpicker", "districtpages", "interventions", "teacherreports"];
 function parentTab(tab) {
   if (!SUBVIEWS.includes(tab) || tabsFor().some(t => t[0] === tab)) return tab;
   if (["review", "rubric"].includes(tab)) return "grading";
@@ -1607,6 +1607,7 @@ function parentTab(tab) {
   if (["teams", "coachplan", "coachlib"].includes(tab)) return tabsFor().some(t => t[0] === "teams") ? "teams" : "activities";
   const role = state.me?.role;
   if (tab === "node") return tabsFor().some(t => t[0] === "nodes") ? "nodes" : "overview";
+  if (tab === "teacherreports") return "dashboard";
   if (tab === "staffing") return "staffing";
   // Student support opens from Staffing, so a link to it (#/interventions) lands on it under that tab.
   if (tab === "interventions") return tabsFor().some(t => t[0] === "staffing") ? "staffing" : tab;
@@ -5196,6 +5197,51 @@ async function activitiesLiveView() {
 VIEWS.activities = activitiesLiveView;
 
 // ---------------- teacher ----------------
+// APP-03: a teacher reports a problem to a school team and follows what the team does with it.
+const REPORT_TEAMS = [["facilities", "Building or equipment"], ["health_office", "Health office"], ["counseling", "Counseling"], ["meal_service", "Meals"]];
+VIEWS.teacherreports = async () => {
+  const mine = await safe(api.get("/api/teacher/reports"));
+  const team = h("select", { id: "tr-team" }, REPORT_TEAMS.map(([value, label]) => h("option", { value }, label)));
+  const what = h("input", { id: "tr-what", required: true, maxlength: 60 });
+  const summary = h("textarea", { id: "tr-summary", required: true, maxlength: 300, rows: 3 });
+  const priority = h("select", { id: "tr-priority" }, ["low", "normal", "high", "urgent"].map(value => h("option", { value, selected: value === "normal" }, value)));
+  const send = h("button", { class: "btn primary", type: "submit" }, "Send report");
+  const reload = () => go("teacherreports", { push: false });
+  const form = h("form", { class: "stack", onsubmit: async event => {
+    event.preventDefault();
+    if (send.disabled) return;
+    send.disabled = true;
+    try {
+      await api.post(`/api/school-operations/${team.value}`, { kind: what.value.trim(), summary: summary.value.trim(), priority: priority.value });
+      toast("Report sent."); reload();
+    } catch (error) {
+      // No answer, or a server error, can come after the report was saved.
+      if (!(error instanceof ApiError) || error.status >= 500) { toast("We couldn't confirm whether that report was sent. Check your list before sending it again."); return reload(); }
+      send.disabled = false;
+      toast(error.body?.message || "Could not send that report.");
+    }
+  } },
+  h("label", { for: "tr-team" }, "Send to"), team,
+  h("label", { for: "tr-what" }, "What it's about"), what,
+  h("label", { for: "tr-summary" }, "What's wrong"), summary,
+  h("label", { for: "tr-priority" }, "Priority"), priority,
+  send);
+  const teamName = domain => REPORT_TEAMS.find(t => t[0] === domain)?.[1] || domain;
+  return [
+    back("dashboard"),
+    h("section", { class: "card" }, h("h2", {}, "Report a problem"),
+      h("p", { class: "muted" }, "Don't name a student or add health, IEP or discipline details. For a student, use Student support. In an emergency, call for help now."),
+      form),
+    h("section", { class: "card" }, h("h2", {}, "My reports"),
+      !mine ? h("div", {}, h("p", { class: "notice" }, "Your reports couldn't be loaded."), h("button", { class: "btn", type: "button", onclick: reload }, "Retry"))
+        : mine.data.length ? h("ul", { class: "list" }, mine.data.map(r => h("li", {},
+          h("strong", {}, `${teamName(r.domain)} · ${r.kind}`), h("p", {}, r.summary),
+          h("p", { class: "small muted" }, `${r.status.replace("_", " ")} · ${r.priority} priority · ${ago(r.created_at)}`))))
+        : empty("You haven't sent any reports."),
+      mine?.page?.nextOffset != null ? h("p", { class: "muted small" }, "Only your newest 100 reports are shown.") : null),
+  ];
+};
+
 VIEWS.dashboard = async () => {
   const [dash, classroomCard] = await Promise.all([api.get("/api/teacher/dashboard"), myClassroomCard()]);
   const d = dash.data || {};
@@ -5218,7 +5264,8 @@ VIEWS.dashboard = async () => {
       h("p", { class: "muted" }, "Daily overview, work queue, alerts, and shortcuts across your classes and school-day duties."),
       h("div", { class: "btns" },
         h("button", { class: "btn", type: "button", onclick: () => go("dashboard", { push: false }) }, "Refresh"),
-        h("button", { class: "btn primary", type: "button", onclick: () => go("classes") }, icon("grid"), "Today in class"))),
+        h("button", { class: "btn primary", type: "button", onclick: () => go("classes") }, icon("grid"), "Today in class"),
+        h("button", { class: "btn", type: "button", onclick: () => go("teacherreports") }, "Report a problem"))),
 
     h("div", { class: "stats" },
       stat(ov.students ?? 0, "learners"),

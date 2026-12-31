@@ -117,4 +117,37 @@ describe("operations queue scope", { skip, concurrency: false }, () => {
     for (const [who, count] of [[P1, 1], [SUPT, 1], [P2, 0], [T, 0], [["maintenance", U["q-maint"], ID.s1], 0]])
       assert.equal((await asRole(who, "SELECT id FROM school_operation_schedules")).rowCount, count, `${who[0]} ${who[2]}`);
   });
+
+  it("a teacher reports to each team, sees only their own reports, and can't name a student (db/433)", async () => {
+    const file = (who, domain, body = {}) => as(who)("POST", `/api/school-operations/${domain}`, { kind: "Broken", summary: "The window will not latch", priority: "high", ...body });
+    const made = [];
+    for (const domain of ["facilities", "health_office", "counseling", "meal_service"]) made.push(ok(await file("t1", domain), 201).id);
+    assert.deepEqual(ids(ok(await as("t1")("GET", "/api/teacher/reports"))), [...made].sort());
+    assert.ok(ok(await as("q-maint")("GET", "/api/school-operations/facilities")).some(r => r.id === made[0]), "the team sees it");
+    assert.equal((await as("t1")("GET", "/api/school-operations/facilities")).status, 403, "the queue stays closed to teachers");
+    assert.equal((await as("t1")("POST", `/api/school-operations/facilities/${made[0]}/status`, { status: "completed" })).status, 403);
+    for (const who of ["p1", "q-maint"]) assert.equal((await as(who)("GET", "/api/teacher/reports")).status, 403, who);
+
+    const student = (await admin.query("SELECT display_name FROM students WHERE school_id=$1 LIMIT 1", [ID.s1])).rows[0].display_name;
+    for (const summary of [`${student} needs a chair`, "Refill the asthma inhaler"]) {
+      const r = await file("t1", "health_office", { summary });
+      assert.equal(r.status, 400, summary);
+      assert.equal(r.body.error, "report_text_not_allowed");
+    }
+    assert.equal((await file("t1", "facilities", { details: "x" })).status, 400);
+    assert.equal((await as("t1")("POST", "/api/school-operations/__proto__", { kind: "a", summary: "b" })).status, 403);
+
+    // Direct SQL holds the same limits.
+    const T = ["teacher", USERS.t1[0], ID.s1];
+    const sql = (extra, values) => `INSERT INTO school_service_work(district_id,school_id,domain,kind,summary,created_by,teacher_report${extra}) VALUES($1,$2,'facilities','Broken',$3,$4,true${values})`;
+    for (const [school, summary, by, extra, values] of [
+      [ID.s2, "Door", USERS.t1[0], "", ""], [ID.s1, "Door", USERS.p1[0], "", ""], [ID.s1, `${student} broke it`, USERS.t1[0], "", ""],
+      [ID.s1, "Door", USERS.t1[0], ",assigned_to", `,'${USERS.t1[0]}'`], [ID.s1, "Door", USERS.t1[0], ",due_at", ",now()"],
+      [ID.s1, "Door", USERS.t1[0], ",details", ",'x'"], [ID.s1, "Door", USERS.t1[0], ",status", ",'completed'"]])
+      await refuses(T, sql(extra, values), [ID.d1, school, summary, by]);
+    assert.equal((await asRole(T, `${sql("", "")} RETURNING id`, [ID.d1, ID.s1, "Door", USERS.t1[0]])).rowCount, 1);
+    assert.deepEqual(ids((await asRole(T, "SELECT id FROM school_service_work WHERE teacher_report")).rows), [...made].sort());
+    assert.equal((await asRole(T, "UPDATE school_service_work SET status='cancelled' WHERE id=$1", [made[0]])).rowCount, 0);
+    await admin.query("DELETE FROM school_service_work WHERE id = ANY($1)", [made]);
+  });
 });
