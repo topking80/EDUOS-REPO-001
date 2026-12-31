@@ -30,6 +30,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Synthetic browser evidence | [ENG-06 screenshot index](screen-evidence/2026-12-28/README.md) | Original web captures grouped by CI run, with dimensions and checksums. |
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
+| Manual local checks | `eduos/scripts/local_checks.py` | [Linux web, Flutter and Android development checks](../README.md#local-checks-on-a-shared-linux-development-machine-hive-05b) with resource checks and timing. |
 | Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal, durable local task queue, local AI model (`offline-model.sh`, `edos-model.service`) and offline coding agent (`offline-worker.py`, `edos-agent.service`); made-up data only |
 | Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
 | Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; optional Keycloak test sign-in (`docker-compose.staging-idp.yml`, `deploy/staging-idp/`), checked by the `staging-signin` CI job; [operator guide](PRIVATE-STAGING.md) |
