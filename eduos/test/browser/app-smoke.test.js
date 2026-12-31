@@ -3179,7 +3179,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push("teacher #/activities: today's roll list is missing");
         const appointmentsExpect = tab === "appointments" ? { parent: ["Your appointments", "Book a time for Alice A", "3:00 PM to 3:15 PM EST", "Teacher Two"],
           teacher: ["Offer a time", "My times", "Parent One about Alice A", "No family booked"] }[role] || ["School appointments", "Teacher One with Parent One about Alice A"] : [];
-        if (!problem) for (const want of appointmentsExpect) if (!text.includes(want)) failures.push(`${role} #/appointments: "${want}" is missing`);
+        // Chrome puts a narrow no-break space before PM.
+        if (!problem) for (const want of appointmentsExpect) if (!text.replace(/\s+/g, " ").includes(want)) failures.push(`${role} #/appointments: "${want}" is missing`);
         if (!problem && role === "principal" && tab === "activities" && !text.includes("Val Helper"))
           failures.push("principal #/activities: the certified volunteer is missing");
         // Backlog 2.11 (a), db/426: the certify form's photo ID box, and a certification from before the check.

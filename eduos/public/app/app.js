@@ -5197,6 +5197,7 @@ async function activitiesLiveView() {
 }
 VIEWS.activities = activitiesLiveView;
 
+SUBVIEWS.push("appointments");
 // APP-02: parent-teacher appointments (db/434). Times are shown as the school's clock reads them.
 const APPT_ERRORS = { time_taken: "Someone else just booked that time.", time_not_open: "That time is no longer open.",
   time_not_found: "That time is no longer open.", guardian_busy: "You already have an appointment then.",
@@ -5264,7 +5265,8 @@ VIEWS.appointments = async () => {
   };
   let form = null;
   if (teacher) {
-    const day = h("input", { id: "ap-day", type: "date", required: true, min: localDay() });
+    // No minimum date: the device's day can differ from the school's, and the server refuses a time that has passed.
+    const day = h("input", { id: "ap-day", type: "date", required: true });
     const starts = h("input", { id: "ap-starts", type: "time", required: true });
     const ends = h("input", { id: "ap-ends", type: "time", required: true });
     const place = h("input", { id: "ap-place", required: true, maxlength: 60 });

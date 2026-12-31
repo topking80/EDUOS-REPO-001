@@ -22,7 +22,7 @@ async function view(role, { rows = [], open = [], post = async () => {}, yes = t
     return node;
   };
   const context = { VIEWS: {}, h, ApiError, Date: class extends Date { constructor(...a) { super(...(a.length ? a : ["2027-01-01T12:00:00Z"])); } },
-    state: { me: { role } }, forChild: list => list, localDay: () => "2027-01-01", icon: () => null,
+    state: { me: { role } }, forChild: list => list, icon: () => null,
     back: () => null, empty: t => h("p", {}, t), ask: async () => yes, toast: t => said.push(t), go: v => went.push(v),
     safe: async p => { try { return await p; } catch { return null; } },
     api: {
