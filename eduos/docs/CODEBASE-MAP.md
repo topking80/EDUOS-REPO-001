@@ -626,7 +626,7 @@ the owner. That's what catches a row policy that's too open. How to run them loc
 | unit | `eduos/test/*.test.js` | Server logic, route inventory, limiter order, migration grants |
 | integration | `eduos/test/integration/` | Routes and row policies against real PostgreSQL; CI runs the same test files across four parallel shards and keeps one aggregate required check. Shard 1 also rehearses a rollback to the oldest supported release ([ROLLBACK.md](ROLLBACK.md)) |
 | e2e | `dev/browser-smoke.mjs`, `scripts/smoke.sh` | The whole stack in Docker, each role's screens in headless Chrome, accessibility (axe) and the security policy |
-| staging-signin | `scripts/staging-signin-check.mjs` | The private staging profile with its test sign-in provider: setup check, start, bootstrap of districts A and B, sign-in, staff setup in district A, district B refused from changing it, sign-out, and refusal of an account that was never set up |
+| staging-signin | `scripts/staging-signin-check.mjs`, `scripts/compose-alert-drill.sh` | The private staging profile with its test sign-in provider: setup check, start, bootstrap of districts A and B, sign-in, staff setup in district A, district B refused from changing it, sign-out, refusal of an account that was never set up, and the scrape-loss alert firing and clearing when the app stops and returns |
 | flutter-mobile | `mobile/flutter/test/`, `mobile/flutter/tool/` | `flutter analyze`, `flutter test`, that the app connects with quantum-safe key exchange, and the Android build |
 | edge, roku-channel | `edge-platform/`, `clients/roku/` | The school device OS (enrollment, update agents, container images) and the Roku channel |
 | ios-simulator | CI only | Runs only when iOS files change |

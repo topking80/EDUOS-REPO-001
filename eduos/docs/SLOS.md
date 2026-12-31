@@ -32,7 +32,8 @@ node scripts/generate-slo-rules.mjs --check  # CI: fails if the files are stale
 
 CI runs `promtool check rules` and `promtool test rules` on them. The tests
 cover healthy traffic, a 10% error outage, slow responses, a quiet night with
-a few failures (must not page), and 15 minutes unreachable.
+a few failures (must not page), and 15 minutes unreachable. CI also runs
+`monitoring/eduos-alerts.test.yml`, the queue and API alert cases.
 
 ## Install
 
@@ -161,9 +162,9 @@ regressions (#1052, #1058). Neither is a live alert or delivery receipt.
 
 | Gate | Remaining evidence and owner |
 | --- | --- |
-| Rule evaluation | `monitoring/eduos-alerts.test.yml` evaluates every queue and API alert on synthetic series: missing and failed scrape, backlog-read failure, threshold crossing and recovery (`promtool test rules eduos-alerts.test.yml`, run from `monitoring/`; passed with promtool 3.5.0). CI does not run this file yet; that workflow wiring is a separate reviewed change. |
+| Rule evaluation | `monitoring/eduos-alerts.test.yml` evaluates every queue and API alert on synthetic series: missing and failed scrape, backlog-read failure, threshold crossing and recovery (`promtool test rules eduos-alerts.test.yml`, run from `monitoring/`; passed with promtool 3.5.0). The `prometheus-rules` CI job runs it on every pull request. |
 | Private staging | Operator-approved synthetic-only staging scrape, exact candidate and target recorded. Prove internal authenticated scrape and bounded labels, zero forbidden personal/secret/raw-path labels; do not expose metrics publicly. |
-| Alert pipeline | Inject synthetic scrape loss, queue backlog/failure, latency/error and pool wait; capture fired and resolved states, expected grouping/deduplication and recovery. Use an isolated notification sink; no real SMS, email, webhook or emergency egress. Verify monitoring-pipeline failure is detectable. |
+| Alert pipeline | Inject synthetic scrape loss, queue backlog/failure, latency/error and pool wait; capture fired and resolved states, expected grouping/deduplication and recovery. Use an isolated notification sink; no real SMS, email, webhook or emergency egress. Verify monitoring-pipeline failure is detectable. In CI only, the `staging-signin` job runs `scripts/compose-alert-drill.sh`: a temporary Prometheus scrapes the synthetic staging stack with its token, the app is stopped until `EduOSScrapeUnavailable` fires, then started until it clears. The job log for a commit is the evidence; it is CI evidence, not target-host evidence. It covers scrape loss only: no sink, grouping, delivery, queue, latency or pool-wait injection. |
 | Operator response | Named operations owner and reviewer record timestamps, severity, response, containment, remediation and verified closure. District owner decides paging thresholds, quiet hours, escalation and routing; the warning rule alone is not proof of a page. |
 | Report evidence | Verify the exact deployment's complete observation window and underlying scrape coverage before using a period report. Incomplete, impossible, unknown or absent measurements must remain No data, not a pass. Independently review bounded error-budget and deployment policy; no contractual availability claim. |
 

@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { readCiWorkflow } from "./helpers/ci-workflow.js";
 
 const read = path => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -117,4 +123,26 @@ test("queue guidance reflects available notification adapters without implying e
 test("every queue and API alert has a synthetic firing case", async () => {
   const [rules, cases] = await Promise.all([read("../monitoring/eduos-alerts.yml"), read("../monitoring/eduos-alerts.test.yml")]);
   for (const [, name] of rules.matchAll(/^      - alert: (\w+)$/gm)) assert.ok(cases.includes(`alertname="${name}"`), `${name} has no firing case`);
+});
+
+test("CI runs every promtool case file", async () => {
+  const run = /test rules (.+)/.exec(readCiWorkflow())[1].split(" ");
+  const files = (await readdir(new URL("../monitoring/", import.meta.url))).filter(f => f.endsWith(".test.yml"));
+  assert.deepEqual(run.sort(), files.sort());
+});
+
+// The drill stops the app, so any other Compose project must be refused before that. Docker here is a stand-in.
+test("the alert drill refuses another Compose project before stopping anything", async () => {
+  const bin = await mkdtemp(join(tmpdir(), "fake-docker-"));
+  try {
+    await writeFile(join(bin, "docker"), `#!/bin/sh
+echo "$*" >> "${bin}/calls"
+case "$*" in *" ps -q app") echo app-container ;; *com.docker.compose.project*) echo production ;; esac
+`);
+    await chmod(join(bin, "docker"), 0o755);
+    await assert.rejects(promisify(execFile)("bash",
+      [fileURLToPath(new URL("../scripts/compose-alert-drill.sh", import.meta.url)), "-p", "production"],
+      { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }), /refused/);
+    assert.doesNotMatch(await read(join(bin, "calls")), /^(stop|start|run|rm) /m);
+  } finally { await rm(bin, { recursive: true, force: true }); }
 });
