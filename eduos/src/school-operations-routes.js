@@ -20,7 +20,8 @@ export function workPage(req, ceiling) {
 const DOMAIN_ROLES={facilities:["maintenance","principal"],health_office:["nurse","principal"],counseling:["counselor","principal"],meal_service:["lunch_staff","principal"]};
 const ALL=["superintendent","it_admin","principal","vice_principal","counselor","nurse","maintenance","lunch_staff"];
 // Said to a teacher whose report names a student or carries details that belong in Student support (db/248's screen).
-const REPORT_HINTS={student_name:"Remove the student's name.",health:"Remove the health details.",iep:"Remove the IEP or 504 details.",discipline:"Remove the discipline details."};
+// The screen matches words, so it says "may": "Hall light" can be a student's surname.
+const REPORT_HINTS={student_name:"This may name a student. Reword it.",health:"This may include health details. Reword it.",iep:"This may include IEP or 504 details. Reword it.",discipline:"This may include discipline details. Reword it."};
 const clean=(v,n)=>typeof v==="string"?v.trim().slice(0,n):"";
 const wrap=fn=>async(req,res,next)=>{try{const data=await withTenantTransaction(req.actor,c=>fn(c,req));res.setHeader("Cache-Control","no-store");res.json(data);}catch(e){next(e)}};
 export function registerSchoolOperationsRoutes(app){

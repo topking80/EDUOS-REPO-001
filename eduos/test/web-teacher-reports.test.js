@@ -11,21 +11,21 @@ class ApiError extends Error { constructor(status, body) { super("x"); this.stat
 
 async function view(post, list = { data: [], page: { nextOffset: null } }) {
   const said = [], text = [], nodes = [];
-  let reloads = 0;
+  let reloads = 0, loads = 0;
   const h = (tag, props, ...children) => {
-    const node = { tag, ...props, value: "" };
+    const node = { tag, ...props, value: "", replaceChildren: (...c) => { node.shown = c; } };
     for (const child of children.flat()) if (typeof child === "string") text.push(child);
     nodes.push(node);
     return node;
   };
   const context = { VIEWS: {}, h, ApiError, ago: () => "now", back: () => h("button", {}), empty: t => h("p", {}, t),
     safe: async p => { try { return await p; } catch { return null; } },
-    api: { get: async () => { if (!list) throw new Error("down"); return list; }, post }, toast: t => said.push(t), go: () => { reloads++; } };
+    api: { get: async () => { loads++; if (!list) throw new Error("down"); return list; }, post }, toast: t => said.push(t), go: () => { reloads++; } };
   runInNewContext(source, context);
   await context.VIEWS.teacherreports();
   const form = nodes.find(n => n.tag === "form"), send = nodes.find(n => n.tag === "button" && n.type === "submit");
   for (const n of nodes) if (["input", "textarea", "select"].includes(n.tag)) n.value = { "tr-team": "facilities", "tr-priority": "normal" }[n.id] || " Window ";
-  return { said, text, send, reloads: () => reloads, submit: () => form.onsubmit({ preventDefault() {} }) };
+  return { said, text, send, reloads: () => reloads, loads: () => loads, submit: () => form.onsubmit({ preventDefault() {} }) };
 }
 
 it("APP-03: a report is sent once, to the chosen team", async () => {
@@ -36,7 +36,7 @@ it("APP-03: a report is sent once, to the chosen team", async () => {
   assert.deepEqual([v.said.join(), v.reloads()], ["Report sent.", 1]);
 });
 
-it("APP-03: a refused report stays as typed; a lost reply reloads the list and says so", async () => {
+it("APP-03: a refused report stays as typed; a lost reply reloads only the list and says so", async () => {
   const refused = await view(async () => { throw new ApiError(400, { message: "Remove the student's name." }); });
   await refused.submit();
   assert.deepEqual([refused.said.join(), refused.send.disabled, refused.reloads()], ["Remove the student's name.", false, 0]);
@@ -44,7 +44,7 @@ it("APP-03: a refused report stays as typed; a lost reply reloads the list and s
     const lost = await view(async () => { throw failure; });
     await lost.submit();
     assert.match(lost.said.join(), /couldn't confirm whether that report was sent/);
-    assert.equal(lost.reloads(), 1);
+    assert.deepEqual([lost.reloads(), lost.loads(), lost.send.disabled], [0, 2, false], "the typed report stays");
   }
 });
 

@@ -5200,7 +5200,6 @@ VIEWS.activities = activitiesLiveView;
 // APP-03: a teacher reports a problem to a school team and follows what the team does with it.
 const REPORT_TEAMS = [["facilities", "Building or equipment"], ["health_office", "Health office"], ["counseling", "Counseling"], ["meal_service", "Meals"]];
 VIEWS.teacherreports = async () => {
-  const mine = await safe(api.get("/api/teacher/reports"));
   const team = h("select", { id: "tr-team" }, REPORT_TEAMS.map(([value, label]) => h("option", { value }, label)));
   const what = h("input", { id: "tr-what", required: true, maxlength: 60 });
   const summary = h("textarea", { id: "tr-summary", required: true, maxlength: 300, rows: 3 });
@@ -5215,9 +5214,9 @@ VIEWS.teacherreports = async () => {
       await api.post(`/api/school-operations/${team.value}`, { kind: what.value.trim(), summary: summary.value.trim(), priority: priority.value });
       toast("Report sent."); reload();
     } catch (error) {
-      // No answer, or a server error, can come after the report was saved.
-      if (!(error instanceof ApiError) || error.status >= 500) { toast("We couldn't confirm whether that report was sent. Check your list before sending it again."); return reload(); }
       send.disabled = false;
+      // No answer, or a server error, can come after the report was saved. Only the list reloads, so the typed text stays.
+      if (!(error instanceof ApiError) || error.status >= 500) { toast("We couldn't confirm whether that report was sent. Check your list before sending it again."); return showMine(); }
       toast(error.body?.message || "Could not send that report.");
     }
   } },
@@ -5227,18 +5226,25 @@ VIEWS.teacherreports = async () => {
   h("label", { for: "tr-priority" }, "Priority"), priority,
   send);
   const teamName = domain => REPORT_TEAMS.find(t => t[0] === domain)?.[1] || domain;
+  const list = h("div", {});
+  const showMine = async () => {
+    const mine = await safe(api.get("/api/teacher/reports"));
+    list.replaceChildren(...[
+      !mine ? h("div", {}, h("p", { class: "notice" }, "Your reports couldn't be loaded."), h("button", { class: "btn", type: "button", onclick: showMine }, "Retry"))
+        : mine.data.length ? h("ul", { class: "list" }, mine.data.map(r => h("li", {},
+          h("strong", {}, `${teamName(r.domain)} · ${r.kind}`), h("p", {}, r.summary),
+          h("p", { class: "small muted" }, `${r.status.replace("_", " ")} · ${r.priority} priority · ${ago(r.created_at)}`))))
+        : empty("You haven't sent any reports."),
+      mine?.page?.nextOffset != null ? h("p", { class: "muted small" }, "Only your newest 100 reports are shown.") : null,
+    ].filter(Boolean));
+  };
+  await showMine();
   return [
     back("dashboard"),
     h("section", { class: "card" }, h("h2", {}, "Report a problem"),
       h("p", { class: "muted" }, "Don't name a student or add health, IEP or discipline details. For a student, use Student support. In an emergency, call for help now."),
       form),
-    h("section", { class: "card" }, h("h2", {}, "My reports"),
-      !mine ? h("div", {}, h("p", { class: "notice" }, "Your reports couldn't be loaded."), h("button", { class: "btn", type: "button", onclick: reload }, "Retry"))
-        : mine.data.length ? h("ul", { class: "list" }, mine.data.map(r => h("li", {},
-          h("strong", {}, `${teamName(r.domain)} · ${r.kind}`), h("p", {}, r.summary),
-          h("p", { class: "small muted" }, `${r.status.replace("_", " ")} · ${r.priority} priority · ${ago(r.created_at)}`))))
-        : empty("You haven't sent any reports."),
-      mine?.page?.nextOffset != null ? h("p", { class: "muted small" }, "Only your newest 100 reports are shown.") : null),
+    h("section", { class: "card" }, h("h2", {}, "My reports"), list),
   ];
 };
 

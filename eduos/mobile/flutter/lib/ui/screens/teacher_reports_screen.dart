@@ -62,7 +62,7 @@ class _TeacherReportsScreenState extends State<TeacherReportsScreen> {
         toast(
             context,
             e.error == 'report_text_not_allowed'
-                ? 'Remove student names and health, IEP or discipline details.'
+                ? 'This may name a student or include health, IEP or discipline details. Reword it.'
                 : 'Could not send that report.');
       }
     } finally {

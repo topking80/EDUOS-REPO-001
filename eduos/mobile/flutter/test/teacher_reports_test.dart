@@ -33,7 +33,7 @@ void main() {
     await tester.ensureVisible(send);
     await tester.tap(send);
     await tester.pumpAndSettle();
-    expect(find.text('Remove student names and health, IEP or discipline details.'), findsOneWidget);
+    expect(find.text('This may name a student or include health, IEP or discipline details. Reword it.'), findsOneWidget);
     expect(find.text('It will not latch'), findsOneWidget, reason: 'the typed text is kept');
 
     refuse = false;

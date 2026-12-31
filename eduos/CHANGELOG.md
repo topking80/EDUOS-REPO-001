@@ -9,7 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
-- APP-03: teachers can report a problem to the building, health office, counseling or meals team from their dashboard (web and phone) and see their own reports. Migration 433 lets a teacher add and read only those reports; a report that names a student or carries health, IEP or discipline words is refused.
+- APP-03: teachers can report a problem to the building, health office, counseling or meals team from their dashboard (web and phone) and see their own reports. Migration 433 lets a teacher add and read only those reports; reports with a student's name or health, IEP or discipline words are refused by the same word screen as substitute handoff notes.
 - APP-13: a stock entry whose reply was lost can be sent again without being counted twice. The web app and the phone app send an `Idempotency-Key`, and migration 431 lets its receipt use the route name `part_movement`. Receipts are kept for the replay retention period (7 days by default).
 
 - INF-16: CI now rehearses a rollback to the oldest supported release (`765344ca`, #1203) on every change, so a schema change can't silently make that release fail to start. `docs/ROLLBACK.md` records the floor and why earlier releases can't be redeployed. No runtime or database change.
