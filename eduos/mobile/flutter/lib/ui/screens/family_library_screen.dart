@@ -125,7 +125,7 @@ class _ReadingLogsState extends State<_ReadingLogs> {
         }
         if (snap.hasError) {
           return SectionCard(title: 'Reading logs', children: [
-            const Semantics(liveRegion: true, child: Text('Couldn\'t load reading logs. Try again.')),
+            Semantics(liveRegion: true, child: const Text('Couldn\'t load reading logs. Try again.')),
             const SizedBox(height: 8),
             FilledButton.tonal(onPressed: _retry, child: const Text('Retry')),
           ]);
