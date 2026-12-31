@@ -120,7 +120,8 @@ describe("school operations authorization against real PostgreSQL", { skip }, ()
     assert.equal((await add("counselor1", "counseling", { details: "Session notes" })).status, 400);
     assert.equal((await add("maint1", "health_office", {})).status, 403);
     assert.equal((await add("p1", "counseling", {})).status, 201, "principals file in every queue (owner decision, 6 December; db/244)");
-    assert.equal((await add("t1", "facilities", {})).status, 403);
+    assert.equal((await add("t1", "facilities", { details: "Anything" })).status, 400, "a teacher's report carries no details (db/433)");
+    assert.equal((await add("pa", "facilities", {})).status, 403);
   });
 
   it("a team changes only its own domain's items", async () => {

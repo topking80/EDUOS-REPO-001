@@ -141,4 +141,37 @@ describe("teacher dashboard against real PostgreSQL", { skip }, () => {
     assert.equal(shown.body.data.alerts.weatherAdvisories.length, 1);
     assert.equal(shown.body.data.alerts.weatherAdvisories[0].event, "Winter Weather Advisory");
   });
+
+  it("APP-03: the class report counts only the teacher's own classes and what they may see", async () => {
+    const t1 = "a0000000-0000-4000-8000-000000000005";
+    const { Client } = await import("pg");
+    const admin = new Client({ connectionString: db.adminUrl });
+    await admin.connect();
+    try {
+      // So eduos_school_today answers in the school's zone, as the route does.
+      await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
+      await admin.query(`INSERT INTO attendance_events(district_id,student_id,event_date,status)
+        VALUES($1,$2,eduos_school_today($3),'tardy'),($1,$2,eduos_school_today($3) - 40,'absent')`, [ID.d1, ID.alice, ID.s1]);
+      await admin.query(`INSERT INTO student_intervention_cases(district_id,student_id,school_id,created_by,owner_user_id,category,title,summary)
+        VALUES($1,$2,$3,$4,$4,'academic','Reading plan','Extra reading time.')`, [ID.d1, ID.alice, ID.s1, t1]);
+    } finally {
+      await admin.end();
+    }
+    const referral = await as("t1")("POST", "/api/interventions/referrals",
+      { studentId: ID.alice, category: "academic", urgency: "routine", description: "Support requested for a course assignment." });
+    assert.equal(referral.status, 201, JSON.stringify(referral.body));
+
+    const res = await as("t1")("GET", "/api/teacher/class-report");
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.data.courses.map(c => c.title), ["Grade 4 Math"]);
+    const [math] = res.body.data.courses;
+    assert.equal(math.students, 1);
+    assert.deepEqual(math.attendance, { present: 0, tardy: 1, absent: 0, excused: 0 }, "a mark older than 30 days is left out");
+    assert.deepEqual([math.grades.average, math.grades.ungraded], [null, 1]);
+    assert.deepEqual(math.support, { referrals: 1, cases: 1, students: 1 });
+    assert.doesNotMatch(JSON.stringify(res.body), /Reading plan|course assignment/, "counts only");
+
+    for (const who of ["pa", "pu", "p1", "supt1"])
+      assert.equal((await as(who)("GET", "/api/teacher/class-report")).status, 403, who);
+  });
 });
