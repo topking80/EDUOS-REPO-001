@@ -103,24 +103,48 @@ class _ReadingLogs extends StatefulWidget {
 }
 
 class _ReadingLogsState extends State<_ReadingLogs> {
-  // A failure leaves the loans above in place and shows no log.
-  late final Future<List<Json>> _kids = AppScope.read(context).api.get('/api/students?limit=20').then((r) => objs(r['data']), onError: (_) => <Json>[]);
+  late Future<List<Json>> _kids = _load();
+
+  Future<List<Json>> _load() async =>
+      objs((await AppScope.read(context).api.get('/api/students?limit=20'))['data']);
+
+  void _retry() {
+    setState(() {
+      _kids = _load();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.read(context), mine = widget.mine;
     return FutureBuilder<List<Json>>(
       future: _kids,
-      builder: (context, snap) => Column(children: [
-        for (final k in mine ? (snap.data ?? const <Json>[]).take(1) : snap.data ?? const <Json>[])
-          ReadingLogCard(
-            key: ValueKey('reading-${k['id']}'),
-            studentId: str(k['id']),
-            title: mine ? 'Books I\'ve read' : 'Books ${str(k['display_name'])} has read',
-            canRecord: mine,
-            canRemove: mine ? (r) => r['recorded_by'] == app.me?.userId : null,
-          ),
-      ]),
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const SectionCard(title: 'Reading logs', children: [LinearProgressIndicator()]);
+        }
+        if (snap.hasError) {
+          return SectionCard(title: 'Reading logs', children: [
+            Semantics(liveRegion: true, child: const Text('Couldn\'t load reading logs. Try again.')),
+            const SizedBox(height: 8),
+            FilledButton.tonal(onPressed: _retry, child: const Text('Retry')),
+          ]);
+        }
+        final kids = snap.data ?? const <Json>[];
+        if (kids.isEmpty) {
+          return const SectionCard(title: 'Reading logs', children: [EmptyState('No reading logs available.')]);
+        }
+        return Column(children: [
+          for (final k in mine ? kids.take(1) : kids)
+            ReadingLogCard(
+              key: ValueKey('reading-${k['id']}'),
+              studentId: str(k['id']),
+              title: mine ? 'Books I\'ve read' : 'Books ${str(k['display_name'])} has read',
+              canRecord: mine,
+              canRemove: mine ? (r) => r['recorded_by'] == app.me?.userId : null,
+            ),
+        ]);
+      },
     );
   }
 }

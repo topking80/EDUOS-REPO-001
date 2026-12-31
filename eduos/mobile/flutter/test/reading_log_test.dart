@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import 'operations_screens_test.dart' show FakeServer, Handler, launch, openTab, today;
 
@@ -58,6 +59,50 @@ void main() {
     expect(find.text('Wonder'), findsOneWidget);
     expect(find.text('Remove'), findsNothing);
     expect(find.text('Add a book'), findsNothing);
+  });
+
+  for (final role in ['parent', 'pupil']) {
+    testWidgets('$role can retry an unavailable reading-log lookup without losing loans', (tester) async {
+      var unavailable = true;
+      final routes = api();
+      routes[role == 'parent' ? 'GET /api/library/family-loans' : 'GET /api/library/my-loans'] =
+          (_) => {'data': [{'id': 'loan1', 'title': 'Matilda', 'due_at': today(), 'overdue': false}]};
+      final lookup = routes['GET /api/students']!;
+      routes['GET /api/students'] = (request) => unavailable
+          ? http.Response('{"error":"unavailable"}', 503)
+          : lookup(request);
+      final fake = FakeServer(routes, role: role);
+      await launch(tester, fake);
+      await openTab(tester, role == 'parent' ? 'Library books' : 'My library');
+      expect(find.text('Matilda'), findsOneWidget);
+      expect(find.text('Couldn\'t load reading logs. Try again.'), findsOneWidget);
+      expect(find.text('No reading logs available.'), findsNothing);
+      expect(find.text('Wonder'), findsNothing);
+      expect(fake.sent('GET', '/api/library/reading/st1'), isEmpty);
+      final attempts = fake.sent('GET', '/api/students').length;
+      unavailable = false;
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Retry'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
+      await tester.pumpAndSettle();
+      expect(fake.sent('GET', '/api/students'), hasLength(attempts + 1));
+      expect(find.text('Couldn\'t load reading logs. Try again.'), findsNothing);
+      expect(find.text('Wonder'), findsOneWidget);
+      expect(find.text('Matilda'), findsOneWidget);
+      expect(find.text('Add a book'), role == 'pupil' ? findsOneWidget : findsNothing);
+      expect(fake.sent('POST', '/api/library/reading/st1'), isEmpty);
+      expect(fake.sent('POST', '/api/library/loans/loan1/renew'), isEmpty);
+    });
+  }
+
+  testWidgets('a successful empty family reading-log lookup is not an error', (tester) async {
+    final fake = FakeServer({...api(), 'GET /api/students': (_) => {'data': []}}, role: 'parent');
+    await launch(tester, fake);
+    await openTab(tester, 'Library books');
+    expect(find.text('No library books on loan.'), findsOneWidget);
+    expect(find.text('No reading logs available.'), findsOneWidget);
+    expect(find.text('Couldn\'t load reading logs. Try again.'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Retry'), findsNothing);
+    expect(fake.sent('GET', '/api/library/reading/st1'), isEmpty);
   });
 
   testWidgets('a principal finds a learner and removes a book after a question', (tester) async {
