@@ -48,3 +48,22 @@ export function sceneAtFrame(timeline, frame) {
   return Array.isArray(timeline) && Number.isInteger(frame) ?
     timeline.find(scene => scene.startFrame <= frame && frame < scene.endFrame) ?? null : null;
 }
+
+export function sceneProject(rows) {
+  if (!Array.isArray(rows) || rows.length !== 3 || !Array.from(rows).every(row =>
+    [40, 120, 200].includes(row?.x) && typeof row.caption === "string" &&
+    row.caption.trim() && row.caption.length <= 80)) return null;
+  const fps = 24, timeline = makeTimeline(rows.map(row => row.seconds), fps);
+  if (!timeline) return null;
+  const scenes = timeline.map(({ startFrame, endFrame }, i) => ({
+    startFrame, endFrame, from: i ? rows[i - 1].x : 40, to: rows[i].x, caption: rows[i].caption.trim()
+  }));
+  return { version: 1, fps, scenes };
+}
+
+export function sampleProject(project, frame) {
+  const scene = sceneAtFrame(project.scenes, frame);
+  if (!scene) return null;
+  const t = (frame - scene.startFrame) / (scene.endFrame - scene.startFrame - 1);
+  return { x: scene.from + (scene.to - scene.from) * t, caption: scene.caption };
+}

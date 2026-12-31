@@ -55,3 +55,13 @@ Choose Sparkle ring, a named ring color and Wide or Tight. Save edits first. Loa
 The fixed palette uses color names and the selected coordinate is described in text. Controls have native keyboard operation; the frame slider is manual even under reduced motion. The model refuses invalid coordinates, frame indexes, palette names and frame rates. The acceptance fixture checks independence, reset, exact PNG pixels and alpha, JSON offsets and no network writes. Browser and native tool verification remain separate from the passing model tests.
 
 All artwork is original, non-combat and local. Use school-approved file handling for the two optional downloads (fixed names, no identity, account, remote upload or publishing); leave both together and re-export after edits. Teacher/developer workflow inspiration only: [OpenFX](https://github.com/selimagirel/OpenFX), [MIT code license](https://github.com/selimagirel/OpenFX/blob/main/LICENSE), [credits](https://github.com/selimagirel/OpenFX/blob/main/CREDITS.md). Preview artwork is separately copyrighted; no upstream art or code is imported. Review the PNG and coordinates in a separately approved native Unity editor; Rive requires its own original state machine. These outputs are neither native project files nor a confirmed runtime import. No battle runtime changes or combat presets.
+
+## APP-03 · Animation Studio practice
+
+Share the existing Animation timeline lab link. Learners choose **Animation Studio** in the lab navigation, then **Start workspace**. No installation or account is needed. Use fictional captions without personal details.
+
+1. Plan one action with room ahead of the circle. Pick a destination and 1–5 seconds for each of three shots.
+2. Scrub with the arrow keys. Check the last frame of each shot against the next first frame. Keep the position continuous and hold long enough to read each caption. The still and text description share the same 24 fps clock. There is no automatic playback.
+3. Download **EduOS-scenes.json** to an approved local folder before reset or navigation. Version 1 stores fps and three scenes with inclusive startFrame, exclusive endFrame, horizontal from/to coordinates on a 240-unit stage and plain captions. No import, video rendering, grading or submission. On paper, sketch the three poses and annotate frame ranges instead.
+
+Practice adapts the [production](../../skills/eduos-animation-production/SKILL.md) and [verification](../../skills/eduos-animation-verification/SKILL.md) guidance. A downloaded plan does not establish approval or verification.

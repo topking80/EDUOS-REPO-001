@@ -367,6 +367,47 @@ Requirements: Node.js 22+, PostgreSQL 15+.
    With webhooks enabled the API sends due webhooks itself every minute; `npm run webhooks:dispatch` (owner role) is optional (docs/WEBHOOKS.md).
 
 ## Validation
+
+### Local checks on a shared Linux development machine (HIVE-05B)
+
+Run manually from `eduos/` in an isolated, trusted checkout with synthetic
+fixtures, Python 3.10+, Node 24.7+ and the CI Flutter SDK for mobile stages.
+Use the committed lockfiles. For Node dependencies, use `npm ci --prefer-offline`
+in a **fresh** checkout (npm ci replaces node_modules). The runner never
+installs Node packages or starts Docker.
+
+| Command | Work |
+|---|---|
+| `python3 scripts/local_checks.py quick` | Fast feedback on web unit tests sharing one Node process. Global state can leak between tests. Always confirm with `web`. |
+| `python3 scripts/local_checks.py web` | The same web files with process isolation and bounded concurrency. |
+| `python3 scripts/local_checks.py flutter test/account_guide_test.dart` | Resolve locked packages once, then test the named files. Omit paths for the full Flutter suite. |
+| `python3 scripts/local_checks.py android` | Local debug APK with Gradle build caching, bounded workers and a 1536 MiB Gradle heap. Requires the Android toolchain. |
+| `python3 scripts/local_checks.py prepr` | Check tracked whitespace against local origin/main, runner tests, isolated web tests, locked Pub resolution, Flutter analysis and all Flutter tests, then recheck whitespace. |
+
+Refresh the base separately and review `git status --short` and the full diff,
+including new files. These checks supplement the required CI, browser/axe,
+database and task-specific checks. No commit, push or deployment is performed.
+
+One plan runs per worktree. Each stage checks Linux MemAvailable and workspace
+space again. Minimums are 1 GiB available RAM and 2 GiB free disk, rising to
+2 GiB RAM for Flutter tests and analysis and 3 GiB RAM / 8 GiB disk for Android.
+Two workers are allowed only with at least four CPUs, 4 GiB available RAM and
+one-minute load below half the CPU count. Otherwise the budget is one.
+These are admission checks, not hard process limits. Allow extra space for
+SDK and package caches on other filesystems. Reuse the worktree's Node compile
+cache under its Git directory and the developer's private npm, Pub and Gradle
+caches. Never share writable caches across trust boundaries.
+
+Record the commit, selected plan, tool versions, cache warmth, pass counts,
+elapsed seconds, exit status and free space. The Linux peak RSS figure is the
+largest child observed so far, not aggregate memory. Compare repeated runs on
+the same files under similar load. Keep raw output local and redact reports.
+On failure, inspect the first failing stage and its output. For a signal exit,
+check memory pressure and the kernel OOM counter before retrying. After an
+interruption verify no children remain, recheck the revision and available
+space, then rerun the same plan. The OS releases the lock on exit. No earlier
+pass is reused and no automatic retry or cache cleanup runs.
+
 32.7.0: see "Results" in `FIX-REPORT-32.7.0.md`: 375 unit tests, 81 PostgreSQL
 integration tests (6 for EDEN/DECN with a hub and two nodes), 39 smoke steps, 34
 desktop, 12 mobile, 20 SafetyOS and 18 learning phone steps, a 10-step EDEN
