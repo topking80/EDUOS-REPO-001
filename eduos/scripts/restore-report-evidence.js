@@ -40,7 +40,7 @@ export function sanitize(report, outcome) {
   }
   if (report.headroom !== undefined) {
     const h = report.headroom;
-    require(h && typeof h.ok === "boolean" && number(h.neededBytes) &&
+    require(h && typeof h.ok === "boolean" && (!report.ok || h.ok) && number(h.neededBytes) &&
       number(h.minFreeBytes) && number(h.minFreeInodes) && Array.isArray(h.volumes));
     result.headroom = { ok: h.ok, neededBytes: h.neededBytes,
       minFreeBytes: h.minFreeBytes, minFreeInodes: h.minFreeInodes,
