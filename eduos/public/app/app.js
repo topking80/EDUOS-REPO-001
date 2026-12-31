@@ -1608,6 +1608,7 @@ function parentTab(tab) {
   const role = state.me?.role;
   if (tab === "node") return tabsFor().some(t => t[0] === "nodes") ? "nodes" : "overview";
   if (tab === "teacherreports" || tab === "classreport") return "dashboard";
+  if (tab === "appointments") return role === "parent" ? "children" : role === "teacher" ? "dashboard" : "overview";
   if (tab === "staffing") return "staffing";
   // Student support opens from Staffing, so a link to it (#/interventions) lands on it under that tab.
   if (tab === "interventions") return tabsFor().some(t => t[0] === "staffing") ? "staffing" : tab;
@@ -5196,6 +5197,97 @@ async function activitiesLiveView() {
 }
 VIEWS.activities = activitiesLiveView;
 
+SUBVIEWS.push("appointments");
+// APP-02: parent-teacher appointments (db/434). Times are shown as the school's clock reads them.
+const APPT_ERRORS = { time_taken: "Someone else just booked that time.", time_not_open: "That time is no longer open.",
+  time_not_found: "That time is no longer open.", guardian_busy: "You already have an appointment then.",
+  appointment_not_found: "That appointment can't be changed any more.", time_overlaps: "You already offer a time then.",
+  time_past: "Choose a time that hasn't passed.", time_skipped: "The clocks change that day, so that time doesn't exist.",
+  time_length: "The end must be after the start, and within 4 hours." };
+const APPT_STATUS = { booked: "Booked", open: "Open", withdrawn: "Withdrawn", cancelled: "Booking cancelled" };
+const apptWhen = a => {
+  const at = (iso, options) => new Date(iso).toLocaleString([], { ...options, timeZone: a.timezone });
+  const time = { hour: "numeric", minute: "2-digit" };
+  return `${at(a.startsAt, { weekday: "short", month: "short", day: "numeric" })}, ${at(a.startsAt, time)} to ${at(a.endsAt, { ...time, timeZoneName: "short" })}`;
+};
+
+VIEWS.appointments = async () => {
+  const role = state.me.role, family = role === "parent", teacher = role === "teacher";
+  const kids = family ? forChild((await api.get("/api/home")).data.children || []) : [];
+  const body = h("div", {});
+  // A write whose reply was lost may have been saved, so the lists are read again before anyone tries twice.
+  const send = async (button, path, payload, done) => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await api.post(path, payload);
+      toast(done);
+    } catch (error) {
+      toast(error instanceof ApiError && error.status < 500 ? APPT_ERRORS[error.body?.error] || "That didn't work."
+        : "We couldn't confirm that. Check the list before trying again.");
+    }
+    try { await show(); } finally { button.disabled = false; }
+  };
+  const act = (label, name, onclick) => h("button", { class: "btn small", type: "button", "aria-label": `${label}: ${name}`, onclick }, label);
+  const confirmThen = (title, text, confirm, path, done) => async event => {
+    const button = event.currentTarget;
+    if (await ask({ title, text, confirm, cancel: "Keep it", danger: true })) await send(button, path, {}, done);
+  };
+  const item = (a, title, detail, ...buttons) => h("li", { class: "stack" }, h("b", {}, apptWhen(a)), h("span", {}, title),
+    h("span", { class: "small muted" }, detail), buttons.some(Boolean) ? h("div", { class: "btns" }, buttons) : null);
+  const list = (rows, none) => rows.length ? h("ul", { class: "list" }, rows) : empty(none);
+  const failed = () => h("div", {}, h("p", { class: "notice" }, "Appointments couldn't be loaded."),
+    h("button", { class: "btn", type: "button", onclick: () => go("appointments", { push: false }) }, "Retry"));
+  const booking = a => {
+    const title = family ? `${a.teacher} about ${a.student}` : teacher ? (a.student ? `${a.guardian} about ${a.student}` : "No family booked")
+      : `${a.teacher} with ${a.guardian} about ${a.student}`;
+    const name = `${apptWhen(a)}, ${title}`, coming = new Date(a.startsAt) > new Date();
+    return item(a, title, [family ? a.school : null, a.place, APPT_STATUS[a.status]].filter(Boolean).join(" · "),
+      coming && a.status === "booked" ? act("Cancel booking", name, confirmThen("Cancel this appointment?",
+        `${apptWhen(a)}. ${family ? "The teacher is told." : teacher ? "The family is told." : "The teacher and the family are told."}`,
+        "Cancel booking", `/api/appointments/${a.bookingId}/cancel`, "Appointment cancelled.")) : null,
+      teacher && coming && (a.status === "booked" || a.status === "open") ? act("Withdraw time", name, confirmThen("Withdraw this time?",
+        a.status === "booked" ? `${apptWhen(a)}. The family's booking is cancelled and they're told.` : `${apptWhen(a)}. Families can no longer book it.`,
+        "Withdraw time", `/api/appointments/times/${a.timeId}/withdraw`, "Time withdrawn.")) : null);
+  };
+  const show = async () => {
+    const all = await safe(api.get("/api/appointments"));
+    const open = await Promise.all(kids.map(k => safe(api.get(`/api/appointments/open?studentId=${k.id}`))));
+    const mine = all && (family ? forChild(all.data, "studentId") : all.data);
+    body.replaceChildren(...[
+      h("section", { class: "card" }, h("h2", {}, family ? "Your appointments" : teacher ? "My times" : "School appointments"),
+        mine ? list(mine.map(booking), family ? "You have no appointments." : teacher ? "You haven't offered any times." : "No appointments are booked.") : failed()),
+      ...kids.map((k, i) => h("section", { class: "card", "aria-label": `Book a time for ${k.display_name}` }, h("h2", {}, `Book a time for ${k.display_name}`),
+        open[i] ? list(open[i].data.map(o => item(o, o.teacher, o.place, act("Book", `${apptWhen(o)}, ${o.teacher} for ${k.display_name}`,
+          event => send(event.currentTarget, "/api/appointments", { timeId: o.timeId, studentId: k.id }, "Booked.")))),
+          `${k.display_name}'s teachers have no open times.`) : failed())),
+    ]);
+  };
+  let form = null;
+  if (teacher) {
+    // No minimum date: the device's day can differ from the school's, and the server refuses a time that has passed.
+    const day = h("input", { id: "ap-day", type: "date", required: true });
+    const starts = h("input", { id: "ap-starts", type: "time", required: true });
+    const ends = h("input", { id: "ap-ends", type: "time", required: true });
+    const place = h("input", { id: "ap-place", required: true, maxlength: 60 });
+    const offer = h("button", { class: "btn primary", type: "submit" }, "Offer this time");
+    form = h("section", { class: "card" }, h("h2", {}, "Offer a time"), h("p", { class: "muted small" }, "Use your school's local time."),
+      h("form", { class: "stack", onsubmit: async event => {
+        event.preventDefault();
+        await send(offer, "/api/appointments/times", { day: day.value, starts: starts.value, ends: ends.value, place: place.value.trim() }, "Time offered.");
+      } },
+      h("label", { for: "ap-day" }, "Date"), day,
+      h("label", { for: "ap-starts" }, "Starts"), starts,
+      h("label", { for: "ap-ends" }, "Ends"), ends,
+      h("label", { for: "ap-place" }, "Where (for example Room 12, or Phone)"), place,
+      offer));
+  }
+  await show();
+  return [back(family ? "children" : teacher ? "dashboard" : "overview"),
+    h("section", { class: "card" }, h("h2", {}, "Appointments"), h("p", { class: "muted" }, "Meetings between families and teachers.")),
+    form, body];
+};
+
 // ---------------- teacher ----------------
 // APP-03: a teacher reports a problem to a school team and follows what the team does with it.
 const REPORT_TEAMS = [["facilities", "Building or equipment"], ["health_office", "Health office"], ["counseling", "Counseling"], ["meal_service", "Meals"]];
@@ -5308,7 +5400,8 @@ VIEWS.dashboard = async () => {
         h("button", { class: "btn", type: "button", onclick: () => go("dashboard", { push: false }) }, "Refresh"),
         h("button", { class: "btn primary", type: "button", onclick: () => go("classes") }, icon("grid"), "Today in class"),
         h("button", { class: "btn", type: "button", onclick: () => go("teacherreports") }, "Report a problem"),
-        h("button", { class: "btn", type: "button", onclick: () => go("classreport") }, "Class report"))),
+        h("button", { class: "btn", type: "button", onclick: () => go("classreport") }, "Class report"),
+        h("button", { class: "btn", type: "button", onclick: () => go("appointments") }, "Appointments"))),
 
     h("div", { class: "stats" },
       stat(ov.students ?? 0, "learners"),
@@ -6620,6 +6713,7 @@ VIEWS.children = async () => {
   const kids = home.data.children || [];
   if (!kids.length) return empty(state.childId == null ? "No children are linked to your account yet." : "No records for the selected child.");
   const out = [await familyAlertsCard("children")], selected = forChild(kids);
+  out.push(h("button", { class: "btn block", type: "button", onclick: () => go("appointments") }, icon("calendar"), "Teacher appointments"));
   if (!selected.length) out.push(empty("No records for the selected child."));
   for (const k of selected) {
     const summary = await safe(api.get(`/api/family/children/${k.id}/summary`));
@@ -6722,7 +6816,8 @@ VIEWS.overview = async () => {
     h("section", { class: "card hero", "aria-label": "Overview" }, heroIcon("ops-school-profile"), h("p", { class: "muted small" }, d.school_name || state.brand?.districtName || ""), h("h2", {}, role === "principal" ? "School overview" : "District overview"),
       h("p", { class: "muted" }, bus ? `${routes.length} bus run${routes.length === 1 ? "" : "s"} today · ${onBoard} of ${riders} riders on board now` : "Bus status unavailable."),
       missing ? h("div", { role: "alert" }, h("p", {}, "Some counts couldn't be loaded. They aren't zero."),
-        h("button", { class: "btn", type: "button", onclick: () => go("overview", { push: false }) }, "Retry counts")) : null),
+        h("button", { class: "btn", type: "button", onclick: () => go("overview", { push: false }) }, "Retry counts")) : null,
+      role === "principal" || role === "vice_principal" ? h("button", { class: "btn", type: "button", onclick: () => go("appointments") }, "Appointments") : null),
     hosted?.hosted ? h("section", { class: "card alertcard", "aria-label": "Failover" }, h("h2", {}, "Covering from a partner school"),
       h("p", {}, `Your school's own server is down, so you're signed in on a partner school's node until ${fmtTime(hosted.expiresAt)}. SafetyOS, pick-up, buses and attendance work here; everything you record goes back to your school automatically.`),
       h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: () => go("pickup") }, icon("car"), "Pick-up"), h("button", { class: "btn", type: "button", onclick: () => go("sos") }, icon("shield"), "Safety"), h("button", { class: "btn", type: "button", onclick: () => go("transport") }, icon("bus"), "Buses"))) : null,

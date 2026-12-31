@@ -809,6 +809,13 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     // TRN-09: counts only, and only for safety leads (the API refuses everyone else).
     case "/api/safety/incidents/inc1/transport-accountability": return ["principal", "vice_principal", "superintendent"].includes(role) ? { data: { incidentId: "inc1", schoolId: "s1",
         runs: [{ routeId: "rt1", routeName: "North", busLabel: "Bus 12", direction: "pm", counts: { riders: 4, boarded: 2, alighted: 1, notRiding: 0, onBoard: 2, expected: 1 } }] } } : null;
+    // APP-02: one booked appointment, and one open time a guardian or teacher sees.
+    case "/api/appointments": {
+      const slot = { startsAt: "2030-01-08T20:00:00Z", endsAt: "2030-01-08T20:15:00Z", place: "Room 12", timezone: "America/New_York", school: "Maple", teacher: "Teacher One" };
+      return { data: [{ ...slot, timeId: "at1", bookingId: "ab1", status: "booked", studentId: "c1", student: "Alice A", guardian: "Parent One" },
+        ...(role === "teacher" ? [{ ...slot, timeId: "at2", bookingId: null, status: "open", studentId: null, student: null, guardian: null }] : [])] };
+    }
+    case "/api/appointments/open": return { data: [{ timeId: "at3", teacher: "Teacher Two", startsAt: "2030-01-09T20:00:00Z", endsAt: "2030-01-09T20:15:00Z", place: "Phone", timezone: "America/New_York" }] };
     case "/api/home": if (role === "parent") return { data: { children: [{ id: "c1", display_name: "Alice A", grade_level: "3", school_id: "s1", school_name: "Maple", absences_30d: 0, due_7d: 0, overdue: 0, to_acknowledge: 0 },
       { id: "c2", display_name: "Ben A", grade_level: "7", school_id: "s2", school_name: "Oak Middle", absences_30d: 1, due_7d: 2, overdue: 0, to_acknowledge: 0 }] } };
       return { data: { school_name: "Maple", students: 4, absent_today: 1, open_cases: 0, overdue_follow_ups: 0, pending_invitations: 0, schools: 1, urgent_cases: 0, absences_7d: 1 } };
@@ -3116,7 +3123,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
   assert.ok(AXE_SOURCE || process.env.EDUOS_REQUIRE_AXE !== "1", "EDUOS_REQUIRE_AXE=1 but axe-core was not found (set EDUOS_AXE_PATH)");
   // 37.7.0: commerce screens opened from Clubs & Sports (not tabs of their own);
   // 37.7.1: district payment setup from Ticketing & revenue or Data links.
-  const SUBVIEWS = { parent: ["tickets", "portfolio", "capsule"], pupil: ["tickets"], principal: ["commerce"], superintendent: ["commerce", "payments"], it_admin: ["payments"] };
+  const SUBVIEWS = { parent: ["tickets", "portfolio", "capsule", "appointments"], pupil: ["tickets"], teacher: ["appointments"], principal: ["commerce", "appointments"], vice_principal: ["appointments"], superintendent: ["commerce", "payments"], it_admin: ["payments"] };
   for (const [role, roleTabList] of Object.entries(roleTabs)) {
     // Account ("me") and Alerts (the bell) are opened from the header, a tab or not: visit them for every role too.
     for (const tab of [...roleTabList, ...(SUBVIEWS[role] || []), ...["me", "alerts"].filter(x => !roleTabList.includes(x))]) {
@@ -3170,6 +3177,10 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
           failures.push(`parent #/${tab}: the missing-child alert is missing`);
         if (!problem && role === "teacher" && tab === "activities" && !(text.includes("Today's rolls") && text.includes("Early birds")))
           failures.push("teacher #/activities: today's roll list is missing");
+        const appointmentsExpect = tab === "appointments" ? { parent: ["Your appointments", "Book a time for Alice A", "3:00 PM to 3:15 PM EST", "Teacher Two"],
+          teacher: ["Offer a time", "My times", "Parent One about Alice A", "No family booked"] }[role] || ["School appointments", "Teacher One with Parent One about Alice A"] : [];
+        // Chrome puts a narrow no-break space before PM.
+        if (!problem) for (const want of appointmentsExpect) if (!text.replace(/\s+/g, " ").includes(want)) failures.push(`${role} #/appointments: "${want}" is missing`);
         if (!problem && role === "principal" && tab === "activities" && !text.includes("Val Helper"))
           failures.push("principal #/activities: the certified volunteer is missing");
         // Backlog 2.11 (a), db/426: the certify form's photo ID box, and a certification from before the check.
