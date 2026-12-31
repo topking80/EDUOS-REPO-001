@@ -673,6 +673,7 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
 | `eduos/docs/SRV-04-OFFLINE-AGENT-DESIGN.md` | Approved design for the coding server's local AI model (SRV-03) and offline worker (SRV-04) |
 | `eduos/docs/SRV-01-CODING-SERVER-DESIGN.md` | Approved design (with `SRV-01-BUILD-PLAN.md`) for the EdOS coding server installer |
+| `eduos/docs/ENG-05-GITHUB-AI-WORKFORCE.md` | Developer coordination register, existing agent lanes, assignment evidence and proposed GAI queue; no runtime authority |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
 | `skills/` | Fourteen optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification, animation production, animation verification |
 | `agent-skills/README.md`, `.agent/skills/` | Eight optional playbooks for coding agents: mode, feature, bug fix, investigation, verification, parallel work, arena, shipping |
