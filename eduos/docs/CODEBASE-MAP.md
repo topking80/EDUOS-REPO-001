@@ -242,7 +242,7 @@ uploads it; every state's Select a District screen lists and searches that state
 the list published as https.
 
 Some work runs as jobs, not routes, started by `package.json` scripts: database migrations, the synthetic
-[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`; `scripts/compose-restore-drill.sh` runs it against a running Compose stack), the [rollback rehearsal](ROLLBACK.md)
+[restore rehearsal](MIGRATIONS.md#restore-rehearsal-inf-05) (`scripts/restore-drill.js`; `scripts/compose-restore-drill.sh` runs it against a running Compose stack; `scripts/restore-report-evidence.js` projects synthetic CI report evidence), the [rollback rehearsal](ROLLBACK.md)
 (`test/integration/rollback.test.js`, skipped unless given the previous release's commit), the
 [load run](PERFORMANCE.md#load-many-sessions-at-once) (`test/integration/load.test.js`, skipped unless asked for), retention,
 webhook delivery, SIS sync, donation charges, arrival escalations and history preservation.
