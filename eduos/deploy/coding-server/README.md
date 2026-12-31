@@ -56,6 +56,14 @@ Ubuntu installs its own security updates. Node, Flutter and the Android tools ch
   is an unbuffered type, which can't be mixed with registered modules.
 - **iDRAC:** update its firmware before use, and only ever connect its port to a private network.
 
+## R520 BIOS maintenance (SRV-01)
+
+For an already installed system, preserve its boot mode, storage and security settings. The
+[read-only BIOS maintenance candidate](../../docs/SRV-01-R520-BIOS-MAINTENANCE.md) provides
+sanitized inventory, a local official-package checksum check, advisory profiles and attended
+maintenance/recovery gates. It never downloads, flashes, reboots or changes settings.
+Any firmware or profile change needs a separate owner-approved attended maintenance window.
+
 ## Local AI model (SRV-03)
 
 A small coding model that runs on the server itself, with no internet: Qwen3.5-4B (Apache-2.0) on llama.cpp (MIT). Why this

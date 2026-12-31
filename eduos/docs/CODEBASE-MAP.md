@@ -31,7 +31,7 @@ session reaches only `/api/viewer`. A viewer buys stream passes through the dist
 | Roku channel | `eduos/clients/roku/` | Look-only TV app for Time Capsules |
 | School node (EDEN) | `eduos/src/eden/`, `eduos/deploy/school-node/` | A full EduOS for one school that keeps working offline |
 | Manual local checks | `eduos/scripts/local_checks.py` | [Linux web, Flutter and Android development checks](../README.md#local-checks-on-a-shared-linux-development-machine-hive-05b) with resource checks and timing. |
-| Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal, durable local task queue, local AI model (`offline-model.sh`, `edos-model.service`) and offline coding agent (`offline-worker.py`, `edos-agent.service`); made-up data only |
+| Coding server installer | `eduos/deploy/coding-server/` | Builds the USB image for the machine EduOS is coded on; offline payload manifest, repository bundle, preflight, locked npm cache rehearsal, durable local task queue, local AI model (`offline-model.sh`, `edos-model.service`) and offline coding agent (`offline-worker.py`, `edos-agent.service`); read-only BIOS maintenance evidence (`bios-maintenance.js`); made-up data only |
 | Master Control | `eduos/src/master-control/` | Separate server that runs the federation across districts |
 | Private staging | `eduos/docker-compose.staging.yml`, `eduos/scripts/private-staging-preflight.js` | Opt-in loopback-only synthetic rehearsal; optional Keycloak test sign-in (`docker-compose.staging-idp.yml`, `deploy/staging-idp/`), checked by the `staging-signin` CI job; [operator guide](PRIVATE-STAGING.md) |
 | School device OS | `eduos/edge-platform/eduos/` | Fedora CoreOS-based OS for school devices: enrollment, update and health agents |
@@ -679,6 +679,7 @@ The rules for changing the code sit at the top of the repo, and the plan for wha
 | `eduos/docs/ENG-04` to `ENG-07` | Requirements, roadmap delivery, reproduce-first bug diagnosis, release evidence |
 | `eduos/docs/SRV-04-OFFLINE-AGENT-DESIGN.md` | Approved design for the coding server's local AI model (SRV-03) and offline worker (SRV-04) |
 | `eduos/docs/SRV-01-CODING-SERVER-DESIGN.md` | Approved design (with `SRV-01-BUILD-PLAN.md`) for the EdOS coding server installer |
+| `eduos/docs/SRV-01-R520-BIOS-MAINTENANCE.md` | Official candidate firmware evidence, advisory profiles and owner-gated maintenance/recovery; no apply mechanism |
 | `eduos/docs/ENG-05-GITHUB-AI-WORKFORCE.md` | Developer coordination register, existing agent lanes, assignment evidence and proposed GAI queue; no runtime authority |
 | `eduos/docs/ENG-06-AGENT-EVALUATION.md`, `eduos/scripts/score-agent-evaluation.js` | Offline comparison of synthetic school-agent behavior, requiring fixed safety invariants and independent human review |
 | `skills/` | Fourteen optional agent skills: accessibility, API work, architecture audit, Castle defense, CI repair, Flutter, release readiness, security review, UI design, risk review, 3D authoring, 3D verification, animation production, animation verification |
