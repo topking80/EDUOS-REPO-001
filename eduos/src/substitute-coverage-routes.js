@@ -1,6 +1,7 @@
 // APP-15 / OPS-02 coverage pool, shift lifecycle, and generic handoffs.
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
+import { idempotencyKey, claimReplay } from "./offline-replay.js";
 import { withTenantTransaction } from "./db.js";
 import { enqueueNotifications, registerNotificationKind } from "./notify.js";
 import { audit, rows, one, validId, cleanText, HttpError, sendError } from "./role-app-util.js";
@@ -210,6 +211,7 @@ export function registerSubstituteCoverageRoutes(app) {
       || (body.handoffNotes != null && !cleanText(body.handoffNotes, 2000))) {
       throw new HttpError(400, "invalid_shift");
     }
+    try { idempotencyKey(req); } catch (e) { throw new HttpError(e.status, e.code); }
     if (!isLead(req) && !(STAFF.includes(req.actor.role)
       && req.actor.schoolId === body.schoolId && req.actor.userId === body.absentUserId)) {
       throw new HttpError(403, "forbidden");
@@ -252,6 +254,8 @@ export function registerSubstituteCoverageRoutes(app) {
       const issue = (await one(client, "SELECT eduos_coverage_note_issue($1, $2) AS issue", [body.schoolId, handoffNotes]))?.issue;
       if (issue) throw new HttpError(400, "handoff_note_not_allowed", { kind: issue, message: NOTE_HINTS[issue] });
     }
+    // The same request sent again after a lost reply opens no second shift.
+    if (await claimReplay(client, req, "coverage_request")) return { duplicate: true };
     const shift = await one(client, `
       INSERT INTO coverage_shifts (
         district_id, school_id, absent_user_id, requested_by, shift_date,

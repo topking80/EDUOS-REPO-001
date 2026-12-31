@@ -3647,7 +3647,8 @@ async function substituteCoverageView(date) {
   const write = async (control, call, done, refused, keep = false) => {
     if (control.disabled) return;
     control.disabled = true;
-    try { await call(); }
+    let said;
+    try { said = await call(); }
     catch (error) {
       const lost = !(error instanceof ApiError) || error.status >= 500;
       toast(lost ? "We couldn't confirm that change. Check the list before trying again." : refused(error));
@@ -3655,9 +3656,12 @@ async function substituteCoverageView(date) {
       control.disabled = false;
       return;
     }
-    if (done) toast(done);
+    if (done) toast(typeof said === "string" ? said : done);
     refresh();
   };
+
+  // After a cancel, the same request is a new one, not a re-send of the lost one.
+  const forgetShiftKeys = () => { for (const k of [...unanswered.keys()]) if (k.startsWith("shift ")) unanswered.delete(k); };
 
   const shiftActions = (shift, kind) => {
     const eligible = poolRows.filter(person =>
@@ -3679,7 +3683,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
-        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this request.", true)
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}).then(forgetShiftKeys), null, () => "Could not cancel this request.", true)
       }, "Cancel"));
     }
     if (kind === "mine" && Date.parse(shift.startsAt) > Date.now() &&
@@ -3716,7 +3720,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
-        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this shift.", true)
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}).then(forgetShiftKeys), null, () => "Could not cancel this shift.", true)
       }, "Cancel"));
     }
     if (lead && ["claimed", "assigned", "submitted"].includes(shift.status)) {
@@ -3795,7 +3799,11 @@ async function substituteCoverageView(date) {
       ...(location.input.value.trim() ? {locationLabel:location.input.value.trim()} : {}),
       ...(notes.input.value.trim() ? {handoffNotes:notes.input.value.trim()} : {})
     };
-    await write(requestButton, () => api.post("/api/substitute-coverage/shifts", body), "Coverage requested.",
+    const entry = "shift " + JSON.stringify(body);
+    await write(requestButton, () => api.post("/api/substitute-coverage/shifts", body, { "idempotency-key": keyFor(entry) }).then(r => {
+      unanswered.delete(entry);
+      return r.data?.duplicate ? "That request had already been received. Check the list, and send it again if you still need it." : null;
+    }), "Coverage requested.",
       error => ({ handoff_note_not_allowed: `The handoff notes can't be sent. ${error.body?.message || "Remove any student details."}`,
         invalid_shift_date: "Choose a date from today to 180 days from now." }[error.body?.error] || "Could not request coverage."), true);
   }},

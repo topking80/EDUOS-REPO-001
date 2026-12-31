@@ -43,6 +43,7 @@ class _Api {
   final List<Map<String, Object?>> staff;
   final List<Map<String, Object?>> schools;
   final requests = <http.Request>[];
+  bool loseRequest = false;
   http.Client client() => MockClient((r) async {
         requests.add(r);
         final key = '${r.method} ${r.url.path}';
@@ -98,6 +99,9 @@ class _Api {
                 'POST /api/substitute-coverage/shifts/$_shiftId/claim' &&
             claimError != null) {
           return http.Response(jsonEncode({'error': claimError}), claimStatus);
+        } else if (key == 'POST /api/substitute-coverage/shifts' &&
+            loseRequest) {
+          return http.Response('{"error":"unavailable"}', 503);
         } else if (r.method == 'POST') {
           data = {'data': {}};
         } else {
@@ -164,6 +168,36 @@ void main() {
     expect(body.containsKey('handoffNotes'), isFalse);
     expect(body.containsKey('startTime'), isFalse);
     expect(body.containsKey('endTime'), isFalse);
+  });
+
+  testWidgets('a coverage request sent again after a lost reply keeps its key',
+      (tester) async {
+    final fake = _Api('teacher')..loseRequest = true;
+    await _launch(tester, fake);
+    await _openStaffing(tester);
+    await tester.tap(find.text('Open substitute coverage'));
+    await tester.pumpAndSettle();
+    Future<void> send() async {
+      final button = find.text('Request coverage');
+      ScaffoldMessenger.of(tester.element(button)).clearSnackBars();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await send();
+    fake.loseRequest = false;
+    await send();
+    await send();
+    final keys = fake.requests
+        .where((r) => r.method == 'POST' && r.url.path.endsWith('/shifts'))
+        .map((r) => r.headers['idempotency-key'])
+        .toList();
+    expect(keys, hasLength(3));
+    expect(keys[0], isNotNull);
+    expect(keys[1], keys[0]);
+    expect(keys[2], isNot(keys[1]));
   });
 
   testWidgets('custom times are posted and leads must choose absent staff',
