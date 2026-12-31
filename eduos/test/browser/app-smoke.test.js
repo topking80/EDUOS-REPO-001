@@ -4117,6 +4117,8 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const w of ["Friday Night Football", "Waiting for approval", "Registration R-100", "Ask for an official", "Ask for approval"]) if (!t.includes(w)) failures.push(`athletic director officials: "${w}" is missing`);
       if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"], button[aria-label^="Retire"], #of-ref')`)) failures.push("athletic director: sees a superintendent control on officials");
       await axeScan(page, "athletic director: sports officials", a11y);
+      // The view can redraw during the scan, leaving the card without its request form for a moment.
+      await waitFor(`!!document.getElementById("oa-role")`);
       await page.eval(`document.getElementById("oa-role").value = "umpire"; document.getElementById("oa-role").form.querySelector("button[type=submit]").click()`);
       await sentCount(1);
       if (JSON.stringify(officialSent[0]) !== JSON.stringify({ path: "/api/athletics/official-assignments", contestId: "e1", officialId: "o1", role: "umpire" })) failures.push(`athletic director official request: ${JSON.stringify(officialSent[0])}`);

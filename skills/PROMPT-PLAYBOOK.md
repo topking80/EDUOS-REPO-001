@@ -67,6 +67,35 @@ promotion, provider enablement, private source export, device or production clai
 
 **Evidence:** failing and passing cases, file/line, exact commands, exits, and relevant CI at the final head. No changing tests simply to hide a defect. Reuse the [CI repair skill](eduos-ci-repair/SKILL.md).
 
+#### Developer feedback loop — Grok Build reference (ENG-06)
+
+The [Grok Build course](https://docs.grok.com/build/agents-window/learn/working-with-agents)
+reinforces EP-01–04. Apply these provider-neutral practices in the existing
+developer workflow; do not add another agent runtime or change school-agent authority.
+
+| Stage | Reviewable output |
+|---|---|
+| Scope | Pinned base and roadmap ID, one observable outcome, existing canonical implementation and test paths, allowed files, exclusions and resource limit. Load only relevant context; verify unfamiliar APIs in installed code or primary documentation. |
+| Test first | When practical, write a synthetic acceptance/regression case from the requirement before implementation. Record its expected and observed failure on the baseline; an unavailable runner or broken fixture is not proof of the defect. Preserve independently agreed assertions; any necessary test-contract change requires explanation and review. |
+| Diagnose | For ambiguous failures, list competing hypotheses and the smallest safe check distinguishing them. Use existing sanitized logs, traces or isolated synthetic timing evidence; do not add persistent debug logging of personal data. |
+| Implement and verify | Make the smallest approved correction; run the unchanged acceptance case, nearby regression cases and applicable broader checks. Verify actual tool outcomes and exact-head CI, not the agent's confidence or a no-findings comment alone. |
+| Handoff | Record exact code/test revision, commands and exits, failed/skipped/unavailable checks, bounded attempts, remaining decisions and next eligible scope. Resume from a refreshed head and actual evidence, not a long unchecked transcript. |
+
+For the same approved task, compare models only when there is meaningful
+uncertainty and authorized budget. Record verified task outcome, elapsed time,
+available input/output/cache usage and actual cost if known. Unknown usage
+or cost is not zero; count failed attempts too. Do not send private source or
+personal records externally, change providers, bypass tool permissions or
+rewrite published Git history. Keep role and tenant checks, independent review,
+owner decisions and release HOLD gates intact.
+
+References: [test-first features](https://docs.grok.com/build/agents-window/learn/creating-features),
+[evidence-first debugging](https://docs.grok.com/build/agents-window/learn/finding-fixing-bugs),
+[context management](https://docs.grok.com/build/agents-window/learn/context),
+[token usage](https://docs.grok.com/build/agents-window/learn/tokens-pricing),
+[review and testing](https://docs.grok.com/build/agents-window/learn/reviewing-testing).
+The workflow is guidance, not a new test result or authorization.
+
 ### EP-04: Batch handoff and resume
 
 > For [approved run], prepare a concise handoff with verified changes and exact heads; independent postcondition evidence; failed and unrun checks; unresolved actions with reconciliation needs; and the next three tasks ranked by value and dependency. Restore any future session from verified current state, not solely yesterday's notes. Flag stale approvals and changed main. Never claim a merge, deployment or task complete from narration alone.
