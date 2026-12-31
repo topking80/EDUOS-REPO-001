@@ -5214,9 +5214,14 @@ VIEWS.teacherreports = async () => {
       await api.post(`/api/school-operations/${team.value}`, { kind: what.value.trim(), summary: summary.value.trim(), priority: priority.value });
       toast("Report sent."); reload();
     } catch (error) {
+      // No answer, or a server error, can come after the report was saved. Only the list reloads, so the typed
+      // text stays, and Send waits for that list so it can be checked first.
+      if (!(error instanceof ApiError) || error.status >= 500) {
+        toast("We couldn't confirm whether that report was sent. Check your list before sending it again.");
+        try { await showMine(); } finally { send.disabled = false; }
+        return;
+      }
       send.disabled = false;
-      // No answer, or a server error, can come after the report was saved. Only the list reloads, so the typed text stays.
-      if (!(error instanceof ApiError) || error.status >= 500) { toast("We couldn't confirm whether that report was sent. Check your list before sending it again."); return showMine(); }
       toast(error.body?.message || "Could not send that report.");
     }
   } },
