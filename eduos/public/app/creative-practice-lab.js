@@ -1,8 +1,14 @@
 import { states, events, buildStateRules, nextState, stateTrace, validateTransform, matchesExhibit,
-  makeTimeline, sceneAtFrame } from "./creative-practice-model.js";
+  makeTimeline, sceneAtFrame, sceneProject, sampleProject } from "./creative-practice-model.js";
 import {frameSize,frameCount,palette,ringColors,ringSpreads,createEffect,editEffect,effectPlacement,effectStrip} from "./creative-effects-model.js";
 
 const instructions = {
+  studio: {
+    title: "Animation Studio", objective: "Tell a three-scene story with one moving circle. Use timing to show a pause or change of direction.",
+    setup: "1. Start the workspace. 2. Choose each destination and duration. 3. Write short captions, check the cuts with the frame slider and download your project before leaving.",
+    native: "No installation needed. The JSON records the scene plan. This lab cannot reopen it or render a video.",
+    paper: "Draw three boxes. Mark each start and finish, carry the last position into the next box and write the caption below. Multiply seconds by 24 for frame counts. Which pause helps the story?",
+  },
   timeline: {
     title: "Animation timeline lab", objective: "Plan three visual beats and use one frame clock to connect each caption to its scene.",
     setup: "Use the local browser timeline. Choose a duration for each scene and a frame rate. Build and scrub the result yourself; this does not render video.",
@@ -156,6 +162,61 @@ function unity(workspace) {
     }), output); draw();
 }
 
+function download(blob,name) {
+  if (!blob) return status("Couldn't create the download. Try again.");
+  const url=URL.createObjectURL(blob),a=el("a");
+  a.href=url; a.download=name; document.body.append(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+  status("Download created: "+name+". Keep it in your approved local folder.");
+}
+
+function studio(workspace) {
+  workspace.append(el("p", "Keep space ahead of the circle. Each scene starts where the last ends. Repeat a destination to hold. Describe the action in 80 characters or fewer. Leave out names and personal details."));
+  const controls = ["Roll to the middle", "Wait a moment", "Roll to the right"].map((text, i) => {
+    const box = el("fieldset"), grid = group(), legend = el("legend");
+    const [position, target] = select("Finish", ["Left", "Middle", "Right"], i === 2 ? "Right" : "Middle");
+    const [duration, seconds] = select("Seconds", [1, 2, 3, 4, 5], i === 1 ? 1 : 2);
+    const label = el("label", "Caption"), caption = el("input");
+    caption.maxLength = 80; caption.required = true; caption.autocomplete = "off"; caption.value = text;
+    label.append(caption); grid.append(position, duration); box.append(legend, grid, label);
+    workspace.append(box);
+    for (const input of [target, seconds, caption]) input.oninput = update;
+    return { target, seconds, caption, legend };
+  });
+  const view = visual(), svg = diagram(), label = el("label", "Frame at 24 fps"), frame = el("input");
+  frame.type = "range"; frame.min = "0"; frame.value = "0"; frame.oninput = draw;
+  const description = el("p");
+  description.setAttribute("aria-live", "polite");
+  label.append(frame); view.append(svg, label, description);
+  let project;
+  const save = button("Download project JSON", () => {
+    if (project) download(new Blob([JSON.stringify(project, null, 2) + "\n"], { type: "application/json" }), "EduOS-scenes.json");
+  });
+  workspace.append(view, save, el("p", "Reset or leaving clears your work. The downloaded file is a local scene plan only."));
+  function update() {
+    project = sceneProject(controls.map(({ target, seconds, caption }) => ({
+      x: [40, 120, 200][target.selectedIndex], seconds: Number(seconds.value), caption: caption.value
+    })));
+    controls.forEach(({ legend }, i) => {
+      const scene = project?.scenes[i];
+      legend.textContent = `Scene ${i + 1}` + (scene ? ` · frames ${scene.startFrame}–${scene.endFrame - 1}` : "");
+    });
+    frame.disabled = save.disabled = !project;
+    if (!project) {
+      svg.replaceChildren(); description.textContent = "Enter a caption for every scene to preview and download."; return;
+    }
+    frame.max = String(project.scenes.at(-1).endFrame - 1);
+    draw();
+  }
+  function draw() {
+    const n = Number(frame.value), sample = sampleProject(project, n);
+    svg.replaceChildren(svgElement("line", { x1: 12, y1: 106, x2: 228, y2: 106 }),
+      svgElement("circle", { cx: sample.x, cy: 85, r: 20, fill: "#eab542" }));
+    description.textContent = `Frame ${n} · Range 0–${frame.max} · Circle at ${Math.round(sample.x / 2.4)}% from left · ${sample.caption}`;
+  }
+  update();
+}
+
 function timeline(workspace) {
   const config = group(), selections = ["Question seconds", "Demonstrate seconds", "Review seconds"]
     .map(label => select(label, [1, 2, 3, 4, 5], 1));
@@ -239,13 +300,7 @@ function effects(workspace) {
     canvas.setAttribute("aria-label","Frame "+(i+1)+", "+count+" painted pixels");
   }
   [x,y].forEach(input=>{input.onchange=draw;}); scrub.oninput=draw;
-  function download(blob,name) {
-    if (!blob) return status("Couldn't create the download. Try again.");
-    const url=URL.createObjectURL(blob),a=el("a");
-    a.href=url; a.download=name; document.body.append(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),1500);
-    status("Download created: "+name+". Keep it in your approved local folder.");
-  }
+
   const loadStart=button("Load starting drawing and replace all four frames",()=>{
     const fresh=createEffect(preset.value,ink.value,spread.value); if(!fresh)return status("Choose a valid starting drawing.");
     frames=fresh;scrub.value="0";draw();status(preset.value === "Sparkle ring" ? "Loaded "+ink.value+" ring. "+(spread.value === "Wide" ? "Each step moves one square outward." : "Frames 2 and 3 hold the same pose.") : "Starting drawing loaded. Previous frame edits were cleared.");
@@ -288,7 +343,8 @@ if (Object.hasOwn(instructions, requested)) {
   const start = by("start");
   start.onclick = () => {
     workspace.replaceChildren(); workspace.hidden = false;
-    if (requested === "rive") rive(workspace);
+    if (requested === "studio") studio(workspace);
+    else if (requested === "rive") rive(workspace);
     else if (requested === "unity") unity(workspace);
     else if (requested === "timeline") timeline(workspace);
     else if (requested === "effects") effects(workspace);

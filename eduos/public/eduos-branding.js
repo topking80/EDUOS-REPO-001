@@ -191,7 +191,11 @@ ${hcRules('html[data-eduos-theme="high_contrast"]')}
       chip.innerHTML = `${cur.mascot ? `<img src="${esc(cur.mascot[48])}" alt="">` : M.glyphSvg("star", C.autoText(b.primary), 22)}<span>${esc(name)}${b.mascotName ? ` <small>· ${esc(b.mascotName)}</small>` : ""}</span>`;
     }
     const logo = document.querySelector(".brand .logo");
-    if (logo && cur.mascot) { logo.innerHTML = `<img src="${esc(cur.mascot[96])}" alt="" style="width:100%;height:100%;border-radius:inherit">`; logo.style.background = "#fff"; }
+    if (logo) {
+      const icon = cur.mascot?.[96];
+      logo.innerHTML = icon ? `<img src="${esc(icon)}" alt="" style="width:100%;height:100%;border-radius:inherit">` : "✦";
+      logo.style.background = icon ? "#fff" : "";
+    }
     if (cur.publicKey) { setIcons(cur.publicKey, `${cur.versions?.district || 0}.${cur.versions?.school || 0}`); try { localStorage.setItem(STORE_KEY, cur.publicKey); } catch {} }
   }
   async function init(API) {

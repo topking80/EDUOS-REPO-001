@@ -148,10 +148,14 @@ class TicketsBody extends StatelessWidget {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text('${str(p['title'], 'Purchase')} · ${money(p['amountCents'], str(p['currency'], 'USD'))}'),
-                  subtitle: Text([
-                    str(p['status']).replaceAll('_', ' '),
-                    for (final r in objs(p['receipts'])) '${str(r['kind']) == 'refund' ? 'Refund' : 'Receipt'} ${str(r['number'])}',
-                  ].join(' · ')),
+                  subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(str(p['status']).replaceAll('_', ' ')),
+                    for (final r in objs(p['receipts']))
+                      TextButton(
+                        onPressed: () => showReceipt(context, str(r['id'])),
+                        child: Text('${str(r['kind']) == 'refund' ? 'Refund receipt' : 'Receipt'} ${str(r['number'])}'),
+                      ),
+                  ]),
                 ),
             ]),
         ],
@@ -370,6 +374,53 @@ Future<void> showTickets(BuildContext context, List<Json> tickets) => Navigator.
         ]),
       ),
     ));
+
+const _receiptLines = {
+  'processing_fee': 'Payment processing',
+  'sales_tax': 'Sales tax',
+  'network_fee': 'EduOS network fee',
+  'school_share': 'School',
+  'district_share': 'District',
+  'marketplace_fee': 'Marketplace fee',
+  'vendor_payable': 'Vendor',
+};
+
+/// One receipt and where its money went (GET /api/commerce/receipts/:id),
+/// as on the web's receipt screen.
+Future<void> showReceipt(BuildContext context, String id) {
+  final api = AppScope.read(context).api;
+  return Navigator.of(context).push(MaterialPageRoute<void>(
+    fullscreenDialog: true,
+    builder: (_) => Scaffold(
+      appBar: AppBar(title: const Text('Receipt')),
+      body: Loader<Json>(
+        load: () async => obj((await api.get('/api/commerce/receipts/${Uri.encodeComponent(id)}'))['data']),
+        builder: (context, r, _) {
+          final refund = str(r['kind']) == 'refund', currency = str(r['currency'], 'USD');
+          final edal = obj(r['edal']), hash = str(edal['entryHash']);
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            SectionCard(title: refund ? 'Refund receipt' : 'Receipt', children: [
+              SelectableText(str(r['number']), style: const TextStyle(fontFamily: 'monospace')),
+              Text('Item: ${str(r['description'])}'),
+              if (str(r['school']).isNotEmpty) Text('School: ${str(r['school'])}'),
+              Text('Date: ${fmtDate(r['issuedAt'])} ${fmtTime(date(r['issuedAt']))}'),
+              Text('${refund ? 'Refunded' : 'Total'}: ${money(integer(r['amountCents']).abs(), currency)}'),
+            ]),
+            SectionCard(title: 'Where the money goes', children: [
+              for (final l in objs(r['lines']))
+                if (str(l['line']) != 'gross')
+                  Text('${str(l['line']) == 'state_share' ? str(r['stateFundLabel'], 'State fund') : _receiptLines[str(l['line'])] ?? str(l['line'])}: ${money(l['amount'], currency)}'),
+            ]),
+            if (hash.isNotEmpty)
+              Text('Recorded in the district ledger (EDAL #${integer(edal['seq'])}, ${hash.substring(0, min(12, hash.length))}…).',
+                  style: Theme.of(context).textTheme.bodySmall),
+            Notice(str(r['note'])),
+          ]);
+        },
+      ),
+    ),
+  ));
+}
 
 /// Pays for a held order. Sandbox: pick success or decline, nothing is
 /// charged. A processor (PayPal, Square, BTCPay): open its page in the
