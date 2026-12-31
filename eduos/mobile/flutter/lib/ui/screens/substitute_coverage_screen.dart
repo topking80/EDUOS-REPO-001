@@ -74,8 +74,6 @@ class _SubstituteCoverageScreenState extends State<SubstituteCoverageScreen> {
       // A request whose reply was lost keeps its key, so sending it again opens one shift.
       final r = await api.post(path, body, request ? api.keyFor(path, body) : null);
       if (request) api.answered(path, body);
-      // After a cancel, the same request is a new one.
-      if (path.endsWith('/cancel')) api.forget(shifts);
       if (!mounted) return;
       toast(
           context,

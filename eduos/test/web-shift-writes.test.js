@@ -67,7 +67,7 @@ it("APP-15: a request that already arrived says so instead of claiming a new one
   assert.deepEqual(said, ["Already received.", "Coverage requested."]);
 });
 
-it("APP-15: a re-sent request keeps its key until it is answered or a shift is cancelled", async () => {
+it("APP-15: a re-sent request keeps its key until that request is answered", async () => {
   const between = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
   const submit = between('() => api.post("/api/substitute-coverage/shifts", body', ', "Coverage requested."');
   const keys = [];
@@ -78,23 +78,18 @@ it("APP-15: a re-sent request keeps its key until it is answered or a shift is c
     return { data: {} };
   } } };
   runInNewContext(`${between("const unanswered =", "// A change that failed")}
-${between("  const forgetShiftKeys =", "  const shiftActions =")}
-this.send = body => { const entry = "shift " + JSON.stringify(body); return (${submit})(); };
-this.cancelled = forgetShiftKeys;
-this.stockKey = () => keyFor("stock");`, context);
-  const body = { shiftDate: "2027-01-12" };
-  await assert.rejects(context.send(body));
+this.send = body => { const entry = JSON.stringify(body); return (${submit})(); };`, context);
+  const first = { shiftDate: "2027-01-12" }, other = { shiftDate: "2027-01-13" };
+  await assert.rejects(context.send(first));
   lost = false;
-  await context.send(body);
-  assert.equal(keys[1], keys[0], "the re-send carries the same key");
-  await context.send(body);
-  assert.notEqual(keys[2], keys[1], "an answered request is finished with");
-  lost = true;
-  await assert.rejects(context.send(body));
-  const stock = context.stockKey();
-  context.cancelled();
-  lost = false;
-  await context.send(body);
-  assert.notEqual(keys[4], keys[3], "after a cancel it is a new request");
-  assert.equal(context.stockKey(), stock, "a cancel leaves other entries alone");
+  await context.send(other);
+  await context.send(first);
+  assert.equal(keys[2], keys[0], "answering another request leaves this key alone");
+  await context.send(first);
+  assert.notEqual(keys[3], keys[2], "an answered request is finished with");
+});
+
+it("APP-15: only the answered request drops its key, never a cancel", () => {
+  const view = app.slice(start, app.indexOf("  const memberSelect = h(\"select\"", start));
+  assert.deepEqual(view.match(/unanswered\.\w+\([^)]*\)/g), ["unanswered.delete(entry)"]);
 });
