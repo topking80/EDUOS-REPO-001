@@ -139,19 +139,27 @@ class _FacilityPartsScreenState extends State<_ScopedFacilityPartsScreen> {
       return;
     }
     final note = _note.text.trim();
+    final body = <String, Object?>{
+      'reason': _reason,
+      'change': change,
+      if (_reason == 'used') 'workId': order,
+      if (note.isNotEmpty) 'note': note,
+    };
+    // A movement whose reply was lost keeps its key, so entering it again can't count it twice.
+    final api = AppScope.read(context).api, path = '/api/facilities/parts/${part['id']}/movements';
+    final key = api.keyFor(path, body);
     var onHand = 0;
+    var already = false;
     final ok = await _run(() async {
-      final r = await AppScope.read(context).api.post('/api/facilities/parts/${part['id']}/movements', {
-        'reason': _reason,
-        'change': change,
-        if (_reason == 'used') 'workId': order,
-        if (note.isNotEmpty) 'note': note,
-      });
+      final r = await api.post(path, body, key);
+      api.answered(path, body);
       onHand = integer(obj(r.data)['on_hand']);
+      already = obj(r.data)['duplicate'] == true;
     }, 'Saved.', 'Couldn\'t save that.',
-        unconfirmed: 'We couldn\'t confirm whether that stock change was saved. Check the part\'s history before entering it again.');
+        unconfirmed: 'We couldn\'t confirm whether that stock change was saved. Check the part\'s history, and enter it again only if it isn\'t there.');
     if (ok && mounted) {
-      toast(context, 'Saved. $onHand ${str(part['unit'])} of ${str(part['name'])} on hand.');
+      final said = already ? 'That entry was already saved, so nothing was added. Save it again if it\'s a second one.' : 'Saved.';
+      toast(context, '$said $onHand ${str(part['unit'])} of ${str(part['name'])} on hand.');
       _amount.clear();
       _note.clear();
     }

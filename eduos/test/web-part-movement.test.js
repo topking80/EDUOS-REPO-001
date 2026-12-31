@@ -12,7 +12,7 @@ class ApiError extends Error { constructor(status) { super("x"); this.status = s
 
 // The form is built with stub elements: every select and input starts with the value set here.
 function stock(post) {
-  const made = [], said = [], posts = [];
+  const made = [], said = [], posts = [], keys = [], kept = new Map();
   let refreshed = 0;
   const values = { Part: "pt1", "What happened": "received", "How many": "5" };
   const h = (tag, props = {}, ...children) => {
@@ -22,10 +22,12 @@ function stock(post) {
   };
   const context = { ApiError, h, parts: [{ id: "pt1", name: "Filter", unit: "each", on_hand: 3 }], order: { value: "" }, orders: { control: () => null },
     toast: t => said.push(t), refresh: () => { refreshed++; }, partError: (e, fallback) => fallback,
-    api: { post: async url => { posts.push(url); return post(); } } };
+    unanswered: kept, keyFor: entry => kept.get(entry) || kept.set(entry, `key-${keys.length}-${kept.size}`).get(entry),
+    api: { post: async (url, body, headers) => { posts.push(url); keys.push(headers["idempotency-key"]); return post(); } } };
   runInNewContext(`${source}\nthis.form = stockForm();`, context);
   const submit = () => context.form.onsubmit({ preventDefault: () => {} });
-  return { submit, said, posts, save: made.find(e => e.tag === "button"), refreshed: () => refreshed };
+  const amount = made.find(e => e["aria-label"] === "How many");
+  return { submit, said, posts, keys, kept, amount, save: made.find(e => e.tag === "button"), refreshed: () => refreshed };
 }
 
 it("APP-13: no answer or a server error reloads the parts and keeps Save off", async () => {
@@ -57,4 +59,26 @@ it("APP-13: a second press while saving sends nothing", async () => {
   await first;
   assert.equal(s.posts.length, 1);
   assert.equal(s.refreshed(), 1);
+});
+
+it("APP-13: the same entry sent again keeps its key, and a saved one is reported as already saved", async () => {
+  let lost = true;
+  const s = stock(() => { if (lost) throw new TypeError("fetch failed"); return { data: { duplicate: true, on_hand: 8 } }; });
+  await s.submit();
+  assert.match(s.said.at(-1), /enter it again only if it isn't there/);
+  lost = false;
+  s.save.disabled = false; // the reload builds a new form
+  await s.submit();
+  assert.equal(s.keys[1], s.keys[0]);
+  assert.match(s.said.at(-1), /already saved, so nothing was added.*8 each of Filter/);
+  assert.equal(s.kept.size, 0);
+});
+
+it("APP-13: a different entry gets its own key", async () => {
+  const s = stock(() => { throw new TypeError("fetch failed"); });
+  await s.submit();
+  s.save.disabled = false;
+  s.amount.value = "6";
+  await s.submit();
+  assert.notEqual(s.keys[1], s.keys[0]);
 });

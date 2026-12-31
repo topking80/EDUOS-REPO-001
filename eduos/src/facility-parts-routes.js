@@ -8,8 +8,10 @@
 //   PATCH /api/facilities/parts/:id                 {reorderAt}
 //   GET   /api/facilities/parts/:id/movements       last 100, newest first
 //   POST  /api/facilities/parts/:id/movements       {reason, change, workId?, note?}
+//         With an Idempotency-Key header the same entry sent again writes nothing: {duplicate, on_hand}.
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
+import { idempotencyKey, claimReplay } from "./offline-replay.js";
 import { audit, rows, one, validId, HttpError, sendError, trimmedText as text } from "./role-app-util.js";
 
 const DISTRICT = ["superintendent", "it_admin"];
@@ -107,10 +109,13 @@ export function registerFacilityPartsRoutes(app) {
         || (b.reason === "used" && b.change < 0 && validId(b.workId))
         || (b.reason === "correction" && b.workId === undefined));
     if (!ok) return res.status(400).json({ error: "invalid_part_movement" });
+    try { idempotencyKey(req); } catch (e) { return res.status(e.status).json({ error: e.code }); }
     try {
       const data = await withTenantTransaction(a, async c => {
         const part = await findPart(c, a, req.params.id);
         if (!part) throw new HttpError(404, "part_not_found");
+        // Before the stock check: the first copy may have used the last of it.
+        if (await claimReplay(c, req, "part_movement")) return { duplicate: true, on_hand: (await findPart(c, a, part.id)).on_hand }; // read again: the first copy may have just committed
         if (b.workId && !(await one(c, "SELECT id FROM school_service_work WHERE id=$1 AND district_id=$2 AND school_id=$3 AND domain='facilities'",
           [b.workId, a.districtId, a.schoolId]))) throw new HttpError(404, "work_order_not_found");
         if (part.on_hand + b.change < 0) throw new HttpError(409, "not_enough_stock");
@@ -120,7 +125,7 @@ export function registerFacilityPartsRoutes(app) {
         await audit(c, req, b.reason, "facility_part_movement", r.id, `part=${part.id};change=${b.change}`);
         return { ...present(r), on_hand: part.on_hand + b.change };
       });
-      res.status(201).json({ data });
+      res.status(data.duplicate ? 200 : 201).json({ data });
     } catch (e) { refused(res, next, e); }
   });
 }

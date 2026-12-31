@@ -94,6 +94,24 @@ describe("APP-13 parts inventory", { skip, concurrency: false }, () => {
     assert.equal((await parts("supt2")).length, 0, "another district sees nothing");
   });
 
+  it("a movement sent again with its Idempotency-Key is written once", async () => {
+    const part = await fixturePart(ID.s1, "Belt", 2);
+    const order = await work(ID.s1, "facilities");
+    const send = (name, body, key) => fetch(`${server.base}/api/facilities/parts/${part}/movements`, { method: "POST", body: JSON.stringify(body),
+      headers: { cookie: sessions[name].cookie, "x-csrf-token": sessions[name].csrf, "content-type": "application/json", "idempotency-key": key } })
+      .then(async r => ({ status: r.status, body: await r.json() }));
+    const used = { reason: "used", change: -2, workId: order }, key = "belt-entry-000000001";
+    // A refused entry leaves its key free.
+    expect(await send("parts-m1", { ...used, change: -3 }, key), 409, "not_enough_stock");
+    const [a, b] = await Promise.all([send("parts-m1", used, key), send("parts-m1", used, key)]);
+    assert.deepEqual([a.status, b.status].sort(), [200, 201], JSON.stringify([a.body, b.body]));
+    assert.equal((await send("parts-m1", used, key)).body.data.duplicate, true); // though the stock is now zero
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM facility_part_movements WHERE part_id=$1 AND reason='used'", [part])).rows[0].n, 1);
+    // Another person's same key is their own; a bad key is refused.
+    expect(await send("p1", { reason: "received", change: 1 }, key), 201);
+    expect(await send("parts-m1", { reason: "received", change: 1 }, "short"), 400, "invalid_idempotency_key");
+  });
+
   it("other roles, schools and bad input are refused through the API", async () => {
     const part = await fixturePart(ID.s1, "Mop head", 3), s2Order = await work(ID.s2, "facilities"), counseling = await work(ID.s1, "counseling");
     for (const who of ["t1", "pa", "supt1"]) {
