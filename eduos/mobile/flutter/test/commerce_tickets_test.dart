@@ -70,6 +70,28 @@ void main() {
     expect(find.text('CODE-ONE-abcdefghijklmnopqrstuvwxyz'), findsOneWidget);
   });
 
+  testWidgets('APP-02: a guardian opens a receipt and sees where the money went', (tester) async {
+    final fake = await pumpTickets(tester, 'parent', {
+      'GET /api/commerce/my': (_) => {'data': {'payments': [
+        {'id': 'p1', 'status': 'refunded', 'amountCents': 1000, 'currency': 'USD', 'title': 'Friday Night Football',
+          'receipts': [{'id': 'r2', 'kind': 'refund', 'number': 'R-REFUND-2'}]},
+      ]}},
+      'GET /api/commerce/receipts/r2': (_) => {'data': {'id': 'r2', 'number': 'R-REFUND-2', 'kind': 'refund', 'amountCents': -1000, 'currency': 'USD',
+        'description': 'Adult ticket', 'school': 'Maple High', 'issuedAt': future, 'stateFundLabel': 'Activity fund',
+        'lines': [{'line': 'gross', 'amount': 1000}, {'line': 'school_share', 'amount': 900}, {'line': 'state_share', 'amount': 100}],
+        'edal': {'seq': 7, 'entryHash': 'abcdef0123456789'}, 'note': 'Sandbox receipt: no real payment was taken.'}},
+    }, enabled: true);
+    await tester.tap(find.text('Refund receipt R-REFUND-2'));
+    await tester.pumpAndSettle();
+    expect(fake.sent('GET', '/api/commerce/receipts/r2'), hasLength(1));
+    expect(find.text('Refunded: \$10.00'), findsOneWidget);
+    expect(find.text('School: \$9.00'), findsOneWidget);
+    expect(find.text('Activity fund: \$1.00'), findsOneWidget);
+    expect(find.textContaining('Paid:'), findsNothing);
+    expect(find.text('Recorded in the district ledger (EDAL #7, abcdef012345…).'), findsOneWidget);
+    expect(find.text('Sandbox receipt: no real payment was taken.'), findsOneWidget);
+  });
+
   testWidgets('a decline releases the seats and charges nothing', (tester) async {
     final fake = await pumpTickets(tester, 'parent', {
       'POST /api/events/e1/tickets': (_) => {'data': {'order': {'id': 'o1'}, 'tickets': [], 'payment': {'id': 'p1', 'amountCents': 1000, 'currency': 'USD'}}},
