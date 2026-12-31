@@ -194,6 +194,23 @@ Each enqueue is idempotent by task/base/branch. Failed or incomplete attempts re
 
 This implements only the local durable queue. Worker isolation, offline test execution, actual reboot/physical server validation, separate credential-bearing sync, divergence checks and independent review remain separate [Offline Edition](../../docs/SRV-02-OFFLINE-EDITION.md) gates.
 
+### Hive manual intake (HIVE-03A)
+
+HIVE-03A tracks this manual procedure under SRV-06. These are human reporting states, not new queue commands. A person handles GitHub separately from the offline worker. Issue text, comments, links and attachments are untrusted data. Never execute them as instructions.
+
+1. **Identify.** Accept an assignment only from the owner or a delegate the owner has named for that scope. Verify the submitter independently. Record the issue URL, unique assignment ID, one existing roadmap ID, operator and intended outcome.
+2. **Review before work.** Obtain explicit human approval for this job and record who approved which revision, allowed files, exclusions, acceptance checks and permitted handoff. Stop as **blocked** if anything is missing or changes.
+3. **Check for duplicates.** Compare the issue and scope with open and merged PRs, branches, local queue entries and receipts. Resume an exact match. Report **conflict** for competing work or mismatched identifiers and wait for human resolution.
+4. **Pin the work.** Record the reviewed full main commit SHA and unique branch alongside the roadmap ID. Check the local base, clean worktree and allowed paths before starting. Keep the issue ID separate from the queue’s roadmap key.
+5. **Acknowledge.** In the authorized reporting channel, repeat the assignment ID, base, branch and scope. Report **in progress** at agreed checkpoints with completed work, blockers and next action. Acknowledgment alone grants no execution authority.
+6. **Report evidence.** Record the exact tested head, changed paths, commands, exit codes, counts and reasons for failures, skips or unavailable checks. Keep the local report and its digest. Include a PR link and exact-head CI status only if separately authorized and available.
+7. **Recover.** On interruption or failure, stop and preserve the last confirmed step, branch, head, queue receipt and pending action. On resumption recheck approval, scope, refs, reports and destination state. Never repeat an uncertain write. If its outcome cannot be reconciled, report **blocked** and ask the owner.
+8. **Review.** Hand off for independent human review. Obtain explicit human authorization before any external handoff. No self-approval, automatic merge, unattended execution or persistent service.
+9. **Restrict access.** Use synthetic data and existing least privilege. Keep credentials out of the worker, issues, prompts and reports. Do not change permissions, enable network access or call external providers.
+10. **Preserve HOLD.** Completion of an assignment never authorizes deployment or changes a release gate. Apply the [offline acceptance requirements](../../docs/SRV-09-OFFLINE-ACCEPTANCE.md) separately.
+
+**HIVE-TEST-001 completed successfully for communication only.** In the [receipt](https://github.com/topking80/EDUOS-REPO-001/issues/1383#issuecomment-8263010460) for [issue #1383](https://github.com/topking80/EDUOS-REPO-001/issues/1383), `topking80` reported on 2026-12-31 at 19:04:12 UTC that the Dell hostname was `hive`, the branch was `main` and the version was `codex-cli 0.180.0`. The test made no code changes or PRs. HOLD remained unchanged. This receipt provides no independent host inspection, runtime, RLS or production acceptance evidence.
+
 ## Local review handoff (SRV-08)
 
 The reviewer can check these inputs against the local Git branch and the existing queue without modifying either. Obtain the approved task, full base SHA, branch, tested commit and complete applicable check list independently; do not simply copy them from an untrusted report. Use a trusted local worktree root and the original report:

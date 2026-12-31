@@ -150,7 +150,38 @@ test("creative practice labs set up independently, work with keyboard and reset 
     assert.deepEqual(ring.rgba,expected);
     await fx.eval("document.querySelector('#start').click()");
     assert.match(await fx.eval("document.querySelector('#workspace').textContent"),/Painted pixels in this frame: 0/);
-    for (const page of [rive, other, unity, timeline, fx, fxOther]) {
+    const studio = await open("studio");
+    await studio.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await studio.eval(`(() => {
+      const caption = document.querySelector("fieldset input");
+      caption.value = ""; caption.dispatchEvent(new Event("input"));
+    })()`);
+    assert.equal(await studio.eval("document.querySelector('#workspace button').disabled"), true);
+    await studio.eval(`(() => {
+      const caption = document.querySelector("fieldset input");
+      caption.value = "Across"; caption.dispatchEvent(new Event("input"));
+      const slider = document.querySelector("input[type=range]");
+      slider.value = 47; slider.focus();
+      URL.createObjectURL = blob => { window.project = blob; return "blob:local"; };
+      HTMLAnchorElement.prototype.click = function () { window.filename = this.download; };
+    })()`);
+    await studio.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+    await studio.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+    assert.match(await studio.eval("document.querySelector('.lab-visual p').textContent"), /Frame 48 .*Wait a moment/);
+    await studio.eval(click("Download project JSON"));
+    assert.equal(await studio.eval("window.filename"), "EduOS-scenes.json");
+    assert.deepEqual(await studio.eval("window.project.text().then(JSON.parse)"), { version: 1, fps: 24, scenes: [
+      { startFrame: 0, endFrame: 48, from: 40, to: 120, caption: "Across" },
+      { startFrame: 48, endFrame: 72, from: 120, to: 120, caption: "Wait a moment" },
+      { startFrame: 72, endFrame: 120, from: 120, to: 200, caption: "Roll to the right" }
+    ] });
+    const fresh = await open("studio");
+    const firstCaption = "document.querySelector('fieldset input').value";
+    assert.equal(await fresh.eval(firstCaption), "Roll to the middle");
+    assert.equal(await studio.eval(firstCaption), "Across");
+    await studio.eval("document.querySelector('#start').click()");
+    assert.equal(await studio.eval(firstCaption), "Roll to the middle");
+    for (const page of [rive, other, unity, timeline, fx, fxOther, studio]) {
       for (const width of [390, 1280]) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
         for (const features of [[{ name: "prefers-color-scheme", value: "light" }],

@@ -2326,3 +2326,9 @@ GRANT EXECUTE ON FUNCTION eduos_visit_state_matches(uuid), eduos_offender_list_s
 
 -- 426 (OPS-11): the coordinator's mark that they saw photo ID showing a volunteer is an adult, written once when certifying.
 GRANT INSERT (adult_id_seen) ON volunteer_certifications TO eduos_app;
+
+-- 434 (APP-02): parent-teacher appointments. No table grant: only these functions. eduos_appointment_ok is
+-- called from them alone.
+GRANT EXECUTE ON FUNCTION eduos_appointment_offer(date, time, time, text), eduos_appointment_withdraw(uuid),
+  eduos_appointment_open_times(uuid), eduos_appointment_book(uuid, uuid), eduos_appointment_cancel(uuid),
+  eduos_appointment_list() TO eduos_app;

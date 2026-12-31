@@ -41,7 +41,7 @@ Writers: each queue's team adds items to its own queue; leads assign, escalate a
 
 - **Teacher dashboard:** with two counselors at s1 and a wellbeing crisis open, a teacher at s1 doesn't see the counseling item, and a counselor and the principal at s1 do.
 - **Direct SQL as the runtime role:**
-  - a teacher, driver, parent or pupil reads no counseling or health-office row;
+  - a teacher, driver, parent or pupil reads no counseling or health-office row (since db/433 a teacher reads only the reports they filed);
   - a nurse reads no counseling row, and a counselor reads no health-office row;
   - maintenance at s2 reads no s1 row.
   - the same roles can't insert or update outside their queue and school.
