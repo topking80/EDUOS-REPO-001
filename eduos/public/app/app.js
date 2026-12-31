@@ -1109,17 +1109,37 @@ Object.assign(PS_ERRORS, { aid_needs_verification: "A third person in finance or
   sign_off_someone_elses_reconciliation: "Someone else has to sign off a reconciliation you prepared.", more_than_the_balance: "That's more than the balance.", more_than_the_payment: "That's more than the payment.",
   refund_payments_first: "Refund the payments before voiding.", payer_must_be_a_guardian: "The payer has to be a guardian at the school.", totals_changed_since_prepared: "The totals changed. Prepare it again.",
   refunds_awaiting_a_decision: "Decide the pending refunds first.", provider_not_approved: "That provider isn't approved yet.", invoice_not_draft: "Only drafts can change." });
-async function psBilling(r, members, post) {
-  if (r === "guardian") {
-    const mine = (await safe(api.get("/api/private-school/billing/mine")))?.data || [];
-    if (!mine.length) return null;
-    return h("section", { class: "card", "aria-label": "Billing" }, h("h3", {}, "Billing"), mine.map(a => [h("p", {}, h("b", {}, a.name), ` · balance ${money(a.balanceCents)}`),
-      a.invoices.length ? h("ul", { class: "list" }, a.invoices.map(i => h("li", {}, h("b", {}, `${i.number} · ${i.title}`), h("span", { class: "small muted" }, ` · ${i.status === "void" ? "void" : `${money(i.totalCents)}, ${money(i.balanceCents)} due${i.dueOn ? ` by ${i.dueOn}` : ""}`}`),
-        h("ul", { class: "list small" }, i.lines.map(l => h("li", {}, `${PS_LINE[l.kind]}: ${l.description}${l.learner ? ` (${l.learner})` : ""} · ${money(l.amountCents)}`)),
-          i.payments.map(p => h("li", {}, `Paid ${money(p.amountCents)} on ${p.receivedOn} · receipt ${p.receiptNumber}`)),
-          i.refunds.filter(x => x.status === "approved").map(x => h("li", {}, `Refunded ${money(x.amountCents)}`)))))) : h("p", { class: "muted" }, "No invoices yet.")]),
-      h("p", { class: "small muted" }, "EduOS keeps no card or bank details. Ask the school about payment options."));
+// PARENT-08: an unavailable statement is not an empty account list.
+function psGuardianBillingCard(mine, current) {
+  if (!Array.isArray(mine) || mine.some(a => !Array.isArray(a?.invoices) ||
+    a.invoices.some(i => !Array.isArray(i?.lines) || !Array.isArray(i?.payments) || !Array.isArray(i?.refunds)))) {
+    const retry = h("button", { class: "btn block", type: "button", onclick: async () => {
+      if (retry.disabled || !card.isConnected || !current()) return;
+      retry.disabled = true;
+      let answer;
+      try { answer = await safe(api.get("/api/private-school/billing/mine")); }
+      catch { if (card.isConnected && current()) renderSignIn(); return; }
+      if (!card.isConnected || !current()) return;
+      const next = psGuardianBillingCard(answer?.data, current);
+      card.replaceWith(next);
+      next.tabIndex = -1;
+      next.focus();
+    } }, "Retry billing");
+    const card = h("section", { class: "card", "aria-label": "Billing" }, h("h3", {}, "Billing"),
+      h("p", { class: "muted", role: "alert" }, navigator.onLine ? "Billing couldn't be loaded. Try again." : "You're offline. EduOS needs a connection to show school data."), retry);
+    return card;
   }
+  if (!mine.length) return h("section", { class: "card", "aria-label": "Billing" },
+    h("h3", {}, "Billing"), h("p", { class: "muted" }, "No billing account is set up for you yet. Ask the school if you expected one."));
+  return h("section", { class: "card", "aria-label": "Billing" }, h("h3", {}, "Billing"), mine.map(a => [h("p", {}, h("b", {}, a.name), ` · balance ${money(a.balanceCents)}`),
+    a.invoices.length ? h("ul", { class: "list" }, a.invoices.map(i => h("li", {}, h("b", {}, `${i.number} · ${i.title}`), h("span", { class: "small muted" }, ` · ${i.status === "void" ? "void" : `${money(i.totalCents)}, ${money(i.balanceCents)} due${i.dueOn ? ` by ${i.dueOn}` : ""}`}`),
+      h("ul", { class: "list small" }, i.lines.map(l => h("li", {}, `${PS_LINE[l.kind]}: ${l.description}${l.learner ? ` (${l.learner})` : ""} · ${money(l.amountCents)}`)),
+        i.payments.map(p => h("li", {}, `Paid ${money(p.amountCents)} on ${p.receivedOn} · receipt ${p.receiptNumber}`)),
+        i.refunds.filter(x => x.status === "approved").map(x => h("li", {}, `Refunded ${money(x.amountCents)}`)))))) : h("p", { class: "muted" }, "No invoices yet.")]),
+    h("p", { class: "small muted" }, "EduOS keeps no card or bank details. Ask the school about payment options."));
+}
+async function psBilling(r, members, post, current) {
+  if (r === "guardian") return psGuardianBillingCard((await safe(api.get("/api/private-school/billing/mine")))?.data, current);
   if (!["finance", "school_admin"].includes(r)) return null;
   const admin = r === "school_admin";
   const [acc, invs, provs, recs, lrn] = await Promise.all(["accounts", "invoices", "providers", "reconciliations", "learners"].map(x => safe(api.get(`/api/private-school/billing/${x}`))));
@@ -1375,10 +1395,13 @@ async function psNoticesCard() {
   return (await draw()) ? card : null;
 }
 async function renderPrivateSchool() {
+  const scope = workScope(), csrf = api.csrf;
+  const billingCurrent = () => scope() && api.csrf === csrf;
   const [meRes, learners, campuses, members, cal, ctx, apps, classes, cards, week] = await Promise.all([api.get("/api/private-school/me"), safe(api.get("/api/private-school/learners")), safe(api.get("/api/private-school/campuses")),
     safe(api.get("/api/private-school/members")), safe(api.get("/api/private-school/calendar")), safe(api.get("/api/session/contexts")),
     safe(api.get("/api/private-school/admissions")), safe(api.get("/api/private-school/classes")), safe(api.get("/api/private-school/report-cards")), safe(api.get("/api/private-school/schedule"))]);
   const d = meRes.data, r = d.role, sch = d.school, reload = () => renderPrivateSchool(), active = sch.status === "active";
+  if (r === "guardian" && !billingCurrent()) return;
   const admin = r === "school_admin", enrolls = ["school_admin", "registrar", "campus_admin"].includes(r), staff = r !== "guardian";
   const camps = (campuses?.data || []).filter(c => c.status === "active"), campName = id => camps.find(c => c.id === id)?.name || "";
   const others = (ctx?.data?.contexts || []).filter(c => !(c.kind === "private_school" && c.membershipId === ctx.data.current.membershipId));
@@ -1398,7 +1421,17 @@ async function renderPrivateSchool() {
     audience: h("select", { id: "ps-e-aud" }, h("option", { value: "everyone" }, "Everyone"), h("option", { value: "staff" }, "Staff only")), day: h("input", { id: "ps-e-day", type: "date", required: true }) };
   const linkBox = h("div", {});
   const learnerList = learners?.data || [];
-  const billing = active ? await psBilling(r, members?.data?.members || [], post).catch(() => null) : null;
+  let billing = null;
+  if (active) {
+    try { billing = await psBilling(r, members?.data?.members || [], post, billingCurrent); }
+    catch (e) {
+      if (r === "guardian" && e.status === 401) {
+        if (billingCurrent()) renderSignIn();
+        return;
+      }
+    }
+  }
+  if (r === "guardian" && !billingCurrent()) return;
   const xfers = ["school_admin", "registrar", "guardian"].includes(r) ? (await safe(api.get("/api/private-school/transfers")))?.data || [] : [];
   const xferPick = h("select", { id: "xf-learner", "aria-label": "Learner" }, learnerList.map(l => h("option", { value: l.id }, l.displayName)));
   const transfers = ["school_admin", "registrar"].includes(r) && active ? h("section", { class: "card", "aria-label": "Transfers" }, h("h3", {}, "Transfers"),
@@ -1419,6 +1452,7 @@ async function renderPrivateSchool() {
     if (!(await ask({ title: `Remove ${x.adultName}'s access to ${x.learnerName}?`, text: `${x.adultName} stops seeing ${x.learnerName}'s records at once. Their other links stay.`, confirm: "Remove", danger: true }))) return;
     post(`/api/private-school/guardian-links/${x.id}/revoke`, {}, `${x.adultName} can no longer see ${x.learnerName}.`); }) : null;
   const groups = admin ? await psGroupsCard(sch) : null;
+  if (r === "guardian" && !billingCurrent()) return;
   put(h("h2", {}, sch.displayName),
     sch.status !== "active" ? h("p", { class: "notice" }, `${PS_STATUS[sch.status]}. ${sch.status === "pending_verification" ? "You can set up campuses and staff now; learner records can be added once the platform has verified the school." : ""}`) : null,
     notices,
