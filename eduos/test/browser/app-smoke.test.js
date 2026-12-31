@@ -3342,6 +3342,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         const all = await page.eval(`[...document.querySelectorAll("main button")].some(b => b.textContent === "Pause all automatic imports")`);
         if (all !== Boolean(schedule?.enabled && !schedule.paused_at)) failures.push(`automatic import: pause all ${all ? "shows" : "is missing"} when ${words}`);
         await page.eval(`${button}.closest("details").open = true`);
+        // INF-12, DESIGN.md: every target is at least 44px; axe's 24px rule passes or fails here with the machine's fonts.
+        const small = await page.eval(`[...document.querySelectorAll("main summary")].map(e => e.getBoundingClientRect().height).filter(h => h && h < 44)`);
+        if (small.length) failures.push(`automatic import: summary targets under 44px: ${small.join(", ")}`);
         await axeScan(page, `superintendent: ${words}`, a11y);
         await page.eval(`${button}.click()`);
         for (let i = 0; i < 60 && !syncSent.length; i++) await new Promise(r => setTimeout(r, 100));
