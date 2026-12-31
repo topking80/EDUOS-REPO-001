@@ -237,7 +237,6 @@ class ApiClient {
   final _unanswered = <String, String>{};
   String keyFor(String path, Object body) => _unanswered['$path ${jsonEncode(body)}'] ??= newIdempotencyKey();
   void answered(String path, Object body) => _unanswered.remove('$path ${jsonEncode(body)}');
-  void forget(String path) => _unanswered.removeWhere((k, _) => k.startsWith('$path '));
 
   Future<http.Response> _sendRaw(Future<http.Response> Function() request) async {
     try {

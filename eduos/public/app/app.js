@@ -3694,9 +3694,6 @@ async function substituteCoverageView(date) {
     refresh();
   };
 
-  // After a cancel, the same request is a new one, not a re-send of the lost one.
-  const forgetShiftKeys = () => { for (const k of [...unanswered.keys()]) if (k.startsWith("shift ")) unanswered.delete(k); };
-
   const shiftActions = (shift, kind) => {
     const eligible = poolRows.filter(person =>
       person.status === "active" && person.clearanceVerified &&
@@ -3717,7 +3714,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
-        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}).then(forgetShiftKeys), null, () => "Could not cancel this request.", true)
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this request.", true)
       }, "Cancel"));
     }
     if (kind === "mine" && Date.parse(shift.startsAt) > Date.now() &&
@@ -3754,7 +3751,7 @@ async function substituteCoverageView(date) {
       buttons.push(h("button", {
         class: "btn danger",
         type: "button",
-        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}).then(forgetShiftKeys), null, () => "Could not cancel this shift.", true)
+        onclick: e => write(e.currentTarget, () => api.post(`/api/substitute-coverage/shifts/${shift.id}/cancel`, {}), null, () => "Could not cancel this shift.", true)
       }, "Cancel"));
     }
     if (lead && ["claimed", "assigned", "submitted"].includes(shift.status)) {
@@ -3833,7 +3830,7 @@ async function substituteCoverageView(date) {
       ...(location.input.value.trim() ? {locationLabel:location.input.value.trim()} : {}),
       ...(notes.input.value.trim() ? {handoffNotes:notes.input.value.trim()} : {})
     };
-    const entry = "shift " + JSON.stringify(body);
+    const entry = JSON.stringify(body);
     await write(requestButton, () => api.post("/api/substitute-coverage/shifts", body, { "idempotency-key": keyFor(entry) }).then(r => {
       unanswered.delete(entry);
       return r.data?.duplicate ? "That request had already been received. Check the list, and send it again if you still need it." : null;

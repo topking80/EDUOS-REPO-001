@@ -172,7 +172,8 @@ void main() {
 
   testWidgets('a coverage request sent again after a lost reply keeps its key',
       (tester) async {
-    final fake = _Api('teacher')..loseRequest = true;
+    final own = {..._shift, 'absentUserId': 'u1', 'requestedBy': 'u1'};
+    final fake = _Api('teacher', shifts: [own])..loseRequest = true;
     await _launch(tester, fake);
     await _openStaffing(tester);
     await tester.tap(find.text('Open substitute coverage'));
@@ -187,6 +188,17 @@ void main() {
     }
 
     await send();
+    // Cancelling another shift must not drop the unanswered request's key.
+    final cancel = find.descendant(
+        of: find.byKey(const ValueKey('coverage-$_shiftId')),
+        matching: find.text('Cancel'));
+    ScaffoldMessenger.of(tester.element(cancel)).clearSnackBars();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(fake.requests.where((r) => r.url.path.endsWith('/cancel')),
+        hasLength(1));
     fake.loseRequest = false;
     await send();
     await send();
