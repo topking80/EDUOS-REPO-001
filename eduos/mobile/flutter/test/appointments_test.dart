@@ -101,6 +101,7 @@ void main() {
 
   testWidgets('APP-02 a vice principal sees the school\'s bookings and can only cancel', (tester) async {
     final fake = FakeServer({
+      'GET /api/home': (_) => {'data': {}},
       'GET /api/appointments': (_) => {'data': [_booked]},
     }, role: 'vice_principal');
     await launch(tester, fake);
