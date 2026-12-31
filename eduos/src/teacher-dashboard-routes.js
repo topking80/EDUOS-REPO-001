@@ -31,15 +31,19 @@ export function registerTeacherDashboardRoutes(app) {
         const school = await one(client, `SELECT eduos_school_today(id)::text AS today,(eduos_school_today(id) - 29)::text AS since
             FROM schools WHERE id=$1 AND district_id=$2`, [a.schoolId, a.districtId]);
         if (!school) throw new HttpError(404, "school_not_found");
-        const courses = await rows(client, `SELECT c.id,c.title,c.term,
-              (SELECT count(*)::int FROM quiz_attempts q JOIN assignments x ON x.id=q.assignment_id WHERE x.course_id=c.id AND q.status='needs_review') AS to_review,
-              (SELECT count(*)::int FROM assignment_submissions s JOIN assignments x ON x.id=s.assignment_id WHERE x.course_id=c.id AND s.graded_at IS NULL) AS to_grade
+        const courses = await rows(client, `SELECT c.id,c.title,c.term
             FROM courses c WHERE eduos_can_manage_course(c.id) AND c.status='active' AND c.teacher_user_id=$1 ORDER BY c.title`, [a.userId]);
         const out = [];
         for (const c of courses) {
           const ids = (await rows(client, `SELECT student_id FROM eduos_course_students($1)`, [c.id])).map(s => s.student_id);
           const learners = [...(await courseGradeData(client, c.id, ids)).byStudent.values()];
           const percents = learners.map(l => l.grade.percent).filter(p => p != null);
+          // Waiting work of the students still in the class, so every count on the card is about the same people.
+          const waiting = await one(client, `SELECT
+              (SELECT count(*)::int FROM assignment_submissions s JOIN assignments x ON x.id=s.assignment_id
+                 WHERE x.course_id=$1 AND s.student_id=ANY($2::uuid[]) AND s.graded_at IS NULL) AS to_grade,
+              (SELECT count(*)::int FROM quiz_attempts q JOIN assignments x ON x.id=q.assignment_id
+                 WHERE x.course_id=$1 AND q.student_id=ANY($2::uuid[]) AND q.status='needs_review') AS to_review`, [c.id, ids]);
           const marks = await rows(client, `SELECT status,count(*)::int AS n FROM attendance_current
               WHERE district_id=$1 AND student_id=ANY($2::uuid[]) AND event_date BETWEEN $3::date AND $4::date GROUP BY status`,
               [a.districtId, ids, school.since, school.today]);
@@ -59,8 +63,8 @@ export function registerTeacherDashboardRoutes(app) {
               below70: percents.filter(p => p < 70).length,
               ungraded: ids.length - percents.length,
               missing: learners.reduce((x, l) => x + l.missing, 0),
-              toGrade: c.to_grade,
-              toReview: c.to_review
+              toGrade: waiting.to_grade,
+              toReview: waiting.to_review
             },
             support
           });

@@ -148,6 +148,8 @@ describe("teacher dashboard against real PostgreSQL", { skip }, () => {
     const admin = new Client({ connectionString: db.adminUrl });
     await admin.connect();
     try {
+      // So eduos_school_today answers in the school's zone, as the route does.
+      await admin.query("SELECT set_config('app.district_id',$1,false)", [ID.d1]);
       await admin.query(`INSERT INTO attendance_events(district_id,student_id,event_date,status)
         VALUES($1,$2,eduos_school_today($3),'tardy'),($1,$2,eduos_school_today($3) - 40,'absent')`, [ID.d1, ID.alice, ID.s1]);
       await admin.query(`INSERT INTO student_intervention_cases(district_id,student_id,school_id,created_by,owner_user_id,category,title,summary)
