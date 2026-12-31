@@ -9,7 +9,7 @@
 import rateLimit from "express-rate-limit";
 import { requireSession, requireCsrf } from "./auth.js";
 import { withTenantTransaction } from "./db.js";
-import { audit, rows, one, validId, keysOnly, trimmedText, roleIn, HttpError, sendError } from "./role-app-util.js";
+import { audit, rows, one, validId, keysOnly, trimmedText, roleIn, HttpError, sendError, schoolClock } from "./role-app-util.js";
 import { enqueueNotifications, registerNotificationKind } from "./notify.js";
 
 registerNotificationKind("appointment");
@@ -41,13 +41,14 @@ export function registerAppointmentRoutes(app) {
   app.get("/api/appointments", requireSession, roleIn("parent", "teacher", "principal"), limiter, run(async c =>
     (await rows(c, "SELECT * FROM eduos_appointment_list()")).map(r => ({
       timeId: r.time_id, bookingId: r.booking_id, status: r.status, startsAt: r.starts_at, endsAt: r.ends_at, place: r.place,
-      timezone: r.timezone, school: r.school_name, teacherUserId: r.teacher_user_id, teacher: r.teacher_name,
+      timezone: r.timezone, local: schoolClock(r.starts_at, r.ends_at, r.timezone), school: r.school_name,
+      teacherUserId: r.teacher_user_id, teacher: r.teacher_name,
       studentId: r.student_id, student: r.student_name, guardian: r.guardian_name }))));
 
   app.get("/api/appointments/open", requireSession, roleIn("parent"), limiter, run(async (c, req) =>
     (await rows(c, "SELECT * FROM eduos_appointment_open_times($1)", [id(req.query.studentId)])).map(r => ({
       timeId: r.id, teacherUserId: r.teacher_user_id, teacher: r.teacher_name, startsAt: r.starts_at, endsAt: r.ends_at,
-      place: r.place, timezone: r.timezone }))));
+      place: r.place, timezone: r.timezone, local: schoolClock(r.starts_at, r.ends_at, r.timezone) }))));
 
   app.post("/api/appointments/times", requireSession, requireCsrf, roleIn("teacher"), limiter, run(async (c, req) => {
     const b = req.body;

@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'appointments_screen.dart';
 import 'student_photo.dart';
 import 'family_enrollment_screen.dart';
 import 'emergency_contact_check.dart';
@@ -69,6 +70,16 @@ class ChildrenScreen extends StatelessWidget {
                 const MissingAlerts(),
                 for (final c in cards) _ChildCard(c, onOpenArrival: onOpenArrival, onOpenTab: onOpenTab, onChanged: reload),
                 const EnrollmentEntry(),
+                // APP-02: meetings between this family and their children's teachers.
+                SectionCard(title: 'Teacher appointments', children: [
+                  const Text('Book a time with your child\'s teacher and see your bookings.'),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => AppointmentsScreen.open(context),
+                    icon: const Icon(Icons.event_available_outlined),
+                    label: const Text('Appointments'),
+                  ),
+                ]),
                 // 37.7.0: school event tickets (sandbox payments, receipts).
                 SectionCard(title: 'Event tickets', children: [
                   const Text('Tickets for games and school events, and your receipts.'),

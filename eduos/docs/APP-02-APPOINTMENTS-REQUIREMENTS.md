@@ -1,6 +1,6 @@
 # APP-02: parent–teacher appointments (ENG-04 brief)
 
-Status: **server part (db/434) and web screens built, 31 December 2026; no phone screens yet.** The owner approved building it with the **assumed** defaults below. Source read at main `c99981e54027e5b6f8b72f3ec66cabc49a9f27d7`. Choices marked **assumed** are defaults for the owner to change.
+Status: **server part (db/434), web screens and phone screens built, 31 December 2026; phone screens not yet tried on a device.** The owner approved building it with the **assumed** defaults below. Source read at main `c99981e54027e5b6f8b72f3ec66cabc49a9f27d7`. Choices marked **assumed** are defaults for the owner to change.
 
 ## 1. Problem
 
