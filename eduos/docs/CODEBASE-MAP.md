@@ -260,6 +260,10 @@ Teachers file into those queues too (APP-03, db/433): `src/school-operations-rou
 student name or health, IEP or discipline words, and `GET /api/teacher/reports` returns only the teacher's own. The screens are
 `VIEWS.teacherreports` in `public/app/app.js` and `mobile/flutter/lib/ui/screens/teacher_reports_screen.dart`.
 
+Parent-teacher appointments (APP-02, db/434) are `src/appointment-routes.js`: a teacher offers times, a guardian books one
+for a child on that teacher's roster, and the guardian, teacher or principal cancels. The runtime role can't read the two
+tables; the database functions decide who sees or changes what. No screens yet.
+
 The class report (APP-03) is `GET /api/teacher/class-report` in `src/teacher-dashboard-routes.js`: counts per class of school
 attendance over 30 days, gradebook results from `courseGradeData` and the open referrals and cases the teacher may already see.
 The screens are `VIEWS.classreport` and `mobile/flutter/lib/ui/screens/class_report_screen.dart`.

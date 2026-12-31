@@ -1,12 +1,12 @@
 # APP-02: parent–teacher appointments (ENG-04 brief)
 
-Status: **proposal, 31 December 2026.** No code has been written and nothing here approves building it. Source read at main `c99981e54027e5b6f8b72f3ec66cabc49a9f27d7`. Choices marked **assumed** are defaults for the owner to change.
+Status: **server part built (db/434), 31 December 2026; no screens yet.** The owner approved building it with the **assumed** defaults below. Source read at main `c99981e54027e5b6f8b72f3ec66cabc49a9f27d7`. Choices marked **assumed** are defaults for the owner to change.
 
 ## 1. Problem
 
 - **Problem:** a guardian who wants to meet a teacher has to ask by message and agree a time back and forth. Nothing records which times a teacher offers, which are taken, or that a meeting was cancelled.
 - **Users and context:** district-school guardians, teachers, principals and vice principals.
-- **Current behavior (source audit):**
+- **Behavior before db/434 (source audit):**
   - No route or table offers or books a meeting between a guardian and a teacher.
   - `GET`/`POST /api/family/messages` (`src/server.js`) lets a guardian message any teacher or principal at the child's school, and a teacher message guardians of children on their roster.
   - `course_meetings` (`db/172`) is the class timetable; the homeschool calendar's "appointment" kind is a family's own entry; visitor routes record people at the door. None of these offers bookable times.
@@ -68,9 +68,8 @@ Forced row-level security and runtime grants on both new tables, with guardians 
 2. Web screens for teacher and guardian.
 3. Flutter screens for teacher and guardian.
 
-## 8. Decisions for the owner before building
+## 8. Owner decisions
 
-1. Approve the new tables.
-2. Should any custody restriction block booking (assumed yes)?
-3. Should booking be limited to the child's own teachers (assumed yes, narrower than messaging)?
-4. How long are appointment records kept?
+On 31 December 2026 the owner approved the server slice with: the two new tables; any custody restriction in force blocks booking; booking limited to the child's own teachers; records kept (nothing deletes them) until a retention period is set.
+
+Still open: that retention period.

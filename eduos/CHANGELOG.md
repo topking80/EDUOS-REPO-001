@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- APP-02: server support for parent–teacher appointments (no screens yet): teachers offer times, guardians book for their own child with that child's teachers, and either side or the principal cancels. Migration 434 adds two tables. Any custody restriction in force blocks booking.
 - APP-03: teachers get a class report (web and phone): for each class, attendance over 30 days, the class average and missing work, and open student support, as counts only.
 - APP-03: teachers can report a problem to the building, health office, counseling or meals team from their dashboard (web and phone) and see their own reports. Migration 433 lets a teacher add and read only those reports; reports with a student's name or health, IEP or discipline words are refused by the same word screen as substitute handoff notes.
 - APP-13: a stock entry whose reply was lost can be sent again without being counted twice. The web app and the phone app send an `Idempotency-Key`, and migration 431 lets its receipt use the route name `part_movement`. Receipts are kept for the replay retention period (7 days by default).

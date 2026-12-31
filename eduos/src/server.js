@@ -103,6 +103,7 @@ import { registerPrivateSchoolEmployeeRoutes } from "./private-school-employee-r
 import { registerComplianceRoutes } from "./compliance-routes.js";
 import { registerLearningResourceRoutes } from "./learning-resource-routes.js";
 import { registerDayPlannerRoutes } from "./day-planner-routes.js";
+import { registerAppointmentRoutes } from "./appointment-routes.js";
 import { registerLearnerAttendanceRoutes } from "./learner-attendance-routes.js";
 import { registerClassShareRoutes, startClassShareSweep } from "./class-share-routes.js";
 import { registerHealthOfficeRoutes } from "./health-office-routes.js";
@@ -2399,6 +2400,7 @@ registerPrivateSchoolEmployeeRoutes(app);
 registerComplianceRoutes(app);
 registerLearningResourceRoutes(app);
 registerDayPlannerRoutes(app);
+registerAppointmentRoutes(app); // db/434: parent-teacher appointments
 registerLearnerAttendanceRoutes(app); // student app: own attendance
 registerClassShareRoutes(app); // CS-01
 registerHealthOfficeRoutes(app); // HO-01: Health Office visits (docs/HEALTH-OFFICE-ARCHITECTURE.md)

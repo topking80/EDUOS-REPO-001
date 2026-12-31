@@ -162,7 +162,9 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // ATH-13 appeals slice 2 (db/383): each appeal and its history on both sides, definers only.
       "state_association_sanction_appeals", "state_association_sanction_appeal_events", "athletic_sanction_appeals", "athletic_sanction_appeal_messages",
       // WATCH-01 slice 7 (db/360): the crew's blur flags, set and read only through eduos_stream_blur_* definers.
-      "event_stream_blur_flags", "event_stream_recordings", "event_show_ratings", "viewer_refund_delegates", "viewer_refund_requests"];
+      "event_stream_blur_flags", "event_stream_recordings", "event_show_ratings", "viewer_refund_delegates", "viewer_refund_requests",
+      // APP-02 (db/434): appointment times and bookings, read and written only through the eduos_appointment_* definers.
+      "appointment_times", "appointments"];
     // COX-01 (migration 358): cross-district exchange is accessible only through guarded definers.
     const exchangeTables = ["classroom_exchange_schools", "classroom_exchange_lots",
       "classroom_exchange_claims", "classroom_exchange_events",
