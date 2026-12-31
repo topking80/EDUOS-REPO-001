@@ -141,5 +141,11 @@ describe("APP-02: parent-teacher appointments", { skip }, () => {
     try {
       for (const table of ["appointment_times", "appointments"]) await assert.rejects(app.query(`SELECT 1 FROM ${table}`), /permission denied/, table);
     } finally { await app.end(); }
+    for (const table of ["appointment_times", "appointments"]) {
+      for (const [check, privilege] of [["has_any_column_privilege", "SELECT"], ["has_any_column_privilege", "INSERT"], ["has_any_column_privilege", "UPDATE"],
+        ["has_table_privilege", "DELETE"], ["has_table_privilege", "TRUNCATE"]]) {
+        assert.equal((await q(`SELECT ${check}($1,$2,$3) AS ok`, [db.names.app, table, privilege])).rows[0].ok, false, `${table} ${privilege}`);
+      }
+    }
   });
 });
