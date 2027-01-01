@@ -217,7 +217,11 @@ void main() {
     fake.moreAdults = [{'id': 'gran', 'full_name': 'Gran Lee', 'relationship': 'Grandmother', 'status': 'approved', 'kind': 'authorized', 'is_me': false}];
     tester.widget<RefreshIndicator>(find.ancestor(of: send, matching: find.byType(RefreshIndicator)).first).onRefresh();
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(send, 200, scrollable: find.byType(Scrollable).first);
+    // The reload builds a new list from the top. Say what it shows if the request form is gone.
+    final shown = tester.widgetList<Text>(find.byType(Text, skipOffstage: false)).map((t) => t.data).join(' | ');
+    expect(find.text('Request early dismissal', skipOffstage: false), findsOneWidget, reason: shown);
+    await tester.ensureVisible(find.text('Request early dismissal', skipOffstage: false));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(send);
     await tester.pumpAndSettle();
     await tester.tap(send);
