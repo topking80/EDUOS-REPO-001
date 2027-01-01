@@ -417,28 +417,39 @@ class _TranslationRowState extends State<_TranslationRow> {
   late String _picked = _stored();
   bool _saving = false;
 
-  String _stored() => boolean(widget.person['enabled']) ? str(widget.person['language']) : '';
+  static String _choice(Json p) => boolean(p['enabled']) ? str(p['language']) : '';
+  String _stored() => _choice(widget.person);
 
-  // A fresh read replaces the choice, so a refused save never looks saved.
+  // Every rebuild brings new maps, so compare the saved choice itself and keep
+  // what was picked and not yet saved.
   @override
   void didUpdateWidget(_TranslationRow old) {
     super.didUpdateWidget(old);
-    if (!identical(old.person, widget.person)) _picked = _stored();
+    if (_choice(old.person) != _stored()) _picked = _stored();
   }
 
   Future<void> _save() async {
     setState(() => _saving = true);
     final user = Uri.encodeComponent(str(widget.person['userId']));
     final version = integer(widget.person['version']);
-    await _send(
-        context,
-        (api) => api.put('/api/students/${widget.id}/translation/$user',
-            _picked.isEmpty ? {'enabled': false, 'version': version} : {'enabled': true, 'language': _picked, 'version': version}),
-        'Saved.',
-        widget.reload,
-        errors: const {'link_not_found': 'That link has ended.'},
-        failed: 'Couldn\'t confirm the change. Check the list before you try again.');
-    if (mounted) setState(() => _saving = false);
+    try {
+      await _send(
+          context,
+          (api) => api.put('/api/students/${widget.id}/translation/$user',
+              _picked.isEmpty ? {'enabled': false, 'version': version} : {'enabled': true, 'language': _picked, 'version': version}),
+          'Saved.',
+          widget.reload,
+          errors: const {'link_not_found': 'That link has ended.'},
+          failed: 'Couldn\'t confirm the change. Check the list before you try again.');
+    } finally {
+      // A refused save never looks saved.
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _picked = _stored();
+        });
+      }
+    }
   }
 
   @override
