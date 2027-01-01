@@ -22,6 +22,10 @@ const _accessText = {
   'district': 'district office', 'grant': 'shared by the student', 'emergency': 'emergency access',
 };
 
+/// One line of a history's "Who looked" list, for the records office and families.
+String accessLine(Json l) =>
+    '${str(l['who'])} (${_accessText[str(l['access'])] ?? str(l['access'])})${l['action'] == 'export_history' ? ' downloaded a copy' : ''} · ${fmtDay(date(l['at']))} ${fmtTime(date(l['at']))}';
+
 /// Sends one write. An answer that never arrives (offline, or 500 and up) may
 /// still have been saved, so it says so and reads again; a 409 means someone
 /// else changed it first. [errors] maps the server's codes to words; [said]
@@ -178,7 +182,7 @@ class StudentPrivacyScreen extends StatelessWidget {
               if (p.log == null) const Notice('Couldn\'t load who looked.'),
               if (p.log != null && p.log!.isEmpty) const EmptyState('No one has opened this history yet.'),
               for (final l in (p.log ?? const <Json>[]).take(40))
-                Text('${str(l['who'])} (${_accessText[str(l['access'])] ?? str(l['access'])})${l['action'] == 'export_history' ? ' downloaded a copy' : ''} · ${fmtDay(date(l['at']))} ${fmtTime(date(l['at']))}'),
+                Text(accessLine(l)),
             ]),
             if (app.me?.role == 'principal')
               SectionCard(title: 'Who read $name\'s health records', children: [
