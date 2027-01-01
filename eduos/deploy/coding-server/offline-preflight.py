@@ -41,6 +41,8 @@ def preflight(root):
         git("fsck", "--full")
     print(f"preflight: manifest and complete Git bundle verified ({revision})")
     print("Package dependency closure, artifact authenticity and offline installation are not verified.")
+    print("Offline security qualification: unavailable (not assessed by preflight). "
+          "Advisory freshness is unverified.")
 
 
 def main():
