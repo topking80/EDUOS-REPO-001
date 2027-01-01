@@ -20,6 +20,7 @@ class FakeEduOs {
   final List<http.Request> requests = [];
   final Map<String, Object?> extra = {};
   List<Map<String, Object?>> earlyDismissals = [];
+  List<Map<String, Object?>> moreAdults = [];
 
   http.Client client() => MockClient((r) async {
         requests.add(r);
@@ -34,7 +35,7 @@ class FakeEduOs {
           'GET /api/home' => {'role': 'parent', 'data': {'children': [{'id': kid, 'display_name': 'Ada Lovelace', 'grade_level': '4', 'school_name': 'Maple Elementary', 'absences_30d': 1, 'due_7d': 3, 'overdue': 0, 'to_acknowledge': 2}]}},
           'GET /api/transport/today' => {'data': {'riders': [{'id': kid, 'display_name': 'Ada Lovelace', 'direction': 'am', 'status': 'boarded', 'route_name': 'North loop', 'bus_label': 'Bus 4', 'stop_name': 'Elm & 9th', 'stop_time': '07:42', 'run_id': 'r1', 'events': [{'recorded_at': DateTime.now().toIso8601String(), 'event': 'boarded', 'is_school': false, 'stop_name': 'Elm & 9th'}]}]}},
           'GET /api/family/children/$kid/summary' => {'attendance': [{'event_date': '2026-11-13', 'status': 'present'}, {'event_date': '2026-11-12', 'status': 'absent'}]},
-          'GET /api/pickup/family' => {'data': {'children': [{'id': kid, 'display_name': 'Ada Lovelace', 'school_name': 'Maple Elementary', 'adults': [{'id': adultMe, 'full_name': 'Pat Parent', 'relationship': 'Parent', 'status': 'approved', 'kind': 'guardian', 'is_me': true}], 'earlyDismissals': earlyDismissals, 'log': []}]}},
+          'GET /api/pickup/family' => {'data': {'children': [{'id': kid, 'display_name': 'Ada Lovelace', 'school_name': 'Maple Elementary', 'adults': [...moreAdults, {'id': adultMe, 'full_name': 'Pat Parent', 'relationship': 'Parent', 'status': 'approved', 'kind': 'guardian', 'is_me': true}], 'earlyDismissals': earlyDismissals, 'log': []}]}},
           'POST /api/pickup/tags' => {'data': {'code': 'K7Q-4MP', 'qr': ['1111111', '1000001', '1011101', '1011101', '1011101', '1000001', '1111111'], 'adultName': 'Pat Parent', 'expiresAt': DateTime.now().add(const Duration(hours: 12)).toIso8601String()}},
           'GET /api/comms/threads' => {'data': [{'id': 't1', 'subject': 'Field trip form', 'with_names': 'Ms. Rivera', 'student_name': 'Ada Lovelace', 'last_message_at': DateTime.now().toIso8601String(), 'last_body': 'Thanks!', 'unread': 1, 'status': 'open'}]},
           'GET /api/comms/announcements' => {'data': []},
@@ -193,6 +194,46 @@ void main() {
     await tester.tap(find.text('Cancel early dismissal'));
     await tester.pumpAndSettle();
     expect(cancels().single.url.path, '/api/pickup/early-dismissals/ed1/cancel');
+  });
+
+  testWidgets('pick-up sends the collector the parent saw, even after the list changes under a half-filled request', (tester) async {
+    final fake = FakeEduOs()..extra['POST /api/pickup/early-dismissals'] = {'data': {'status': 'requested'}};
+    await signedInApp(tester, fake);
+    await tester.tap(find.text('Pick-up').last);
+    await tester.pumpAndSettle();
+    final send = find.text('Request early dismissal');
+    await tester.scrollUntilVisible(send, 200, scrollable: find.byType(Scrollable).first);
+    for (final label in ['Date', 'Time']) {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      // The date picker opens with no day chosen; the time picker opens on noon.
+      if (label == 'Date') {
+        await tester.tap(find.descendant(of: find.byType(DatePickerDialog), matching: find.text('${DateTime.now().day}')));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.text(label), findsNothing, reason: '$label was chosen');
+    }
+    await tester.enterText(find.widgetWithText(TextField, 'Reason'), 'Dentist');
+
+    // The school approves someone who sorts ahead of the parent.
+    fake.moreAdults = [{'id': 'gran', 'full_name': 'Gran Lee', 'relationship': 'Grandmother', 'status': 'approved', 'kind': 'authorized', 'is_me': false}];
+    // Coming back to the tab reloads it. A direct onRefresh() would trip the fake's own expect().
+    for (final tab in ['Arrival', 'Pick-up']) {
+      await tester.tap(find.text(tab).last);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Gran Lee'), findsOneWidget, reason: 'the list was read again');
+    await tester.ensureVisible(send);
+    await tester.pumpAndSettle();
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    final sent = jsonDecode(fake.requests.singleWhere((r) => r.url.path == '/api/pickup/early-dismissals').body) as Map<String, dynamic>;
+    expect(sent['adultId'], adultMe);
+    expect(sent['reason'], 'Dentist');
   });
 
   testWidgets('messages: open a conversation and reply', (tester) async {

@@ -173,22 +173,19 @@ class _AddAdultFormState extends State<_AddAdultForm> {
     if (!_form.currentState!.validate()) return;
     final draft = _draft;
     if (draft.sending) return;
-    draft.sending = true;
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).api.post('/api/pickup/adults', {
+      await draft.send(() => AppScope.read(context).api.post('/api/pickup/adults', {
         'studentId': widget.studentId,
         'fullName': _name.text.trim(),
         'relationship': _relationship.text.trim(),
-      });
-      draft.clear();
+      }));
       if (!mounted) return;
       toast(context, 'Sent to the school for approval');
       await widget.reload();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.error == 'adult_already_listed' ? 'That person is already listed.' : 'Couldn\'t send.');
     } finally {
-      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -221,37 +218,39 @@ class _EarlyDismissalForm extends StatefulWidget {
 class _EarlyDismissalFormState extends State<_EarlyDismissalForm> {
   late final _draft = Draft.of(context, 'early-dismissal/${widget.child.id}');
   TextEditingController get _reason => _draft.text('reason');
-  // Someone no longer approved is no longer picked.
-  String get _adultId => widget.approved.any((a) => a.id == _draft.values['adult']) ? _draft.values['adult'] as String : widget.approved.first.id;
+  // The adult first shown is kept, so a reload can't change who is sent. One no longer approved is chosen again.
+  String? get _adultId {
+    final id = _draft.values['adult'] ??= widget.approved.first.id;
+    return widget.approved.any((a) => a.id == id) ? id as String : null;
+  }
   DateTime? get _date => _draft.values['date'] as DateTime?;
   TimeOfDay? get _time => _draft.values['time'] as TimeOfDay?;
   bool _busy = false;
 
   Future<void> _submit() async {
+    final adult = _adultId;
+    if (adult == null) return toast(context, 'Choose who will collect.');
     if (_date == null || _time == null || _reason.text.trim().isEmpty) {
       toast(context, 'Choose a date and time, and give a reason.');
       return;
     }
     final draft = _draft;
     if (draft.sending) return;
-    draft.sending = true;
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).api.post('/api/pickup/early-dismissals', {
+      await draft.send(() => AppScope.read(context).api.post('/api/pickup/early-dismissals', {
         'studentId': widget.child.id,
-        'adultId': _adultId,
+        'adultId': adult,
         'date': isoDate(_date!),
         'time': '${_time!.hour.toString().padLeft(2, '0')}:${_time!.minute.toString().padLeft(2, '0')}',
         'reason': _reason.text.trim(),
-      });
-      draft.clear();
+      }));
       if (!mounted) return;
       toast(context, 'Early dismissal requested');
       await widget.reload();
     } on ApiException {
       if (mounted) toast(context, 'Couldn\'t request early dismissal.');
     } finally {
-      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -285,7 +284,7 @@ class _EarlyDismissalFormState extends State<_EarlyDismissalForm> {
         initialValue: _adultId,
         decoration: const InputDecoration(labelText: 'Who will collect'),
         items: [for (final a in widget.approved) DropdownMenuItem(value: a.id, child: Text('${a.fullName} (${a.relationship})'))],
-        onChanged: (v) => setState(() => _draft.values['adult'] = v ?? _adultId),
+        onChanged: (v) => setState(() => _draft.values['adult'] = v),
       ),
       Row(children: [
         Expanded(

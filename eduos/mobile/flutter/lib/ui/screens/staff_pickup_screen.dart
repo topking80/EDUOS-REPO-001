@@ -467,7 +467,7 @@ class _PickupApprovalsState extends State<PickupApprovals> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.read(context);
-    return Loader<(Json, List<Json>?)>(
+    return KeepDrafts(child: Loader<(Json, List<Json>?)>(
       key: _key,
       load: () async {
         final admin = obj((await app.api.get('/api/pickup/admin'))['data']);
@@ -538,7 +538,7 @@ class _PickupApprovalsState extends State<PickupApprovals> {
           _EmergencyChecks(students: students),
         ]);
       },
-    );
+    ));
   }
 }
 
@@ -621,27 +621,33 @@ class _RestrictionFormState extends State<_RestrictionForm> {
   String get _kind => _draft.values['kind'] as String? ?? 'do_not_release';
   bool get _document => _draft.values['document'] == true;
 
+  // What is typed belongs to one learner: choosing a different one starts the form again.
+  void _pick(Json? s) {
+    // This form's own pick first: a save sent from an older form may have emptied the draft since.
+    final before = _student ?? _draft.values['student'];
+    _student = s == null ? null : str(s['id']);
+    if (_student != null && before != null && before != _student) _draft.clear();
+    final about = _student ?? before;
+    if (about != null) _draft.values['student'] = about;
+  }
+
   Future<void> _save() async {
     if (_student == null || _detail.text.trim().isEmpty) return toast(context, 'Choose a learner and add the detail.');
     final draft = _draft;
     if (draft.sending) return;
-    draft.sending = true;
     try {
-      await AppScope.read(context).api.post('/api/pickup/restrictions', {
+      await draft.send(() => AppScope.read(context).api.post('/api/pickup/restrictions', {
         'studentId': _student,
         'kind': _kind,
         if (_person.text.trim().isNotEmpty) 'personName': _person.text.trim(),
         'detail': _detail.text.trim(),
         'documentOnFile': _document,
-      });
-      draft.clear();
+      }));
       if (!mounted) return;
       toast(context, 'Saved');
       widget.onSaved();
     } on ApiException {
       if (mounted) toast(context, 'Couldn\'t save. A do-not-release needs a name.');
-    } finally {
-      draft.sending = false;
     }
   }
 
@@ -649,7 +655,7 @@ class _RestrictionFormState extends State<_RestrictionForm> {
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Add a restriction', style: Theme.of(context).textTheme.titleSmall),
-      _LearnerPicker(students: widget.students, label: 'Learner', onChanged: (s) => _student = s == null ? null : str(s['id'])),
+      _LearnerPicker(students: widget.students, label: 'Learner', onChanged: _pick),
       DropdownButtonFormField<String>(
         initialValue: _kind,
         decoration: const InputDecoration(labelText: 'Type'),
