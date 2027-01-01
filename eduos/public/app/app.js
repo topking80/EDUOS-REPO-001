@@ -17139,7 +17139,7 @@ function guidePanel(allowed) {
   const display = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => {
     settings.hidden = !settings.hidden;
     display.setAttribute("aria-expanded", String(!settings.hidden));
-    if (!settings.hidden && stepId === "open-display") show("complete");
+    if (stepId === "open-display" || stepId === "complete") reconcileStep();
   } }, "Display");
   const start = h("button", { class: "btn", type: "button", onclick: () => {
     if (!start.isConnected) return;
@@ -17168,8 +17168,7 @@ function guidePanel(allowed) {
     menu.hidden = !menu.hidden;
     help.setAttribute("aria-expanded", String(!menu.hidden));
     if (menu.hidden) closePreview();
-    if (!menu.hidden && stepId === "open-help") show("open-display");
-    else if (menu.hidden && stepId === "open-display") show("open-help");
+    if (stepId === "open-help" || stepId === "open-display" || stepId === "complete") reconcileStep();
   } }, "Help");
   help.label = "Help";
   display.label = "Display";
@@ -17233,6 +17232,10 @@ function guidePanel(allowed) {
     controls.remove();
     delete state.discardGuide;
   };
+  function reconcileStep() {
+    if (menu.hidden) return show("open-help");
+    show(settings.hidden ? "open-display" : "complete");
+  }
   function show(id) {
     const { steps } = accessibilityGuide;
     const paused = id.startsWith("paused-");
@@ -17256,7 +17259,7 @@ function guidePanel(allowed) {
     }
     const toggle = h("button", { class: "btn", type: "button", onclick: () => {
       if (generation !== sessionGeneration) return;
-      if (paused) show(menu.hidden ? "open-help" : "open-display");
+      if (paused) reconcileStep();
       else show("paused-" + id);
     } }, paused ? "Resume" : "Pause");
     controls.append(toggle);
