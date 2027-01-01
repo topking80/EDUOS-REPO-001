@@ -110,6 +110,8 @@ describe("FIN-13: a second person on ticket and marketplace refunds", { skip }, 
     assert.equal((await ask("p1", p.id)).status, 201);
     assert.equal((await ask("sec1", p.id)).status, 403, "a delegate has no direct route");
     assert.deepEqual((await waiting("sec2")).filter(x => x.paymentId === p.id), [], "another school's delegate");
+    // A delegate who has moved to another school keeps no say over the old one.
+    await assert.rejects(directly(SEC.sec1, "school_secretary", ID.s2, "SELECT * FROM eduos_refund_decide($1,'approved')", [(await requestFor(p.id)).id]), /not allowed/);
     const [req] = (await waiting("sec1")).filter(x => x.paymentId === p.id);
     assert.equal(req.canConfirm, true);
     assert.equal((await decide("sec2", req.id)).status, 403);

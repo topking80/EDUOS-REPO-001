@@ -114,7 +114,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT coalesce(p_asker <> eduos_ctx_user() AND (
        eduos_ctx_role() = 'superintendent'
     OR (eduos_ctx_role() = 'principal' AND p_school = eduos_ctx_school())
-    OR (eduos_ctx_role() = 'school_secretary' AND eduos_refund_leader(p_asker, p_school) IS NOT NULL AND EXISTS (
+    -- A school delegation counts only while they are signed in as that school's secretary:
+    -- someone who moved to another school keeps no say over the old one.
+    OR (eduos_ctx_role() = 'school_secretary' AND (p_school IS NULL OR p_school = eduos_ctx_school())
+        AND eduos_refund_leader(p_asker, p_school) IS NOT NULL AND EXISTS (
           SELECT 1 FROM refund_delegates x
            WHERE x.district_id = eduos_ctx_district() AND x.user_id = eduos_ctx_user() AND x.school_id IS NOT DISTINCT FROM p_school
              AND x.removed_at IS NULL AND x.expires_at > now()))), false)
