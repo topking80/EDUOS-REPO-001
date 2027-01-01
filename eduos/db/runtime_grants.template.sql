@@ -2332,3 +2332,7 @@ GRANT INSERT (adult_id_seen) ON volunteer_certifications TO eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_appointment_offer(date, time, time, text), eduos_appointment_withdraw(uuid),
   eduos_appointment_open_times(uuid), eduos_appointment_book(uuid, uuid), eduos_appointment_cancel(uuid),
   eduos_appointment_list() TO eduos_app;
+
+-- 435 (I18N-01): translation setup. No table grant: only these functions.
+GRANT EXECUTE ON FUNCTION eduos_translation_for_student(uuid), eduos_translation_set(uuid, uuid, boolean, text, integer),
+  eduos_translation_mine(), eduos_translation_off(uuid) TO eduos_app;

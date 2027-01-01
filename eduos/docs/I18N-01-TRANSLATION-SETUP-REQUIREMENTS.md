@@ -1,6 +1,6 @@
 # I18N-01: administrator-controlled translation setup (ENG-04 brief)
 
-Status: **proposal, 31 December 2026. No code has been written.** It covers the "administrator-controlled translation setup" slice of the [roadmap](MASTER-ROADMAP-PR-BACKLOG.md) (owner direction, 23 December 2026) and builds on the [guardian languages brief](I18N-01-GUARDIAN-LANGUAGES-REQUIREMENTS.md). Source read at main `3a1e4371`. Choices marked **assumed** are defaults for the owner to change.
+Status: **slice 1 (server) built on 31 December 2026 as `db/435` and `src/language-routes.js`; no screens yet and nothing is translated.** It covers the "administrator-controlled translation setup" slice of the [roadmap](MASTER-ROADMAP-PR-BACKLOG.md) (owner direction, 23 December 2026) and builds on the [guardian languages brief](I18N-01-GUARDIAN-LANGUAGES-REQUIREMENTS.md). Source read at main `3a1e4371`. Choices marked **assumed** are defaults for the owner to change.
 
 ## 1. Problem
 
@@ -70,6 +70,8 @@ Forced row-level security with no table grants wider than the rules above; CSRF 
 3. Flutter screens for the administrator and the person.
 
 ## 8. Questions for the owner
+
+Slice 1 was built on the **assumed** answers above, on the owner's instruction to build it. Changing one later needs a new migration or route change.
 
 1. Is one setting per person and child right, or one per child for everyone linked?
 2. May a guardian or pupil turn their own off?
