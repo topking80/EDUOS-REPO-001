@@ -208,8 +208,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
+      // The date picker opens with no day chosen; the time picker opens on noon.
+      if (label == 'Date') {
+        await tester.tap(find.descendant(of: find.byType(DatePickerDialog), matching: find.text('${DateTime.now().day}')));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
+      expect(find.text(label), findsNothing, reason: '$label was chosen');
     }
     await tester.enterText(find.widgetWithText(TextField, 'Reason'), 'Dentist');
 
