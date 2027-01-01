@@ -50,6 +50,13 @@ it("Try again reads the list again and moves focus to the result", async () => {
   assert.equal(card.next.focused, true);
 });
 
+it("Try again does not stick when the session has ended", async () => {
+  const card = run(`accessLogCard("k1", undefined)`, { [LOG]: Object.assign(new Error("signed out"), { status: 401 }) });
+  const button = find(card, "button");
+  await button.attrs.onclick({ target: button });
+  assert.match(words(card.next), /Couldn't load who looked\./);
+});
+
 it("a guardian or student whose list fails is not told nobody looked", async () => {
   for (const role of ["parent", "pupil"]) {
     const text = await shown({ [LOG]: failed(), [SHARING]: shared(false) }, role);

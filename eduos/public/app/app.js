@@ -18766,7 +18766,7 @@ function accessLogCard(studentId, log, ownVisitsOnly = false) {
     !log ? [h("p", { class: "small", role: "alert" }, "Couldn't load who looked."),
       h("button", { class: "btn small", type: "button", onclick: async e => {
         e.target.disabled = true;
-        const next = accessLogCard(studentId, await accessLog(studentId), ownVisitsOnly);
+        const next = accessLogCard(studentId, await accessLog(studentId).catch(() => undefined), ownVisitsOnly); // a 401 must not leave the button stuck
         card.replaceWith(next); next.focus();
       } }, "Try again")]
     : log.length ? h("ul", { class: "list small" }, log.slice(0, 40).map(l => h("li", {}, `${l.who} (${ACCESS_TEXT[l.access] || l.access})${l.action === "export_history" ? " downloaded a copy" : ""} · ${new Date(l.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`)))
