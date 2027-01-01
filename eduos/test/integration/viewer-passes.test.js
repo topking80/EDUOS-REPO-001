@@ -153,7 +153,9 @@ describe("WATCH-01 viewers buy stream passes", { skip }, () => {
     assert.equal(report.status, 200, JSON.stringify(report.body));
     const sale = report.body.data.payments.find(p => p.payer === "Gran" && p.title === "Spring musical");
     assert.ok(sale, "the principal sees the sale"); assert.equal(sale.refundable, true);
-    const ref = await as(principal)("POST", `/api/commerce/payments/${sale.id}/refund`, {});
+    assert.equal((await as(principal)("POST", `/api/commerce/payments/${sale.id}/refund`, {})).status, 201, "the principal asks");
+    const waiting = (await as(supt)("GET", "/api/commerce/refund-requests")).body.data.find(x => x.paymentId === sale.id);
+    const ref = await as(supt)("POST", `/api/commerce/refund-requests/${waiting.id}/decision`, { decision: "approved" });
     assert.equal(ref.status, 200, JSON.stringify(ref.body)); assert.equal(ref.body.data.status, "refunded");
     const pass = (await as(gran)("GET", "/api/viewer/passes")).body.data.find(p => p.passKind === "stream_pass");
     assert.equal(pass.status, "refunded"); assert.equal(pass.paymentStatus, "refunded"); assert.ok(pass.refundedAt);

@@ -97,6 +97,13 @@ async function startMock() {
 describe("37.7.1 district payment providers against real PostgreSQL", { skip }, () => {
   let db, idp, server, admin, mock, env, serverEnv, s = {}, eventId, typeId;
   const as = name => client(server.base, s[name]);
+  // FIN-13: one person asks for a refund, another confirms it. A refused ask answers as it did.
+  const refund = async (asker, confirmer, pid) => {
+    const ask = await as(asker)("POST", `/api/commerce/payments/${pid}/refund`, {});
+    if (ask.status !== 201) return ask;
+    const waiting = (await as(confirmer)("GET", "/api/commerce/refund-requests")).body.data.find(x => x.paymentId === pid);
+    return as(confirmer)("POST", `/api/commerce/refund-requests/${waiting.id}/decision`, { decision: "approved" });
+  };
   const buy = (who, tag, method) => as(who)("POST", `/api/events/${eventId}/tickets`, { ticketTypeId: typeId, quantity: 1, idempotencyKey: key(tag), ...(method ? { paymentMethod: method } : {}) });
 
   before(async () => {
@@ -122,7 +129,7 @@ describe("37.7.1 district payment providers against real PostgreSQL", { skip }, 
         WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend'
           AND xact_start IS NOT NULL AND usename=$1 AND application_name='eduos-api'
         ORDER BY xact_start`, [db.names.app])).rows;
-    for (const name of ["supt1", "supt2", "p1", "t1", "pa", "pu", "it1"]) s[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of ["supt1", "supt1b", "supt2", "p1", "t1", "pa", "pu", "it1"]) s[name] = await login(server.base, idp, name, { email_verified: true });
     const act = await as("p1")("POST", "/api/activities", { kind: "sport", title: "Owls Basketball", status: "published" });
     const ev = await as("p1")("POST", `/api/activities/${act.body.data.id}/events`, { title: "Home opener", startsAt: future(48), endsAt: future(50), venue: "Gym", publish: true });
     eventId = ev.body.data.id;
@@ -330,7 +337,7 @@ describe("37.7.1 district payment providers against real PostgreSQL", { skip }, 
     assert.match(row.provider_capture_ref, /^PPCAP/); assert.equal(row.processing_fee_cents, 59, "2.9% + 30c estimate");
     const receipt = await as("pa")("GET", `/api/commerce/receipts/${done.body.data.receipt.id}`);
     assert.equal(receipt.body.data.mode, "test"); assert.match(receipt.body.data.note, /Test-mode/);
-    const ref = await as("supt1")("POST", `/api/commerce/payments/${p.id}/refund`, {});
+    const ref = await refund("supt1", "supt1b", p.id);
     assert.equal(ref.status, 200, JSON.stringify(ref.body));
     assert.ok(mock.st.calls.some(c => c.path === `/paypal/v2/payments/captures/${row.provider_capture_ref}/refund`));
     assert.match((await admin.query("SELECT refund_ref FROM commerce_payments WHERE id=$1", [p.id])).rows[0].refund_ref, /^PPREF/);
@@ -367,7 +374,7 @@ describe("37.7.1 district payment providers against real PostgreSQL", { skip }, 
     Object.assign(link, { state: "COMPLETED", net_amount_due_money: { amount: 0, currency: "USD" }, tenders: [{ id: "TENDER0001", payment_id: "SQPAYMENT0001" }] });
     const done = await as("pa")("POST", `/api/commerce/payments/${card.body.data.payment.id}/confirm`, {});
     assert.equal(done.body.data.status, "succeeded", JSON.stringify(done.body));
-    const ref = await as("p1")("POST", `/api/commerce/payments/${card.body.data.payment.id}/refund`, {});
+    const ref = await refund("p1", "supt1", card.body.data.payment.id);
     assert.equal(ref.status, 200, JSON.stringify(ref.body));
     assert.ok(mock.st.calls.some(c => c.path === "/square/v2/refunds" && c.body.includes("SQPAYMENT0001")));
   });
@@ -431,7 +438,7 @@ describe("37.7.1 district payment providers against real PostgreSQL", { skip }, 
     const done = await as("pa")("POST", `/api/commerce/payments/${r.body.data.payment.id}/confirm`, {});
     assert.equal(done.body.data.status, "succeeded");
     assert.equal(done.body.data.payment.processingFeeCents, 0, "no processor fee");
-    const ref = await as("supt1")("POST", `/api/commerce/payments/${r.body.data.payment.id}/refund`, {});
+    const ref = await refund("supt1", "supt1b", r.body.data.payment.id);
     assert.equal(ref.status, 200); assert.equal(ref.body.data.manual, true);
     assert.match((await admin.query("SELECT refund_ref FROM commerce_payments WHERE id=$1", [r.body.data.payment.id])).rows[0].refund_ref, /^manual_fiat_[0-9a-f]{24}$/);
   });
@@ -520,7 +527,7 @@ describe("37.7.1 district payment providers against real PostgreSQL", { skip }, 
     const paid = await as("pa")("POST", `/api/commerce/payments/${pid}/confirm`, {});
     assert.equal(paid.body.data.status, "succeeded", JSON.stringify(paid.body));
     const g = gate(/^POST \/paypal\/v2\/payments\/captures\/[A-Z0-9]+\/refund$/);
-    const pending = as("supt1")("POST", `/api/commerce/payments/${pid}/refund`, {}).catch(e => e);
+    const pending = refund("supt1", "supt1b", pid).catch(e => e);
     await g.reached;
     assert.equal((await payment(pid)).status, "refund_pending");
     const gateCheck = await as("p1")("POST", `/api/events/${eventId}/check-in`, { ticketCode: paid.body.data.tickets[0].code });
@@ -548,7 +555,7 @@ describe("37.7.1 district payment providers against real PostgreSQL", { skip }, 
     [...mock.st.paypal.values()].find(o => o.request.purchase_units[0].reference_id === pid).status = "APPROVED";
     const paid = await as("pa")("POST", `/api/commerce/payments/${pid}/confirm`, {});
     mock.st.failNext = /\/refund$/;
-    const ref = await as("supt1")("POST", `/api/commerce/payments/${pid}/refund`, {});
+    const ref = await refund("supt1", "supt1b", pid);
     assert.equal(ref.status, 200, JSON.stringify(ref.body));
     assert.equal(ref.body.data.status, "pending");
     assert.equal((await payment(pid)).status, "refund_pending",

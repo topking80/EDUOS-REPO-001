@@ -166,7 +166,9 @@ describe("EduOS against real PostgreSQL", { skip }, () => {
       // APP-02 (db/434): appointment times and bookings, read and written only through the eduos_appointment_* definers.
       "appointment_times", "appointments",
       // I18N-01 (db/435): the translation setup, read and written only through the eduos_translation_* definers.
-      "translation_settings"];
+      "translation_settings",
+      // FIN-13 (db/436): refund delegates, read and written only through the eduos_refund_delegate* definers.
+      "refund_delegates"];
     for (const privilege of ["SELECT", "INSERT", "UPDATE", "REFERENCES"])
       assert.equal((await sql("SELECT has_any_column_privilege($1,'translation_settings',$2) AS ok", [db.names.app, privilege])).rows[0].ok, false, privilege);
     for (const privilege of ["DELETE", "TRUNCATE", "TRIGGER"])

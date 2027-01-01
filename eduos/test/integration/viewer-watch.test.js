@@ -133,7 +133,9 @@ describe("WATCH-01 viewers watch public streams", { skip }, () => {
   it("a refund ends the viewer's access, also for a token already issued", async () => {
     const token = (await watch(gran, musical)).body.data.token;
     const sale = (await as(principal)("GET", "/api/commerce/report")).body.data.payments.find(p => p.payer === "Gran");
-    assert.equal((await as(principal)("POST", `/api/commerce/payments/${sale.id}/refund`, {})).body.data.status, "refunded");
+    assert.equal((await as(principal)("POST", `/api/commerce/payments/${sale.id}/refund`, {})).status, 201, "the principal asks");
+    const waiting = (await as(supt)("GET", "/api/commerce/refund-requests")).body.data.find(x => x.paymentId === sale.id);
+    assert.equal((await as(supt)("POST", `/api/commerce/refund-requests/${waiting.id}/decision`, { decision: "approved" })).body.data.status, "refunded");
     assert.equal((await watch(gran, musical)).body.error, "stream_pass_required");
     assert.equal((await check(gran, musical, token)).body.error, "stream_pass_required");
   });

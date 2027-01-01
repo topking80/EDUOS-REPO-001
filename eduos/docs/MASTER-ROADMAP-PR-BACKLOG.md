@@ -680,7 +680,7 @@ Every money movement keeps initiate, approve and reconcile with different people
 
 | # | ID | PR scope | Who | Status | PRs left |
 |---|---|---|---|---|---|
-| 9.1 | FIN-13 | Separation of duties | Agent | Merged: contract and district enforcement #560, #561 (`db/287`); FIN-13c private-school refunds #641 (`db/318`), aid and providers #644 (`db/319`). Left: "other finance workflows", never listed. Refunds one person can still make alone are specified, not built: [refund second person brief](FIN-13-REFUND-SECOND-PERSON-REQUIREMENTS.md) | 1 audit |
+| 9.1 | FIN-13 | Separation of duties | Agent | Merged: contract and district enforcement #560, #561 (`db/287`); FIN-13c private-school refunds #641 (`db/318`), aid and providers #644 (`db/319`). Left: "other finance workflows", never listed. Ticket and marketplace refunds take two people (db/436); gift refunds can still be made alone: [refund second person brief](FIN-13-REFUND-SECOND-PERSON-REQUIREMENTS.md) | 1 audit |
 | 9.2 | FIN-01 | District financial administration completion | Agent | `src/commerce-routes.js`; what "completion" needs is not written down | 1 audit |
 | 9.3 | FIN-02 | School budgets (web and Flutter screens) | Agent | Merged: API and database #648, web #678, Flutter #679 | 0 |
 | 9.4 | FIN-03 | Vendor management completion | Agent | Vendor directory #564 and its use in purchasing #765; what "completion" needs is not written down | 1 audit |
