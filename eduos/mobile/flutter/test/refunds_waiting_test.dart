@@ -59,6 +59,17 @@ void main() {
     expect(_writes(fake), ['POST /api/commerce/refund-requests/r2/decision {"decision":"withdrawn"}']);
   });
 
+  testWidgets('a double tap declines once, and a refusal does not talk about confirming', (tester) async {
+    final fake = _server('principal', [_request('r4', canConfirm: true)]);
+    fake.routes['POST /api/commerce/refund-requests/r4/decision'] = (_) => http.Response('{"error":"refund_confirm_not_allowed"}', 403);
+    await _open(tester, fake);
+    await tester.tap(find.text('Decline'));
+    await tester.tap(find.text('Decline'));
+    await tester.pumpAndSettle();
+    expect(_writes(fake), hasLength(1));
+    expect(find.text('You can\'t change this request.'), findsOneWidget);
+  });
+
   testWidgets('a server failure never claims the refund failed', (tester) async {
     final fake = _server('principal', [_request('r3', canConfirm: true)]);
     fake.routes['POST /api/commerce/refund-requests/r3/decision'] = (_) => http.Response('{"error":"internal_error"}', 500);

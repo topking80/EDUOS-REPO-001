@@ -21,6 +21,8 @@ class _RefundsWaitingScreenState extends State<RefundsWaitingScreen> {
   bool _busy = false;
 
   Future<void> _decide(Json r, String decision, String done, String failed, Future<void> Function() reload) async {
+    // A second tap can land before the buttons are rebuilt as disabled.
+    if (_busy) return;
     final api = AppScope.read(context).api;
     setState(() => _busy = true);
     try {
@@ -44,7 +46,7 @@ class _RefundsWaitingScreenState extends State<RefundsWaitingScreen> {
       toast(context, e.isOffline || e.status >= 500
           ? 'We couldn\'t confirm whether that went through. Check the list before trying again.'
           : switch (e.error) {
-              'refund_confirm_not_allowed' => 'You can\'t confirm this request.',
+              'refund_confirm_not_allowed' => 'You can\'t change this request.',
               'refund_request_not_found' => 'That request was already decided.',
               'refund_asker_not_eligible' => 'The person who asked can no longer ask. Decline it and ask again.',
               'ticket_already_used' => 'A ticket on this order was already scanned at the gate.',
