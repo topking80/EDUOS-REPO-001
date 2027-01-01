@@ -1,0 +1,1009 @@
+{
+  "release": 7,
+  "localCli": "1.16.0",
+  "source_archive_sha256": "77fde0976ba27f6f3c3f4f9b62a66be550714db3066d7dba6225b2b840e5fd38",
+  "source_origin": "Original fictional EduOS roster character art; no real student/staff images.",
+  "exports": [
+    {
+      "key": "anna",
+      "name": "Anna",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_anna.riv",
+      "artboard": "EduOS_Anna_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 4086703,
+      "sha256": "51b0a7e8cf5c90062a2dcff4dad1d19761d6f1ed6458658cf119d714816258a7",
+      "editorRevision": 51724440,
+      "sourceSceneSha256": "cece3b604004da75042f77e82509a4c66cd2638169a1fe07b6566368225d4c6f",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/anna/scene.rml",
+          "sha256": "cece3b604004da75042f77e82509a4c66cd2638169a1fe07b6566368225d4c6f",
+          "bytes": 534381
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/anna/character.png",
+          "sha256": "465b4d6f3664b06e3cf5e71b6a7ea37712b61711e90c92320bfa357991a92b71",
+          "bytes": 408256
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/anna/original-full.png",
+          "sha256": "657f23bebd5f89136a10464f76469529632b8bb9ddb125973753de099236fb66",
+          "bytes": 3353762
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/anna/portrait-fallback.jpg",
+          "sha256": "f10a72c72c30106081d06cfc83e6950fe16aea1f04ae5c3004705abbea0e96bd",
+          "bytes": 255171
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/anna/rive.yaml",
+          "sha256": "20c0281fca1c813f74f4888785032a9a4617f545a8418d4f77c9537066faef69",
+          "bytes": 95
+        }
+      ]
+    },
+    {
+      "key": "aurora",
+      "name": "Aurora",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_aurora.riv",
+      "artboard": "EduOS_Aurora_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 4061984,
+      "sha256": "7c2e43cde3102624463583b58c6e01924a47bb9afef41c2aa2dd0bf16e20ea9a",
+      "editorRevision": 51724851,
+      "sourceSceneSha256": "ad04ba795b2192e3dded547a9163353768d7ac498380170ce62ecde7fa2dbb3d",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/aurora/scene.rml",
+          "sha256": "ad04ba795b2192e3dded547a9163353768d7ac498380170ce62ecde7fa2dbb3d",
+          "bytes": 534961
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/aurora/character.png",
+          "sha256": "6ad1c90d0a31eb91c4499a3c38c5e7df352261dbbfac0383e8fc8376133163fc",
+          "bytes": 279071
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/aurora/original-full.png",
+          "sha256": "2bc4f74855d6d4040220a4b3fd23a87f1b3ba069cff9f7383916116a8fc6f223",
+          "bytes": 3486816
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/aurora/portrait-fallback.jpg",
+          "sha256": "2781d0f550e7153b61a001bf3f874ee8bf69a2cda4729cc48ab71e8bb6da0192",
+          "bytes": 226421
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/aurora/rive.yaml",
+          "sha256": "58930aac3d7c42359f6ad1d756246cb00f3b6ca5d5c352dfb4c5c3094d9d3e68",
+          "bytes": 97
+        }
+      ]
+    },
+    {
+      "key": "bia",
+      "name": "Bia",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_bia.riv",
+      "artboard": "EduOS_Bia_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 4160598,
+      "sha256": "f793e4135ea4254bed4474100ea513e47ac60e16f1976ef41634075ed45f2bfb",
+      "editorRevision": 51724756,
+      "sourceSceneSha256": "175d72b192d90c5afe1992f10931ec35033697589b84b4049773667184684b91",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/bia/scene.rml",
+          "sha256": "175d72b192d90c5afe1992f10931ec35033697589b84b4049773667184684b91",
+          "bytes": 539282
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/bia/character.png",
+          "sha256": "be7f750e7f201f454be731bdb768f8e26a4d60fab042f7adf1dd6639e7b54997",
+          "bytes": 322987
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/bia/original-full.png",
+          "sha256": "21a6773a4e9787fbfb5288f4adca3443cef3f187ee341584705647cf3e9dc050",
+          "bytes": 3523596
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/bia/portrait-fallback.jpg",
+          "sha256": "e2c9050281c46e34d0d6f4de745b5bb8395569a2b9d55ce286a06de3ad40d6fe",
+          "bytes": 243304
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/bia/rive.yaml",
+          "sha256": "f751bd6ee13b66fe9b39755901f5e69d8296a5f9a476ad1b691a9d5bc0dca566",
+          "bytes": 94
+        }
+      ]
+    },
+    {
+      "key": "castle",
+      "name": "Castle",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_castle.riv",
+      "artboard": "EduOS_Castle_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 3955017,
+      "sha256": "1322a07d22c566dea4b6b48816ca24f9edc579b5c483b4e64549f9034940f56a",
+      "editorRevision": 51724816,
+      "sourceSceneSha256": "c34f318a9fc2c5864c42e554e3decf4c37873654ac43584ec78c31201767cffd",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/castle/scene.rml",
+          "sha256": "c34f318a9fc2c5864c42e554e3decf4c37873654ac43584ec78c31201767cffd",
+          "bytes": 537536
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/castle/character.png",
+          "sha256": "787b9b25716f64a1b36c34d3da39de8c73672390744af7f946d41ff73e81cd71",
+          "bytes": 303248
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/castle/original-full.png",
+          "sha256": "7aee4cb267d44fe57bad0612978f92c053a6897bffa245fcee882c3678a97ec1",
+          "bytes": 3355004
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/castle/portrait-fallback.jpg",
+          "sha256": "b12ac06b5a766adaf3db9e7614341e9e33be57d523244c127b836c76c98f940f",
+          "bytes": 226502
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/castle/rive.yaml",
+          "sha256": "6c3f3ab24947a14986b3959c17e9e40890e6c1dc9a7c8f44003ea510a7aa470d",
+          "bytes": 97
+        }
+      ]
+    },
+    {
+      "key": "christie",
+      "name": "Christie",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_christie.riv",
+      "artboard": "EduOS_Christie_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 4418452,
+      "sha256": "0c780d27ba4fc6f7897c42c026b409461d9d633b322193e5871423c8557d0200",
+      "editorRevision": 51724792,
+      "sourceSceneSha256": "a9860e9bef79b8d7856dbcebce55cc468f4be2cdad7e491322dcff371f5b9b30",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/christie/scene.rml",
+          "sha256": "a9860e9bef79b8d7856dbcebce55cc468f4be2cdad7e491322dcff371f5b9b30",
+          "bytes": 557258
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/christie/character.png",
+          "sha256": "36f8b4ec6062a79ca66b5339f034d5cd70c6c1f117b9744deed327a3d44ab080",
+          "bytes": 359431
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/christie/original-full.png",
+          "sha256": "655063f8dfbfd87360949c24e9f7ba96cca5070deac4b0b694a9e7e211107228",
+          "bytes": 3746599
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/christie/portrait-fallback.jpg",
+          "sha256": "f65b7b446bf5175c2f82145d8aa9fef9a16b91f707b516bb93a23f65d3eb5fdc",
+          "bytes": 237616
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/christie/rive.yaml",
+          "sha256": "cb101357abd6410af42f47aa7aee99ad80e1aceb41ad4eea69dfa6474726183f",
+          "bytes": 99
+        }
+      ]
+    },
+    {
+      "key": "david",
+      "name": "David",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_david.riv",
+      "artboard": "EduOS_David_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 3501447,
+      "sha256": "ff6cda3303678c442945772884c9f0ad10fc5e699afb9ead7cceec55be08e8e6",
+      "editorRevision": 51724452,
+      "sourceSceneSha256": "4817cde4a11ebffdddaad24e9ed2dd90e5f2eb0400954d3db93fe90d685d218e",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/david/scene.rml",
+          "sha256": "4817cde4a11ebffdddaad24e9ed2dd90e5f2eb0400954d3db93fe90d685d218e",
+          "bytes": 532083
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/david/character.png",
+          "sha256": "33563b3d207f70720539981cd5a51cfff03feb3d1913a06455c10df31b17be0e",
+          "bytes": 303772
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/david/original-full.png",
+          "sha256": "c3c0c0c7f69c2348266367f34a6457660b1f4718adc6efa912c567a4232cc5f9",
+          "bytes": 2935337
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/david/portrait-fallback.jpg",
+          "sha256": "383edbf1cd0b6695ef5ec6f861284fbd4e497e2155943e36b5d1e3c98b761478",
+          "bytes": 193672
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/david/rive.yaml",
+          "sha256": "73fd853cac53f1fc57276ad695934a559ecd99ec3d98c668def25ac842e075aa",
+          "bytes": 96
+        }
+      ]
+    },
+    {
+      "key": "eden",
+      "name": "EDEN",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_eden.riv",
+      "artboard": "EduOS_EDEN_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 3549590,
+      "sha256": "5399d1cc0c397c5fe4eb34d055723785d730f516b987e8b343c11832eff2361c",
+      "editorRevision": 51724805,
+      "sourceSceneSha256": "700c1ee76042ebc80034a8987fdc3ed663962430a6736adae5a66b3d28c77049",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/eden/scene.rml",
+          "sha256": "700c1ee76042ebc80034a8987fdc3ed663962430a6736adae5a66b3d28c77049",
+          "bytes": 531610
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/eden/character.png",
+          "sha256": "0e9d51fe2dcec00bc0847d1f1a7430426ae75dca0fef99f74df41f887b016335",
+          "bytes": 280754
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/eden/original-full.png",
+          "sha256": "e76ac53ed9f902900419a95d2b3072904d8434387cb41751021ea40e36005b8e",
+          "bytes": 3199941
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/eden/portrait-fallback.jpg",
+          "sha256": "128af53bf33a07ffdd71af7790a3a37937c804aa8d83b4cf7366a9182024cf1b",
+          "bytes": 211118
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/eden/rive.yaml",
+          "sha256": "6248025648a7e290e5b451d66343f0c578ee194868b90e3f744138ec22ffde5b",
+          "bytes": 95
+        }
+      ]
+    },
+    {
+      "key": "edison",
+      "name": "Edison",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_edison.riv",
+      "artboard": "EduOS_Edison_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 4308486,
+      "sha256": "6fb598fe33324850e203dc96e2ca41a379b40afbbfd050a16363764271d8330b",
+      "editorRevision": 51724845,
+      "sourceSceneSha256": "43626380fef525d559a783f247af3cba75d495f67f33c1ff418e19580fdf374f",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/edison/scene.rml",
+          "sha256": "43626380fef525d559a783f247af3cba75d495f67f33c1ff418e19580fdf374f",
+          "bytes": 536827
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/edison/character.png",
+          "sha256": "4fddee9f4e78c670e245a95c122c0623bfbadaea7bdd0b699173ce7b54e605a4",
+          "bytes": 318546
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/edison/original-full.png",
+          "sha256": "5d294a052bff5b3aa247ad78f8c49151d1d6a1dc8f4059ae01dcacb3d557a494",
+          "bytes": 3685863
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/edison/portrait-fallback.jpg",
+          "sha256": "4f5a7103d8d050befaa35648c8f6166961c9216bbbf3f5fb570d015585403bfb",
+          "bytes": 233997
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/edison/rive.yaml",
+          "sha256": "4f28f485c50efdba02d1983120e7e558513e17ab2fd7f183c6440a4ea391c1a1",
+          "bytes": 97
+        }
+      ]
+    },
+    {
+      "key": "elizabeth",
+      "name": "Elizabeth",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_elizabeth.riv",
+      "artboard": "EduOS_Elizabeth_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 3891423,
+      "sha256": "a9dc55d82ca22249681eead1772a354b23e87dfefb5b292cd0f0d057c42d90c5",
+      "editorRevision": 51724831,
+      "sourceSceneSha256": "66504fd81b550cb359593f747e3a6db9ce9cb7a226dce6142b9c7ebdbc9b852b",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/elizabeth/scene.rml",
+          "sha256": "66504fd81b550cb359593f747e3a6db9ce9cb7a226dce6142b9c7ebdbc9b852b",
+          "bytes": 533997
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/elizabeth/character.png",
+          "sha256": "772366ecb91f6aff9e4c247409c31c213c79d96234e437ba99504e2c2629cecd",
+          "bytes": 258480
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/elizabeth/original-full.png",
+          "sha256": "7901874009f153c6fc0832330a537cdffab9a64a78bb9c3265f03c5ad4bc43ee",
+          "bytes": 3563541
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/elizabeth/portrait-fallback.jpg",
+          "sha256": "dd290c37234a5929c2e7200a4b2a26753d30802d8f114616a63cf90ca8c0f3c0",
+          "bytes": 272971
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/elizabeth/rive.yaml",
+          "sha256": "487cde19cd8ffe250ab507be4c2c287c392833bb844d679c66536a8ff76bcf56",
+          "bytes": 100
+        }
+      ]
+    },
+    {
+      "key": "helios",
+      "name": "Helios",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_helios.riv",
+      "artboard": "EduOS_Helios_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 4261948,
+      "sha256": "2114f4c4720ecdfe51bbde599d288e97a0d389b4e522a22bb1ab6796cf05138f",
+      "editorRevision": 51724410,
+      "sourceSceneSha256": "d940ffc93f1b9a5c0d90659826c71504be1a4b1b7e1803576e012a29d2d6bfe0",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/helios/scene.rml",
+          "sha256": "d940ffc93f1b9a5c0d90659826c71504be1a4b1b7e1803576e012a29d2d6bfe0",
+          "bytes": 535640
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/helios/character.png",
+          "sha256": "a2c081433c72a3032ecc11a8579966f30079b8a56104d75ba455952735554636",
+          "bytes": 283058
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/helios/original-full.png",
+          "sha256": "6f1607d08ea3dbaf3d9004c910b6d122539725b8ee2532caa4fab3fff47a6e18",
+          "bytes": 3661447
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/helios/portrait-fallback.jpg",
+          "sha256": "a2b9de7f9246166632bd47b5a06c91235d9fd74ef2054adaa8c028514e0c107a",
+          "bytes": 247839
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/helios/rive.yaml",
+          "sha256": "1a603124448a81f9bb1cc8b53acae1d7cd45f52cb244aeca9e50345add23a43a",
+          "bytes": 97
+        }
+      ]
+    },
+    {
+      "key": "help_desk",
+      "name": "Help-Desk",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_help_desk.riv",
+      "artboard": "EduOS_Help_Desk_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 4176897,
+      "sha256": "da5644ff099d54bd0030a6a804840cd43da216aa4a3a083aaa20d741f074acf3",
+      "editorRevision": 51724434,
+      "sourceSceneSha256": "cd28d0e55d9282699f9250c44ca5b8f18da03a1bf2a48ee11d86f5440effb102",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/help_desk/scene.rml",
+          "sha256": "cd28d0e55d9282699f9250c44ca5b8f18da03a1bf2a48ee11d86f5440effb102",
+          "bytes": 536531
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/help_desk/character.png",
+          "sha256": "dbda9ff12650cbee140622455723b0ef909a0982c0fcd278c5b4382230cc6792",
+          "bytes": 298644
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/help_desk/original-full.png",
+          "sha256": "053c8b05f9f16fb17a2996ef4c4b0ee91326ca98161a5ff4a521c9f827583b7b",
+          "bytes": 3572791
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/help_desk/portrait-fallback.jpg",
+          "sha256": "671e96976a9d2f32dcbdf0d4bf392f1f0fa307237b99440b2b3c0527c788fca3",
+          "bytes": 235404
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/help_desk/rive.yaml",
+          "sha256": "cd723daa4e95a51a76724417c4f81f3f3fcf0ee6ce507152c142c7d2c83daa7b",
+          "bytes": 100
+        }
+      ]
+    },
+    {
+      "key": "juan",
+      "name": "Juan",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_juan.riv",
+      "artboard": "EduOS_Juan_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 4115937,
+      "sha256": "5da6b86ede1c3b7824e27a3e9d45b787e8e12e2bd638b8389b42a8ebdadb0719",
+      "editorRevision": 51724764,
+      "sourceSceneSha256": "82ddee491604015c7a9e66388c66b6435e4d34b3c08d8d2e1540b978df937b54",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/juan/scene.rml",
+          "sha256": "82ddee491604015c7a9e66388c66b6435e4d34b3c08d8d2e1540b978df937b54",
+          "bytes": 537064
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/juan/character.png",
+          "sha256": "03b56a59811376f432440074a5bafc0e503c61ac49e3fd542bb2fa62256932e4",
+          "bytes": 377943
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/juan/original-full.png",
+          "sha256": "b332caa13191f28a614966097029c0d41372eb80c835dcec1cb747ec6fe6bd8a",
+          "bytes": 3435264
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/juan/portrait-fallback.jpg",
+          "sha256": "3c64a8fb263e3c708cd777b152dc4b2a344eee2144f85e09c3a7bb43066a3c11",
+          "bytes": 232631
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/juan/rive.yaml",
+          "sha256": "8837fccde17c90c97866899ba731bf983802d895e70d7ce3ab31a9307b61b9a4",
+          "bytes": 95
+        }
+      ]
+    },
+    {
+      "key": "leo",
+      "name": "Leo",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_leo.riv",
+      "artboard": "EduOS_Leo_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 4246019,
+      "sha256": "9ec766b02c3b8ee15a803ea2b40762d8b675ec08f6ddf297c14c51972f0cde76",
+      "editorRevision": 51724837,
+      "sourceSceneSha256": "9844ee223334f94ec5f14700ea2f21e44dccb9607918263f80dc74ccba5c2895",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/leo/scene.rml",
+          "sha256": "9844ee223334f94ec5f14700ea2f21e44dccb9607918263f80dc74ccba5c2895",
+          "bytes": 538476
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/leo/character.png",
+          "sha256": "4733c7386896692677c2eaf5c23b9ec6a9dc907b84f5024f8018eb8fa6098eae",
+          "bytes": 317445
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/leo/original-full.png",
+          "sha256": "042b575e2b2b73e154ed5e11279c940a593e4edb51c9eca98e1d8ba174f7e7b3",
+          "bytes": 3584959
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/leo/portrait-fallback.jpg",
+          "sha256": "82df4c0cbf7e6f22a4a0848c4582eec27cdbd6878f360887b0bb898ec93a40fd",
+          "bytes": 273086
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/leo/rive.yaml",
+          "sha256": "c1ce94521ce5ab95b9e76c58c689c0a83218ef4a505304a5aec05bdc4c01cf08",
+          "bytes": 94
+        }
+      ]
+    },
+    {
+      "key": "plato",
+      "name": "Plato",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_plato.riv",
+      "artboard": "EduOS_Plato_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 4428137,
+      "sha256": "56655d0377eeeb56a4b92d09a062e2d7d5c400f28851657522d15cff20c532fe",
+      "editorRevision": 51724784,
+      "sourceSceneSha256": "f39215057b527d0a6f644229240202b281b3f57d0fac3d696c7042ac3d63433b",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/plato/scene.rml",
+          "sha256": "f39215057b527d0a6f644229240202b281b3f57d0fac3d696c7042ac3d63433b",
+          "bytes": 561039
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/plato/character.png",
+          "sha256": "0543ce26d26d21cca19c79c03dd8db698ef852f8eefb9abfb4975b9227d9e851",
+          "bytes": 357376
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/plato/original-full.png",
+          "sha256": "a6919e14fdce54e77e2a43907f244f3e77f1f17ab4fae98a15a94e9c72fb747a",
+          "bytes": 3721695
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/plato/portrait-fallback.jpg",
+          "sha256": "d532471edec354087180771a081f6fb7bcc7114286567257de5c64e059e6dca0",
+          "bytes": 273275
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/plato/rive.yaml",
+          "sha256": "c4bc736a5941d6ddfd7d3c96580390edc2a8cf49c0f80c7eb50d0a78f1110f1b",
+          "bytes": 96
+        }
+      ]
+    },
+    {
+      "key": "rue",
+      "name": "Rue",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_rue.riv",
+      "artboard": "EduOS_Rue_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 3967005,
+      "sha256": "9ed9c295e88bd00b1f5e747eef747ff1bfec7116313eb1721e42f07ab13d5faa",
+      "editorRevision": 51724776,
+      "sourceSceneSha256": "2151c66865e0dcdadc6b29ad008015d31c4727e2ee242b145598f5d19eafc164",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/rue/scene.rml",
+          "sha256": "2151c66865e0dcdadc6b29ad008015d31c4727e2ee242b145598f5d19eafc164",
+          "bytes": 534121
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/rue/character.png",
+          "sha256": "6f3dd3f4bc680a64f156da43e0eafabaa0d7694ae2d5e4f09014a0ca4afdc049",
+          "bytes": 333675
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/rue/original-full.png",
+          "sha256": "1d17c080f5077cc40c282d296b6a9a778350c81d1b60a5ba52f4879022c83006",
+          "bytes": 3325835
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/rue/portrait-fallback.jpg",
+          "sha256": "182c8d5bfdd74f9d902e408bc4f2c8859ad8c53171d4f71f1e72a64558f0c5ad",
+          "bytes": 238111
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/rue/rive.yaml",
+          "sha256": "6442ac4da7f7210d2df5e1d85088a4da0cdcf00047484aefb4e2ebfce6189766",
+          "bytes": 94
+        }
+      ]
+    },
+    {
+      "key": "vulcan",
+      "name": "Vulcan",
+      "path": "eduos/mobile/flutter/assets/branding/eduos_roster_vulcan.riv",
+      "artboard": "EduOS_Vulcan_Actions",
+      "clips": [
+        "Idle",
+        "Idle_Static",
+        "Greet",
+        "Greet_Static",
+        "Listen",
+        "Listen_Static",
+        "Think",
+        "Think_Static",
+        "Work",
+        "Work_Static",
+        "Present",
+        "Present_Static",
+        "ReviewReady",
+        "ReviewReady_Static",
+        "Blocked",
+        "Blocked_Static",
+        "Complete",
+        "Complete_Static",
+        "Ambient_Natural_Breath_Blink",
+        "Ambient_Reduced_Motion"
+      ],
+      "controller": "Agent_Action_Controller",
+      "bytes": 3798217,
+      "sha256": "b84fbc87497a5cd11fe940054d0742703ae5301b06f32b3e1b4b7536ffed6de9",
+      "editorRevision": 51724427,
+      "sourceSceneSha256": "e044480eceab67f66ad8972c9c0e24baf2efca4917e7d06db0178a8d95d4e5d7",
+      "splash": "Rive Free watermark retained",
+      "sourceFiles": [
+        {
+          "path": "eduos/artwork/rive-roster/release-7/vulcan/scene.rml",
+          "sha256": "e044480eceab67f66ad8972c9c0e24baf2efca4917e7d06db0178a8d95d4e5d7",
+          "bytes": 533414
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/vulcan/character.png",
+          "sha256": "1b9ea44b639b91167d7f21cde8e9bd4a736a704709b4f343844d92623e815fe4",
+          "bytes": 293399
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/vulcan/original-full.png",
+          "sha256": "a5657626939b9c7566d1fad537008aa682790a9f9ac664c43b4bacba7193d3eb",
+          "bytes": 3216324
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/vulcan/portrait-fallback.jpg",
+          "sha256": "82d72b47bb5d24d14d7abcc3ae0eb37d0dca68c51bc868bd6fdf62c8b5c2daf4",
+          "bytes": 219386
+        },
+        {
+          "path": "eduos/artwork/rive-roster/release-7/vulcan/rive.yaml",
+          "sha256": "815ce9fa55fc7fe9ae726ca81948fcff50ff1d2a3771bf1e05f413962e65eb76",
+          "bytes": 97
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "local_export_passed": 16,
+    "local_header_artboard_controller_watermark": 16,
+    "source_action_order": 16,
+    "local_native_rml_transition_checks": 1584,
+    "flutter_runtime_import": "requires hosted native text library; no local Flutter available",
+    "physical_devices": "not verified",
+    "public_release": "not authorized"
+  },
+  "quota": {
+    "free_plan": true,
+    "monthly_total": 50,
+    "remaining_reported": 10,
+    "resets": "February 1 2027 UTC",
+    "known_editor_pushes": 24,
+    "local_exports": 16,
+    "paid_credits": 0,
+    "note": "CLI last export printed the service allowance 10 of 50 left."
+  },
+  "limitations": [
+    "Rive runtime script signing not applicable: official exporter reported no scripts to sign; writes unsigned .riv with Free splash retained.",
+    "EDEN and Elizabeth unused original prop image omitted from runtime by official exporter; editable source retains it.",
+    "The #949 Flutter viewer uses the first 18 clips by index with static fallback; runtime compatibility must be tested separately."
+  ],
+  "source_layout": "Editable RML from the verified pushed candidate, original local image bytes, and deliberately local-only YAML. No cached Rive remote credentials or project linking. Source archive digest identifies the tested pre-push release; server-assigned IDs were normalized and round-trip checked."
+}
