@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
@@ -114,6 +115,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
   String _appliedYear = '';
   String? _openId;
   String? _editingLineId;
+  // Bumped each time Edit is pressed, so a reopened line starts from what the server has.
+  int _editSession = 0;
   String? _yearError;
   String? _createError;
   List<Json>? _list;
@@ -191,7 +194,6 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     _detailCache.clear();
     _availability.clear();
     _shownAvailability = const {};
-    _editingLineId = null;
     _schools = null;
     _report = null;
   }
@@ -486,7 +488,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     }
   }
 
-  Future<bool> _saveLine(Json budget, Json? line, String category, String description, int amountCents, int lineNo) async {
+  Future<bool> _saveLine(Json budget, Json? line, Draft draft, String category, String description, int amountCents, int lineNo) async {
     final app = AppScope.read(context);
     final budgetId = str(budget['id']);
     final editing = line != null;
@@ -497,10 +499,11 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
               '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines/${Uri.encodeComponent(str(line['id']))}',
               {'category': category, 'description': description, 'amountCents': amountCents},
             ))
-          : _dataOfWrite(app.api.post(
+          // A new line is cleared as soon as the server takes it, even if a reload started meanwhile.
+          : draft.send(() => _dataOfWrite(app.api.post(
               '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines',
               {'lineNo': lineNo, 'category': category, 'description': description, 'amountCents': amountCents},
-            )),
+            ))),
       fallback: "Couldn't save this line.",
       success: editing ? 'Line saved.' : 'Line added.',
       apply: (data) => _applyLine(budgetId, data),
@@ -620,7 +623,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final canEdit = role == 'principal';
     final canDecide = role == 'superintendent' && schoolId == null;
     final mySchool = app.brand?.placeName ?? 'your school';
-    return Loader<_BudgetData>(
+    // Above the keyed Loader, so a typed line outlives a new one. Another account starts empty.
+    return KeepDrafts(key: ValueKey(_identity), child: Loader<_BudgetData>(
       key: _loaderKey,
       load: _loadForLoader,
       builder: (context, data, _) {
@@ -708,7 +712,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
           ],
         ]);
       },
-    );
+    ));
   }
 
   Widget _districtCard() {
@@ -819,8 +823,11 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
           _LineForm(
             key: ValueKey('edit-${str(line['id'])}'),
             line: line,
-            onSave: (category, description, cents, lineNo) =>
-                _saveLine(detail, line, category, description, cents, lineNo),
+            // A line changed on the server gets a new draft, so old words don't overwrite it.
+            draftId: 'budget-line/edit/${str(line['id'])}/$_editSession/'
+                '${jsonEncode([line['category'], line['description'], line['amountCents']])}',
+            onSave: (draft, category, description, cents, lineNo) =>
+                _saveLine(detail, line, draft, category, description, cents, lineNo),
           ),
         ],
         const Divider(),
@@ -832,8 +839,9 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       if (editable)
         _LineForm(
           key: ValueKey('add-$budgetId'),
-          onSave: (category, description, cents, lineNo) =>
-              _saveLine(detail, null, category, description, cents, lineNo),
+          draftId: 'budget-line/add/$budgetId',
+          onSave: (draft, category, description, cents, lineNo) =>
+              _saveLine(detail, null, draft, category, description, cents, lineNo),
         ),
     ]);
   }
@@ -853,6 +861,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
           Expanded(child: SizedBox(height: 48, child: OutlinedButton(
             onPressed: _busy ? null : () => setState(() {
               _editingLineId = _editingLineId == lineId ? null : lineId;
+              _editSession++;
             }),
             child: Text(_editingLineId == lineId ? 'Done' : 'Edit'),
           ))),
@@ -895,41 +904,37 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
 }
 
 class _LineForm extends StatefulWidget {
-  const _LineForm({super.key, this.line, required this.onSave});
+  const _LineForm({super.key, this.line, required this.draftId, required this.onSave});
   final Json? line;
-  final Future<bool> Function(String category, String description, int cents, int lineNo) onSave;
+  final String draftId;
+  final Future<bool> Function(Draft draft, String category, String description, int cents, int lineNo) onSave;
 
   @override
   State<_LineForm> createState() => _LineFormState();
 }
 
 class _LineFormState extends State<_LineForm> {
-  final _lineNo = TextEditingController();
-  final _category = TextEditingController();
-  final _description = TextEditingController();
-  final _amount = TextEditingController();
+  late final Draft _draft;
+  TextEditingController get _lineNo => _draft.text('lineNo');
+  TextEditingController get _category => _draft.text('category');
+  TextEditingController get _description => _draft.text('description');
+  TextEditingController get _amount => _draft.text('amount');
   String? _error;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
+    _draft = Draft.of(context, widget.draftId);
     final line = widget.line;
-    if (line != null) {
+    // Filled once: after a reload the draft still holds what was typed.
+    if (line != null && _draft.values['filled'] != true) {
+      _draft.values['filled'] = true;
       _lineNo.text = '${integer(line['lineNo'])}';
       _category.text = str(line['category']);
       _description.text = str(line['description']);
       _amount.text = (integer(line['amountCents']) / 100).toStringAsFixed(2);
     }
-  }
-
-  @override
-  void dispose() {
-    _lineNo.dispose();
-    _category.dispose();
-    _description.dispose();
-    _amount.dispose();
-    super.dispose();
   }
 
   Future<void> _save() async {
@@ -947,15 +952,8 @@ class _LineFormState extends State<_LineForm> {
       _error = null;
       _busy = true;
     });
-    final saved = await widget.onSave(category, description, cents, lineNo ?? integer(widget.line?['lineNo']));
-    if (!mounted) return;
-    if (saved && widget.line == null) {
-      _lineNo.clear();
-      _category.clear();
-      _description.clear();
-      _amount.clear();
-    }
-    setState(() => _busy = false);
+    await widget.onSave(_draft, category, description, cents, lineNo ?? integer(widget.line?['lineNo']));
+    if (mounted) setState(() => _busy = false);
   }
 
   @override

@@ -42,18 +42,11 @@ class SchoolGroupsCard extends StatefulWidget {
 }
 
 class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
-  final _legal = TextEditingController(), _name = TextEditingController();
+  late final _draft = Draft.of(context, 'school-group/${widget.schoolId}');
   int _reloads = 0;
   bool _busy = false;
   // The group whose people were just changed, and the new link to show for it.
   String? _open, _link;
-
-  @override
-  void dispose() {
-    _legal.dispose();
-    _name.dispose();
-    super.dispose();
-  }
 
   /// Each group with its schools and, for its owner, its people; null when a list couldn't be read.
   Future<List<(Json, List<Json>?, Json?)>> _load() async {
@@ -118,12 +111,14 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
     await _write(() => api.post('$_base/${_enc(g['operator_id'])}/invitations/${_enc(i['id'])}/revoke', const {}), 'Invitation cancelled.', 'Couldn\'t change the group.');
   }
 
-  Future<void> _invite(Json g, String email, String role) async {
+  Future<void> _invite(Json g, Draft draft) async {
+    if (draft.sending) return;
+    final email = draft.text('email').text.trim(), role = draft.values['role'] as String? ?? 'group_admin';
     final api = AppScope.read(context).api;
     _open = str(g['operator_id']);
     _link = null;
     await _write(() async {
-      final r = obj((await api.post('$_base/${_enc(g['operator_id'])}/invitations', {'email': email.trim(), 'role': role})).data);
+      final r = obj((await draft.send(() => api.post('$_base/${_enc(g['operator_id'])}/invitations', {'email': email, 'role': role}))).data);
       _link = api.link(str(r['link'])).toString();
     }, 'Invitation link created.', 'Couldn\'t create the invitation.');
   }
@@ -147,7 +142,7 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
                 Text('${str(i['email'])} · ${_roles[str(i['role'])] ?? str(i['role'])} · invited, not joined yet'),
                 TextButton(onPressed: _busy ? null : () => _cancelInvitation(g, i), child: Text('Cancel invitation for ${str(i['email'])}')),
               ],
-              _InviteForm(busy: _busy, onInvite: (email, role) => _invite(g, email, role)),
+              _InviteForm(operatorId: str(g['operator_id']), busy: _busy, onInvite: (draft) => _invite(g, draft)),
               if (open && _link != null) ...[
                 const Text('Send this link to that person only (shown once, works for 7 days):'),
                 SelectableText(_link!),
@@ -157,14 +152,12 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
   }
 
   Future<void> _start() async {
-    final legal = _legal.text.trim(), name = _name.text.trim();
+    final draft = _draft;
+    if (draft.sending) return;
+    final legal = draft.text('legal').text.trim(), name = draft.text('name').text.trim();
     if (legal.length < 2 || name.length < 2) return toast(context, _invalidNames);
     final api = AppScope.read(context).api;
-    await _write(() async {
-      await api.post(_base, {'legalName': legal, 'displayName': name});
-      _legal.clear();
-      _name.clear();
-    }, 'Group started.', 'Couldn\'t start the group.');
+    await _write(() => draft.send(() => api.post(_base, {'legalName': legal, 'displayName': name})), 'Group started.', 'Couldn\'t start the group.');
   }
 
   @override
@@ -188,13 +181,14 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
             const SizedBox(height: 12),
           ],
           ExpansionTile(
+            initiallyExpanded: _draft.text('legal').text.isNotEmpty || _draft.text('name').text.isNotEmpty,
             title: const Text('Start a group'),
             tilePadding: EdgeInsets.zero,
             childrenPadding: const EdgeInsets.only(bottom: 8),
             expandedCrossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(controller: _legal, maxLength: 200, decoration: const InputDecoration(labelText: 'Organization\'s legal name')),
-              TextField(controller: _name, maxLength: 120, decoration: const InputDecoration(labelText: 'Group name')),
+              TextField(controller: _draft.text('legal'), maxLength: 200, decoration: const InputDecoration(labelText: 'Organization\'s legal name')),
+              TextField(controller: _draft.text('name'), maxLength: 120, decoration: const InputDecoration(labelText: 'Group name')),
               const SizedBox(height: 8),
               FilledButton.tonal(onPressed: _busy ? null : _start, child: const Text('Start group')),
             ],
@@ -209,36 +203,30 @@ class _SchoolGroupsCardState extends State<SchoolGroupsCard> {
 }
 
 class _InviteForm extends StatefulWidget {
-  const _InviteForm({required this.busy, required this.onInvite});
+  const _InviteForm({required this.operatorId, required this.busy, required this.onInvite});
 
+  final String operatorId;
   final bool busy;
-  final void Function(String email, String role) onInvite;
+  final void Function(Draft draft) onInvite;
 
   @override
   State<_InviteForm> createState() => _InviteFormState();
 }
 
 class _InviteFormState extends State<_InviteForm> {
-  final _email = TextEditingController();
-  String _role = 'group_admin';
-
-  @override
-  void dispose() {
-    _email.dispose();
-    super.dispose();
-  }
+  late final _draft = Draft.of(context, 'school-group-invite/${widget.operatorId}');
 
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        TextField(controller: _email, keyboardType: TextInputType.emailAddress, maxLength: 254, decoration: const InputDecoration(labelText: 'Their email')),
+        TextField(controller: _draft.text('email'), keyboardType: TextInputType.emailAddress, maxLength: 254, decoration: const InputDecoration(labelText: 'Their email')),
         DropdownButtonFormField<String>(
-          initialValue: _role,
+          initialValue: _draft.values['role'] as String? ?? 'group_admin',
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Role in the group'),
           items: [for (final e in _roles.entries) if (e.key != 'operator_owner') DropdownMenuItem(value: e.key, child: Text(e.value))],
-          onChanged: widget.busy ? null : (v) => setState(() => _role = v ?? _role),
+          onChanged: widget.busy ? null : (v) => setState(() => _draft.values['role'] = v),
         ),
         const SizedBox(height: 8),
-        FilledButton.tonal(onPressed: widget.busy ? null : () => widget.onInvite(_email.text, _role), child: const Text('Create invitation link')),
+        FilledButton.tonal(onPressed: widget.busy ? null : () => widget.onInvite(_draft), child: const Text('Create invitation link')),
       ]);
 }

@@ -117,7 +117,7 @@ class Draft {
 
   /// Runs [call] as this form's one send, then empties the form, unless something was typed or picked while it
   /// was on its way: that is a new entry. The guard is free again before the caller reloads.
-  Future<T> send<T>(Future<T> Function() call) async {
+  Future<T> send<T>(Future<T> Function() call, {List<String>? only}) async {
     sending = true;
     final texts = {for (final e in _texts.entries) e.key: e.value.text};
     final picks = {...values};
@@ -128,7 +128,7 @@ class Draft {
           (values.length == picks.length &&
               picks.keys.every((k) => values[k] == picks[k]) &&
               _texts.entries.every((e) => e.value.text == (texts[e.key] ?? '')))) {
-        clear();
+        clear(only);
       }
       return result;
     } finally {

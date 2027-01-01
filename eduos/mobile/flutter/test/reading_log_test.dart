@@ -170,4 +170,23 @@ void main() {
     expect(fake.sent('GET', '/api/students'), isEmpty);
     expect(fake.sent('GET', '/api/library/reading/students'), isEmpty);
   });
+
+  testWidgets('a book title being typed survives a reload and is cleared once added', (tester) async {
+    final fake = FakeServer(api(), role: 'pupil');
+    await launch(tester, fake);
+    await openTab(tester, 'My library');
+    await tester.tap(find.text('Add a book').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Book title'), 'Matilda');
+
+    tester.widget<RefreshIndicator>(find.ancestor(of: find.text('Books I\'ve read'), matching: find.byType(RefreshIndicator)).first).onRefresh();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Matilda'), findsOneWidget, reason: 'the typed title is still there');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add a book'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add a book'));
+    await tester.pumpAndSettle();
+    expect(body(fake, 'POST', '/api/library/reading/st1'), {'title': 'Matilda', 'finishedOn': today()});
+    expect(find.text('Matilda'), findsNothing);
+  });
 }

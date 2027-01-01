@@ -41,9 +41,10 @@ class ReadingLogCard extends StatefulWidget {
 }
 
 class _ReadingLogCardState extends State<ReadingLogCard> {
-  final _book = TextEditingController();
-  int? _grade;
-  DateTime _day = DateUtils.dateOnly(DateTime.now());
+  late final _draft = Draft.of(context, 'reading/${widget.studentId}');
+  TextEditingController get _book => _draft.text('book');
+  int? get _grade => _draft.values['grade'] as int?;
+  DateTime get _day => _draft.values['day'] as DateTime? ?? DateUtils.dateOnly(DateTime.now());
   bool _busy = false;
   // Not a Loader: this card sits inside a screen's list, so a failure shows a
   // line in the card instead of a full-screen error.
@@ -58,12 +59,6 @@ class _ReadingLogCardState extends State<ReadingLogCard> {
       _log = next;
     });
     await next;
-  }
-
-  @override
-  void dispose() {
-    _book.dispose();
-    super.dispose();
   }
 
   Future<void> _write(Future<void> Function(ApiClient api) run, String done) async {
@@ -82,15 +77,18 @@ class _ReadingLogCardState extends State<ReadingLogCard> {
   }
 
   Future<void> _add() async {
+    final draft = _draft;
+    if (draft.sending) return;
     final text = _book.text.trim();
     if (text.isEmpty) return toast(context, 'Add the book\'s title first.');
     final day = '${_day.year.toString().padLeft(4, '0')}-${_day.month.toString().padLeft(2, '0')}-${_day.day.toString().padLeft(2, '0')}';
-    await _write((api) async {
-      final item = widget.inventory.isEmpty ? null : await libraryItemByBarcode(api, text);
-      await api.post('/api/library/reading/${widget.studentId}',
-          item != null ? {'itemId': item['id'], 'finishedOn': day} : {'title': text, if (_grade != null) 'readingGrade': _grade, 'finishedOn': day});
-      _book.clear();
-    }, 'Added to the reading log.');
+    final grade = _grade;
+    // Only the title is cleared: the grade and day stay for the next book.
+    await _write((api) => draft.send(() async {
+          final item = widget.inventory.isEmpty ? null : await libraryItemByBarcode(api, text);
+          await api.post('/api/library/reading/${widget.studentId}',
+              item != null ? {'itemId': item['id'], 'finishedOn': day} : {'title': text, if (grade != null) 'readingGrade': grade, 'finishedOn': day});
+        }, only: ['book']), 'Added to the reading log.');
   }
 
   Future<void> _remove(Json r) async {
@@ -133,6 +131,7 @@ class _ReadingLogCardState extends State<ReadingLogCard> {
           ],
           if (widget.canRecord)
             ExpansionTile(
+              initiallyExpanded: _book.text.isNotEmpty,
               title: const Text('Add a book'),
               tilePadding: EdgeInsets.zero,
               childrenPadding: const EdgeInsets.only(bottom: 8),
@@ -146,7 +145,7 @@ class _ReadingLogCardState extends State<ReadingLogCard> {
                   initialValue: _grade,
                   decoration: const InputDecoration(labelText: 'Book\'s grade level, if it isn\'t a library book'),
                   items: [for (final g in <int?>[null, for (var i = 0; i <= 12; i++) i]) DropdownMenuItem(value: g, child: Text(readingGrade(g)))],
-                  onChanged: (g) => setState(() => _grade = g),
+                  onChanged: (g) => setState(() => _draft.values['grade'] = g),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
@@ -155,7 +154,7 @@ class _ReadingLogCardState extends State<ReadingLogCard> {
                   onPressed: () async {
                     final today = DateUtils.dateOnly(DateTime.now());
                     final p = await showDatePicker(context: context, initialDate: _day, firstDate: today.subtract(const Duration(days: 365)), lastDate: today);
-                    if (p != null) setState(() => _day = p);
+                    if (p != null && mounted) setState(() => _draft.values['day'] = p);
                   },
                 ),
                 FilledButton(onPressed: _busy ? null : _add, child: const Text('Add a book')),

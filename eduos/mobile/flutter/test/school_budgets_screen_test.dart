@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:eduos_mobile_branding/app/app_scope.dart';
 import 'package:eduos_mobile_branding/core/models.dart';
 import 'package:eduos_mobile_branding/ui/screens/school_budgets_screen.dart';
 import 'package:flutter/material.dart';
@@ -631,5 +632,93 @@ void main() {
 
     expect(find.text('District report'), findsNothing);
     expect(fake.sent('GET', '/api/finance/district-budget-report'), isEmpty);
+  });
+
+  Finder lineField(String label) => find.widgetWithText(TextField, label);
+  String typed(WidgetTester tester, Finder f) => tester.widget<TextField>(f).controller!.text;
+  Future<void> openBudget(WidgetTester tester) async {
+    await tester.tap(find.widgetWithText(ListTile, '2026-27'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> pull(WidgetTester tester) async {
+    tester.widget<RefreshIndicator>(find.byType(RefreshIndicator).first).onRefresh();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> typeLine(WidgetTester tester) async {
+    await tester.enterText(lineField('Line number'), '2');
+    await tester.enterText(lineField('Category'), 'Books');
+    await tester.enterText(lineField('Description'), 'Readers');
+    await tester.enterText(lineField('Amount (USD)'), '40.00');
+  }
+
+  testWidgets('a new line being typed survives a reload, even one that starts while it is being sent', (tester) async {
+    final post = Completer<Object?>();
+    final fake = FakeServer({
+      'GET $budgetPath': (_) => {'data': [budgetRow()]},
+      'GET $detailPath': (_) => {'data': budgetDetail(lines: const [])},
+      'POST $budgetPath/b1/lines': (_) => post.future,
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await openBudget(tester);
+    await typeLine(tester);
+    await pull(tester);
+    expect(typed(tester, lineField('Description')), 'Readers');
+
+    await tester.tap(find.text('Add line'));
+    await tester.pump();
+    await pull(tester);
+    post.complete({'data': budgetLine(id: 'l2', lineNo: 2)});
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '$budgetPath/b1/lines'), hasLength(1));
+    for (final label in ['Line number', 'Category', 'Description', 'Amount (USD)']) {
+      expect(typed(tester, lineField(label)), '', reason: '$label was sent, so it can\'t be sent twice');
+    }
+  });
+
+  testWidgets('an edited line survives a reload, and reopening it starts from the server', (tester) async {
+    final fake = FakeServer({
+      'GET $budgetPath': (_) => {'data': [budgetRow()]},
+      'GET $detailPath': (_) => {'data': budgetDetail()},
+      'GET $availabilityPath': (_) => {'data': {'committedCents': 0, 'remainingCents': 1000}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await openBudget(tester);
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    Finder edited() => find.descendant(of: find.byKey(const ValueKey('edit-l1')), matching: lineField('Description'));
+    await tester.enterText(edited(), 'Card stock');
+    await pull(tester);
+    expect(typed(tester, edited()), 'Card stock');
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(typed(tester, edited()), 'Paper');
+  });
+
+  testWidgets('a typed line does not follow the principal to another school', (tester) async {
+    final fake = FakeServer({
+      'GET /api/me': (r) => {'userId': 'u-p', 'role': 'principal', 'districtId': 'd1',
+        'schoolId': r.headers['authorization'] == 'Bearer tok-2' ? 's2' : 's1'},
+      'POST /api/session/membership': (_) => {'sessionToken': 'tok-2', 'csrfToken': 'csrf-2',
+        'expiresAt': DateTime.now().add(const Duration(hours: 1)).toIso8601String()},
+      'GET $budgetPath': (_) => {'data': [budgetRow()]},
+      'GET $detailPath': (_) => {'data': budgetDetail(lines: const [])},
+    }, role: 'principal');
+    final app = await launch(tester, fake);
+    await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(home: Scaffold(body: BudgetsScreen()))));
+    await tester.pumpAndSettle();
+    await openBudget(tester);
+    await typeLine(tester);
+    await app.switchMembership('second');
+    await tester.pumpAndSettle();
+    await openBudget(tester);
+    expect(typed(tester, lineField('Description')), '');
+    expect(typed(tester, lineField('Amount (USD)')), '');
   });
 }

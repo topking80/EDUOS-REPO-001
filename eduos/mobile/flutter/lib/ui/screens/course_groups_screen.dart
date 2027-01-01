@@ -61,38 +61,32 @@ class CourseGroupsCard extends StatefulWidget {
 class _CourseGroupsCardState extends State<CourseGroupsCard> {
   Key _key = UniqueKey();
   bool _busy = false;
-  final _newName = TextEditingController();
+  late final _draft = Draft.of(context, 'course-group/${widget.courseId}');
 
-  @override
-  void dispose() {
-    _newName.dispose();
-    super.dispose();
-  }
-
-  Future<bool> _act(Future<Object?> Function(ApiClient api) call, String done) async {
-    if (_busy) return false;
+  Future<void> _act(Future<Object?> Function(ApiClient api) call, String done) async {
+    if (_busy) return;
     setState(() => _busy = true);
     try {
       await call(AppScope.read(context).api);
-      if (!mounted) return true;
+      if (!mounted) return;
       toast(context, done);
       setState(() => _key = UniqueKey());
-      return true;
     } on ApiException catch (e) {
       if (mounted) toast(context, _error(e, 'Couldn\'t save that.'));
-      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _make() async {
-    final name = _newName.text.trim();
+    final draft = _draft;
+    final name = draft.text('name').text.trim();
     if (name.isEmpty) {
       toast(context, 'Give the group a name of up to 60 characters.');
       return;
     }
-    if (await _act((api) => api.post('/api/learning/courses/${widget.courseId}/groups', {'name': name}), 'Group made.')) _newName.clear();
+    if (draft.sending) return;
+    await _act((api) => draft.send(() => api.post('/api/learning/courses/${widget.courseId}/groups', {'name': name})), 'Group made.');
   }
 
   Future<void> _rename(Json g) async {
@@ -159,7 +153,7 @@ class _CourseGroupsCardState extends State<CourseGroupsCard> {
       if (canPlace) ...[
         const Divider(),
         TextField(
-          controller: _newName,
+          controller: _draft.text('name'),
           maxLength: 60,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _make(),

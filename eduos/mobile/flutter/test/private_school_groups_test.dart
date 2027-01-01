@@ -148,4 +148,28 @@ void main() {
     expect(OfflineQueue.isQueueable('POST', '$path/$id/invitations'), isFalse);
     expect(OfflineQueue.isQueueable('DELETE', '$path/$id/people/$id'), isFalse);
   });
+
+  testWidgets('a new group\'s names and an invitation email survive a reload', (tester) async {
+    final fake = fakeSchool('school_admin');
+    fake.routes['GET $path'] = (_) => {'data': [group('op1', 'Northstar', 'operator_owner')]};
+    fake.routes['GET $path/op1/schools'] = (_) => {'data': <Object>[]};
+    fake.routes['GET $path/op1/people'] = (_) => {'data': {'people': <Object>[], 'invitations': <Object>[]}};
+    fake.routes['POST $path/op1/invitations'] = (_) => {'data': {'link': '/app/#/private-school-group-invite/abc'}};
+    await start(tester, fake);
+    await tap(tester, find.text('Start a group'));
+    await tester.enterText(find.widgetWithText(TextField, 'Organization\'s legal name'), 'Southwind Inc.');
+    await tap(tester, find.text('People in Northstar'));
+    await tester.enterText(find.widgetWithText(TextField, 'Their email'), 'kim@south.test');
+
+    tester.widget<RefreshIndicator>(find.ancestor(of: find.text('School groups'), matching: find.byType(RefreshIndicator)).first).onRefresh();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Southwind Inc.'), findsOneWidget, reason: 'the new group\'s tile opens again with the name in it');
+    await tap(tester, find.text('People in Northstar'));
+    expect(find.text('kim@south.test'), findsOneWidget);
+    await tap(tester, find.text('Create invitation link'));
+    expect(bodyOf(fake.sent('POST', '$path/op1/invitations').single), {'email': 'kim@south.test', 'role': 'group_admin'});
+    expect(find.text('kim@south.test'), findsNothing);
+    expect(find.text('Southwind Inc.'), findsOneWidget, reason: 'sending one form leaves the other');
+  });
 }
