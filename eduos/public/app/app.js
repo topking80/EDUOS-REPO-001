@@ -18664,9 +18664,8 @@ async function myTranslationCard() {
 VIEWS.historyprivacy = async () => {
   if (!state.privacyStudentId) return VIEWS.history();
   const d = (await api.get(`/api/students/${state.privacyStudentId}/history-privacy`)).data;
-  const [logged, links, translation] = await Promise.all([safe(api.get(`/api/students/${d.student.id}/history-access-log`)), safe(api.get(`/api/students/${d.student.id}/guardians`)),
+  const [log, links, translation] = await Promise.all([accessLog(d.student.id), safe(api.get(`/api/students/${d.student.id}/guardians`)),
     safe(api.get(`/api/students/${d.student.id}/translation`))]);
-  const log = logged?.data || [];
   const reload = () => go("historyprivacy", { push: false });
   const restrict = async g => {
     const v = await dialogForm(`Restrict ${g.name}'s access`, () => {
@@ -18703,7 +18702,7 @@ VIEWS.historyprivacy = async () => {
       d.grants.length ? h("p", { class: "small" }, `Shared: ${d.grants.filter(g => !g.revoked).map(g => `${g.grantee} (${g.classifications.map(c => CLASS_TEXT[c]).join(", ")})`).join("; ") || "nothing now"}`) : null),
     d.emergency.length ? h("section", { class: "card", "aria-label": "Emergency access" }, h("h3", {}, "Emergency access"),
       h("ul", { class: "list small" }, d.emergency.map(a => h("li", {}, `${a.person} (${a.role}) · ${new Date(a.openedAt).toLocaleString()} · ${a.reason}${a.reviewed ? " · reviewed" : " · not reviewed yet"}`)))) : null,
-    await transferCard(d.student), await districtXferCard(d.student), await legalHoldCard(d.student), accessLogCard(log),
+    await transferCard(d.student), await districtXferCard(d.student), await legalHoldCard(d.student), accessLogCard(d.student.id, log),
     state.me.role === "principal" ? await healthReadsCard(d.student) : null];
 };
 // ---- TC-08: preservation (capacity, integrity, legal holds) ----------------
@@ -18758,12 +18757,21 @@ async function legalHoldCard(student) {
       if (!v) return;
       try { await api.post(`/api/students/${student.id}/legal-holds`, v); toast("On hold."); reload(); } catch { toast("Couldn't place it. The reason needs at least 5 characters."); } } }, "Place a legal hold"));
 }
-// A guardian whose child now holds their own record rights reads only their own visits (db/118),
-// so an empty list says nothing about anyone else.
-function accessLogCard(log, ownVisitsOnly = false) {
-  return h("section", { class: "card", "aria-label": "Who looked" }, h("h3", {}, "Who looked"),
-    log.length ? h("ul", { class: "list small" }, log.slice(0, 40).map(l => h("li", {}, `${l.who} (${ACCESS_TEXT[l.access] || l.access})${l.action === "export_history" ? " downloaded a copy" : ""} · ${new Date(l.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`)))
-      : empty(ownVisitsOnly ? "You haven't opened this history. You see only your own visits now." : "No one has opened this history yet."));
+// A parent can be reading only their own visits (the child holds the record rights, or a custody
+// restriction, db/118), so a parent's empty list says only that there is nothing to show. A list that
+// didn't load says so: neither may read as "nobody looked".
+const accessLog = async studentId => (await safe(api.get(`/api/students/${studentId}/history-access-log`)))?.data;
+function accessLogCard(studentId, log, forParent = false) {
+  const card = h("section", { class: "card", "aria-label": "Who looked", tabindex: "-1" }, h("h3", {}, "Who looked"),
+    !log ? [h("p", { class: "small", role: "alert" }, "Couldn't load who looked."),
+      h("button", { class: "btn small", type: "button", onclick: async e => {
+        e.target.disabled = true;
+        const next = accessLogCard(studentId, await accessLog(studentId).catch(() => undefined), forParent); // a 401 must not leave the button stuck
+        card.replaceWith(next); next.focus();
+      } }, "Try again")]
+    : log.length ? h("ul", { class: "list small" }, log.slice(0, 40).map(l => h("li", {}, `${l.who} (${ACCESS_TEXT[l.access] || l.access})${l.action === "export_history" ? " downloaded a copy" : ""} · ${new Date(l.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`)))
+    : empty(forParent ? "No visits to show." : "No one has opened this history yet."));
+  return card;
 }
 async function emergencyReviewCard() {
   const list = (await safe(api.get("/api/history/emergency-access?review=pending")))?.data || [];
@@ -18777,15 +18785,15 @@ async function emergencyReviewCard() {
 async function studentSharingCard(studentId) {
   const me = state.me.role;
   if (me === "parent") {
-    const log = (await safe(api.get(`/api/students/${studentId}/history-access-log`)))?.data || [];
+    const log = await accessLog(studentId);
     const sh = (await safe(api.get("/api/history/sharing")))?.data;
     const adult = sh?.holdsOwnRights?.some(a => a.studentId === studentId);
     return [adult ? h("p", { class: "notice" }, "Your child now holds their own record rights. You see what you wrote and what they choose to share with you.") : null,
-      h("details", { class: "card" }, h("summary", {}, "Who looked at this history"), accessLogCard(log, adult))];
+      h("details", { class: "card" }, h("summary", {}, "Who looked at this history"), accessLogCard(studentId, log, true))];
   }
   if (me !== "pupil") return null;
   const d = (await safe(api.get("/api/history/sharing")))?.data;
-  const log = (await safe(api.get(`/api/students/${studentId}/history-access-log`)))?.data || [];
+  const log = await accessLog(studentId);
   const reload = () => go(state.tab, { push: false });
   return [d?.holdsOwnRights ? h("section", { class: "card", "aria-label": "Sharing" }, h("h3", {}, "Sharing your history"),
       h("p", { class: "small muted" }, "Your record rights are yours now. Your guardians see only what they wrote and what you share with them here. You can stop sharing any time."),
@@ -18805,7 +18813,7 @@ async function studentSharingCard(studentId) {
         }, "Share");
         if (!v) return;
         try { await api.post("/api/history/sharing", v); toast("Shared."); reload(); } catch { toast("Couldn't share it."); } } }, "Share with a guardian") : null) : null,
-    h("details", { class: "card" }, h("summary", {}, "Who looked at your history"), accessLogCard(log))];
+    h("details", { class: "card" }, h("summary", {}, "Who looked at your history"), accessLogCard(studentId, log))];
 }
 VIEWS.emergencyrecords = async () => {
   const cur = state.emergency;
