@@ -2,6 +2,7 @@
 // family adds, teachers' items waiting for the family, history transfers to
 // a new district, and the storage dashboard (TC-11).
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../core/api_client.dart';
@@ -12,6 +13,7 @@ import '../../widgets.dart';
 import '../web_fallback_screen.dart' show openWebApp;
 import 'history_timeline_screen.dart';
 import 'history_widgets.dart';
+import 'records_privacy_screen.dart' show accessLine;
 
 void _push(BuildContext context, Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
 
@@ -30,6 +32,7 @@ class ChildHistoryCard extends StatelessWidget {
         OutlinedButton(onPressed: () => _push(context, FamilyMemoriesScreen(child: child)), child: const Text('Family memories')),
         OutlinedButton(onPressed: () => _push(context, FromTeachersScreen(child: child)), child: const Text('From teachers')),
         OutlinedButton(onPressed: () => _push(context, StorageScreen(studentId: child.id)), child: const Text('Storage')),
+        OutlinedButton(onPressed: () => _push(context, WhoLookedScreen(child: child)), child: const Text('Who looked')),
       ]),
     ]);
   }
@@ -256,6 +259,125 @@ class FamilyTransfersCard extends StatelessWidget {
     ]);
   }
 }
+
+/// Who has opened this child's history.
+class WhoLookedScreen extends StatelessWidget {
+  const WhoLookedScreen({super.key, required this.child});
+  final ChildSummary child;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.read(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Who looked')),
+      body: Loader<({List<Json> log, bool ownRights})>(
+        load: () async {
+          final log = objs((await app.api.get('/api/students/${child.id}/history-access-log'))['data']);
+          var ownRights = false;
+          try {
+            ownRights = objs(obj((await app.api.get('/api/history/sharing'))['data'])['holdsOwnRights']).any((a) => a['studentId'] == child.id);
+          } on ApiException catch (e) {
+            // The list still shows if only the sharing answer is missing.
+            if (e.isUnauthorized || e.isOffline) rethrow;
+          }
+          return (log: log, ownRights: ownRights);
+        },
+        builder: (context, d, reload) => ReadableList(children: [
+          if (d.ownRights) const Notice('Your child now holds their own record rights. You see what you wrote and what they choose to share with you.'),
+          SectionCard(title: 'Who looked at ${firstName(child.name)}\'s history', children: [
+            if (d.log.isEmpty) const EmptyState('No one has opened this history yet.'),
+            for (final l in d.log.take(40)) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(accessLine(l))),
+            if (d.log.length > 40) const Notice('Showing the 40 most recent.'),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+const _transferSections = {
+  'courses': 'Courses and final grades', 'attendance': 'Attendance (yearly totals)', 'work': 'Work and scores',
+  'enrollment': 'Enrollment dates and grade', 'report_cards': 'Published report cards', 'final_grades': 'Posted final grades',
+};
+
+/// Records the district prepared for a homeschool or private school, waiting
+/// for a guardian to release them. Releasing gives a code that is shown once.
+class ReleaseRecordsCard extends StatelessWidget {
+  const ReleaseRecordsCard({super.key, required this.records, required this.onReleased});
+  final List<Json> records;
+  final Future<void> Function() onReleased;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.read(context);
+    Future<void> release(Json t) async {
+      if (!await confirm(context,
+          title: 'Release ${str(t['learner'])}\'s records?',
+          text: 'You get a code to give to the school or family that should receive them.',
+          action: 'Release')) {
+        return;
+      }
+      if (!context.mounted) return;
+      // The code comes back once, so it must show even if this card is gone by then.
+      final navigator = Navigator.of(context, rootNavigator: true);
+      try {
+        final released = obj((await app.api.post('/api/transfers/${t['id']}/release')).data);
+        if (navigator.mounted) await _showCode(navigator.context, str(released['code']));
+      } on ApiException catch (e) {
+        if (navigator.mounted) {
+          toast(
+              navigator.context,
+              e.error == 'not_awaiting_release'
+                  ? 'These records were already released or withdrawn.'
+                  : e.isOffline || e.status >= 500
+                      ? 'No answer came back. If they\'ve left this list, ask the school to send them again.'
+                      : 'Couldn\'t release them.');
+        }
+      }
+      if (context.mounted) await onReleased();
+    }
+
+    return SectionCard(title: 'Records waiting for you to release', children: [
+      const Notice('The school has prepared these records for a homeschool or private school. Release one to get a code you give to whoever should receive them.'),
+      for (final t in records)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${str(t['learner'])}${strOrNull(t['to']) == null ? '' : ' · to ${str(t['to'])}'}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text('${[for (final k in t['sections'] as List? ?? const []) _transferSections[k] ?? '$k'].join(', ')} · ${integer(t['items'])} records'),
+            FilledButton.tonal(onPressed: () => release(t), child: Text('Release', semanticsLabel: 'Release ${str(t['learner'])}\'s records')),
+          ]),
+        ),
+    ]);
+  }
+}
+
+Future<void> _showCode(BuildContext context, String code) => showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('Your records code'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Give this code only to the school or family that should receive these records. It\'s shown once and works for 14 days.'),
+              const SizedBox(height: 12),
+              SelectableText(code),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: code));
+                  if (context.mounted) toast(context, 'Code copied.');
+                },
+                child: const Text('Copy code')),
+            FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
+          ],
+        ),
+      ),
+    );
 
 /// TC-11: how much of the district's storage limit a child's history uses.
 class StorageScreen extends StatelessWidget {

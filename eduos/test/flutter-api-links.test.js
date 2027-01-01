@@ -66,6 +66,10 @@ function serverRoutes() {
           return (loops[v[1]] || bases).map(b => c.slice(0, v.index) + b + c.slice(v.index + v[0].length)); });
       cands.filter(c => !c.includes("${")).forEach(add);
     }
+    // A loop's own variable registered as the path, e.g. `app.post(path, …)` over [path, wrap] pairs
+    // in src/learner-transfer-routes.js.
+    for (const [name, values] of Object.entries(loops))
+      if (new RegExp(`\\b(?:app|router)\\.(?:get|post|put|patch|delete|all)\\(\\s*${name}\\s*,`).test(src)) values.filter(v => /^\/(api|auth)\//.test(v)).forEach(add);
     // Routes registered with a path constant, e.g. `app.get(base, …)` in src/integrations/routes.js
     // (or `const base="…"` written without spaces, as in src/procurement-vendor-routes.js).
     for (const m of src.matchAll(/const (\w+)\s*=\s*"(\/(?:api|auth)[^"$]*)";/g))

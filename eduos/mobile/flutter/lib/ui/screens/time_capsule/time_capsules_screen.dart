@@ -31,12 +31,16 @@ Future<T> optional<T>(Future<T> Function() call, T fallback) async {
 const leaderRoles = {'principal', 'vice_principal', 'superintendent'};
 
 class CapsuleHub {
-  const CapsuleHub({required this.capsules, required this.invitations, required this.milestones, required this.children, required this.transfers});
+  const CapsuleHub({required this.capsules, required this.invitations, required this.milestones, required this.children, required this.transfers, required this.releases});
   final List<Capsule> capsules;
   final List<CapsuleInvitation> invitations;
   final List<PendingMilestone> milestones;
   final List<ChildSummary> children;
   final List<FamilyTransfer> transfers;
+
+  /// District records waiting for this guardian to release them; null when
+  /// that couldn't be checked, which is said rather than shown as nothing.
+  final List<Json>? releases;
 }
 
 Future<CapsuleHub> loadCapsuleHub(ApiClient api, String role) async {
@@ -48,6 +52,10 @@ Future<CapsuleHub> loadCapsuleHub(ApiClient api, String role) async {
     leader ? optional(() async => objs((await api.get('/api/history/capsule-milestones'))['data']).map(PendingMilestone.fromJson).toList(), <PendingMilestone>[]) : Future.value(<PendingMilestone>[]),
     parent ? optional(() async => objs(obj((await api.get('/api/home'))['data'])['children']).map(ChildSummary.fromJson).toList(), <ChildSummary>[]) : Future.value(<ChildSummary>[]),
     parent ? optional(() async => objs((await api.get('/api/family/history-transfers'))['data']).map(FamilyTransfer.fromJson).toList(), <FamilyTransfer>[]) : Future.value(<FamilyTransfer>[]),
+    // false: couldn't be checked.
+    parent
+        ? optional<Object>(() async => objs((await api.get('/api/transfers'))['data']).where((t) => t['status'] == 'awaiting_release' && t['sourceLearnerId'] != null).toList(), false)
+        : Future.value(<Json>[]),
   ]);
   return CapsuleHub(
     capsules: r[0] as List<Capsule>,
@@ -55,6 +63,7 @@ Future<CapsuleHub> loadCapsuleHub(ApiClient api, String role) async {
     milestones: r[2] as List<PendingMilestone>,
     children: r[3] as List<ChildSummary>,
     transfers: r[4] as List<FamilyTransfer>,
+    releases: r[5] is List<Json> ? r[5] as List<Json> : null,
   );
 }
 
@@ -227,6 +236,8 @@ class _HubList extends StatelessWidget {
       ]),
       if (received.isNotEmpty) SectionCard(title: 'Opened for you', children: [for (final c in received) capsuleTile(c)]),
       if (role == 'parent' && hub.transfers.isNotEmpty) FamilyTransfersCard(transfers: hub.transfers, onDecided: reload),
+      if (role == 'parent' && !readOnly && hub.releases == null) const Notice('Couldn\'t check for records waiting for you to release. Try again later.'),
+      if (role == 'parent' && !readOnly && (hub.releases?.isNotEmpty ?? false)) ReleaseRecordsCard(records: hub.releases!, onReleased: reload),
       if (role == 'parent')
         for (final child in hub.children) ChildHistoryCard(child: child),
       if (role == 'pupil')
