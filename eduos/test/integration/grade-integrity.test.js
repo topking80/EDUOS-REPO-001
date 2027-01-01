@@ -97,6 +97,37 @@ describe("grade integrity", { skip }, () => {
     ok(await { status: (await as("p1")("POST", "/api/rosters", { teacherUserId: USERS.t1[0], studentId: ID.bob })).status, body: { data: true } }, 201);
   });
 
+  it("course classwork requires active enrollment at submission and resubmission", async () => {
+    const course = ok(await as("t1")("POST", "/api/learning/courses", {
+      title: "Storyboard reflection", subject: "Art", gradeLevel: "3"
+    }), 201);
+    const work = ok(await as("t1")("POST", "/api/learning/assignments", {
+      courseId: course.id, title: "Three frames", instructions: "Describe three beats", pointsPossible: 10
+    }), 201);
+    const submit = responseText => as("pu")("POST", `/api/assignments/${work.id}/submit`, { studentId: ID.alice, responseText });
+    const stored = async () => (await admin.query(
+      "SELECT response_text, score::float8 AS score, feedback FROM assignment_submissions WHERE assignment_id=$1 AND student_id=$2",
+      [work.id, ID.alice])).rows;
+
+    assert.equal((await submit("first draft")).status, 404, "not enrolled in this course");
+    assert.deepEqual(await stored(), [], "denied submission creates no work");
+    ok(await as("t1")("POST", `/api/learning/courses/${course.id}/enrollments`, { studentIds: [ID.alice] }));
+    const handedIn = ok(await submit("three beats"));
+    ok(await as("t1")("POST", `/api/learning/assignments/${work.id}/grade`, {
+      studentId: ID.alice, points: 8, feedback: "Clear progression"
+    }));
+    assert.deepEqual(await stored(), [{ response_text: "three beats", score: 80, feedback: "Clear progression" }]);
+    await admin.query("UPDATE course_enrollments SET status='dropped' WHERE course_id=$1 AND student_id=$2", [course.id, ID.alice]);
+    assert.equal((await submit("after withdrawal")).status, 404);
+    assert.deepEqual(await stored(), [{ response_text: "three beats", score: 80, feedback: "Clear progression" }], "denied resubmission cannot replace work or grade");
+    const submits = (await admin.query("SELECT count(*)::int AS n FROM audit_events WHERE action='submit' AND resource_id=$1", [handedIn.id])).rows[0].n;
+    assert.equal(submits, 1, "no successful submit audit for a denied resubmission");
+
+    ok(await as("t1")("POST", `/api/learning/courses/${course.id}/enrollments`, { studentIds: [ID.alice] }));
+    assert.equal(ok(await submit("re-enrolled reflection")).id, handedIn.id);
+    assert.deepEqual(await stored(), [{ response_text: "re-enrolled reflection", score: null, feedback: null }]);
+  });
+
   it("IMP-06: the owner names a co-teacher, who then grades; co-teachers don't change the list", async () => {
     const grade = who => as(who)("POST", `/api/assignments/${a.id}/submissions/${sub.id}/grade`, { score: 90, feedback: "Co-taught" });
     assert.equal(err(await grade("tp")), "not_your_assignment", "before: a colleague can't");
