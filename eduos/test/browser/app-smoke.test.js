@@ -308,7 +308,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
     ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
   ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null, syncSchedule = null, syncSent = [];
+let translationSent = [], mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null, syncSchedule = null, syncSent = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
@@ -1073,6 +1073,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/health/students/c9/reads": return { data: [{ user: "Nurse One", role: "nurse", recordType: "care_plans", rows: 1, readAt: now }] };
     case "/api/students/c9/guardians": return { data: [{ userId: "u1", name: "Parent A", relationship: "parent", status: linksEnded.length ? "disabled" : "active",
       disabledAt: linksEnded.length ? now : null, disabledReason: linksEnded[0]?.reason || null }] };
+    // I18N-01: translation setup, for the school and for the person.
+    case "/api/students/c9/translation": return { data: { languages: ["es", "zh-Hans", "tl", "vi"], people: [{ userId: "u1", name: "Parent A", relationship: "parent",
+      enabled: false, language: null, version: 0, turnedOffByThem: false }] } };
+    case "/api/me/translation": return { data: [{ studentId: "c1", student: "Ava Lee", enabled: true, language: "es" }] };
     case "/api/students/c9/history-transfers": return { data: { signingReady: true, keyFingerprint: "TEST-FP", transfers: [
       { id: "tr1", receivingDistrict: "Lakeside Unified", basis: "enrollment_request", note: "Request dated Nov 20", includeFamily: true, familyDecision: "approved", status: "ready",
         requestedBy: "Principal S1", createdAt: now, readyAt: now, items: 4, downloads: 1 }] } };
@@ -1982,6 +1986,12 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { inquiriesSent.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "ap9" } })); });
+      }
+      if (pathname === "/api/students/c9/translation/u1" && req.method === "PUT") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { translationSent.push(JSON.parse(raw || "{}"));
+          res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: { enabled: true, language: "es", version: 1 } })); });
       }
       if (pathname === "/api/students/c9/guardians/u1/disable" && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -4677,6 +4687,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const sentCount = async n => { for (let i = 0; i < 50 && champSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="State championships"]')`;
     const confirm = confirmJs;
+    // Each write reloads the card. A button clicked before that is thrown away with it, form and all, so wait for the new one.
+    const markStale = () => page.eval(`document.querySelectorAll("main button").forEach(b => b.dataset.stale = "1")`);
+    const fresh = async label => { if (!(await waitFor(`!!document.querySelector('button[aria-label="${label}"]:not([data-stale])')`))) failures.push(`superintendent championships: "${label}" did not come back`); };
     ath03 = true; ath10 = true; ath11 = true; champSent = [];
     try {
       state.role = "teacher"; page = await Page.open(chrome.port);
@@ -4701,18 +4714,20 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!(await waitFor(`(${card}?.innerText || "").includes("#2 Falcons Soccer (Maple)")`))) failures.push("superintendent: no championships card");
       if (await page.eval(`!!${card}?.querySelector("#ce-reg")`)) failures.push("superintendent: sees the school entry form");
       await axeScan(page, "superintendent: state championships", a11y);
+      await markStale();
       await page.eval(`(() => { for (const [id, v] of [["ch-ref", "us-tx-uil"], ["ch-sport", "Soccer"], ["ch-name", "UIL State Soccer 2100"], ["ch-from", "2100-04-01"], ["ch-to", "2100-04-10"], ["ch-limit", "16"], ["ch-evidence", "UIL notice"]])
         document.getElementById(id).value = v; document.getElementById("ch-ref").form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(2);
       if (JSON.stringify(champSent[1]) !== JSON.stringify({ path: "/api/athletics/championships", associationRef: "us-tx-uil", activityTitle: "Soccer", level: "varsity", name: "UIL State Soccer 2100",
         format: "single_elimination", startsOn: "2100-04-01", endsOn: "2100-04-10", entryLimit: 16, sourceEvidence: "UIL notice" })) failures.push(`superintendent championship: ${JSON.stringify(champSent[1])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in UIL State Soccer"]')`);
+      await fresh("Confirm: Falcons Soccer (Maple) in UIL State Soccer");
       await page.eval(`document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in UIL State Soccer"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Confirmation evidence (the association\\'s entry list)"]')`);
+      await markStale();
       await page.eval(confirm("Confirmation evidence (the association\\'s entry list)", "UIL entry list"));
       await sentCount(3);
       if (JSON.stringify(champSent[2]) !== JSON.stringify({ path: "/api/athletics/championship-entries/ce1/confirm", confirmationEvidence: "UIL entry list" })) failures.push(`superintendent championship confirm: ${JSON.stringify(champSent[2])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Cancel championship: UIL State Soccer"]')`);
+      await fresh("Cancel championship: UIL State Soccer");
       await page.eval(`document.querySelector('button[aria-label="Cancel championship: UIL State Soccer"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Why cancel this championship?"]')`);
       await page.eval(confirm("Why cancel this championship?", "Weather"));
@@ -6839,6 +6854,13 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const w of ["Restricted", "Order 2026-114", "Who looked", "Teacher S1 (teacher)", "Transfer to another district", "Download transfer file", "TEST-FP", "Who read Alice A's health records", "Nurse One (Nurse): Care plans"]) if (!t.includes(w)) failures.push(`privacy page: ${w}`);
       for (const w of ["Legal hold", "Case 26-CV-0142", "nothing can be deleted"]) if (!t.includes(w)) failures.push(`privacy page (TC-08): ${w}`);
       await axeScan(page, "principal: records & privacy", a11y);
+      // I18N-01: the principal records a language for one linked guardian.
+      if (!t.includes("Translation isn't available yet")) failures.push("privacy page: no translation setup");
+      await page.eval(`(() => { const s = document.querySelector('section[aria-label="Translation setup"] select'); s.value = "es"; s.form.requestSubmit(); })()`);
+      if (!(await waitFor(`document.getElementById("toast")?.textContent === "Saved."`))) failures.push("privacy page: translation not saved");
+      if (JSON.stringify(translationSent) !== JSON.stringify([{ enabled: true, language: "es", version: 0 }])) failures.push(`translation: sent ${JSON.stringify(translationSent)}`);
+      translationSent = [];
+      await waitFor(`!!document.querySelector('main button[aria-label="End access: Parent A"]')`);
       // db/182: the principal ends a guardian's app access, with a reason.
       await page.eval(`document.querySelector('main button[aria-label="End access: Parent A"]')?.click()`);
       if (!(await waitFor(`!!document.querySelector("dialog[open] textarea")`))) failures.push("privacy page: ending access doesn't ask why");

@@ -5,6 +5,7 @@ import '../../core/format.dart';
 import '../../core/models.dart';
 import '../../core/paging.dart';
 import '../widgets.dart';
+import 'teacher_clubs_sports_screen.dart' show TeamPagesScreen;
 
 /// APP-02: published school listings only. No child or membership lookup.
 class FamilyClubsSportsScreen extends StatefulWidget {
@@ -107,6 +108,18 @@ class _FamilyClubsSportsScreenState extends State<FamilyClubsSportsScreen> {
                 if (!events) Text(_participation(row)),
                 if (details.isNotEmpty) Text(details),
                 if (description.isNotEmpty) Text(description),
+                // SPORTS-01: the same team pages and game film the web shows families, read only.
+                if (!events && row['kind'] == 'sport' && str(row['id']).isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                          builder: (_) => Scaffold(
+                              appBar: AppBar(title: Text('MaxPreps & Hudl · ${str(row['title'])}')),
+                              body: TeamPagesScreen(activityId: str(row['id']), title: str(row['title']))))),
+                      child: Text('MaxPreps & Hudl', semanticsLabel: 'MaxPreps & Hudl: ${str(row['title'])}'),
+                    ),
+                  ),
               ]);
             },
           );

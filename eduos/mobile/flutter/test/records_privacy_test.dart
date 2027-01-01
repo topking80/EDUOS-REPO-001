@@ -111,6 +111,65 @@ void main() {
     expect(find.text('Place a legal hold'), findsNothing);
   });
 
+  testWidgets('principal: records a translation language for a linked guardian, and a refusal says why', (tester) async {
+    var refused = false;
+    final fake = FakeServer({
+      ..._hub,
+      'GET /api/students': (_) => {'data': [{'id': 'k1', 'display_name': 'Ava Lee'}]},
+      'GET /api/students/k1/history-privacy': (_) => _privacy(),
+      'GET /api/students/k1/translation': (_) => {'data': {'languages': ['es', 'zh-Hans', 'tl', 'vi'], 'people': [
+            {'userId': 'g1', 'name': 'Sam Lee', 'relationship': 'parent', 'enabled': false, 'language': 'vi', 'version': 2, 'turnedOffByThem': true}
+          ]}},
+      'PUT /api/students/k1/translation/g1': (_) => refused
+          ? http.Response('{"error":"link_not_found"}', 404)
+          : {'data': {'enabled': true, 'language': 'es', 'version': 3}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await _openPrivacy(tester);
+    await _scrollTo(tester, find.text('Save'));
+    expect(find.textContaining('Translation isn\'t available yet.'), findsOneWidget);
+    expect(find.text('parent · turned off by them'), findsOneWidget);
+    // A stored language on a setting that is off still reads as Off.
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Spanish').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PUT', '/api/students/k1/translation/g1').single.body), {'enabled': true, 'language': 'es', 'version': 2});
+    expect(find.text('Saved.'), findsOneWidget);
+
+    refused = true;
+    await _scrollTo(tester, find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.sent('PUT', '/api/students/k1/translation/g1').last.body), {'enabled': false, 'version': 2});
+    expect(find.text('That link has ended.'), findsOneWidget);
+  });
+
+  testWidgets('principal: a language picked and not saved stays picked when the screen redraws', (tester) async {
+    final fake = FakeServer({
+      ..._hub,
+      'GET /api/students': (_) => {'data': [{'id': 'k1', 'display_name': 'Ava Lee'}]},
+      'GET /api/students/k1/history-privacy': (_) => _privacy(),
+      'GET /api/students/k1/translation': (_) => {'data': {'languages': ['es'], 'people': [
+            {'userId': 'g1', 'name': 'Sam Lee', 'relationship': 'parent', 'enabled': false, 'language': null, 'version': 1}
+          ]}},
+    }, role: 'principal');
+    await launch(tester, fake);
+    await _openPrivacy(tester);
+    await _scrollTo(tester, find.text('Save'));
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Spanish').last);
+    await tester.pumpAndSettle();
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await tester.pumpAndSettle();
+    expect(find.text('Spanish'), findsOneWidget);
+  });
+
   testWidgets('principal: a fund payment needs the no-conflict confirmation before it is approved', (tester) async {
     final fake = FakeServer({
       ..._hub,

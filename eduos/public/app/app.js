@@ -17284,6 +17284,7 @@ VIEWS.me = async () => {
     await districtPlaceCard(),
     await districtThemePolicyCard(),
     await languageCard(),
+    await myTranslationCard(),
     await notificationsCard(),
     await reminderSettingsCard(),
     await cosMineCard(),
@@ -18586,7 +18587,7 @@ function recordsPrivacyCard() {
   const box = h("div", {});
   const q = h("input", { id: "rp-q", type: "search", maxlength: 100, placeholder: "Name or student number" });
   return h("section", { class: "card", "aria-label": "Records and privacy" }, h("h2", { class: "card-title" }, "Records & privacy"),
-    h("p", { class: "small muted" }, "Custody restrictions, ending a guardian's app access, a student taking over their own record rights, what they share, emergency access, and who looked."),
+    h("p", { class: "small muted" }, "Custody restrictions, ending a guardian's app access, translation setup, a student taking over their own record rights, what they share, emergency access, and who looked."),
     h("form", { class: "row wrap", onsubmit: async e => { e.preventDefault();
         const r = (await safe(api.get(`/api/students?q=${encodeURIComponent(q.value.trim())}&limit=10`)))?.data;
         const list = Array.isArray(r) ? r : r?.students || r?.items || [];
@@ -18616,10 +18617,52 @@ function guardianLinksCard(student, links, reload) {
       g.status === "active" ? h("button", { class: "btn small", type: "button", "aria-label": `End access: ${g.name}`, onclick: () => change(g, true) }, "End access")
         : [chip("absent", "Ended"), h("button", { class: "btn small", type: "button", "aria-label": `Restore access: ${g.name}`, onclick: () => change(g, false) }, "Restore")]))) : empty("No parent or guardian is linked."));
 }
+// I18N-01 (db/435): translation setup. Nothing is translated yet, and both screens say so. A setting that failed to
+// load is never shown as off.
+const TRANSLATION_NAMES = { es: "Spanish", "zh-Hans": "Chinese (Simplified)", tl: "Tagalog", vi: "Vietnamese" };
+const translationName = tag => TRANSLATION_NAMES[tag] || tag;
+const TRANSLATION_ERRORS = { setting_changed: "Someone else changed this. Check it and save again.", link_not_found: "That link has ended." };
+function translationSetupCard(student, data, reload) {
+  const save = async (person, language) => {
+    try {
+      await api.put(`/api/students/${student.id}/translation/${person.userId}`, language ? { enabled: true, language, version: person.version } : { enabled: false, version: person.version });
+      toast("Saved.");
+    } catch (e) { toast(TRANSLATION_ERRORS[e.body?.error] || "Couldn't confirm the change. Check the list before you try again."); }
+    reload();
+  };
+  return h("section", { class: "card", "aria-label": "Translation setup" }, h("h3", {}, "Translation"),
+    h("p", { class: "small muted" }, `Translation isn't available yet. You can record who should get it for ${student.name}, and in which language.`),
+    !data ? h("p", { class: "small muted" }, "Couldn't load the translation setup.") : data.people.length ? h("ul", { class: "list" }, data.people.map((person, i) => {
+      const pick = h("select", { id: `tr-${i}` }, h("option", { value: "" }, "Off"), data.languages.map(tag => h("option", { value: tag }, translationName(tag))));
+      pick.value = person.enabled ? person.language : "";
+      return h("li", {}, h("form", { class: "row wrap", onsubmit: e => { e.preventDefault(); save(person, pick.value); } },
+        h("div", { class: "grow" }, h("label", { for: `tr-${i}` }, `Translation for ${person.name}`), pick,
+          h("p", { class: "small muted" }, [person.relationship === "pupil" ? "student" : person.relationship, person.turnedOffByThem ? "turned off by them" : null].filter(Boolean).join(" · "))),
+        h("button", { class: "btn small", type: "submit", "aria-label": `Save translation: ${person.name}` }, "Save")));
+    })) : empty("No one is linked to this student."));
+}
+async function myTranslationCard() {
+  if (!["parent", "pupil"].includes(state.me.role) || state.me.tenantKind && state.me.tenantKind !== "district") return null;
+  const mine = (await safe(api.get("/api/me/translation")))?.data;
+  if (mine && !mine.length) return null;
+  const pupil = state.me.role === "pupil";
+  const turnOff = async row => {
+    if (!(await ask({ title: pupil ? "Turn off translation?" : `Turn off translation for ${row.student}?`, text: "Only the school can turn it back on.", confirm: "Turn off" }))) return;
+    try { await api.post(`/api/me/translation/${row.studentId}/off`, {}); toast("Turned off."); }
+    catch { toast("Couldn't confirm it. Check it before you try again."); }
+    go("me", { push: false });
+  };
+  return h("section", { class: "card", "aria-label": "Translation" }, h("h3", {}, "Translation"),
+    h("p", { class: "small muted" }, "Translation isn't available yet. To turn it on or change the language, send the school a message."),
+    !mine ? h("p", { class: "small muted" }, "Couldn't load your translation setup.") : h("ul", { class: "list" }, mine.map(row => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, pupil ? "" : `${row.student}: `, row.enabled ? `On, ${translationName(row.language)}` : "Off"),
+      row.enabled ? h("button", { class: "btn small", type: "button", "aria-label": pupil ? "Turn off translation" : `Turn off translation for ${row.student}`, onclick: () => turnOff(row) }, "Turn off") : null))));
+}
 VIEWS.historyprivacy = async () => {
   if (!state.privacyStudentId) return VIEWS.history();
   const d = (await api.get(`/api/students/${state.privacyStudentId}/history-privacy`)).data;
-  const [logged, links] = await Promise.all([safe(api.get(`/api/students/${d.student.id}/history-access-log`)), safe(api.get(`/api/students/${d.student.id}/guardians`))]);
+  const [logged, links, translation] = await Promise.all([safe(api.get(`/api/students/${d.student.id}/history-access-log`)), safe(api.get(`/api/students/${d.student.id}/guardians`)),
+    safe(api.get(`/api/students/${d.student.id}/translation`))]);
   const log = logged?.data || [];
   const reload = () => go("historyprivacy", { push: false });
   const restrict = async g => {
@@ -18643,6 +18686,7 @@ VIEWS.historyprivacy = async () => {
           const note = await ask({ title: `Lift the restriction on ${r.person}?`, label: "Why (e.g. order vacated)", confirm: "Lift" }); if (!note) return;
           try { await api.post(`/api/custody-restrictions/${r.id}/lift`, { note }); toast("Lifted."); reload(); } catch { toast("Couldn't lift it."); } } }, "Lift") : null)))] : null),
     guardianLinksCard(d.student, links?.data, reload),
+    translationSetupCard(d.student, translation?.data, reload),
     h("section", { class: "card", "aria-label": "Record rights" }, h("h3", {}, "Record rights"),
       d.transition ? [h("p", {}, `${d.student.name} holds their own record rights (${BASIS_TEXT[d.transition.basis]}, from ${d.transition.effectiveOn}, recorded by ${d.transition.recordedBy}). Guardians see only what they wrote and what ${first(d.student.name)} shares.`),
         h("button", { class: "btn small", type: "button", onclick: async () => {
@@ -18711,10 +18755,12 @@ async function legalHoldCard(student) {
       if (!v) return;
       try { await api.post(`/api/students/${student.id}/legal-holds`, v); toast("On hold."); reload(); } catch { toast("Couldn't place it. The reason needs at least 5 characters."); } } }, "Place a legal hold"));
 }
-function accessLogCard(log) {
+// A guardian whose child now holds their own record rights reads only their own visits (db/118),
+// so an empty list says nothing about anyone else.
+function accessLogCard(log, ownVisitsOnly = false) {
   return h("section", { class: "card", "aria-label": "Who looked" }, h("h3", {}, "Who looked"),
     log.length ? h("ul", { class: "list small" }, log.slice(0, 40).map(l => h("li", {}, `${l.who} (${ACCESS_TEXT[l.access] || l.access})${l.action === "export_history" ? " downloaded a copy" : ""} · ${new Date(l.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`)))
-      : empty("No one has opened this history yet."));
+      : empty(ownVisitsOnly ? "You haven't opened this history. You see only your own visits now." : "No one has opened this history yet."));
 }
 async function emergencyReviewCard() {
   const list = (await safe(api.get("/api/history/emergency-access?review=pending")))?.data || [];
@@ -18732,7 +18778,7 @@ async function studentSharingCard(studentId) {
     const sh = (await safe(api.get("/api/history/sharing")))?.data;
     const adult = sh?.holdsOwnRights?.some(a => a.studentId === studentId);
     return [adult ? h("p", { class: "notice" }, "Your child now holds their own record rights. You see what you wrote and what they choose to share with you.") : null,
-      h("details", { class: "card" }, h("summary", {}, "Who looked at this history"), accessLogCard(log))];
+      h("details", { class: "card" }, h("summary", {}, "Who looked at this history"), accessLogCard(log, adult))];
   }
   if (me !== "pupil") return null;
   const d = (await safe(api.get("/api/history/sharing")))?.data;

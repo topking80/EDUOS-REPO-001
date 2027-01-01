@@ -20,7 +20,9 @@ import 'refunds_waiting_screen.dart';
 import 'state_artwork_screens.dart';
 import 'student_photo.dart' show MyPhotoCard;
 import 'support_screen.dart';
+import 'translation_card.dart';
 import 'viewer_refunds_screen.dart';
+import 'wallet_screen.dart';
 import 'visitor_screens.dart' show VisitorDeskLink;
 import 'web_fallback_screen.dart';
 
@@ -48,6 +50,18 @@ class AccountScreen extends StatelessWidget {
           // PHOTO-01: an adult's own photo; a pupil's is their family's to decide.
           if (me != null && me.inDistrict && !app.readOnly && me.role != 'pupil') MyPhotoCard(userId: me.userId),
           if (me != null && me.inDistrict && !app.readOnly) const LanguageCard(),
+          // I18N-01 (db/435): a guardian's or pupil's own translation setup.
+          if (me != null && me.inDistrict && !app.readOnly && const {'parent', 'pupil'}.contains(me.role)) TranslationCard(pupil: me.role == 'pupil'),
+          if (me != null && me.inDistrict && const {'parent', 'pupil'}.contains(me.role))
+            SectionCard(children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.workspace_premium_outlined),
+                title: const Text('Wallet'),
+                subtitle: const Text('Credentials, and who can see them'),
+                onTap: () => WalletScreen.open(context),
+              ),
+            ]),
           // NTF-01: the person's own email, text, reminder and bus notice settings; district sessions only.
           if (me != null && me.inDistrict && !app.readOnly)
             SectionCard(children: [
@@ -138,6 +152,11 @@ class AccountScreen extends StatelessWidget {
           // HD-03: the person's own support requests.
           if (me != null && !supportClosedRoles.contains(me.membershipRole))
             SectionCard(title: 'Help', children: [
+              if (!app.readOnly && me.inDistrict && me.role == 'teacher' && me.membershipRole == 'teacher')
+                const Text(
+                  'Guides, when available, walk you through a task. To contact support, open Help requests. '
+                  'Describe what you tried and what happened. Leave out student names, health, discipline and money details.',
+                ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.support_agent),
