@@ -272,7 +272,9 @@ The screens are `VIEWS.classreport` and `mobile/flutter/lib/ui/screens/class_rep
 
 Translation setup (I18N-01, db/435) is in `src/language-routes.js`: a principal or the superintendent turns translation on
 or off and picks the language for one linked person and child, and that person can see it and turn it off. The runtime role
-can't read the table; the database functions decide who sees or changes what. There are no screens and no translation yet.
+can't read the table; the database functions decide who sees or changes what. The web screens are `translationSetupCard` (a
+student's records and privacy page) and `myTranslationCard` (Account) in `public/app/app.js`; the phone has the same two in
+`mobile/flutter/lib/ui/screens/` (`records_privacy_screen.dart` and `translation_card.dart`). There is no translation yet.
 
 The API starts `src/physical-expiry-notices.js`, which tells a learner's guardians, the school nurse and, for a current
 athlete, the trainer 30 days before a sports physical expires (ATH-07, migration 400, `PHYSICAL_EXPIRY_NOTICE_INTERVAL_SECONDS`).
