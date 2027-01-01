@@ -285,7 +285,8 @@ class WhoLookedScreen extends StatelessWidget {
         builder: (context, d, reload) => ReadableList(children: [
           if (d.ownRights) const Notice('Your child now holds their own record rights. You see what you wrote and what they choose to share with you.'),
           SectionCard(title: 'Who looked at ${firstName(child.name)}\'s history', children: [
-            if (d.log.isEmpty) const EmptyState('No one has opened this history yet.'),
+            // With record rights moved, a guardian reads only their own visits (db/118).
+            if (d.log.isEmpty) EmptyState(d.ownRights ? 'You haven\'t opened this history. You see only your own visits now.' : 'No one has opened this history yet.'),
             for (final l in d.log.take(40)) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(accessLine(l))),
             if (d.log.length > 40) const Notice('Showing the 40 most recent.'),
           ]),

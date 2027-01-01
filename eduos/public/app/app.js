@@ -18754,10 +18754,12 @@ async function legalHoldCard(student) {
       if (!v) return;
       try { await api.post(`/api/students/${student.id}/legal-holds`, v); toast("On hold."); reload(); } catch { toast("Couldn't place it. The reason needs at least 5 characters."); } } }, "Place a legal hold"));
 }
-function accessLogCard(log) {
+// A guardian whose child now holds their own record rights reads only their own visits (db/118),
+// so an empty list says nothing about anyone else.
+function accessLogCard(log, ownVisitsOnly = false) {
   return h("section", { class: "card", "aria-label": "Who looked" }, h("h3", {}, "Who looked"),
     log.length ? h("ul", { class: "list small" }, log.slice(0, 40).map(l => h("li", {}, `${l.who} (${ACCESS_TEXT[l.access] || l.access})${l.action === "export_history" ? " downloaded a copy" : ""} · ${new Date(l.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`)))
-      : empty("No one has opened this history yet."));
+      : empty(ownVisitsOnly ? "You haven't opened this history. You see only your own visits now." : "No one has opened this history yet."));
 }
 async function emergencyReviewCard() {
   const list = (await safe(api.get("/api/history/emergency-access?review=pending")))?.data || [];
@@ -18775,7 +18777,7 @@ async function studentSharingCard(studentId) {
     const sh = (await safe(api.get("/api/history/sharing")))?.data;
     const adult = sh?.holdsOwnRights?.some(a => a.studentId === studentId);
     return [adult ? h("p", { class: "notice" }, "Your child now holds their own record rights. You see what you wrote and what they choose to share with you.") : null,
-      h("details", { class: "card" }, h("summary", {}, "Who looked at this history"), accessLogCard(log))];
+      h("details", { class: "card" }, h("summary", {}, "Who looked at this history"), accessLogCard(log, adult))];
   }
   if (me !== "pupil") return null;
   const d = (await safe(api.get("/api/history/sharing")))?.data;
