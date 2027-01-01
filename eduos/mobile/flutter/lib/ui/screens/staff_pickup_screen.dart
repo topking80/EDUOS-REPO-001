@@ -621,27 +621,33 @@ class _RestrictionFormState extends State<_RestrictionForm> {
   String get _kind => _draft.values['kind'] as String? ?? 'do_not_release';
   bool get _document => _draft.values['document'] == true;
 
+  // What is typed belongs to one learner: choosing a different one starts the form again.
+  void _pick(Json? s) {
+    final id = s == null ? null : str(s['id']);
+    _student = id;
+    if (id == null) return;
+    final before = _draft.values['student'];
+    if (before != null && before != id) _draft.clear();
+    _draft.values['student'] = id;
+  }
+
   Future<void> _save() async {
     if (_student == null || _detail.text.trim().isEmpty) return toast(context, 'Choose a learner and add the detail.');
     final draft = _draft;
     if (draft.sending) return;
-    draft.sending = true;
     try {
-      await AppScope.read(context).api.post('/api/pickup/restrictions', {
+      await draft.send(() => AppScope.read(context).api.post('/api/pickup/restrictions', {
         'studentId': _student,
         'kind': _kind,
         if (_person.text.trim().isNotEmpty) 'personName': _person.text.trim(),
         'detail': _detail.text.trim(),
         'documentOnFile': _document,
-      });
-      draft.clear();
+      }));
       if (!mounted) return;
       toast(context, 'Saved');
       widget.onSaved();
     } on ApiException {
       if (mounted) toast(context, 'Couldn\'t save. A do-not-release needs a name.');
-    } finally {
-      draft.sending = false;
     }
   }
 
@@ -649,7 +655,7 @@ class _RestrictionFormState extends State<_RestrictionForm> {
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Add a restriction', style: Theme.of(context).textTheme.titleSmall),
-      _LearnerPicker(students: widget.students, label: 'Learner', onChanged: (s) => _student = s == null ? null : str(s['id'])),
+      _LearnerPicker(students: widget.students, label: 'Learner', onChanged: _pick),
       DropdownButtonFormField<String>(
         initialValue: _kind,
         decoration: const InputDecoration(labelText: 'Type'),
