@@ -22,7 +22,13 @@ void main() {
   final nativeMissing = Platform.isLinux && !File('shared_lib/build/bin/debug/librive_text.so').existsSync();
   final String? riveSkip = nativeMissing ? 'needs the Rive native text library' : null;
 
-  setUpAll(() async { if (!nativeMissing) await RiveFile.initialize(); });
+  setUpAll(() async {
+    if (Platform.environment['EDUOS_REQUIRE_RIVE_NATIVE'] == '1') {
+      expect(nativeMissing, isFalse,
+          reason: 'UI-03 native import/playback tests must run on hosted Linux');
+    }
+    if (!nativeMissing) await RiveFile.initialize();
+  });
 
   test('Roster characters metadata and names', () {
     const expectedNames = ['Anna','Aurora','Bia','Castle','Christie','David','EDEN','Edison','Elizabeth','Helios','Help-Desk','Juan','Leo','Plato','Rue','Vulcan'];
