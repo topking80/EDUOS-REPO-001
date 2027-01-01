@@ -1,6 +1,6 @@
 # FIN-13: a second person on refunds (ENG-04 brief)
 
-Status: **ticket and marketplace refunds built (db/436, with web screens); gift refunds and phone screens for delegates not built.** Written 31 December 2026 from source at main `0e926b37`; the owner approved building the first slice the same day. The owner also decided that **office officials can be delegated** to be the second person (section 8). Choices marked **assumed** are defaults for the owner to change.
+Status: **ticket and marketplace refunds built (db/436, with web screens); phone screen for confirming built; gift refunds and naming delegates on the phone not built.** Written 31 December 2026 from source at main `0e926b37`; the owner approved building the first slice the same day. The owner also decided that **office officials can be delegated** to be the second person (section 8). Choices marked **assumed** are defaults for the owner to change.
 
 ## 1. Problem
 
