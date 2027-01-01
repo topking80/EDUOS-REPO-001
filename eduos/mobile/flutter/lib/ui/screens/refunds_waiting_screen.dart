@@ -24,7 +24,7 @@ class _RefundsWaitingScreenState extends State<RefundsWaitingScreen> {
     final api = AppScope.read(context).api;
     setState(() => _busy = true);
     try {
-      final answer = obj((await api.post('/api/commerce/refund-requests/${r['id']}/decision', {'decision': decision}))['data']);
+      final answer = obj((await api.post('/api/commerce/refund-requests/${r['id']}/decision', {'decision': decision})).data);
       if (!mounted) return;
       if (boolean(answer['manual'])) {
         await showDialog<void>(
@@ -64,7 +64,7 @@ class _RefundsWaitingScreenState extends State<RefundsWaitingScreen> {
       appBar: AppBar(title: const Text('Refunds waiting')),
       body: Loader<List<Json>>(
         load: () async => objs((await api.get('/api/commerce/refund-requests'))['data']),
-        builder: (context, requests, reload) => ReadableList(children: [
+        builder: (context, requests, reload) => ListView(padding: const EdgeInsets.all(16), children: [
           const Text('Every refund takes two people: one asks and another confirms.'),
           const SizedBox(height: 12),
           if (requests.isEmpty) const EmptyState('No refunds waiting.'),
