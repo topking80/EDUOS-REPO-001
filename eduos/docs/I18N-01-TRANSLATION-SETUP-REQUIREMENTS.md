@@ -1,6 +1,6 @@
 # I18N-01: administrator-controlled translation setup (ENG-04 brief)
 
-Status: **slice 1 (server) built on 31 December 2026 as `db/435` and `src/language-routes.js`; no screens yet and nothing is translated.** It covers the "administrator-controlled translation setup" slice of the [roadmap](MASTER-ROADMAP-PR-BACKLOG.md) (owner direction, 23 December 2026) and builds on the [guardian languages brief](I18N-01-GUARDIAN-LANGUAGES-REQUIREMENTS.md). Source read at main `3a1e4371`. Choices marked **assumed** are defaults for the owner to change.
+Status: **slice 1 (server) built on 31 December 2026 as `db/435` and `src/language-routes.js`; slice 2 (web screens) in `public/app/app.js`; no phone screens yet and nothing is translated.** It covers the "administrator-controlled translation setup" slice of the [roadmap](MASTER-ROADMAP-PR-BACKLOG.md) (owner direction, 23 December 2026) and builds on the [guardian languages brief](I18N-01-GUARDIAN-LANGUAGES-REQUIREMENTS.md). Source read at main `3a1e4371`. Choices marked **assumed** are defaults for the owner to change.
 
 ## 1. Problem
 

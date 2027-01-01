@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- I18N-01: translation setup in the web app: a school leader sets it on a student's records and privacy page, and a guardian or pupil sees it on Account and can turn it off.
 - I18N-01: server support for translation setup: a principal, vice principal or superintendent turns translation on or off and picks the language for one linked person and child, and that person can see it and turn it off. Off by default, and nothing is translated yet. Migration 435 adds one table.
 - APP-02: parent–teacher appointments in the phone app: guardians book from Children, teachers offer times from the dashboard, and school leaders cancel from School.
 - APP-02: parent–teacher appointments in the web app: a guardian books from Children, a teacher offers times from the dashboard, and school leaders see and cancel bookings from School.

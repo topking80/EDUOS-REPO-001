@@ -308,7 +308,7 @@ const BRAND = (role) => ({ data: { school: { id: "s1", name: "Maple" }, district
   preferences: { ...(role === "pupil" ? { theme: "school", reduceMotion: false, textSize: "standard", readingSpacing: true, readAloud: true } : { theme: "school", reduceMotion: false }),
     ...(themeFixture ? { selectedTheme: themeFixture.forced || themeFixture.selected } : {}) },
   ...(themeFixture ? { themePolicy: { allowed: themeFixture.allowed, forced: themeFixture.forced } } : {}) } });
-let mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null, syncSchedule = null, syncSent = [];
+let translationSent = [], mockSchool = "s1", switches = [], copies = [], draftSaves = [], planSaves = [], commandsSent = [], pairedRoom = false, checkins = [], attendanceSent = [], remoteJoins = [], adultStudent = false, liveLockdown = false, liveStatus = "active", roomReports = [], sosCaps = false, libraryNotices = [], readingSent = [], facilitySent = [], partsSent = [], eccSent = [], linksEnded = [], inquiriesSent = [], inquirySchools = false, familyDocs = null, syncSchedule = null, syncSent = [];
 // SAFE-10: every drill and plan request, and what the drill and plan writes sent.
 const safetyTrail = [], safetySent = [];
 function mockApi(role, pathname, failWebhookLoads = false) {
@@ -1073,6 +1073,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
     case "/api/health/students/c9/reads": return { data: [{ user: "Nurse One", role: "nurse", recordType: "care_plans", rows: 1, readAt: now }] };
     case "/api/students/c9/guardians": return { data: [{ userId: "u1", name: "Parent A", relationship: "parent", status: linksEnded.length ? "disabled" : "active",
       disabledAt: linksEnded.length ? now : null, disabledReason: linksEnded[0]?.reason || null }] };
+    // I18N-01: translation setup, for the school and for the person.
+    case "/api/students/c9/translation": return { data: { languages: ["es", "zh-Hans", "tl", "vi"], people: [{ userId: "u1", name: "Parent A", relationship: "parent",
+      enabled: false, language: null, version: 0, turnedOffByThem: false }] } };
+    case "/api/me/translation": return { data: [{ studentId: "c1", student: "Ava Lee", enabled: true, language: "es" }] };
     case "/api/students/c9/history-transfers": return { data: { signingReady: true, keyFingerprint: "TEST-FP", transfers: [
       { id: "tr1", receivingDistrict: "Lakeside Unified", basis: "enrollment_request", note: "Request dated Nov 20", includeFamily: true, familyDecision: "approved", status: "ready",
         requestedBy: "Principal S1", createdAt: now, readyAt: now, items: 4, downloads: 1 }] } };
@@ -1978,6 +1982,12 @@ function startServer() {
         let raw = ""; req.on("data", c => { raw += c; });
         return req.on("end", () => { inquiriesSent.push(JSON.parse(raw || "{}"));
           res.writeHead(201, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ data: { id: "ap9" } })); });
+      }
+      if (pathname === "/api/students/c9/translation/u1" && req.method === "PUT") {
+        let raw = ""; req.on("data", c => { raw += c; });
+        return req.on("end", () => { translationSent.push(JSON.parse(raw || "{}"));
+          res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ data: { enabled: true, language: "es", version: 1 } })); });
       }
       if (pathname === "/api/students/c9/guardians/u1/disable" && req.method === "POST") {
         let raw = ""; req.on("data", c => { raw += c; });
@@ -6835,6 +6845,13 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       for (const w of ["Restricted", "Order 2026-114", "Who looked", "Teacher S1 (teacher)", "Transfer to another district", "Download transfer file", "TEST-FP", "Who read Alice A's health records", "Nurse One (Nurse): Care plans"]) if (!t.includes(w)) failures.push(`privacy page: ${w}`);
       for (const w of ["Legal hold", "Case 26-CV-0142", "nothing can be deleted"]) if (!t.includes(w)) failures.push(`privacy page (TC-08): ${w}`);
       await axeScan(page, "principal: records & privacy", a11y);
+      // I18N-01: the principal records a language for one linked guardian.
+      if (!t.includes("Translation isn't available yet")) failures.push("privacy page: no translation setup");
+      await page.eval(`(() => { const s = document.querySelector('section[aria-label="Translation setup"] select'); s.value = "es"; s.form.requestSubmit(); })()`);
+      if (!(await waitFor(`document.getElementById("toast")?.textContent === "Saved."`))) failures.push("privacy page: translation not saved");
+      if (JSON.stringify(translationSent) !== JSON.stringify([{ enabled: true, language: "es", version: 0 }])) failures.push(`translation: sent ${JSON.stringify(translationSent)}`);
+      translationSent = [];
+      await waitFor(`!!document.querySelector('main button[aria-label="End access: Parent A"]')`);
       // db/182: the principal ends a guardian's app access, with a reason.
       await page.eval(`document.querySelector('main button[aria-label="End access: Parent A"]')?.click()`);
       if (!(await waitFor(`!!document.querySelector("dialog[open] textarea")`))) failures.push("privacy page: ending access doesn't ask why");
