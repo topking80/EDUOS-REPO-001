@@ -75,7 +75,6 @@ class _LoaderState<T> extends State<Loader<T>> {
         }
         if (snap.hasError) {
           final e = snap.error;
-          debugPrint('LOADER-DIAGNOSTIC $e\n${snap.stackTrace}');
           final offline = e is ApiException && e.isOffline;
           return ListView(padding: const EdgeInsets.all(16), children: [
             SectionCard(children: [
