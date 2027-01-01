@@ -43,6 +43,8 @@ END {for(k in s){t+=s[k]; print s[k] "\t" k}; print t "\tTotal"}
 ' MASTER-ROADMAP-PR-BACKLOG.md COX-DIR-ROADMAP.md | sort -k2
 ```
 
+**ENG-05 recount · 1 January 2027.** At [main `a77d074c`](https://github.com/topking80/EDUOS-REPO-001/commit/a77d074c494f220c00ea9ec1fed0804bb2ba1cb1), the command above gives **238 planning units** from [this backlog](https://github.com/topking80/EDUOS-REPO-001/blob/a77d074c494f220c00ea9ec1fed0804bb2ba1cb1/eduos/docs/MASTER-ROADMAP-PR-BACKLOG.md) and [COX/DIR](https://github.com/topking80/EDUOS-REPO-001/blob/a77d074c494f220c00ea9ec1fed0804bb2ba1cb1/eduos/docs/COX-DIR-ROADMAP.md). The backlog contributes 135 (13 ready, 18 audit, 56 decision, 38 gated, 10 idea), plus 69 planned Mascot Wars rows and 34 COX/DIR rows (12 planned, 22 needing approval). The dated 239 snapshots had 14 ready. No row was retired by this recount. [Assignment ranges](ENG-05-GITHUB-AI-WORKFORCE.md#assignment-reconciliation) overlap these units. Count neither as acceptance or as the owner's [12 milestones](LIVE-01-RELEASE-CANDIDATE.md).
+
 On 27 December 2026, at `159743ba` (merge #1143), the unchanged command above counted the two source documents:
 
 | Where it stands | Count |
