@@ -370,8 +370,18 @@ jobs:
       - name: Analyze Dart sources
         working-directory: eduos/mobile/flutter
         run: flutter analyze --fatal-infos
+      - name: Build locked Rive native test library (UI-03)
+        working-directory: eduos/mobile/flutter
+        run: |
+          archive="$RUNNER_TEMP/rive_common-0.4.15.tar.gz"
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            --proto '=https' --proto-redir '=https' \
+            https://pub.dev/api/archives/rive_common-0.4.15.tar.gz -o "$archive"
+          python3 tool/build_rive_native_test_library.py "$archive"
       - name: Run Flutter unit and widget tests
         working-directory: eduos/mobile/flutter
+        env:
+          EDUOS_REQUIRE_RIVE_NATIVE: '1'
         run: flutter test --reporter expanded
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24 }
