@@ -111,6 +111,52 @@ void main() {
     expect(fake.requests, isEmpty);
   });
 
+  testWidgets('Teacher Help explains requests without opening one or requiring a guide', (tester) async {
+    final fake = _server({'helpGuideVersion': null});
+    const path = '/api/support/requests';
+    fake.routes['GET $path'] = (_) => {'data': <Object?>[]};
+    await launch(tester, fake);
+    await _account(tester);
+    final intro = find.textContaining('To contact support, open Help requests');
+    expect(intro, findsOneWidget);
+    expect(find.textContaining('Leave out student names'), findsOneWidget);
+    expect(search, findsNothing);
+    expect(fake.requests.where((r) => r.url.path.startsWith(path)), isEmpty);
+
+    await _tap(tester, 'Help requests');
+    expect(find.text('My requests'), findsOneWidget);
+    expect(fake.requests.where((r) => r.url.path == path && r.method == 'GET'), hasLength(1));
+    expect(fake.posts(path), isEmpty);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(AccountScreen), findsOneWidget);
+  });
+
+  testWidgets('Teacher orientation follows the current district profile', (tester) async {
+    final fake = _server();
+    final app = await launch(tester, fake);
+    await _account(tester);
+    final intro = find.textContaining('To contact support, open Help requests');
+    expect(intro, findsOneWidget);
+    fake.requests.clear();
+    for (final change in <Json>[
+      {'membershipRole': 'parent'}, {'role': 'parent'}, {'tenantKind': 'private_school'},
+      {'role': 'pupil', 'membershipRole': 'pupil'},
+    ]) {
+      app.me = Me.fromJson({..._teacher, ...change});
+      tester.element(find.byType(AccountScreen)).markNeedsBuild();
+      await tester.pumpAndSettle();
+      expect(intro, findsNothing);
+      expect(search, findsNothing);
+      if (change['role'] == 'pupil') {
+        expect(find.text('Help requests'), findsNothing);
+      } else {
+        expect(find.text('Help requests'), findsOneWidget);
+      }
+    }
+    expect(fake.requests.where((r) => r.url.path.startsWith('/api/support/')), isEmpty);
+  });
+
   testWidgets('ordinary teacher Help stays available without a version', (tester) async {
     await launch(tester, _server({'helpGuideVersion': null}));
     await _account(tester);

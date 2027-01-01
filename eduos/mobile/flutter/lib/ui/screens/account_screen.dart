@@ -129,6 +129,11 @@ class AccountScreen extends StatelessWidget {
           // HD-03: the person's own support requests.
           if (me != null && !supportClosedRoles.contains(me.membershipRole))
             SectionCard(title: 'Help', children: [
+              if (!app.readOnly && me.inDistrict && me.role == 'teacher' && me.membershipRole == 'teacher')
+                const Text(
+                  'Guides, when available, walk you through a task. To contact support, open Help requests. '
+                  'Describe what you tried and what happened. Leave out student names, health, discipline and money details.',
+                ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.support_agent),
