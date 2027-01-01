@@ -4687,6 +4687,9 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const sentCount = async n => { for (let i = 0; i < 50 && champSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="State championships"]')`;
     const confirm = confirmJs;
+    // Each write reloads the card. A button clicked before that is thrown away with it, form and all, so wait for the new one.
+    const markStale = () => page.eval(`document.querySelectorAll("main button").forEach(b => b.dataset.stale = "1")`);
+    const fresh = async label => { if (!(await waitFor(`!!document.querySelector('button[aria-label="${label}"]:not([data-stale])')`))) failures.push(`superintendent championships: "${label}" did not come back`); };
     ath03 = true; ath10 = true; ath11 = true; champSent = [];
     try {
       state.role = "teacher"; page = await Page.open(chrome.port);
@@ -4711,18 +4714,20 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       if (!(await waitFor(`(${card}?.innerText || "").includes("#2 Falcons Soccer (Maple)")`))) failures.push("superintendent: no championships card");
       if (await page.eval(`!!${card}?.querySelector("#ce-reg")`)) failures.push("superintendent: sees the school entry form");
       await axeScan(page, "superintendent: state championships", a11y);
+      await markStale();
       await page.eval(`(() => { for (const [id, v] of [["ch-ref", "us-tx-uil"], ["ch-sport", "Soccer"], ["ch-name", "UIL State Soccer 2100"], ["ch-from", "2100-04-01"], ["ch-to", "2100-04-10"], ["ch-limit", "16"], ["ch-evidence", "UIL notice"]])
         document.getElementById(id).value = v; document.getElementById("ch-ref").form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(2);
       if (JSON.stringify(champSent[1]) !== JSON.stringify({ path: "/api/athletics/championships", associationRef: "us-tx-uil", activityTitle: "Soccer", level: "varsity", name: "UIL State Soccer 2100",
         format: "single_elimination", startsOn: "2100-04-01", endsOn: "2100-04-10", entryLimit: 16, sourceEvidence: "UIL notice" })) failures.push(`superintendent championship: ${JSON.stringify(champSent[1])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in UIL State Soccer"]')`);
+      await fresh("Confirm: Falcons Soccer (Maple) in UIL State Soccer");
       await page.eval(`document.querySelector('button[aria-label="Confirm: Falcons Soccer (Maple) in UIL State Soccer"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Confirmation evidence (the association\\'s entry list)"]')`);
+      await markStale();
       await page.eval(confirm("Confirmation evidence (the association\\'s entry list)", "UIL entry list"));
       await sentCount(3);
       if (JSON.stringify(champSent[2]) !== JSON.stringify({ path: "/api/athletics/championship-entries/ce1/confirm", confirmationEvidence: "UIL entry list" })) failures.push(`superintendent championship confirm: ${JSON.stringify(champSent[2])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Cancel championship: UIL State Soccer"]')`);
+      await fresh("Cancel championship: UIL State Soccer");
       await page.eval(`document.querySelector('button[aria-label="Cancel championship: UIL State Soccer"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Why cancel this championship?"]')`);
       await page.eval(confirm("Why cancel this championship?", "Weather"));
