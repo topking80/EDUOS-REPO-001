@@ -701,6 +701,41 @@ void main() {
     expect(typed(tester, edited()), 'Paper');
   });
 
+  testWidgets('after a save, an open line shows what the server has and keeps what is typed next', (tester) async {
+    var line = budgetLine();
+    final fake = FakeServer({
+      'GET $budgetPath': (_) => {'data': [budgetRow()]},
+      'GET $detailPath': (_) => {'data': budgetDetail(lines: [line])},
+      'GET $availabilityPath': (_) => {'data': {'committedCents': 0, 'remainingCents': 1000}},
+      'PATCH $budgetPath/b1/lines/l1': (r) {
+        line = {...line, ...Map<String, Object?>.from(jsonDecode(r.body) as Map)};
+        return {'data': line};
+      },
+    }, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Budgets');
+    await openBudget(tester);
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    Finder edited(String label) => find.descendant(of: find.byKey(const ValueKey('edit-l1')), matching: lineField(label));
+    Future<void> save(String label, String value) async {
+      await tester.enterText(edited(label), value);
+      await tester.tap(find.text('Save line'));
+      await tester.pumpAndSettle();
+    }
+
+    await save('Amount (USD)', '50.00');
+    await pull(tester);
+    await save('Amount (USD)', '10.00');
+    await pull(tester);
+    expect(typed(tester, edited('Amount (USD)')), '10.00', reason: 'not the 50.00 saved before');
+
+    await save('Description', 'Card');
+    await tester.enterText(edited('Description'), 'Card stock');
+    await pull(tester);
+    expect(typed(tester, edited('Description')), 'Card stock');
+  });
+
   testWidgets('a typed line does not follow the principal to another school', (tester) async {
     final fake = FakeServer({
       'GET /api/me': (r) => {'userId': 'u-p', 'role': 'principal', 'districtId': 'd1',

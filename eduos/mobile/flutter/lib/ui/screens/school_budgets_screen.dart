@@ -494,16 +494,22 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final editing = line != null;
     final generation = _generation;
     final saved = await _write(
-      send: () => editing
-          ? _dataOf(app.api.patch(
-              '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines/${Uri.encodeComponent(str(line['id']))}',
-              {'category': category, 'description': description, 'amountCents': amountCents},
-            ))
+      send: () async {
+        if (!editing) {
           // A new line is cleared as soon as the server takes it, even if a reload started meanwhile.
-          : draft.send(() => _dataOfWrite(app.api.post(
-              '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines',
-              {'lineNo': lineNo, 'category': category, 'description': description, 'amountCents': amountCents},
-            ))),
+          return draft.send(() => _dataOfWrite(app.api.post(
+                '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines',
+                {'lineNo': lineNo, 'category': category, 'description': description, 'amountCents': amountCents},
+              )));
+        }
+        final data = await _dataOf(app.api.patch(
+          '/api/finance/school-budgets/${Uri.encodeComponent(budgetId)}/lines/${Uri.encodeComponent(str(line['id']))}',
+          {'category': category, 'description': description, 'amountCents': amountCents},
+        ));
+        // The form now starts from what was saved, so words typed after this outlive a reload.
+        draft.values['from'] = _lineContent(category, description, amountCents);
+        return data;
+      },
       fallback: "Couldn't save this line.",
       success: editing ? 'Line saved.' : 'Line added.',
       apply: (data) => _applyLine(budgetId, data),
@@ -823,9 +829,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
           _LineForm(
             key: ValueKey('edit-${str(line['id'])}'),
             line: line,
-            // A line changed on the server gets a new draft, so old words don't overwrite it.
-            draftId: 'budget-line/edit/${str(line['id'])}/$_editSession/'
-                '${jsonEncode([line['category'], line['description'], line['amountCents']])}',
+            draftId: 'budget-line/edit/${str(line['id'])}/$_editSession',
             onSave: (draft, category, description, cents, lineNo) =>
                 _saveLine(detail, line, draft, category, description, cents, lineNo),
           ),
@@ -903,6 +907,8 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
   }
 }
 
+String _lineContent(String category, String description, int cents) => jsonEncode([category, description, cents]);
+
 class _LineForm extends StatefulWidget {
   const _LineForm({super.key, this.line, required this.draftId, required this.onSave});
   final Json? line;
@@ -927,9 +933,12 @@ class _LineFormState extends State<_LineForm> {
     super.initState();
     _draft = Draft.of(context, widget.draftId);
     final line = widget.line;
-    // Filled once: after a reload the draft still holds what was typed.
-    if (line != null && _draft.values['filled'] != true) {
-      _draft.values['filled'] = true;
+    if (line == null) return;
+    // After a reload the draft still holds what was typed, unless the line changed on the server:
+    // then it is filled again, so old words don't overwrite it.
+    final from = _lineContent(str(line['category']), str(line['description']), integer(line['amountCents']));
+    if (_draft.values['from'] != from) {
+      _draft.values['from'] = from;
       _lineNo.text = '${integer(line['lineNo'])}';
       _category.text = str(line['category']);
       _description.text = str(line['description']);
