@@ -345,7 +345,7 @@ class ReleaseRecordsCard extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${str(t['learner'])}${strOrNull(t['to']) == null ? '' : ' · to ${str(t['to'])}'}', style: const TextStyle(fontWeight: FontWeight.w600)),
             Text('${[for (final k in t['sections'] as List? ?? const []) _transferSections[k] ?? '$k'].join(', ')} · ${integer(t['items'])} records'),
-            FilledButton.tonal(onPressed: () => release(t), child: const Text('Release')),
+            FilledButton.tonal(onPressed: () => release(t), child: Text('Release', semanticsLabel: 'Release ${str(t['learner'])}\'s records')),
           ]),
         ),
     ]);

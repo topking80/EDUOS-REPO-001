@@ -34,6 +34,18 @@ void main() {
     expect(find.textContaining('now holds their own record rights'), findsOneWidget);
   });
 
+  testWidgets('a check for waiting records that fails says so', (tester) async {
+    final fake = FakeServer({
+      'GET /api/home': (_) => home,
+      'GET /api/history/capsules': (_) => {'data': []},
+      'GET /api/transfers': (_) => http.Response('{"error":"internal_error"}', 500),
+    }, role: 'parent');
+    await launch(tester, fake);
+    await openTab(tester, 'Time Capsules');
+    expect(find.textContaining('Couldn\'t check for records waiting'), findsOneWidget);
+    expect(find.text('Records waiting for you to release'), findsNothing);
+  });
+
   testWidgets('a guardian releases waiting records and is shown the code once', (tester) async {
     var released = false, lost = true;
     final fake = FakeServer({
