@@ -105,17 +105,12 @@ class _NewRequest extends StatefulWidget {
 }
 
 class _NewRequestState extends State<_NewRequest> {
-  final _subject = TextEditingController();
-  final _description = TextEditingController();
-  String? _category, _impact;
+  late final _draft = Draft.of(context, 'support-request');
+  TextEditingController get _subject => _draft.text('subject');
+  TextEditingController get _description => _draft.text('description');
+  String? get _category => _draft.values['category'] as String?;
+  String? get _impact => _draft.values['impact'] as String?;
   bool _sending = false;
-
-  @override
-  void dispose() {
-    _subject.dispose();
-    _description.dispose();
-    super.dispose();
-  }
 
   Future<void> _send() async {
     final subject = _subject.text.trim(), description = _description.text.trim();
@@ -123,19 +118,22 @@ class _NewRequestState extends State<_NewRequest> {
       toast(context, 'Fill in all four fields.');
       return;
     }
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     setState(() => _sending = true);
     try {
       final made = await AppScope.read(context).api.post('/api/support/requests',
           {'category': _category, 'impact': _impact, 'subject': subject, 'description': description});
+      draft.clear();
       if (!mounted) return;
-      _subject.clear();
-      _description.clear();
-      setState(() => _category = _impact = null);
+      setState(() {});
       toast(context, 'Request sent.');
       await widget.onSent(str(obj(made.data)['id']));
     } on ApiException catch (e) {
       if (mounted) toast(context, _errorText(e));
     } finally {
+      draft.sending = false;
       if (mounted) setState(() => _sending = false);
     }
   }
@@ -144,9 +142,9 @@ class _NewRequestState extends State<_NewRequest> {
   Widget build(BuildContext context) => SectionCard(title: 'Ask for help', children: [
         const Text("Don't include student names, health, discipline or money details."),
         const SizedBox(height: 12),
-        _pick('What is it about?', _categories, _category, (v) => setState(() => _category = v)),
+        _pick('What is it about?', _categories, _category, (v) => setState(() => _draft.values['category'] = v)),
         const SizedBox(height: 12),
-        _pick('How much does it stop you?', _impacts, _impact, (v) => setState(() => _impact = v)),
+        _pick('How much does it stop you?', _impacts, _impact, (v) => setState(() => _draft.values['impact'] = v)),
         const SizedBox(height: 12),
         TextField(controller: _subject, maxLength: 120, decoration: const InputDecoration(labelText: 'Short title')),
         TextField(controller: _description, maxLength: 4000, minLines: 4, maxLines: 8, decoration: const InputDecoration(labelText: 'What happened?')),

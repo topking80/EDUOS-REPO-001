@@ -81,18 +81,22 @@ class FamilyBusCard extends StatefulWidget {
 class _FamilyBusCardState extends State<FamilyBusCard> {
   Key _key = UniqueKey();
   bool _busy = false, _filled = false;
-  String? _year;
-  final _street = TextEditingController(), _unit = TextEditingController(), _city = TextEditingController(), _postal = TextEditingController();
-  final _program = TextEditingController(), _note = TextEditingController();
+  late final _draft = Draft.of(context, 'bus/${widget.studentId}');
+  String? get _year => _draft.values['year'] as String?;
+  TextEditingController get _street => _draft.text('street');
+  TextEditingController get _unit => _draft.text('unit');
+  TextEditingController get _city => _draft.text('city');
+  TextEditingController get _postal => _draft.text('postal');
+  TextEditingController get _program => _draft.text('program');
+  TextEditingController get _note => _draft.text('note');
 
   String get _base => '/api/transport/eligibility/students/${Uri.encodeComponent(widget.studentId)}';
 
-  @override
-  void dispose() {
-    for (final c in [_street, _unit, _city, _postal, _program, _note]) {
-      c.dispose();
-    }
-    super.dispose();
+  /// Fills a field from the address on file, unless the family has changed it, even to empty.
+  void _onFile(String field, Object? saved) {
+    final box = _draft.text(field), was = _draft.values['onFile/$field'];
+    if (was == null ? box.text.isEmpty : box.text == was) box.text = str(saved);
+    _draft.values['onFile/$field'] = str(saved);
   }
 
   /// The child's requests and second looks, or null when the API won't show them to this account.
@@ -111,10 +115,10 @@ class _FamilyBusCardState extends State<FamilyBusCard> {
         // The address on file fills the form; the family can change it.
         final a = obj(obj((await api.get('$_base/home-address'))['data'])['address']);
         if (!mounted) return r;
-        _street.text = str(a['street']);
-        _unit.text = str(a['unit']);
-        _city.text = str(a['city']);
-        _postal.text = str(a['postalCode']);
+        _onFile('street', a['street']);
+        _onFile('unit', a['unit']);
+        _onFile('city', a['city']);
+        _onFile('postal', a['postalCode']);
       } on ApiException {
         // Empty fields; the request still carries the address typed.
       }
@@ -153,17 +157,22 @@ class _FamilyBusCardState extends State<FamilyBusCard> {
       return;
     }
     final program = _program.text.trim(), note = _note.text.trim();
-    final sent = await _send(
-        (api) => api.post('$_base/requests', {
-              'schoolYear': year,
-              'address': {'street': street, if (unit.isNotEmpty) 'unit': unit, 'city': city, 'postalCode': postal},
-              if (program.isNotEmpty) 'program': program,
-              if (note.isNotEmpty) 'note': note,
-            }),
-        'Couldn\'t send the request. Nothing was saved. Try again.');
-    if (sent && mounted) {
-      _program.clear();
-      _note.clear();
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
+    try {
+      final sent = await _send(
+          (api) => api.post('$_base/requests', {
+                'schoolYear': year,
+                'address': {'street': street, if (unit.isNotEmpty) 'unit': unit, 'city': city, 'postalCode': postal},
+                if (program.isNotEmpty) 'program': program,
+                if (note.isNotEmpty) 'note': note,
+              }),
+          'Couldn\'t send the request. Nothing was saved. Try again.');
+      // Cleared even if the screen has reloaded since, so it isn't sent twice.
+      if (sent) draft.clear(['program', 'note']);
+    } finally {
+      draft.sending = false;
     }
   }
 
@@ -205,7 +214,7 @@ class _FamilyBusCardState extends State<FamilyBusCard> {
           items: [
             for (final y in years) DropdownMenuItem(value: y, child: Text('${y == now ? 'This' : 'Next'} school year (${eligYear(y)})')),
           ],
-          onChanged: (y) => setState(() => _year = y),
+          onChanged: (y) => setState(() => _draft.values['year'] = y),
         ),
         TextField(
             controller: _street,

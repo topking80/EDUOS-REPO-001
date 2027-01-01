@@ -489,14 +489,10 @@ class _HandInCard extends StatefulWidget {
 }
 
 class _HandInCardState extends State<_HandInCard> {
-  final _score = TextEditingController(), _feedback = TextEditingController();
-
-  @override
-  void dispose() {
-    _score.dispose();
-    _feedback.dispose();
-    super.dispose();
-  }
+  // A new hand-in from the same student is a new draft.
+  late final _draft = Draft.of(context, 'grade/${widget.s['id']}/${widget.s['submitted_at']}');
+  TextEditingController get _score => _draft.text('score');
+  TextEditingController get _feedback => _draft.text('feedback');
 
   @override
   Widget build(BuildContext context) {
@@ -512,13 +508,19 @@ class _HandInCardState extends State<_HandInCard> {
         onPressed: () async {
           final score = num.tryParse(_score.text.trim());
           if (score == null || score < 0 || score > 100) return toast(context, 'Enter a score from 0 to 100.');
+          final draft = _draft;
+          if (draft.sending) return;
+          draft.sending = true;
           try {
             await AppScope.read(context).api.post('/api/assignments/${a['id']}/submissions/${s['id']}/grade', {'score': score, 'feedback': _feedback.text.trim()});
+            draft.clear();
             if (!context.mounted) return;
             toast(context, 'Graded ${firstName(name)}');
             widget.onGraded();
           } on ApiException {
             if (context.mounted) toast(context, 'Couldn\'t save that grade.');
+          } finally {
+            draft.sending = false;
           }
         },
         child: Text('Save grade', semanticsLabel: 'Save grade for $name'),
