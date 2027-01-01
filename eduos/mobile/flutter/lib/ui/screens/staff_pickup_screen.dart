@@ -623,12 +623,12 @@ class _RestrictionFormState extends State<_RestrictionForm> {
 
   // What is typed belongs to one learner: choosing a different one starts the form again.
   void _pick(Json? s) {
-    final id = s == null ? null : str(s['id']);
-    _student = id;
-    if (id == null) return;
-    final before = _draft.values['student'];
-    if (before != null && before != id) _draft.clear();
-    _draft.values['student'] = id;
+    // This form's own pick first: a save sent from an older form may have emptied the draft since.
+    final before = _student ?? _draft.values['student'];
+    _student = s == null ? null : str(s['id']);
+    if (_student != null && before != null && before != _student) _draft.clear();
+    final about = _student ?? before;
+    if (about != null) _draft.values['student'] = about;
   }
 
   Future<void> _save() async {

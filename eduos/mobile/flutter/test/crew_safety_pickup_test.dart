@@ -66,7 +66,7 @@ void main() {
   });
 
   testWidgets('a restriction typed for one learner never goes to another, and a newer entry outlives a save', (tester) async {
-    final held = Completer<Map<String, Object?>>();
+    var held = Completer<Map<String, Object?>>();
     final fake = FakeServer({
       'GET /api/pickup/admin': (_) => {'data': {'pendingAdults': [], 'earlyDismissals': [], 'restrictions': []}},
       'GET /api/students': (_) => {'data': [{'id': '201', 'display_name': 'Ada', 'grade_level': '4'}, {'id': '202', 'display_name': 'Ben', 'grade_level': '5'}]},
@@ -103,6 +103,22 @@ void main() {
     final sent = jsonDecode(fake.sent('POST', '/api/pickup/restrictions').single.body) as Map<String, dynamic>;
     expect([sent['studentId'], sent['detail']], ['202', 'Order 13']);
     expect(typed(), 'Order 13, sealed', reason: 'typed after the save went out');
+
+    // An older form's save lands after the same learner is chosen again: what follows is still that learner's.
+    held = Completer();
+    await choose('Ada (4)');
+    await tester.enterText(detail, 'Order 14');
+    await tester.tap(find.text('Add restriction'));
+    await tester.pump();
+    tester.widget<RefreshIndicator>(find.ancestor(of: detail, matching: find.byType(RefreshIndicator)).first).onRefresh();
+    await tester.pumpAndSettle();
+    await choose('Ada (4)');
+    held.complete({'data': {'id': 'r2'}});
+    await tester.pumpAndSettle();
+    expect(typed(), '');
+    await tester.enterText(detail, 'Order 15');
+    await choose('Ben (5)');
+    expect(typed(), '', reason: 'Ada\'s words stay with Ada');
   });
 
   testWidgets('both approval pickers recover from learner load and search errors', (tester) async {
