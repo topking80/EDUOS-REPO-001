@@ -45,8 +45,9 @@ void main() {
     await openTab(tester, 'Time Capsules');
     await tester.tap(find.text('Who looked'));
     await tester.pumpAndSettle();
-    expect(find.text('You haven\'t opened this history. You see only your own visits now.'), findsOneWidget);
+    expect(find.text('No visits to show.'), findsOneWidget);
     expect(find.text('No one has opened this history yet.'), findsNothing);
+    expect(find.textContaining('now holds their own record rights'), findsOneWidget);
   });
 
   testWidgets('an empty list with no sharing answer makes no claim about other visits', (tester) async {
@@ -62,7 +63,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No visits to show.'), findsOneWidget);
     expect(find.text('No one has opened this history yet.'), findsNothing);
-    expect(find.textContaining('your own visits'), findsNothing);
+    expect(find.textContaining('now holds their own record rights'), findsNothing);
   });
 
   testWidgets('a list that fails to load offers Retry and claims nothing', (tester) async {
@@ -77,11 +78,12 @@ void main() {
     await openTab(tester, 'Time Capsules');
     await tester.tap(find.text('Who looked'));
     await tester.pumpAndSettle();
-    expect(find.text('No one has opened this history yet.'), findsNothing);
+    expect(find.text('No visits to show.'), findsNothing);
     fails = false;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.text('No one has opened this history yet.'), findsOneWidget);
+    expect(find.text('No visits to show.'), findsOneWidget);
+    expect(find.text('No one has opened this history yet.'), findsNothing);
   });
 
   testWidgets('a check for waiting records that fails says so', (tester) async {

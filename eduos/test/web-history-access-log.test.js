@@ -1,5 +1,6 @@
 // APP-02: "Who looked" must not say nobody looked unless that is known. A failed load says so, and a
-// guardian whose child holds their own record rights reads only their own visits (db/118).
+// parent's empty list only says there is nothing to show: record rights or a custody restriction can
+// leave a parent reading their own visits alone (db/118).
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -27,12 +28,12 @@ const LOG = "/api/students/k1/history-access-log", SHARING = "/api/history/shari
 const failed = () => Object.assign(new Error("down"), { status: 500 });
 const shared = own => ({ data: { holdsOwnRights: own ? [{ studentId: "k1" }] : [], grants: [], guardians: [] } });
 const shown = async (answers, role) => (await run(`studentSharingCard("k1")`, answers, role)).filter(Boolean).map(words).join(" ");
-const NOBODY = /No one has opened this history yet\./;
+const NOBODY = /No one has opened this history yet\./, NOTHING = /No visits to show\./;
 
-it("says nobody looked only when the reader can see everyone's visits", () => {
+it("tells the records office and students that nobody looked, and a parent only that there is nothing to show", () => {
   assert.match(words(run(`accessLogCard("k1", [])`)), NOBODY);
+  assert.match(words(run(`accessLogCard("k1", [], true)`)), NOTHING);
   assert.doesNotMatch(words(run(`accessLogCard("k1", [], true)`)), NOBODY);
-  assert.match(words(run(`accessLogCard("k1", [], true)`)), /You see only your own visits now\./);
 });
 
 it("says the list couldn't load instead of claiming nobody looked", () => {
@@ -65,16 +66,15 @@ it("a guardian or student whose list fails is not told nobody looked", async () 
   }
 });
 
-it("a guardian whose sharing check fails gets no claim about other people's visits", async () => {
-  const text = await shown({ [LOG]: { data: [] }, [SHARING]: failed() });
-  assert.match(text, /No visits to show\./);
-  assert.doesNotMatch(text, NOBODY);
-  assert.doesNotMatch(text, /your own visits/);
+it("a parent's empty list never claims nobody looked, whatever the sharing check says", async () => {
+  for (const sharing of [shared(false), shared(true), failed()]) {
+    const text = await shown({ [LOG]: { data: [] }, [SHARING]: sharing });
+    assert.match(text, NOTHING);
+    assert.doesNotMatch(text, NOBODY);
+  }
 });
 
-it("an empty list that loaded keeps today's words", async () => {
-  assert.match(await shown({ [LOG]: { data: [] }, [SHARING]: shared(false) }), NOBODY);
-  assert.match(await shown({ [LOG]: { data: [] }, [SHARING]: shared(true) }), /You see only your own visits now\./);
+it("a student's empty list keeps today's words", async () => {
   assert.match(await shown({ [LOG]: { data: [] }, [SHARING]: shared(false) }, "pupil"), NOBODY);
 });
 

@@ -265,10 +265,10 @@ class WhoLookedScreen extends StatelessWidget {
     final app = AppScope.read(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Who looked')),
-      body: Loader<({List<Json> log, bool? ownRights})>(
+      body: Loader<({List<Json> log, bool ownRights})>(
         load: () async {
           final log = objs((await app.api.get('/api/students/${child.id}/history-access-log'))['data']);
-          bool? ownRights; // null: couldn't check whether the child holds their own record rights
+          var ownRights = false;
           try {
             ownRights = objs(obj((await app.api.get('/api/history/sharing'))['data'])['holdsOwnRights']).any((a) => a['studentId'] == child.id);
           } on ApiException catch (e) {
@@ -278,15 +278,11 @@ class WhoLookedScreen extends StatelessWidget {
           return (log: log, ownRights: ownRights);
         },
         builder: (context, d, reload) => ReadableList(children: [
-          if (d.ownRights == true) const Notice('Your child now holds their own record rights. You see what you wrote and what they choose to share with you.'),
+          if (d.ownRights) const Notice('Your child now holds their own record rights. You see what you wrote and what they choose to share with you.'),
           SectionCard(title: 'Who looked at ${firstName(child.name)}\'s history', children: [
-            // With record rights moved, a guardian reads only their own visits (db/118).
-            if (d.log.isEmpty)
-              EmptyState(switch (d.ownRights) {
-                true => 'You haven\'t opened this history. You see only your own visits now.',
-                false => 'No one has opened this history yet.',
-                null => 'No visits to show.',
-              }),
+            // A guardian can be reading only their own visits (record rights moved, or a custody
+            // restriction, db/118), so an empty list never says nobody looked.
+            if (d.log.isEmpty) const EmptyState('No visits to show.'),
             for (final l in d.log.take(40)) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(accessLine(l))),
             if (d.log.length > 40) const Notice('Showing the 40 most recent.'),
           ]),

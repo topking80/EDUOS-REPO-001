@@ -18757,20 +18757,20 @@ async function legalHoldCard(student) {
       if (!v) return;
       try { await api.post(`/api/students/${student.id}/legal-holds`, v); toast("On hold."); reload(); } catch { toast("Couldn't place it. The reason needs at least 5 characters."); } } }, "Place a legal hold"));
 }
-// A guardian whose child now holds their own record rights reads only their own visits (db/118),
-// so an empty list says nothing about anyone else. ownVisitsOnly is null when that couldn't be checked,
-// and log is missing when the list didn't load: neither may read as "nobody looked".
+// A parent can be reading only their own visits (the child holds the record rights, or a custody
+// restriction, db/118), so a parent's empty list says only that there is nothing to show. A list that
+// didn't load says so: neither may read as "nobody looked".
 const accessLog = async studentId => (await safe(api.get(`/api/students/${studentId}/history-access-log`)))?.data;
-function accessLogCard(studentId, log, ownVisitsOnly = false) {
+function accessLogCard(studentId, log, forParent = false) {
   const card = h("section", { class: "card", "aria-label": "Who looked", tabindex: "-1" }, h("h3", {}, "Who looked"),
     !log ? [h("p", { class: "small", role: "alert" }, "Couldn't load who looked."),
       h("button", { class: "btn small", type: "button", onclick: async e => {
         e.target.disabled = true;
-        const next = accessLogCard(studentId, await accessLog(studentId).catch(() => undefined), ownVisitsOnly); // a 401 must not leave the button stuck
+        const next = accessLogCard(studentId, await accessLog(studentId).catch(() => undefined), forParent); // a 401 must not leave the button stuck
         card.replaceWith(next); next.focus();
       } }, "Try again")]
     : log.length ? h("ul", { class: "list small" }, log.slice(0, 40).map(l => h("li", {}, `${l.who} (${ACCESS_TEXT[l.access] || l.access})${l.action === "export_history" ? " downloaded a copy" : ""} · ${new Date(l.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`)))
-    : empty(ownVisitsOnly === null ? "No visits to show." : ownVisitsOnly ? "You haven't opened this history. You see only your own visits now." : "No one has opened this history yet."));
+    : empty(forParent ? "No visits to show." : "No one has opened this history yet."));
   return card;
 }
 async function emergencyReviewCard() {
@@ -18787,9 +18787,9 @@ async function studentSharingCard(studentId) {
   if (me === "parent") {
     const log = await accessLog(studentId);
     const sh = (await safe(api.get("/api/history/sharing")))?.data;
-    const adult = sh?.holdsOwnRights ? sh.holdsOwnRights.some(a => a.studentId === studentId) : null;
+    const adult = sh?.holdsOwnRights?.some(a => a.studentId === studentId);
     return [adult ? h("p", { class: "notice" }, "Your child now holds their own record rights. You see what you wrote and what they choose to share with you.") : null,
-      h("details", { class: "card" }, h("summary", {}, "Who looked at this history"), accessLogCard(studentId, log, adult))];
+      h("details", { class: "card" }, h("summary", {}, "Who looked at this history"), accessLogCard(studentId, log, true))];
   }
   if (me !== "pupil") return null;
   const d = (await safe(api.get("/api/history/sharing")))?.data;
