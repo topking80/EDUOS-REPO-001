@@ -10202,6 +10202,28 @@ test("HD-01 teacher finds Display by keyboard without writes or capture", { skip
       assert.match(await progress(), /Guide complete/);
       assert.equal(await page.eval("document.activeElement.textContent"), "Stop");
       await axeScan(page, mode + " display", violations);
+      await tab(); // Stop → Help
+      await tab(); // Help → Display
+      assert.equal(await page.eval("document.activeElement.textContent"), "Display");
+      await enter();
+      assert.match(await progress(), /Step 2 of 2/);
+      assert.equal(await page.eval('document.activeElement.getAttribute("aria-expanded")'), "false");
+      await page.eval('document.querySelector(".guide-controls button:last-child").focus()');
+      assert.equal(await page.eval("document.activeElement.textContent"), "Pause");
+      await enter();
+      assert.match(await progress(), /Paused/);
+      await tab();
+      await tab();
+      assert.equal(await page.eval("document.activeElement.textContent"), "Display");
+      await enter();
+      assert.equal(await page.eval('document.activeElement.getAttribute("aria-expanded")'), "true");
+      assert.match(await progress(), /Paused/);
+      await page.eval('document.querySelector(".guide-controls button:last-child").focus()');
+      assert.equal(await page.eval("document.activeElement.textContent"), "Resume");
+      await enter();
+      assert.match(await progress(), /Guide complete/);
+      assert.equal(await page.eval("document.activeElement.textContent"), "Stop");
+      await axeScan(page, mode + " resumed display", violations);
     }
     if (mode === "reduce") await key("Escape", 27);
     else await enter();

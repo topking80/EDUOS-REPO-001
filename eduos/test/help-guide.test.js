@@ -183,3 +183,29 @@ for (const action of ["Cancel", "Escape"]) {
     });
   }
 }
+
+test("HD-01 closing Display after completion restores the Display step", () => {
+  const { click, status, buttons, document } = fixture();
+  click("Help");
+  click("Display");
+  assert.match(status.textContent, /Guide complete/);
+  click("Display");
+  assert.match(status.textContent, /Step 2 of 2/);
+  assert.equal(document.activeElement, buttons.get("Display"));
+  click("Display");
+  click("Help");
+  assert.match(status.textContent, /Step 1 of 2/);
+  click("Help");
+  assert.match(status.textContent, /Guide complete/);
+});
+
+test("HD-01 Resume recognizes Display opened manually while paused", () => {
+  const { click, status, buttons, document } = fixture();
+  click("Help");
+  click("Pause");
+  click("Display");
+  assert.match(status.textContent, /Paused/);
+  click("Resume");
+  assert.match(status.textContent, /Guide complete/);
+  assert.equal(document.activeElement, buttons.get("Stop"));
+});
