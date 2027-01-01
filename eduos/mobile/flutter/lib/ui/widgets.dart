@@ -103,11 +103,29 @@ class Draft {
   bool sending = false;
   bool _gone = false;
 
-  /// One per form and record. Outside a Loader it lasts only as long as the form.
-  static Draft of(BuildContext context, String id) =>
-      context.findRootAncestorStateOfType<_LoaderState<dynamic>>()?._drafts.putIfAbsent(id, Draft.new) ?? Draft();
+  /// The form showing this draft now, redrawn when it is cleared.
+  Element? _form;
+
+  /// One per form and record, held by a [KeepDrafts] or else the [Loader]. Without either it lasts only as long as the form.
+  static Draft of(BuildContext context, String id) {
+    final drafts = context.findRootAncestorStateOfType<_KeepDraftsState>()?._drafts ??
+        context.findRootAncestorStateOfType<_LoaderState<dynamic>>()?._drafts;
+    return (drafts?.putIfAbsent(id, Draft.new) ?? Draft()).._form = context as Element;
+  }
 
   TextEditingController text(String field) => _texts.putIfAbsent(field, TextEditingController.new);
+
+  /// Runs [call] as this form's one send, then empties the form. The guard is free again before the caller reloads.
+  Future<T> send<T>(Future<T> Function() call) async {
+    sending = true;
+    try {
+      final result = await call();
+      clear();
+      return result;
+    } finally {
+      sending = false;
+    }
+  }
 
   /// Call as soon as the server has taken it, before anything reloads: everything, or [only] those text fields.
   /// Safe after the person has left the screen.
@@ -117,6 +135,9 @@ class Draft {
     for (final e in _texts.entries) {
       if (only == null || only.contains(e.key)) e.value.clear();
     }
+    // A reload may have built a new form while the send was on its way.
+    final form = _form;
+    if (form != null && form.mounted) form.markNeedsBuild();
   }
 
   void _dispose() {
@@ -125,6 +146,30 @@ class Draft {
       c.dispose();
     }
   }
+}
+
+/// For a screen that reads again by giving its [Loader] a new key: holds the drafts above it.
+class KeepDrafts extends StatefulWidget {
+  const KeepDrafts({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<KeepDrafts> createState() => _KeepDraftsState();
+}
+
+class _KeepDraftsState extends State<KeepDrafts> {
+  final _drafts = <String, Draft>{};
+
+  @override
+  void dispose() {
+    for (final d in _drafts.values) {
+      d._dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class SectionCard extends StatelessWidget {

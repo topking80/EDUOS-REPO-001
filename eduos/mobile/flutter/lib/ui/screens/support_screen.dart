@@ -120,20 +120,16 @@ class _NewRequestState extends State<_NewRequest> {
     }
     final draft = _draft;
     if (draft.sending) return;
-    draft.sending = true;
     setState(() => _sending = true);
     try {
-      final made = await AppScope.read(context).api.post('/api/support/requests',
-          {'category': _category, 'impact': _impact, 'subject': subject, 'description': description});
-      draft.clear();
+      final made = await draft.send(() => AppScope.read(context).api.post('/api/support/requests',
+          {'category': _category, 'impact': _impact, 'subject': subject, 'description': description}));
       if (!mounted) return;
-      setState(() {});
       toast(context, 'Request sent.');
       await widget.onSent(str(obj(made.data)['id']));
     } on ApiException catch (e) {
       if (mounted) toast(context, _errorText(e));
     } finally {
-      draft.sending = false;
       if (mounted) setState(() => _sending = false);
     }
   }

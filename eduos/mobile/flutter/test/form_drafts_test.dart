@@ -2,6 +2,7 @@
 // or picked in a form stays, and is gone once sent or once they leave.
 import 'dart:convert';
 
+import 'package:eduos_mobile_branding/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -26,7 +27,54 @@ Future<void> _openHelp(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+class _Form extends StatefulWidget {
+  const _Form();
+
+  @override
+  State<_Form> createState() => _FormState();
+}
+
+class _FormState extends State<_Form> {
+  late final draft = Draft.of(context, 'x');
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        TextField(controller: draft.text('name')),
+        Text('picked ${draft.values['picked'] ?? 'nothing'}'),
+      ]);
+}
+
 void main() {
+  testWidgets('a draft outlives a new Loader, and a send that outlives its form redraws the new one', (tester) async {
+    var key = UniqueKey();
+    late StateSetter replace;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: KeepDrafts(
+          child: StatefulBuilder(builder: (context, setState) {
+            replace = setState;
+            return Loader<int>(key: key, load: () async => 1, builder: (context, data, reload) => ListView(children: const [_Form()]));
+          }),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final draft = Draft.of(tester.element(find.byType(_Form)), 'x');
+    await tester.enterText(find.byType(TextField), 'Projector');
+    draft.values['picked'] = 'urgent';
+
+    replace(() => key = UniqueKey());
+    await tester.pumpAndSettle();
+    expect(find.text('Projector'), findsOneWidget);
+    expect(find.text('picked urgent'), findsOneWidget);
+
+    await draft.send(() async {});
+    await tester.pump();
+    expect(draft.sending, isFalse);
+    expect(find.text('Projector'), findsNothing);
+    expect(find.text('picked nothing'), findsOneWidget);
+  });
+
   testWidgets('an announcement being typed survives a reload and is gone once posted', (tester) async {
     final fake = leader.FakeServer({
       'POST /api/comms/announcements': (_) => {'data': {'recipients': 380}},

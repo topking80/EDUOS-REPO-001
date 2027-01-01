@@ -119,18 +119,14 @@ class _FamilyMemoryState extends State<_FamilyMemory> {
     if (!mounted) return;
     final draft = _draft;
     if (draft.sending) return;
-    draft.sending = true;
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).api.patch('/api/students/${str(widget.m['student_id'])}/history-contributions/${str(widget.m['id'])}',
-          {'decision': decision, 'note': _note.text.trim()});
-      draft.clear();
+      await draft.send(() => AppScope.read(context).api.patch('/api/students/${str(widget.m['student_id'])}/history-contributions/${str(widget.m['id'])}',
+          {'decision': decision, 'note': _note.text.trim()}));
       if (mounted) toast(context, approve ? 'Family memory approved.' : 'Family memory rejected.');
       await widget.onDecided();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.isOffline ? 'You\'re offline. Nothing was saved.' : 'Couldn\'t save the review.');
-    } finally {
-      draft.sending = false;
     }
     if (mounted) setState(() => _busy = false);
   }

@@ -60,7 +60,7 @@ class _FamilyEnrollmentScreenState extends State<FamilyEnrollmentScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Enrollment')),
-        body: Loader<(Json, Json)>(
+        body: KeepDrafts(child: Loader<(Json, Json)>(
           key: _key,
           load: () async {
             final api = AppScope.read(context).api;
@@ -91,7 +91,7 @@ class _FamilyEnrollmentScreenState extends State<FamilyEnrollmentScreen> {
               _ApplyForm(options: options, onSent: _reload),
             ]);
           },
-        ),
+        )),
       );
 }
 

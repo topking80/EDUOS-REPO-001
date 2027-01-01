@@ -467,7 +467,7 @@ class _PickupApprovalsState extends State<PickupApprovals> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.read(context);
-    return Loader<(Json, List<Json>?)>(
+    return KeepDrafts(child: Loader<(Json, List<Json>?)>(
       key: _key,
       load: () async {
         final admin = obj((await app.api.get('/api/pickup/admin'))['data']);
@@ -538,7 +538,7 @@ class _PickupApprovalsState extends State<PickupApprovals> {
           _EmergencyChecks(students: students),
         ]);
       },
-    );
+    ));
   }
 }
 
