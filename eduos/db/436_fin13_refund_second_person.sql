@@ -126,17 +126,23 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 
 -- A principal or the superintendent asks for a refund. Answers ok, not_allowed,
--- payment_not_refundable, ticket_already_used or already_requested.
+-- not_purchaser, payment_not_refundable, ticket_already_used or already_requested.
+-- A district purchase is asked for by the superintendent who made it: the policy on
+-- marketplace_purchases lets nobody else record the refund.
 CREATE FUNCTION eduos_refund_ask(p_payment uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE d uuid := eduos_ctx_district(); me uuid := eduos_ctx_user(); p record;
 BEGIN
   IF d IS NULL OR me IS NULL THEN RAISE EXCEPTION 'session context required' USING ERRCODE = '42501'; END IF;
-  SELECT x.id, x.status, x.school_id, x.purpose, x.ticket_order_id INTO p FROM commerce_payments x
+  SELECT x.id, x.status, x.school_id, x.purpose, x.ticket_order_id, x.marketplace_purchase_id INTO p FROM commerce_payments x
    WHERE x.id = p_payment AND x.district_id = d FOR UPDATE;
   IF NOT FOUND OR NOT coalesce(eduos_ctx_role() = 'superintendent'
        OR (eduos_ctx_role() = 'principal' AND p.purpose = 'event_tickets' AND p.school_id = eduos_ctx_school()), false) THEN
     RETURN 'not_allowed';
+  END IF;
+  IF p.purpose = 'marketplace_license'
+     AND NOT EXISTS (SELECT 1 FROM marketplace_purchases m WHERE m.id = p.marketplace_purchase_id AND m.created_by = me) THEN
+    RETURN 'not_purchaser';
   END IF;
   IF p.status <> 'succeeded' THEN RETURN 'payment_not_refundable'; END IF;
   IF p.purpose = 'event_tickets' AND EXISTS (SELECT 1 FROM event_tickets t WHERE t.order_id = p.ticket_order_id AND t.status = 'checked_in') THEN
@@ -168,7 +174,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 
 -- Approve, decline or withdraw. On approval answers who runs the refund: the
--- caller when they are a leader, else (a delegate) the leader who asked.
+-- caller when they lead and it is a ticket; the one who asked when the caller is
+-- a delegate, or when it is a district purchase (theirs to record, see above).
 -- P0002: no such waiting request. 42501: not allowed. 55000: the asker may no longer ask.
 CREATE FUNCTION eduos_refund_decide(p_request uuid, p_decision text)
 RETURNS TABLE(paid_id uuid, run_user uuid, run_role text, run_school uuid)
@@ -197,7 +204,8 @@ BEGIN
     RAISE EXCEPTION 'the person who asked may no longer ask' USING ERRCODE = '55000';
   END IF;
   UPDATE viewer_refund_requests SET status = p_decision, decided_by = me, decided_at = clock_timestamp() WHERE id = r.id;
-  IF eduos_ctx_role() = 'school_secretary' THEN
+  IF eduos_ctx_role() = 'school_secretary'
+     OR EXISTS (SELECT 1 FROM commerce_payments p WHERE p.id = r.payment_id AND p.purpose = 'marketplace_license') THEN
     RETURN QUERY SELECT r.payment_id, r.requested_by, asker_role, CASE WHEN asker_role <> 'superintendent' THEN r.school_id END;
   ELSE
     RETURN QUERY SELECT r.payment_id, me, eduos_ctx_role(), eduos_ctx_school();

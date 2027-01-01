@@ -178,6 +178,7 @@ export function registerCommerceRoutes(app) {
     need(validId(req.params.id), 400, "invalid_payment_id");
     const r = (await one(c, "SELECT eduos_refund_ask($1) AS r", [req.params.id])).r;
     need(r !== "not_allowed", 404, "payment_not_found");
+    need(r !== "not_purchaser", 409, "refund_purchaser_only");
     need(r !== "payment_not_refundable", 409, "payment_not_refundable");
     need(r !== "ticket_already_used", 409, "ticket_already_used");
     need(r !== "already_requested", 409, "refund_already_requested");
@@ -185,8 +186,8 @@ export function registerCommerceRoutes(app) {
     return { __status: 201, data: { paymentId: req.params.id, status: "waiting_for_second_person" } };
   }));
 
-  // The database says who may confirm and who then runs the refund: the confirmer when they lead,
-  // otherwise (a delegated office official) the leader who asked, as the retry job already does.
+  // The database says who may confirm and who then runs the refund: the confirmer, or the one who asked
+  // (when a delegated office official confirms, and for district purchases), as the retry job already does.
   const decideRefund = decisions => phased(async (c, req) => {
     const b = req.body || {};
     need(validId(req.params.id) && decisions.includes(b.decision) && Object.keys(b).every(k => k === "decision"), 400, "invalid_decision");

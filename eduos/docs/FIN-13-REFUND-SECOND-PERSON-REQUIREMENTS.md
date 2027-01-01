@@ -27,10 +27,10 @@ Status: **ticket and marketplace refunds built (db/436, with web screens); gift 
 | Refund | May ask | May confirm (a different person) |
 |---|---|---|
 | School ticket or viewer pass | That school's principal, the superintendent; a named helper for viewer passes, as today | That school's principal, the superintendent, or an office official delegated for that school |
-| Marketplace purchase | The superintendent | Another superintendent, or an office official delegated for the district |
+| Marketplace purchase | The superintendent who made it | Another superintendent, or an office official delegated for the district |
 | Gift | The superintendent or a named finance reviewer | The superintendent, another reviewer or a district delegate; never the donor (**assumed**) |
 
-When a principal or the superintendent confirms, the refund runs as them. When a delegate confirms, it runs as the leader who asked (**assumed** while building): that leader makes the refund, the delegate is the second person, and no payment, ledger or ticket rule had to widen to office staff. A delegate therefore cannot confirm what a helper asked for, and the direct route stays closed to them.
+When a principal or the superintendent confirms a ticket refund, it runs as them. A district purchase runs as the superintendent who bought it, because the database lets nobody else record its refund (`db/065`). When a delegate confirms, it runs as the leader who asked (**assumed** while building): that leader makes the refund, the delegate is the second person, and no payment, ledger or ticket rule had to widen to office staff. A delegate therefore cannot confirm what a helper asked for, and the direct route stays closed to them.
 
 ### Delegated office officials
 

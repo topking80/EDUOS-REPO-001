@@ -19375,6 +19375,7 @@ const CM_ERR = { refund_helper_not_eligible: "Only a vice principal, teacher or 
   refund_helper_expiry_invalid: "Pick a day within the next 90 days.", refund_already_requested: "A refund is already waiting to be confirmed.",
   refund_delegate_not_eligible: "Only a school secretary can be named.", refund_delegate_expiry_invalid: "Pick a day within the next 90 days.",
   refund_asker_not_eligible: "The person who asked can no longer ask. Decline it and ask again.",
+  refund_purchaser_only: "Only the superintendent who made this purchase can ask for its refund.",
   refund_confirm_not_allowed: "You can't confirm this request.", refund_request_not_found: "That request was already decided.", student_not_at_school: "That student isn't at this event's school.", stream_crew_required: "Only this event's crew sees the list.",
   event_not_over: "The event isn't over yet. Offer the recording after it ends.", recording_not_found: "The school has taken this recording down.",
   invalid_recording: "Check the playback ID (letters and numbers only) and the last day.",

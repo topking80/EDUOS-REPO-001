@@ -223,6 +223,7 @@ describe("FIN-13: a second person on ticket and marketplace refunds", { skip }, 
     const pid = co.body.data.payment.id;
     assert.equal((await as("supt1")("POST", `/api/commerce/payments/${pid}/confirm`, {})).body.data.status, "succeeded");
     assert.equal((await ask("p1", pid)).status, 404, "principals don't refund district purchases");
+    assert.equal((await ask("supt1b", pid)).body.error, "refund_purchaser_only");
     assert.equal((await ask("supt1", pid)).status, 201);
     const id = (await requestFor(pid)).id;
     assert.equal((await decide("sec2", id)).status, 403, "a school delegation doesn't cover district purchases");
