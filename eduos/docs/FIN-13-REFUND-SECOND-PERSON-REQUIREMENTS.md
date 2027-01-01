@@ -1,6 +1,6 @@
 # FIN-13: a second person on refunds (ENG-04 brief)
 
-Status: **requirements only; nothing is built.** Written 31 December 2026 from source at main `0e926b37`. The owner asked for the requirements, not for the build. Choices marked **assumed** are defaults for the owner to change.
+Status: **requirements only; nothing is built.** Written 31 December 2026 from source at main `0e926b37`. The owner asked for the requirements, not for the build. The owner then decided that **office officials can be delegated** to be the second person (section 8). Choices marked **assumed** are defaults for the owner to change.
 
 ## 1. Problem
 
@@ -20,41 +20,51 @@ Status: **requirements only; nothing is built.** Written 31 December 2026 from s
 
 ## 2. Scope
 
-- **In scope (when built):** the three refunds above; web screens to ask, confirm, decline and withdraw; phone screens for the leader who confirms; audit events; database enforcement.
+- **In scope (when built):** the three refunds above; web screens to name delegates, ask, confirm, decline and withdraw; phone screens for the person who confirms; audit events; database enforcement.
 - **Out of scope:** partial refunds; program fee waivers; meal deposits and corrections; private-school billing; refunds made in a payment company's own dashboard, which EduOS cannot stop; recording an external refund on a late capture (`commerce_webhook_refund_cases`); a live donation processor.
-- **Dependencies:** the helper flow (`db/368`), the donation finance reviewers (`db/136`, `db/140`), `refundPayment` and its retry job. A new migration is needed, so building starts only after the owner approves it.
+- **Dependencies:** the helper flow (`db/368`), the donation finance reviewers (`db/136`, `db/140`), `refundPayment` and its retry job. Today both `refundPayment` and the ledger function `eduos_commerce_record` (`db/065`) allow only a principal or the superintendent. A new migration is needed, so building starts only after the owner approves it.
 
 | Refund | May ask | May confirm (a different person) |
 |---|---|---|
-| School ticket or viewer pass | That school's principal, the superintendent; a named helper for viewer passes, as today | That school's principal or the superintendent |
-| Marketplace purchase | A named finance reviewer (**assumed**) | The superintendent |
-| Gift | The superintendent or a named finance reviewer | Another of those, never the donor (**assumed**) |
+| School ticket or viewer pass | That school's principal, the superintendent; a named helper for viewer passes, as today | That school's principal, the superintendent, or an office official delegated for that school |
+| Marketplace purchase | The superintendent or a named finance reviewer (**assumed**) | The superintendent or an office official delegated for the district |
+| Gift | The superintendent or a named finance reviewer | The superintendent, another reviewer or a district delegate; never the donor (**assumed**) |
 
-Confirming runs the refund as the person who confirms. For tickets and marketplace purchases that keeps today's rule on who may run a refund.
+Confirming runs the refund as the person who confirms. A delegate may run only a refund that someone else asked for and that they are confirming; the direct route stays closed to them.
+
+### Delegated office officials
+
+- The owner decided that office officials can be delegated. The rest of this list is **assumed**.
+- An office official is a school secretary, the office role district schools have today.
+- A principal names a delegate for their own school. The superintendent names a delegate for any school or for district refunds. Nobody names themselves.
+- A delegation lasts at most 90 days and can be removed at any time, like a refund helper's (`db/368`). Naming, renewing and removing are audited and kept.
+- A delegation gives the power to confirm or decline refunds in its scope, and to see the waiting ones. It gives nothing else.
+- Someone who is both a helper and a delegate never confirms their own request.
 
 ## 3. Rules
 
 - A request names one payment or gift. It refunds the full stored amount; the asker cannot choose a figure.
 - One waiting request per payment or gift.
-- The asker never confirms their own request. There is no emergency or administrator override.
+- The second person is always different from the person who asked. There is no emergency or administrator override.
 - The asker must still hold a role that may ask when the request is confirmed (**assumed**).
 - A waiting request can be declined by someone who may confirm, or withdrawn by the asker. It does not expire (**assumed**).
 - One confirmation allows one refund attempt. If the payment returns to `succeeded`, it needs a new request.
 - The retry job may finish a refund already confirmed. It never starts one.
 - If there is nobody else who may confirm, the refund cannot be made in EduOS. The screen says who is needed.
 - Refunds made before this change keep their records. No second person is invented for them.
-- **Assumed:** reuse `viewer_refund_requests` and the "helper asks, principal confirms" flow the owner chose on 22 December 2026 for ticket and marketplace payments, instead of a second workflow. Gifts are a different record, so they need their own request rows.
+- **Assumed:** reuse `viewer_refund_requests` and the "helper asks, principal confirms" flow the owner chose on 22 December 2026 for ticket and marketplace payments, with delegates added to who may confirm, instead of a second workflow. Gifts are a different record, so they need their own request rows.
 
 ## 4. Acceptance criteria
 
 - **Happy path:** a principal asks to refund a ticket sale; nothing changes at the processor and the tickets still work; the superintendent confirms; the refund runs once and both names are on record.
-- **Authorization:** the asker cannot confirm; another school's principal, a vice principal, a helper, a teacher, a parent, the payer, another district and the chief-of-staff role cannot confirm; a reviewer who has been removed can neither ask nor confirm.
+- **Delegation:** a named delegate confirms a principal's request and the refund runs once; a removed or expired delegation, another school's delegate, a delegate confirming their own request and a delegate using the direct route are all refused; a vice principal, teacher or delegate cannot name a delegate.
+- **Authorization:** the asker cannot confirm; another school's principal, a vice principal, a helper or school secretary with no delegation, a teacher, a parent, the payer, another district and the chief-of-staff role cannot confirm; a reviewer who has been removed cannot ask, and cannot confirm unless separately delegated.
 - **Database:** as the runtime role, moving a payment out of `succeeded` towards a refund without a confirmed request from another person fails, and so does refunding a gift.
 - **Negative cases:** two people confirming at once give one refund and one refusal; a repeated ask makes no second request; a ticket checked in between asking and confirming is refused and the request stays waiting; a declined or withdrawn request cannot be confirmed.
 - **Failure and recovery:** an unknown processor outcome stays `refund_pending`, as today, and is finished by the retry job without a new request; a lost reply can be retried safely.
-- **Data lifecycle:** new data is the requests (who, when, decision). Kept with the payment records. Learner and account deletion must keep working with these rows in place.
+- **Data lifecycle:** new data is the requests (who, when, decision) and the delegations (who named whom, for where, until when). Kept with the payment records. Learner and account deletion must keep working with these rows in place.
 - **User experience:** waiting refunds are listed for those who can confirm them; keyboard, screen reader, 44px targets, larger text and high contrast as in [`DESIGN.md`](../../DESIGN.md).
-- **Operations:** audit events for ask, confirm, decline, withdraw and refund, holding ids only.
+- **Operations:** audit events for name, remove, ask, confirm, decline, withdraw and refund, holding ids only.
 
 ## 5. Safety and governance
 
@@ -66,7 +76,7 @@ This brief covers two of FIN-13's three duties. A third person checking the comp
 
 | Requirement | Evidence |
 |---|---|
-| Who can ask and confirm | Integration tests as the runtime role, positive and negative, two schools and two districts |
+| Who can name, ask and confirm | Integration tests as the runtime role, positive and negative, two schools and two districts |
 | The database rule | Direct SQL tests as the runtime role; removing the rule makes them fail |
 | Races, repeats and retry | Integration tests with concurrent requests and a processor that answers "pending" |
 | Migration and grants | `migration-grants`, `rls-coverage` and upgrade-path tests |
@@ -74,14 +84,22 @@ This brief covers two of FIN-13's three duties. A third person checking the comp
 
 ## 7. Slices, one PR each
 
-1. Ticket and marketplace refunds: migration, API, grants, integration tests and the web screens, so the web Refund button never breaks.
+1. Ticket and marketplace refunds with delegation: migration, API, grants, integration tests and the web screens, so the web Refund button never breaks.
 2. Gift refunds: migration, API, tests and web screen.
 3. Flutter screens for the person who confirms.
 
-## 8. Questions for the owner
+## 8. Owner decisions and questions
+
+Decided on 31 December 2026: office officials can be delegated to be the second person.
+
+Still open:
 
 1. May this be built, with a new migration?
 2. Must a third person check each completed refund, as FIN-13 describes, or are two enough?
-3. Is a named finance reviewer (today only a school secretary) right to ask for a marketplace refund?
-4. Should helpers also ask for refunds of other school tickets, not just viewer passes?
-5. Should program fee waivers and meal account corrections need a second person next?
+3. Which office officials may be delegated: school secretaries only (**assumed**), or also vice principals or others?
+4. Who grants a delegation: the principal for their school and the superintendent for the district (**assumed**), or only the superintendent?
+5. May a delegate confirm a request made by the person who named them (**assumed** yes)?
+6. How long does a delegation last, and is there an amount above which only a principal or the superintendent may confirm (**assumed**: 90 days at most, no amount limit)?
+7. Is a named finance reviewer right to ask for a marketplace refund?
+8. Should helpers also ask for refunds of other school tickets, not just viewer passes?
+9. Should program fee waivers and meal account corrections need a second person next?
