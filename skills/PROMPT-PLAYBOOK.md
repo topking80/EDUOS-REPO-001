@@ -102,6 +102,47 @@ The workflow is guidance, not a new test result or authorization.
 
 **Evidence:** completed vs pending vs unknown; current PR/CI links; next owner and required decision. Use for developers; school-agent day-closeout uses SP-01 instead.
 
+#### Compact, change-driven developer handoffs (ENG-06)
+
+For recurring development and review work, keep a short current-state checkpoint
+rather than appending every previous transcript to the next task. Aim for a
+4–8k-character handoff for routine checks, adjusted to retain all material
+constraints; the budget is a guideline, not a reason to discard evidence.
+
+| Keep in the checkpoint | Recover from the authoritative record when needed |
+|---|---|
+| Approved assignment, allowed scope, owner approval reference, limits and stop conditions | Original approval, requirements and detailed decision history |
+| Current main, open PR heads, ownership and dependencies | GitHub assignment ledger, exact diffs and changed source |
+| Required check status, independent review, failed/unknown evidence and blockers | Exact-head CI links, test logs and review receipts |
+| Last verified outcome, next check and eligible task | Prior receipts in the existing evidence ledger |
+
+At the next run, refresh authoritative source and status first. Compare the
+main/head revisions, check results, reviews, blockers and approval state.
+If nothing relevant changed, record the check without repeating the full
+analysis or notifying the owner. If anything changes, inspect the impacted
+scope; missing or stale evidence requires reconciliation, not a cached pass.
+Use inexpensive deterministic checks for routine comparison where practical.
+Retrieve only relevant source and test paths for the selected task. Keep
+targeted regression checks before broader required CI; never omit required
+checks, independent review, owner approvals or release HOLD to save time.
+
+Do not repeat a previous write or dispatch while its outcome is unknown.
+Use bounded attempts, stop on exhausted quota or missing permission, and
+resume only from an independently verified checkpoint. Preserve the existing
+queue and engineering authority; no new orchestrator, external provider,
+automatic merge or production agent permission is implied. Keep checkpoint
+and archived receipts free of secrets and personal records.
+
+For an approved before/after comparison, record checkpoint character count,
+available input/output and cache read/write token counts, elapsed time,
+attempts (including failures), actual cost if reported and verified accepted
+outcomes. Compare equivalent work with the same required checks. Shorter
+handoffs alone do not prove lower latency, fewer billed tokens or cost savings.
+
+Design reference: [Agent-Native](https://github.com/BuilderIO/agent-native),
+shared observable action state and bounded context. Adapt the principles to
+the existing EdOS ledger and tools; no framework code or dependency is imported.
+
 ### EP-05: Evidence-driven UI redesign
 
 > Review [existing screen and role] using [owner-approved reference artwork]. Identify visual problems by their impact on the user's actual task. Preserve EdOS semantic tokens, existing route/API contracts and native web/Flutter patterns; adapt visual principles, not the other site's content. Show loading, empty, error, offline and denied states as applicable. Render before and after on phone and desktop or the actual target. Check keyboard, focus, contrast, text scaling, 44px targets and reduced motion. Fix confirmed regressions and identify what could not be rendered or tested.
