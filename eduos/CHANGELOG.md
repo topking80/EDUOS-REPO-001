@@ -9,6 +9,7 @@ and Flutter app versions remain 37.7.4 and 37.7.4+370704 respectively.
 
 ### Added
 
+- APP-02: parent–teacher appointments in the phone app: guardians book from Children, teachers offer times from the dashboard, and school leaders cancel from School.
 - APP-02: parent–teacher appointments in the web app: a guardian books from Children, a teacher offers times from the dashboard, and school leaders see and cancel bookings from School.
 - APP-02: server support for parent–teacher appointments: teachers offer times, guardians book for their own child with that child's teachers, and either side or the principal cancels. Migration 434 adds two tables. Any custody restriction in force blocks booking.
 - APP-03: teachers get a class report (web and phone): for each class, attendance over 30 days, the class average and missing work, and open student support, as counts only.

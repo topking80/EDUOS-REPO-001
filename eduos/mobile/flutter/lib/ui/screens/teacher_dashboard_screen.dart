@@ -12,6 +12,7 @@ import 'athletic_dashboard_screen.dart';
 import 'championships_screen.dart';
 import 'class_planner_screen.dart';
 import 'class_register_screen.dart';
+import 'appointments_screen.dart';
 import 'class_report_screen.dart';
 import 'coach_teams_screen.dart';
 import 'competition_placements_screen.dart';
@@ -518,6 +519,11 @@ class TeacherDashboardScreen extends StatelessWidget {
                     onPressed: () => _open(context, 'Class report', const ClassReportScreen()),
                     icon: const Icon(Icons.summarize_outlined),
                     label: const Text('Class report'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _open(context, 'Appointments', const AppointmentsScreen()),
+                    icon: const Icon(Icons.event_available_outlined),
+                    label: const Text('Appointments'),
                   ),
                 ]),
               ]),

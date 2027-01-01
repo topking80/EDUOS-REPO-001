@@ -50,3 +50,13 @@ export function dayIn(timeZone, at = new Date()) {
     return `${values.year}-${values.month}-${values.day}`;
   } catch { return at.toISOString().slice(0, 10); }
 }
+
+// The date and times as the school's clock reads them, for clients with no time-zone data (the phone app).
+export function schoolClock(startsAt, endsAt, timeZone) {
+  const format = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" });
+  const parts = at => Object.fromEntries(format.formatToParts(new Date(at)).map(p => [p.type, p.value]));
+  const from = parts(startsAt), to = parts(endsAt);
+  return { day: `${from.year}-${from.month}-${from.day}`, starts: `${from.hour}:${from.minute}`,
+    ends: `${to.hour}:${to.minute}`, zone: from.timeZoneName };
+}

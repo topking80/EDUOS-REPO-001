@@ -4,6 +4,7 @@ import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../widgets.dart';
+import 'appointments_screen.dart';
 import 'student_photo.dart';
 import 'activity_rolls_screen.dart';
 import 'association_memberships_screen.dart';
@@ -164,6 +165,16 @@ class _OverviewScreenState extends State<OverviewScreen> {
           // OPS-11: after the entries above, for the same reason.
           const TripProgramApprovalsEntry(),
           const PhotoRulesEntry(), // PHOTO-01
+          // APP-02: a principal or vice principal (both role 'principal') sees and cancels the school's bookings.
+          if (principal)
+            SectionCard(title: 'Teacher appointments', children: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: () => AppointmentsScreen.open(context),
+                icon: const Icon(Icons.event_available_outlined),
+                label: const Text('Appointments'),
+              ),
+            ]),
         ]);
       },
     );

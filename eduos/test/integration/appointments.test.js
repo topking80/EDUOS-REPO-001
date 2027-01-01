@@ -81,6 +81,8 @@ describe("APP-02: parent-teacher appointments", { skip }, () => {
     const mine = await list("pa");
     assert.deepEqual(mine.map(r => [r.bookingId, r.status, r.student, r.teacher, r.place, r.timezone]),
       [[first.bookingId, "booked", "Alice A", "Teacher S1", "Room 12", "America/New_York"]]);
+    assert.deepEqual([mine[0].local.day, mine[0].local.starts, mine[0].local.ends], [day, "15:00", "15:15"], "the school's clock");
+    assert.match(mine[0].local.zone, /^E[SD]T$/);
   });
 
   it("who sees a booking: the teacher and the school's leads, nobody else", async () => {

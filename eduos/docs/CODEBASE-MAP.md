@@ -263,7 +263,8 @@ student name or health, IEP or discipline words, and `GET /api/teacher/reports` 
 Parent-teacher appointments (APP-02, db/434) are `src/appointment-routes.js`: a teacher offers times, a guardian books one
 for a child on that teacher's roster, and the guardian, teacher or principal cancels. The runtime role can't read the two
 tables; the database functions decide who sees or changes what. The web screen is `VIEWS.appointments` in
-`public/app/app.js`; there is no phone screen yet.
+`public/app/app.js`, and the phone screen is `mobile/flutter/lib/ui/screens/appointments_screen.dart`, which shows the
+`local` date and times the server works out on the school's clock.
 
 The class report (APP-03) is `GET /api/teacher/class-report` in `src/teacher-dashboard-routes.js`: counts per class of school
 attendance over 30 days, gradebook results from `courseGradeData` and the open referrals and cases the teacher may already see.
