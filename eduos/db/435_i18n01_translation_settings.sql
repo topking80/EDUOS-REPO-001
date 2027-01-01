@@ -62,7 +62,8 @@ BEGIN
     WHERE l.district_id = d AND l.student_id = p_student AND l.user_id = p_user AND l.status = 'active' FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'link_not_found' USING ERRCODE = 'TS001'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('translation:' || p_student::text || p_user::text, 0));
-  SELECT * INTO t FROM translation_settings x WHERE x.district_id = d AND x.student_id = p_student AND x.user_id = p_user;
+  -- Locked: the person's own turn-off takes no advisory lock, and must not be overwritten by a save that read before it.
+  SELECT * INTO t FROM translation_settings x WHERE x.district_id = d AND x.student_id = p_student AND x.user_id = p_user FOR UPDATE;
   IF t.user_id IS NULL THEN
     IF p_enabled THEN
       IF p_version <> 0 THEN RAISE EXCEPTION 'setting_changed' USING ERRCODE = 'TS001'; END IF;

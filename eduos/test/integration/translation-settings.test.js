@@ -101,6 +101,28 @@ describe("I18N-01: translation setup", { skip }, () => {
     assert.deepEqual((await mine("pu")).map(m => m.enabled), [false]);
   });
 
+  it("a save that read before the person turned it off does not turn it back on", async () => {
+    const { version } = await of("p1", ID.alice, "pa");
+    const on = ok(await put("p1", ID.alice, "pa", { enabled: true, language: "es", version }));
+    const guardian = new pg.Client(db.appUrl); await guardian.connect();
+    try {
+      await guardian.query("BEGIN");
+      await guardian.query("SELECT set_config('app.district_id',$1,true), set_config('app.school_id',$2,true), set_config('app.user_id',$3,true), set_config('app.role','parent',true)",
+        [ID.d1, ID.s1, USERS.pa[0]]);
+      await guardian.query("SELECT eduos_translation_off($1)", [ID.alice]);
+      const save = put("p1", ID.alice, "pa", { enabled: true, language: "vi", version: on.version });
+      // The save waits on the row the guardian is changing; commit once it does.
+      for (let i = 0; !(await q("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")).rowCount; i++) {
+        assert.ok(i < 200, "the save never waited for the turn-off");
+        await new Promise(done => setTimeout(done, 25));
+      }
+      await guardian.query("COMMIT");
+      refused(await save, 409, "setting_changed");
+    } finally { await guardian.end(); }
+    const saved = await of("p1", ID.alice, "pa");
+    assert.deepEqual([saved.enabled, saved.turnedOffByThem], [false, true]);
+  });
+
   it("an ended link turns it off, refuses a change and starts off again when restored", async () => {
     ok(await put("p1", ID.alice, "p2s", { enabled: true, language: "es", version: 0 }));
     const link = (verb, reason) => as("p1")("POST", `/api/students/${ID.alice}/guardians/${USERS.p2s[0]}/${verb}`, { reason });
