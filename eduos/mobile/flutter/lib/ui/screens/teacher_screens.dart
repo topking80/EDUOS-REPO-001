@@ -415,7 +415,7 @@ class _GradingScreenState extends State<GradingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Loader<_Queue>(
+    return KeepDrafts(child: Loader<_Queue>(
       key: _key,
       load: _load,
       builder: (context, q, _) => ListView(padding: const EdgeInsets.all(16), children: [
@@ -475,7 +475,7 @@ class _GradingScreenState extends State<GradingScreen> {
               ),
           ]),
       ]),
-    );
+    ));
   }
 }
 

@@ -145,20 +145,20 @@ class _SlipState extends State<_Slip> {
     }
     final draft = _draft;
     if (draft.sending) return;
-    draft.sending = true;
     setState(() => _busy = true);
     try {
       final app = AppScope.read(context);
-      final proof = await _proof(context, app, 'permission_slip', {'slipId': str(s['id']), 'studentId': str(s['studentId']), 'decision': decision});
-      await app.api.post('/api/permission-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
-        'verificationId': proof,
-        'studentId': str(s['studentId']),
-        'decision': decision,
-        'signedName': _name.text.trim(),
-        'consent': true,
-        'bodySha256': str(s['bodySha256']),
+      await draft.send(() async {
+        final proof = await _proof(context, app, 'permission_slip', {'slipId': str(s['id']), 'studentId': str(s['studentId']), 'decision': decision});
+        return app.api.post('/api/permission-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+          'verificationId': proof,
+          'studentId': str(s['studentId']),
+          'decision': decision,
+          'signedName': _name.text.trim(),
+          'consent': true,
+          'bodySha256': str(s['bodySha256']),
+        });
       });
-      draft.clear();
       if (!mounted) return;
       toast(context, decision == 'granted' ? 'Permission given.' : 'Declined.');
       await widget.onChanged();
@@ -169,7 +169,6 @@ class _SlipState extends State<_Slip> {
       toast(context, slipError(e));
       if (e.error == 'permission_slip_text_changed' || e.error == 'permission_slip_closed') await widget.onChanged();
     } finally {
-      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -555,22 +554,22 @@ class _SportsSlipState extends State<_SportsSlip> {
     }
     final draft = _draft;
     if (draft.sending) return;
-    draft.sending = true;
     setState(() => _busy = true);
     try {
       final app = AppScope.read(context);
-      final proof = decision == 'granted'
-          ? await _proof(context, app, 'district_sports_slip', {'slipId': str(s['id']), 'studentId': str(s['studentId'])})
-          : null;
-      await app.api.post('/api/family/sports-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
-        if (proof != null) 'verificationId': proof,
-        'studentId': str(s['studentId']),
-        'decision': decision,
-        'signedName': _name.text.trim(),
-        'consent': true,
-        'statementSha256': str(s['statementSha256']),
+      await draft.send(() async {
+        final proof = decision == 'granted'
+            ? await _proof(context, app, 'district_sports_slip', {'slipId': str(s['id']), 'studentId': str(s['studentId'])})
+            : null;
+        return app.api.post('/api/family/sports-slips/${Uri.encodeComponent(str(s['id']))}/sign', {
+          if (proof != null) 'verificationId': proof,
+          'studentId': str(s['studentId']),
+          'decision': decision,
+          'signedName': _name.text.trim(),
+          'consent': true,
+          'statementSha256': str(s['statementSha256']),
+        });
       });
-      draft.clear();
       if (!mounted) return;
       toast(context, decision == 'granted' ? 'Signed.' : 'Declined.');
       await widget.onChanged();
@@ -587,7 +586,6 @@ class _SportsSlipState extends State<_SportsSlip> {
                   : 'Couldn\'t save your answer. Please try again.');
       if (e.error == 'sports_slip_text_changed' || e.error == 'sports_slip_closed') await widget.onChanged();
     } finally {
-      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }

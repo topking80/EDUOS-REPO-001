@@ -149,19 +149,16 @@ class _NewTeacherItemState extends State<_NewTeacherItem> {
     if (_student == null || _title.text.trim().isEmpty) return toast(context, 'Choose a student and give it a title.');
     final draft = _draft;
     if (draft.sending) return;
-    draft.sending = true;
     setState(() => _busy = true);
     try {
-      await AppScope.read(context)
+      await draft.send(() => AppScope.read(context)
           .api
-          .post('/api/students/$_student/history/teacher-items', {'title': _title.text.trim(), 'body': _body.text.trim(), 'entryType': _type, 'occurredAt': _when.toUtc().toIso8601String()});
-      draft.clear();
+          .post('/api/students/$_student/history/teacher-items', {'title': _title.text.trim(), 'body': _body.text.trim(), 'entryType': _type, 'occurredAt': _when.toUtc().toIso8601String()}));
       if (mounted) toast(context, 'Sent to the school for review.');
       await widget.onSaved();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.error == 'student_not_on_your_roster' ? 'That student isn\'t on your roster.' : 'Couldn\'t send it.');
     } finally {
-      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }
