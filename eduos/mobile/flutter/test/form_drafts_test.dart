@@ -16,9 +16,8 @@ Future<void> _reload(WidgetTester tester, Finder inside) async {
   await tester.pumpAndSettle();
 }
 
+/// From the Account screen.
 Future<void> _openHelp(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('Account'));
-  await tester.pumpAndSettle();
   final row = find.text('Help requests');
   await tester.scrollUntilVisible(row, 150, scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first);
   await tester.ensureVisible(row);
@@ -61,6 +60,8 @@ void main() {
       'GET $_requests': (_) => {'data': <Object?>[]},
     }, role: 'teacher');
     await launch(tester, fake);
+    await tester.tap(find.byTooltip('Account'));
+    await tester.pumpAndSettle();
     await _openHelp(tester);
     await tester.tap(find.byType(DropdownButton<String>).first);
     await tester.pumpAndSettle();
