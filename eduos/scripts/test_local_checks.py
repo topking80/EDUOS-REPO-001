@@ -86,14 +86,16 @@ class Admission(unittest.TestCase):
         self.psi = {"memory": "full avg10=0.10 avg60=0.10", "io": "full avg10=0.50 avg60=0.50",
                     "cpu": "some avg10=10.00 avg60=10.00"}
         self.load = 3.99
-        self.enterContext(patch.object(Path, "read_text", autospec=True, side_effect=self.read))
-        self.enterContext(patch("os.statvfs", return_value=self.disk))
-        self.enterContext(patch("os.getloadavg", side_effect=lambda: (self.load, 0, 0)))
-        self.enterContext(patch("os.sched_getaffinity", return_value=set(range(4))))
-        self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
-        self.launch = self.enterContext(patch("subprocess.run"))
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.object(Path, "read_text", autospec=True, side_effect=self.read))
+        stack.enter_context(patch("os.statvfs", return_value=self.disk))
+        stack.enter_context(patch("os.getloadavg", side_effect=lambda: (self.load, 0, 0)))
+        stack.enter_context(patch("os.sched_getaffinity", return_value=set(range(4))))
+        self.output = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        self.launch = stack.enter_context(patch("subprocess.run"))
         self.launch.return_value.returncode = 0
-        self.enterContext(patch("shutil.disk_usage", return_value=SimpleNamespace(free=8192 * checks.MIB)))
+        stack.enter_context(patch("shutil.disk_usage", return_value=SimpleNamespace(free=8192 * checks.MIB)))
 
     def read(self, path):
         if path.name == "meminfo":
