@@ -16,6 +16,7 @@ import 'language_card.dart';
 import 'my_work_screen.dart';
 import 'notification_settings_screen.dart';
 import 'privacy_screen.dart';
+import 'refunds_waiting_screen.dart';
 import 'state_artwork_screens.dart';
 import 'student_photo.dart' show MyPhotoCard;
 import 'support_screen.dart';
@@ -121,6 +122,17 @@ class AccountScreen extends StatelessWidget {
                 title: const Text('Viewer refunds'),
                 subtitle: Text(me.membershipRole == 'principal' ? 'Refund requests and who may ask' : 'For refund helpers your principal named'),
                 onTap: () => ViewerRefundsScreen.open(context),
+              ),
+            ]),
+          // FIN-13: the second person on a ticket or marketplace refund, including an office delegate.
+          if (me != null && me.inDistrict && !app.readOnly && const {'principal', 'vice_principal', 'superintendent', 'school_secretary'}.contains(me.membershipRole))
+            SectionCard(title: 'Refunds', children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.fact_check_outlined),
+                title: const Text('Refunds waiting'),
+                subtitle: const Text('Confirm a refund another person asked for'),
+                onTap: () => RefundsWaitingScreen.open(context),
               ),
             ]),
           // HD-03: the person's own support requests.
