@@ -1,0 +1,4 @@
+name: EdOS Anna - Release 7 source
+logs:
+  file: build/rive.log
+  problems: build/problems.log
