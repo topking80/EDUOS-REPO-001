@@ -85,7 +85,7 @@ async function outside(fn) {
 }
 const tx = (a, fn) => withTenantTransaction(a, fn);
 const adapterOf = async (a, p, given) => given || (await tx(a, c => adapterFor(c, a.districtId, p.provider, { forCheckout: false }))).adapter;
-const auditNote = req => (req.reconciled ? ";reconciled=true" : "");
+const auditNote = req => (req.reconciled ? ";reconciled=true" : "") + (req.confirmedBy ? `;confirmedBy=${req.confirmedBy}` : "");
 
 /** Release what a checkout held when its processor never created the payment. */
 async function releaseHold(c, p) {

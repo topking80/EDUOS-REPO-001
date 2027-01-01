@@ -1233,6 +1233,10 @@ function mockApi(role, pathname, failWebhookLoads = false) {
       ticketTypes: [{ id: "t1", name: "Adult", priceCents: 1000, currency: "USD", available: 3 }, { id: "t2", name: "Student", priceCents: 0, currency: "USD", available: 0 }] }] } };
     case "/api/commerce/my": return { data: { payments: [{ id: "p1", purpose: "event_tickets", status: "succeeded", amountCents: 2000, currency: "USD", title: "Friday Night Football",
       quantity: 2, createdAt: now, receipts: [{ id: "r1", kind: "payment", number: "R-20261117-ABCDEF0123", amountCents: 2000, issuedAt: now }] }] } };
+    case "/api/commerce/refund-requests": return { data: [
+      { id: "rr1", paymentId: "p9", title: "Spring musical", payer: "Gran", amountCents: 700, currency: "USD", requestedBy: "Teacher S1", requestedAt: now, canConfirm: true, mine: false },
+      { id: "rr2", paymentId: "p8", title: "Friday Night Football", payer: "Parent B", amountCents: 1000, currency: "USD", requestedBy: "Me", requestedAt: now, canConfirm: false, mine: true }] };
+    case "/api/commerce/refund-delegates": return { data: [{ userId: "u7", name: "Sam Secretary", namedAt: now, expiresAt: now }] };
     case "/api/commerce/report": return { data: { scope: role === "principal" ? "school" : "district",
       totals: { gross: 2000, processing_fee: 88, network_fee: 60, school_share: 1574, district_share: 185, state_share: 93 },
       bySchool: [{ id: "s1", name: "Maple", totals: { gross: 2000, school_share: 1574 } }, { id: "s2", name: "Oak", totals: { gross: 1000, school_share: 787 } }],

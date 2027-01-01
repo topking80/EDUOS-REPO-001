@@ -2193,6 +2193,11 @@ REVOKE ALL ON FUNCTION eduos_viewer_refund_helper() FROM eduos_app;
 GRANT EXECUTE ON FUNCTION eduos_viewer_refund_delegate_set(uuid, uuid, timestamptz, boolean), eduos_viewer_refund_delegates(uuid),
   eduos_viewer_sales(uuid), eduos_viewer_refund_request(uuid), eduos_viewer_refund_requests(uuid),
   eduos_viewer_refund_decide(uuid, boolean) TO eduos_app;
+-- 436 (FIN-13): a second person on refunds. Definer-only delegate table; the leader check and the trigger stay inside the database.
+REVOKE ALL ON refund_delegates FROM eduos_app;
+REVOKE ALL ON FUNCTION eduos_refund_leader(uuid, uuid), eduos_refund_may_confirm(uuid, uuid), eduos_refund_second_person() FROM eduos_app;
+GRANT EXECUTE ON FUNCTION eduos_refund_delegate_set(uuid, uuid, timestamptz, boolean), eduos_refund_delegates(uuid),
+  eduos_refund_ask(uuid), eduos_refund_requests_open(), eduos_refund_decide(uuid, text) TO eduos_app;
 
 -- COX-04 dispatch runs without a signed-in actor. Only the owner accesses stamps.
 REVOKE ALL ON classroom_exchange_reminders FROM eduos_app;

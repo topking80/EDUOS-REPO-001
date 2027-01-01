@@ -7,7 +7,7 @@
 // (/api/commerce/providers...). Live payments stay off unless the server sets
 // COMMERCE_LIVE_PAYMENTS_ENABLED=true.
 import rateLimit from "express-rate-limit";
-import { requireSession, requireCsrf } from "./auth.js";
+import { requireSession, requireCsrf, authorityRole } from "./auth.js";
 import { requirePermission, canPerform } from "./policy.js";
 import { config } from "./config.js";
 import { audit, rows, one, validId, sendError } from "./role-app-util.js";
@@ -173,10 +173,51 @@ export function registerCommerceRoutes(app) {
     return confirmPayment(c, req, req.params.id, outcome);
   }));
 
-  app.post("/api/commerce/payments/:id/refund", requireSession, limiter, requireCsrf, requirePermission("commerce", "refund"), phased(async (c, req) => {
+  // FIN-13 (db/436): every ticket and marketplace refund takes two people. This only asks; another person confirms.
+  app.post("/api/commerce/payments/:id/refund", requireSession, limiter, requireCsrf, requirePermission("commerce", "refund"), wrap(async (c, req) => {
     need(validId(req.params.id), 400, "invalid_payment_id");
-    return refundPayment(c, req, req.params.id);
+    const r = (await one(c, "SELECT eduos_refund_ask($1) AS r", [req.params.id])).r;
+    need(r !== "not_allowed", 404, "payment_not_found");
+    need(r !== "not_purchaser", 409, "refund_purchaser_only");
+    need(r !== "payment_not_refundable", 409, "payment_not_refundable");
+    need(r !== "ticket_already_used", 409, "ticket_already_used");
+    need(r !== "already_requested", 409, "refund_already_requested");
+    await audit(c, req, "request_refund", "commerce_payment", req.params.id);
+    return { __status: 201, data: { paymentId: req.params.id, status: "waiting_for_second_person" } };
   }));
+
+  // The database says who may confirm and who then runs the refund: the confirmer, or the one who asked
+  // (when a delegated office official confirms, and for district purchases), as the retry job already does.
+  const decideRefund = decisions => phased(async (c, req) => {
+    const b = req.body || {};
+    need(validId(req.params.id) && decisions.includes(b.decision) && Object.keys(b).every(k => k === "decision"), 400, "invalid_decision");
+    let d;
+    try { d = await one(c, "SELECT * FROM eduos_refund_decide($1,$2)", [req.params.id, b.decision]); }
+    catch (e) {
+      if (e?.code === "42501") need(false, 403, "refund_confirm_not_allowed");
+      if (e?.code === "P0002") need(false, 404, "refund_request_not_found");
+      if (e?.code === "55000") need(false, 409, "refund_asker_not_eligible");
+      throw e;
+    }
+    const verb = { approved: "confirm", declined: "decline", withdrawn: "withdraw" }[b.decision];
+    await audit(c, req, `${verb}_refund_request`, "viewer_refund_request", req.params.id, `payment=${d.paid_id}`);
+    if (b.decision !== "approved") return { [b.decision]: true };
+    let run = req;
+    if (d.run_user !== req.actor.userId) {
+      // d.run_role is the asker's membership; a vice principal acts with the principal's authority (db/121).
+      const actor = { districtId: req.actor.districtId, userId: d.run_user, schoolId: d.run_school || null, ...authorityRole(d.run_role) };
+      await c.query("SELECT set_config('app.user_id',$1,true), set_config('app.role',$2,true), set_config('app.membership_role',$3,true), set_config('app.school_id',$4,true)",
+        [actor.userId, actor.role, actor.membershipRole, actor.schoolId || ""]);
+      run = Object.create(req, { actor: { value: actor }, confirmedBy: { value: req.actor.userId } });
+    }
+    return refundPayment(c, run, d.paid_id);
+  });
+  const requestLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 300, standardHeaders: true, legacyHeaders: false, keyGenerator: req => `refund-requests:${req.actor.userId}` });
+  app.get("/api/commerce/refund-requests", requireSession, requestLimiter, wrap(async c =>
+    (await rows(c, "SELECT * FROM eduos_refund_requests_open()")).map(r => ({ id: r.request_id, paymentId: r.payment_id, title: r.title,
+      payer: r.payer_name, amountCents: r.amount_cents, currency: r.currency, requestedBy: r.requested_by_name, requestedAt: r.requested_at,
+      canConfirm: r.can_confirm, mine: r.mine }))));
+  app.post("/api/commerce/refund-requests/:id/decision", requireSession, limiter, requireCsrf, decideRefund(["approved", "declined", "withdrawn"]));
 
   // WATCH-01 slice 9 (db/368): refund helpers for viewer passes. The owner chose "Helper asks, principal confirms":
   // a principal or the superintendent names staff at a school as helpers; a helper asks for a viewer sale's refund,
@@ -243,15 +284,39 @@ export function registerCommerceRoutes(app) {
       .map(r => ({ id: r.request_id, paymentId: r.payment_id, title: r.event_title, payer: r.payer_name, amountCents: r.amount_cents,
         currency: r.currency, requestedBy: r.requested_by_name, requestedAt: r.requested_at }))));
   // Confirming runs the district's own refund as the principal or superintendent; a refusal there rolls the decision back.
-  app.post("/api/commerce/viewer-refund-requests/:id/decision", requireSession, limiter, requireCsrf, requirePermission("commerce", "refund"), phased(async (c, req) => {
+  app.post("/api/commerce/viewer-refund-requests/:id/decision", requireSession, limiter, requireCsrf, requirePermission("commerce", "refund"), decideRefund(["approved", "declined"]));
+
+  // FIN-13: office officials (school secretaries) who may be the second person. A principal names
+  // them for their own school; the superintendent for a school, or (no schoolId) for district purchases.
+  const delegateSchool = (req, given) => {
+    if (req.actor.role === "principal") return req.actor.schoolId;
+    need(given === undefined || given === null || given === "" || validId(given), 400, "invalid_school_id");
+    return given || null;
+  };
+  app.get("/api/commerce/refund-delegates", requireSession, requirePermission("commerce", "refund"), leadOnly(async (c, req) =>
+    (await rows(c, "SELECT * FROM eduos_refund_delegates($1)", [delegateSchool(req, req.query.schoolId)]))
+      .map(h => ({ userId: h.user_id, name: h.display_name, namedAt: h.named_at, expiresAt: h.expires_at }))));
+  app.put("/api/commerce/refund-delegates", requireSession, limiter, requireCsrf, requirePermission("commerce", "refund"), leadOnly(async (c, req) => {
     const b = req.body || {};
-    need(validId(req.params.id) && ["approved", "declined"].includes(b.decision) && Object.keys(b).every(k => k === "decision"), 400, "invalid_decision");
-    let paymentId;
-    try { paymentId = (await one(c, "SELECT eduos_viewer_refund_decide($1,$2) AS p", [req.params.id, b.decision === "approved"])).p; }
-    catch (e) { if (e?.code === "42501") need(false, 403, "refund_confirm_not_allowed"); if (e?.code === "P0002") need(false, 404, "refund_request_not_found"); throw e; }
-    await audit(c, req, b.decision === "approved" ? "confirm_refund_request" : "decline_refund_request", "viewer_refund_request", req.params.id, `payment=${paymentId}`);
-    if (b.decision === "declined") return { declined: true };
-    return refundPayment(c, req, paymentId);
+    need(validId(b.userId) && typeof b.expiresAt === "string" && Number.isFinite(Date.parse(b.expiresAt))
+      && Object.keys(b).every(k => ["userId", "expiresAt", "schoolId"].includes(k)), 400, "invalid_refund_delegate");
+    const school = delegateSchool(req, b.schoolId), until = new Date(b.expiresAt).toISOString();
+    const r = (await one(c, "SELECT eduos_refund_delegate_set($1,$2,$3,true) AS r", [school, b.userId, until])).r;
+    need(r !== "not_allowed", 403, "school_lead_required");
+    need(r !== "user_not_eligible", 400, "refund_delegate_not_eligible");
+    need(r !== "invalid_expiry", 400, "refund_delegate_expiry_invalid");
+    await audit(c, req, "name_refund_delegate", "refund_delegate", b.userId, `school=${school || "district"};until=${until}`);
+    return { userId: b.userId, expiresAt: until };
+  }));
+  app.post("/api/commerce/refund-delegates/remove", requireSession, limiter, requireCsrf, requirePermission("commerce", "refund"), leadOnly(async (c, req) => {
+    const b = req.body || {};
+    need(validId(b.userId) && Object.keys(b).every(k => ["userId", "schoolId"].includes(k)), 400, "invalid_refund_delegate");
+    const school = delegateSchool(req, b.schoolId);
+    const r = (await one(c, "SELECT eduos_refund_delegate_set($1,$2,null,false) AS r", [school, b.userId])).r;
+    need(r !== "not_allowed", 403, "school_lead_required");
+    need(r === "ok", 404, "refund_delegate_not_found");
+    await audit(c, req, "remove_refund_delegate", "refund_delegate", b.userId, `school=${school || "district"}`);
+    return { removed: true };
   }));
 
   // Leaders: revenue by line and recent payments (principal: own school).

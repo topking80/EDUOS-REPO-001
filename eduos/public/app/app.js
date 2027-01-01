@@ -6657,7 +6657,8 @@ VIEWS.history = async () => {
 // TC-13: a school secretary's gift accounts (db/140). They appear once the
 // superintendent designates the secretary as a donation finance reviewer.
 VIEWS.gifts = async () => {
-  const cards = [await donationAccountsCard(), await fundDisbursementsCard()].filter(Boolean);
+  const refunds = (await safe(api.get("/api/commerce/refund-requests"), { data: [] })).data || [];
+  const cards = [refundsWaitingCard(refunds, () => go("gifts", { push: false })), await donationAccountsCard(), await fundDisbursementsCard()].filter(Boolean);
   return cards.length ? cards : empty("Gift accounts appear here once your superintendent designates you as a finance reviewer.");
 };
 // SAFE-08: when a student's emergency contacts were last verified by a school leader
@@ -19415,7 +19416,10 @@ const money = (c, cur = "USD") => `${c < 0 ? "-" : ""}${cur === "USD" ? "$" : cu
 const CM_LINE = { gross: "Paid", processing_fee: "Payment processing", sales_tax: "Sales tax", network_fee: "EduOS network fee", school_share: "School",
   district_share: "District", state_share: "State fund", marketplace_fee: "Marketplace fee", vendor_payable: "Vendor" };
 const CM_ERR = { refund_helper_not_eligible: "Only a vice principal, teacher or school secretary at this school can be named.",
-  refund_helper_expiry_invalid: "Pick a day within the next 90 days.", refund_already_requested: "A refund is already waiting for the principal.",
+  refund_helper_expiry_invalid: "Pick a day within the next 90 days.", refund_already_requested: "A refund is already waiting to be confirmed.",
+  refund_delegate_not_eligible: "Only a school secretary can be named.", refund_delegate_expiry_invalid: "Pick a day within the next 90 days.",
+  refund_asker_not_eligible: "The person who asked can no longer ask. Decline it and ask again.",
+  refund_purchaser_only: "Only the superintendent who made this purchase can ask for its refund.",
   refund_confirm_not_allowed: "You can't confirm this request.", refund_request_not_found: "That request was already decided.", student_not_at_school: "That student isn't at this event's school.", stream_crew_required: "Only this event's crew sees the list.",
   event_not_over: "The event isn't over yet. Offer the recording after it ends.", recording_not_found: "The school has taken this recording down.",
   invalid_recording: "Check the playback ID (letters and numbers only) and the last day.",
@@ -19644,6 +19648,79 @@ VIEWS.receipt = async () => {
     h("button", { class: "btn", type: "button", onclick: () => window.print() }, "Print"))];
 };
 
+// FIN-13 (db/436): every ticket and marketplace refund takes two people. What is waiting for this
+// person to confirm, or that they asked for, from GET /api/commerce/refund-requests.
+function refundsWaitingCard(list, reload) {
+  if (!list.length) return null;
+  const decide = async (x, decision, done, failed) => {
+    try {
+      const r = (await api.post(`/api/commerce/refund-requests/${x.id}/decision`, { decision })).data;
+      if (r?.manual) await ask({ title: "Send the refund yourself", text: r.note || "Bitcoin refunds are paid in dollars outside EduOS. The refund is recorded.", confirm: "OK" });
+      else toast(r?.status === "pending" ? "The processor hasn't confirmed the refund yet." : done);
+    } catch (e) { cmErr(e, failed); }
+    reload();
+  };
+  return h("section", { class: "card", "aria-label": "Refunds waiting" }, h("h2", {}, "Refunds waiting"),
+    h("p", { class: "small muted" }, "Every refund takes two people: one asks and another confirms."),
+    h("ul", { class: "list" }, list.map(x => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, `${x.title} · ${money(x.amountCents, x.currency)} · ${x.payer}`,
+        h("span", { class: "small muted" }, ` · asked by ${x.mine ? "you" : x.requestedBy}, ${fmtDay(x.requestedAt)}`)),
+      x.canConfirm ? [
+        h("button", { class: "btn small primary", type: "button", "aria-label": `Confirm the refund to ${x.payer} for ${x.title}`, onclick: async () => {
+          if (!(await ask({ title: "Confirm this refund?", text: `Refund ${money(x.amountCents, x.currency)} to ${x.payer}? Tickets or licences on it stop working.`, confirm: "Refund", danger: true }))) return;
+          await decide(x, "approved", "Refunded", "Couldn't refund.");
+        } }, "Confirm"),
+        h("button", { class: "btn small", type: "button", "aria-label": `Decline the refund to ${x.payer}`,
+          onclick: () => decide(x, "declined", "Request declined", "Couldn't decline the request.") }, "Decline")]
+        : x.mine ? h("button", { class: "btn small", type: "button", "aria-label": `Withdraw your refund request for ${x.payer}`,
+          onclick: () => decide(x, "withdrawn", "Request withdrawn", "Couldn't withdraw the request.") }, "Withdraw") : null))));
+}
+
+// Leaders name staff for up to 90 days: refund helpers (db/368) and refund delegates (db/436).
+// `schools` is null for a principal (their own school); an entry with id "" means district purchases.
+function cmNamedStaff({ prefix, url, noun, roles, findLabel, submit, schools }) {
+  const pickSchool = schools ? h("select", { id: `${prefix}-school`, "aria-label": "School" }, schools.map(x => h("option", { value: x.id }, x.name))) : null;
+  const school = () => pickSchool ? pickSchool.value : state.me.schoolId;
+  const body = b => pickSchool?.value ? { ...b, schoolId: pickSchool.value } : b;
+  const list = h("ul", { class: "list", "aria-live": "polite" });
+  const q = h("input", { id: `${prefix}-q`, type: "search", autocomplete: "off", placeholder: "Staff name or email" });
+  const pick = h("select", { id: `${prefix}-pick`, "aria-label": "Staff member to name" });
+  const until = h("input", { id: `${prefix}-until`, type: "date", required: true, min: localDay(1), max: localDay(89) });
+  const load = async () => {
+    const named = await safe(api.get(`${url}${pickSchool?.value ? `?schoolId=${encodeURIComponent(pickSchool.value)}` : ""}`), { data: [] });
+    list.replaceChildren(...(named.data || []).map(x => h("li", { class: "row wrap" },
+      h("span", { class: "grow" }, h("b", {}, x.name), h("span", { class: "small muted" }, ` · until ${fmtDay(x.expiresAt)}`)),
+      h("button", { class: "btn small", type: "button", "aria-label": `Remove ${x.name} as a refund ${noun}`, onclick: async () => {
+        try { await api.post(`${url}/remove`, body({ userId: x.userId })); toast(`Refund ${noun} removed`); load(); }
+        catch (err) { cmErr(err, `Couldn't remove the ${noun}.`); }
+      } }, "Remove"))));
+    if (!(named.data || []).length) list.replaceChildren(h("li", { class: "small muted" }, `No refund ${noun}s named.`));
+  };
+  pickSchool?.addEventListener("change", () => { pick.replaceChildren(); load(); });
+  load();
+  const form = h("form", { class: "stack", onsubmit: async e => {
+    e.preventDefault();
+    if (!pick.value) return toast("Find a staff member first.");
+    try {
+      await api.put(url, body({ userId: pick.value, expiresAt: new Date(`${until.value}T23:59:59`).toISOString() }));
+      toast(`Refund ${noun} named`); pick.replaceChildren(); q.value = ""; load();
+    } catch (err) { cmErr(err, `Couldn't name the ${noun}.`); }
+  } }, h("label", { for: `${prefix}-q` }, findLabel), q,
+    h("button", { class: "btn", type: "button", onclick: async () => {
+      const text = q.value.trim();
+      if (!text) return toast("Type a name or email.");
+      const at = school();
+      const found = ((await safe(api.get(`/api/users?q=${encodeURIComponent(text)}${pickSchool && at ? `&schoolId=${encodeURIComponent(at)}` : ""}`), { data: [] })).data || [])
+        .filter(u => (u.memberships || []).some(m => roles.includes(m.role) && (!at || m.schoolId === at)));
+      pick.replaceChildren(...found.map(u => h("option", { value: u.id }, u.displayName)));
+      if (!found.length) toast("No staff member found.");
+    } }, "Find"),
+    h("label", { for: `${prefix}-pick` }, "Staff member"), pick,
+    h("label", { for: `${prefix}-until` }, "Until (90 days at most)"), until,
+    h("button", { class: "btn primary", type: "submit" }, submit));
+  return [pickSchool ? [h("label", { for: `${prefix}-school` }, "School"), pickSchool] : null, list, form];
+}
+
 // Leaders: settings (superintendent), revenue, refunds, gate check-in, ticket types, marketplace.
 VIEWS.commerce = async () => {
   const supt = state.me.role === "superintendent";
@@ -19657,6 +19734,10 @@ VIEWS.commerce = async () => {
   const out = [back("activities", "Clubs & Sports"), h("h2", {}, "Ticketing & revenue"), cmBanner(s)];
   const resumed = cmResume(() => setTimeout(reload, 2500));
   if (resumed) out.push(resumed);
+  const refunds = (await safe(api.get("/api/commerce/refund-requests"), { data: [] })).data || [];
+  const asked = new Set(refunds.map(x => x.paymentId));
+  const waiting = refundsWaitingCard(refunds, reload);
+  if (waiting) out.push(waiting);
   if (s.canManageProviders) out.push(h("section", { class: "card", "aria-label": "Payment options" }, h("h2", {}, "Payment options"),
     h("p", { class: "small muted" }, (s.methods || []).length ? `Families can pay with: ${s.methods.map(m => m.label).join(", ")}.` : "No payment option is set up yet."),
     h("button", { class: "btn", type: "button", onclick: () => go("payments") }, "Set up PayPal, cards, Square, Bitcoin, Venmo or Cash App")));
@@ -19717,12 +19798,11 @@ VIEWS.commerce = async () => {
           h("ul", { class: "list" }, p.breakdown.filter(l => l.line !== "gross").map(l => h("li", { class: "row" },
             h("span", { class: "grow" }, `${l.kind === "refund" ? "Refund: " : ""}${l.line === "state_share" ? set.stateFundLabel : CM_LINE[l.line] || l.line.replace(/_/g, " ")}`),
             h("span", {}, money(l.amountCents, p.currency)))))) : null,
-        p.refundable ? h("button", { class: "btn", type: "button", onclick: async () => {
-          if (!(await ask({ title: "Refund this payment?", text: `Refund ${money(p.amountCents, p.currency)} to ${p.payer}? Their tickets stop working.`, confirm: "Refund", danger: true }))) return;
-          try { const rr = (await api.post(`/api/commerce/payments/${p.id}/refund`, {})).data;
-            if (rr?.manual) await ask({ title: "Send the refund yourself", text: rr.note || "Bitcoin refunds are paid in dollars outside EduOS. The refund is recorded.", confirm: "OK" });
-            else toast(p.provider === "sandbox" || s.sandbox ? "Refunded (sandbox)" : "Refunded"); reload(); } catch (e) { cmErr(e, "Couldn't refund."); }
-        } }, "Refund") : null))) : empty("No payments yet.")));
+        asked.has(p.id) ? chip("expected", "Refund asked") : p.refundable ? h("button", { class: "btn", type: "button", onclick: async () => {
+          if (!(await ask({ title: "Ask to refund this payment?", text: `Refund ${money(p.amountCents, p.currency)} to ${p.payer}? Someone else has to confirm it.`, confirm: "Ask" }))) return;
+          try { await api.post(`/api/commerce/payments/${p.id}/refund`, {}); toast("Asked. Another person has to confirm it."); reload(); }
+          catch (e) { cmErr(e, "Couldn't ask for the refund."); }
+        } }, "Ask to refund") : null))) : empty("No payments yet.")));
   }
 
   if (upcoming.length) {
@@ -19885,66 +19965,18 @@ VIEWS.commerce = async () => {
   }
 
   // WATCH-01 slice 9 (db/368): refund helpers for viewer passes. The owner chose "Helper asks, principal confirms".
+  // FIN-13 (db/436): office officials a leader delegates to be the second person on a refund.
   if (["principal", "superintendent"].includes(state.me.role)) {
-    const schools = supt ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : [];
-    const rhSchool = supt ? h("select", { id: "cm-rh-school", "aria-label": "School" }, schools.map(x => h("option", { value: x.id }, x.name))) : null;
-    const qs = () => supt ? `?schoolId=${encodeURIComponent(rhSchool.value)}` : "";
-    const body = b => supt ? { ...b, schoolId: rhSchool.value } : b;
-    const rhList = h("ul", { class: "list", "aria-live": "polite" }), rqList = h("ul", { class: "list", "aria-live": "polite" });
-    const rhQ = h("input", { id: "cm-rh-q", type: "search", autocomplete: "off", placeholder: "Staff name or email" });
-    const rhPick = h("select", { id: "cm-rh-pick", "aria-label": "Staff member to name" });
-    const rhUntil = h("input", { id: "cm-rh-until", type: "date", required: true,
-      min: localDay(1), max: localDay(89) });
-    const loadHelpers = async () => {
-      const [helpers, queue] = await Promise.all([safe(api.get(`/api/commerce/viewer-refund-helpers${qs()}`), { data: [] }),
-        safe(api.get(`/api/commerce/viewer-refund-requests${qs()}`), { data: [] })]);
-      rhList.replaceChildren(...(helpers.data || []).map(x => h("li", { class: "row wrap" },
-        h("span", { class: "grow" }, h("b", {}, x.name), h("span", { class: "small muted" }, ` · until ${fmtDay(x.expiresAt)}`)),
-        h("button", { class: "btn small", type: "button", "aria-label": `Remove ${x.name} as a refund helper`, onclick: async () => {
-          try { await api.post("/api/commerce/viewer-refund-helpers/remove", body({ userId: x.userId })); toast("Helper removed"); loadHelpers(); }
-          catch (err) { cmErr(err, "Couldn't remove the helper."); }
-        } }, "Remove"))));
-      if (!(helpers.data || []).length) rhList.replaceChildren(h("li", { class: "small muted" }, "No refund helpers named."));
-      rqList.replaceChildren(...(queue.data || []).map(x => h("li", { class: "row wrap" },
-        h("span", { class: "grow" }, `${x.title} · ${money(x.amountCents, x.currency)} · ${x.payer}`,
-          h("span", { class: "small muted" }, ` · asked by ${x.requestedBy}, ${fmtDay(x.requestedAt)}`)),
-        h("button", { class: "btn small primary", type: "button", "aria-label": `Refund ${x.payer} for ${x.title}`, onclick: async () => {
-          if (!(await ask({ title: "Refund this pass?", text: `Refund ${money(x.amountCents, x.currency)} to ${x.payer}? Their pass stops working.`, confirm: "Refund", danger: true }))) return;
-          try { await api.post(`/api/commerce/viewer-refund-requests/${x.id}/decision`, { decision: "approved" }); toast("Refunded"); reload(); }
-          catch (err) { cmErr(err, "Couldn't refund."); }
-        } }, "Refund"),
-        h("button", { class: "btn small", type: "button", "aria-label": `Decline the refund for ${x.payer}`, onclick: async () => {
-          try { await api.post(`/api/commerce/viewer-refund-requests/${x.id}/decision`, { decision: "declined" }); toast("Request declined"); loadHelpers(); }
-          catch (err) { cmErr(err, "Couldn't decline the request."); }
-        } }, "Decline"))));
-      if (!(queue.data || []).length) rqList.replaceChildren(h("li", { class: "small muted" }, "No refund requests waiting."));
-    };
-    rhSchool?.addEventListener("change", loadHelpers);
-    loadHelpers();
+    const schools = supt ? ((await safe(api.get("/api/schools")))?.data || []).filter(x => x.status !== "inactive") : null;
     out.push(h("section", { class: "card", "aria-label": "Viewer refund helpers" }, h("h2", {}, "Viewer refunds"),
-      h("p", { class: "small muted" }, "Staff you name can ask for a viewer's stream pass to be refunded. You confirm each refund here."),
-      rhSchool ? [h("label", { for: "cm-rh-school" }, "School"), rhSchool] : null,
-      h("h3", {}, "Waiting for you"), rqList,
-      h("h3", {}, "Helpers"), rhList,
-      h("form", { class: "stack", onsubmit: async e => {
-        e.preventDefault();
-        if (!rhPick.value) return toast("Find a staff member first.");
-        try { await api.put("/api/commerce/viewer-refund-helpers", body({ userId: rhPick.value, expiresAt: new Date(`${rhUntil.value}T23:59:59`).toISOString() }));
-          toast("Helper named"); rhPick.replaceChildren(); rhQ.value = ""; loadHelpers(); }
-        catch (err) { cmErr(err, "Couldn't name the helper."); }
-      } }, h("label", { for: "cm-rh-q" }, "Find a vice principal, teacher or school secretary"), rhQ,
-        h("button", { class: "btn", type: "button", onclick: async () => {
-          const q = rhQ.value.trim();
-          if (!q) return toast("Type a name or email.");
-          const school = supt ? rhSchool.value : state.me.schoolId;
-          const found = ((await safe(api.get(`/api/users?q=${encodeURIComponent(q)}${supt ? `&schoolId=${encodeURIComponent(school)}` : ""}`), { data: [] })).data || [])
-            .filter(u => (u.memberships || []).some(m => ["vice_principal", "teacher", "school_secretary"].includes(m.role) && (!school || m.schoolId === school)));
-          rhPick.replaceChildren(...found.map(u => h("option", { value: u.id }, u.displayName)));
-          if (!found.length) toast("No staff member found.");
-        } }, "Find"),
-        h("label", { for: "cm-rh-pick" }, "Staff member"), rhPick,
-        h("label", { for: "cm-rh-until" }, "Until (90 days at most)"), rhUntil,
-        h("button", { class: "btn primary", type: "submit" }, "Name helper"))));
+      h("p", { class: "small muted" }, "Staff you name can ask for a viewer's stream pass to be refunded. A leader confirms each one under Refunds waiting."),
+      cmNamedStaff({ prefix: "cm-rh", url: "/api/commerce/viewer-refund-helpers", noun: "helper", roles: ["vice_principal", "teacher", "school_secretary"],
+        findLabel: "Find a vice principal, teacher or school secretary", submit: "Name helper", schools })));
+    // Naming is assigning authority, which a vice principal can't do (db/121).
+    if (!isVP()) out.push(h("section", { class: "card", "aria-label": "Refund delegates" }, h("h2", {}, "Refund delegates"),
+      h("p", { class: "small muted" }, "School secretaries you name can confirm refunds that a principal or the superintendent asks for."),
+      cmNamedStaff({ prefix: "cm-rd", url: "/api/commerce/refund-delegates", noun: "delegate", roles: ["school_secretary"],
+        findLabel: "Find a school secretary", submit: "Name delegate", schools: supt ? [...schools, { id: "", name: "District purchases" }] : null })));
   } else if (["vice_principal", "teacher", "school_secretary"].includes(state.me.role)) {
     // A named helper sees this school's viewer sales and asks for refunds; anyone else sees nothing here.
     const sales = await safe(api.get("/api/commerce/viewer-sales"));

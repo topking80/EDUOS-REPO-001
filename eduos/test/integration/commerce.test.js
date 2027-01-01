@@ -19,6 +19,13 @@ describe("37.7.0 commerce (sandbox) against real PostgreSQL", { skip }, () => {
   const ledger = async pid => Object.fromEntries((await admin.query(
     "SELECT entry_kind||':'||line AS k, amount_cents::int AS a FROM commerce_ledger_entries WHERE payment_id=$1", [pid])).rows.map(r => [r.k, r.a]));
   const sold = async id => (await admin.query("SELECT sold_count FROM event_ticket_types WHERE id=$1", [id])).rows[0].sold_count;
+  // FIN-13: one person asks for a refund, another confirms it. A refused ask answers as it did.
+  const refund = async (asker, confirmer, pid) => {
+    const ask = await as(asker)("POST", `/api/commerce/payments/${pid}/refund`, {});
+    if (ask.status !== 201) return ask;
+    const waiting = (await as(confirmer)("GET", "/api/commerce/refund-requests")).body.data.find(x => x.paymentId === pid);
+    return as(confirmer)("POST", `/api/commerce/refund-requests/${waiting.id}/decision`, { decision: "approved" });
+  };
 
   before(async () => {
     db = await createDatabase();
@@ -29,7 +36,7 @@ describe("37.7.0 commerce (sandbox) against real PostgreSQL", { skip }, () => {
     await seed(db.adminUrl, idp.issuer);
     admin = new pg.Client(db.adminUrl); await admin.connect();
     server = await startServer({ ...env, DATABASE_URL: db.appUrl });
-    for (const name of ["supt1", "supt2", "p1", "p2", "t1", "pa", "pb", "pu"]) s[name] = await login(server.base, idp, name, { email_verified: true });
+    for (const name of ["supt1", "supt1b", "supt2", "p1", "p2", "t1", "pa", "pb", "pu"]) s[name] = await login(server.base, idp, name, { email_verified: true });
     // 37.7.1: the processor is a district choice; this suite uses the built-in sandbox.
     const none = await as("pa")("GET", "/api/commerce/status");
     assert.deepEqual([none.body.data.provider, none.body.data.enabled, none.body.data.methods], ["none", false, []], "nothing is offered by default");
@@ -170,7 +177,7 @@ describe("37.7.0 commerce (sandbox) against real PostgreSQL", { skip }, () => {
     const paid = await as("pa")("POST", `/api/commerce/payments/${secondPayment}/confirm`, {});
     assert.equal(paid.body.data.status, "succeeded");
     assert.equal(await sold(adultId), 3);
-    const r = await as("p1")("POST", `/api/commerce/payments/${secondPayment}/refund`, {});
+    const r = await refund("p1", "supt1", secondPayment);
     assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.data.status, "refunded");
     assert.equal(await sold(adultId), 2, "the seat is back on sale");
     const l = await ledger(secondPayment);
@@ -240,7 +247,7 @@ describe("37.7.0 commerce (sandbox) against real PostgreSQL", { skip }, () => {
     assert.equal(ok.status, 200, JSON.stringify(ok.body)); assert.equal(ok.body.data.status, "succeeded");
     assert.deepEqual(await ledger(co.body.data.payment.id), { "settlement:gross": 37500, "settlement:processing_fee": 1118, "settlement:marketplace_fee": 1875, "settlement:vendor_payable": 34507 });
     assert.equal((await as("p1")("POST", `/api/commerce/payments/${co.body.data.payment.id}/refund`, {})).status, 404, "principals don't refund district purchases");
-    const rf = await as("supt1")("POST", `/api/commerce/payments/${co.body.data.payment.id}/refund`, {});
+    const rf = await refund("supt1", "supt1b", co.body.data.payment.id);
     assert.equal(rf.status, 200, JSON.stringify(rf.body));
     assert.equal((await ledger(co.body.data.payment.id))["refund:vendor_payable"], -34507);
   });
