@@ -56,10 +56,24 @@ class PreflightTests(unittest.TestCase):
                "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow",
                "GIT_CONFIG_VALUE_0": "never"}
         result = self.run_check(env)
+        self.assert_integrity_only(result)
+        self.assertEqual(before, self.snapshot())
+
+    def test_scanner_files_do_not_establish_security_qualification(self):
+        scanner = self.payload / "scanner"
+        scanner.mkdir()
+        (scanner / "advisories.json").write_text("{}")
+        self.manifest()
+        before = self.snapshot()
+        self.assert_integrity_only(self.run_check())
+        self.assertEqual(before, self.snapshot())
+
+    def assert_integrity_only(self, result):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("complete Git bundle verified", result.stdout)
-        self.assertIn("not verified", result.stdout)
-        self.assertEqual(before, self.snapshot())
+        self.assertIn("offline installation are not verified", result.stdout)
+        self.assertIn("Offline security qualification: unavailable (not assessed by preflight). "
+                      "Advisory freshness is unverified.", result.stdout.splitlines())
 
     def test_tampered_cache_refused(self):
         (self.payload / "npm" / "fixture").write_bytes(b"tampered")
