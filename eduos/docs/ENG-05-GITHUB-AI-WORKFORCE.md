@@ -152,3 +152,111 @@ The owner's "EdOS Production Engineering" assignment gives Claude ten waves. The
 | C55–C60 production acceptance | LIVE-01, ENG-07 | Release HOLD; the rehearsal on real machines is the owner's | Blocked on owner evidence |
 
 **Verification of this document:** source and workflow inventory only; review links, one-ID slices, unique proposed labels and dependency order. No deployed coordination service, live model call, physical Dell or school acceptance is established. All LIVE-01 gates remain in effect.
+
+## DNP-001–050 — native-first educational and professional capability inventory (1 January 2027)
+
+**Source cutoff:** [main `0791141713d5f0cc951675647870849d8ecfb61d`](https://github.com/topking80/EDUOS-REPO-001/commit/0791141713d5f0cc951675647870849d8ecfb61d), 17:17–17:19 ET, based on the owner's [native-first direction](https://github.com/topking80/EDUOS-REPO-001/issues/1389#issuecomment-8291813949) and Production Plan 02. This is an ENG-05 source inventory and proposed tracking crosswalk, not a capability rollout, runtime test or new roadmap. "Native-first" means a first-party EdOS workflow without mandatory outside accounts; distinguish first-party browser features from Flutter device parity. Review scope and original permissions before coding. Read the current [roadmap](MASTER-ROADMAP.md), [backlog](MASTER-ROADMAP-PR-BACKLOG.md), [acceptance inventory](MASTER-ROADMAP-ACCEPTANCE.md), [evidence ledger](ENG-07-EVIDENCE-LEDGER.md), and [LIVE-01](LIVE-01-RELEASE-CANDIDATE.md).
+
+### Batch A: exact observed status
+
+| PR | Scope and delivery | Check / review |
+|---|---|---|
+| [#1413](https://github.com/topking80/EDUOS-REPO-001/pull/1413) | APP-02 open, ready, head `6274855dc2bc8f6b1d11eaf88bcd46a951ec4d77`; #1415 incorporated into this branch, not main | [53205135301](https://github.com/topking80/EDUOS-REPO-001/actions/runs/53205135301): 18 successful, iOS skipped; no submitted independent review; retain owner correction scope |
+| [#1416](https://github.com/topking80/EDUOS-REPO-001/pull/1416) | ENG-06 open, ready, head `eddd9f7687d8851f91e21a12fc9981ae9b37b25a`; compact handoffs | [53205579058](https://github.com/topking80/EDUOS-REPO-001/actions/runs/53205579058): 18 successful, iOS skipped; no submitted independent review |
+| [#1414](https://github.com/topking80/EDUOS-REPO-001/pull/1414) | UI-03 merged at baseline above; #1411 roster art previously merged | [53205102589](https://github.com/topking80/EDUOS-REPO-001/actions/runs/53205102589): 18 successful, iOS skipped; no independent device acceptance |
+| [#1382](https://github.com/topking80/EDUOS-REPO-001/pull/1382), [#1404](https://github.com/topking80/EDUOS-REPO-001/pull/1404), [#1410](https://github.com/topking80/EDUOS-REPO-001/pull/1410) | APP-03 scene planner and HD-01/CDX-002, CDX-004 already merged | Do not duplicate; broader app parity and accepted release remain open |
+
+No new code tests were run for this inventory. Hosted job status was retrieved, not inferred. The compact saved handoffs were verified unchanged in schedule after the owner-approved reduction; no measured model cost or latency benefit is established. Retain the last 238 planning units / 59 historical Verified labels from #1396; DNP references overlap existing work, not 50 additional deliverable units.
+
+### First-party capability evidence and gaps
+
+| Area | Current source evidence | Gap / next boundary |
+|---|---|---|
+| Lesson authoring and documents | [Lesson Studio](../public/app/lesson-studio.js) supports teacher sources, editable text, practice, comparison, storyboard and text/RTF export; [lesson handoff](../src/lesson-handoff.js) makes curriculum drafts. [Curriculum tests](../test/integration/curriculum-units.test.js) and [browser tests](../test/browser/app-smoke.test.js) cover review/answer separation. | Structured curriculum and handouts are not a standalone word processor; confirm native mobile lesson authoring parity. Preserve principal/district approval and teacher-only answer keys. |
+| Spreadsheet | The reviewed roadmap identifies aggregate OPS-16 reporting and synthetic spreadsheet fixtures; not a general workbook editor. | Audit bounded classroom table, formulas and export in APP-03 before proposing a spreadsheet feature. No macros, external formula execution, PII or analytics expansion. |
+| Presentation | Lesson Studio has ordered scenes/captions and printable previews; [model](../public/app/creative-practice-model.js) supplies timeline/frame semantics. | Slide decks, editable presentation file export and arbitrary movie render are not evidenced by these paths. |
+| Graphic design | [Creative labs](CREATIVE-PRACTICE-LABS.md) include four-frame pixel effects, PNG/JSON output, fixed shape/transform exercise and paper alternative. | Not full SVG/CAD editor, not Rive/Unity editor, no import of active assets. |
+| Audio/video | [Offline authoring](../scripts/lesson-media/README.md) and existing deterministic sample, [shot planning](../scripts/plan-lesson-shots.js), animation studio #1382. | Three scene JSON only; cannot reopen or render a movie in the lab. No arbitrary audio record/edit, native full video editor, upload or publication proved. |
+| Project workspace | [lab UI](../public/app/creative-practice-lab.js) is local-only, reset, no API or student state; [six unit cases](../test/creative-practice-lab.test.js) and [browser suite](../test/browser/creative-practice-lab.test.js) exercise timeline, independence, keyboard and reset. | No teacher-assigned persistent creative project flow from lab to assignment and review; do not create a separate identity/store. |
+| Software academy | [#1011](https://github.com/topking80/EDUOS-REPO-001/pull/1011) and Lesson Studio Python/JS original starters, visual graph and transforms above. | No comprehensive coding academy or unrestricted code runner established. Teach non-executing trace/test exercises first, isolate any separately approved execution; no school system or git credentials. |
+| Classwork & review | [web newAssignmentCard](../public/app/app.js#L11082-L11109), [course assignment API](../src/learning-routes.js#L387-L471), [text submission contract](../src/server.js#L1457-L1498), [teacher grading](../src/learning-routes.js#L474-L519). [Flutter CourseScreen](../mobile/flutter/lib/ui/screens/courses_screen.dart#L73-L143) lists assignments; [AssignmentScreen](../mobile/flutter/lib/ui/screens/courses_screen.dart#L278-L398) shows a nonquiz result, not an editor; [StaffSubmissions/Grading](../mobile/flutter/lib/ui/screens/teacher_screens.dart) reads submissions and reviews. | Confirm all entry points before implementation; the inspected Flutter course path lacks classwork creation and direct text hand-in. Existing APIs/permissions and grading remain authoritative. |
+| Collaboration, catalogue & import | [marketplace routes](../src/marketplace-routes.js) provide authorized browse/review/request/decide; [portfolio routes](../src/portfolio-routes.js) provide teacher packages, reviewed imports/licenses; [COX-01](COX-01-CLASSROOM-EXCHANGE.md) limits exchange. Native curriculum screens and teacher co-writing exist per [codebase map](CODEBASE-MAP.md). | Neither student public collaboration nor a professional course partnership is established. No automatic provisioning, outside student messaging, purchase or cloud credential connection. Safe link-first, age/rights/data approval and native fallback. |
+| Role assistants | [Agent inventory](ENG-06-AGENT-INVENTORY.md) distinguishes Christie tutoring and Leo drafts from Plato mascot, Anna, David, Bia, Juan and Rue planned visual roles. [Release 7 source](../artwork/rive-roster/release-7/README.md) and [native test](../mobile/flutter/test/eduos_roster_character_test.dart) cover 16 assets and fallback; #1414 hosted testing added. | Rive asset acceptance is not permissions, physical devices or agent runtime acceptance. Reuse visual identity; school-reviewed motion, reduced-motion fallback and contextual permission checks. |
+| Career/portfolio and operations | LRN-10–13 source roadmap already contains CTE, college/career, workforce credentials and continuing education; APP-01/02, APP-04/06, FED-03, INF-07 and HD-01 retain existing gates. | No invented certifications or AI-only grading. Teacher review, guardian/custody scope, explicit principal/district authority, MC and EDEN separate acceptance. |
+
+Scope of negative claims: absence in the inspected source paths and roadmap does not establish repository-wide nonexistence; recheck source/search and active work before any candidate. No external course licensing or age eligibility verified. No partnership established.
+
+### Proposed DNP crosswalk (tracking references only)
+
+The owner supplied ranges rather than individual numbered task definitions. The following ordering is a proposed interpretation, not additional permanent IDs, assignment authority or completion credit. Each row gives one primary existing ID; cross-cutting dependencies above remain applicable. Reconcile existing active owner per scope before dispatching.
+
+| Tracking ref | Existing roadmap ID | Proposed slice | Disposition / next evidence |
+|---|---|---|---|
+| DNP-001 | ENG-06 | Finish compact handoffs | Delivered scheduling change; #1416 PR green; review pending |
+| DNP-002 | APP-02 | Collector and family history | Active #1413; #1415 merged into its branch, not main; no duplicate |
+| DNP-003 | ENG-05 | Completed PR receipts | Reconcile #1382, #1404, #1410–1415; delivery is not acceptance |
+| DNP-004 | ENG-05 | Codex assignment ledger | CDX-002/#1404 and CDX-004/#1410 merged; exact unassigned slices unknown |
+| DNP-005 | ENG-06 | Bounded build directions | Apply EP-01–04 and actual CI; no repeat transcript or automatic merge |
+| DNP-006 | APP-03 | Native educational tool inventory | This evidence snapshot; do not count as application delivery |
+| DNP-007 | APP-03 | Lesson Studio | Built web authoring; native Flutter authoring parity audit |
+| DNP-008 | APP-03 | Document editing | Existing lesson text/RTF export; propose limited student text project, not full office suite |
+| DNP-009 | APP-03 | Spreadsheet practice | No general spreadsheet editor established; propose small bounded table/math lesson after project path |
+| DNP-010 | APP-03 | Presentation practice | Storyboard/print/RTF partial; slide editing and presentation export not established |
+| DNP-011 | APP-03 | Graphic design | Pixel effects and simple original shapes present; general vector editor unverified |
+| DNP-012 | APP-03 | Audio/video practice | Storyboard + offline sample; arbitrary native movie/audio editing unverified |
+| DNP-013 | APP-03 | Student project workspace | Local concept labs lack reopen/submit/teacher review integration; recommended first project |
+| DNP-014 | APP-03 | Visual programming | Local state graph/transforms; extend fixed exercises before executable code |
+| DNP-015 | APP-03 | HTML/CSS/JS | JS starters exist; bounded non-executing code exercise/preview requirements first |
+| DNP-016 | APP-03 | Python | Existing Python starters; isolated execution gated; no unrestricted interpreter |
+| DNP-017 | LRN-10 | Version control | Propose synthetic revision lesson; no credentials or live repo writes |
+| DNP-018 | LRN-10 | Testing | Teach input/expected-output cases within fixed synthetic practice |
+| DNP-019 | LRN-10 | Debugging | Teacher-authored trace and fix exercise; no production access |
+| DNP-020 | TEACH-03 | Team projects | Existing co-written staff drafts; student collaboration separate scope |
+| DNP-021 | LRN-01 | Responsible AI | Teacher-curated source/rights and literacy; model use not required |
+| DNP-022 | LRN-10 | Supervised capstones | Use classwork and teacher review; credential claims not automatic |
+| DNP-023 | FIN-07 | Approved utility catalogue | Existing district marketplace review/request; no procurement or vendor account |
+| DNP-024 | LRN-01 | Approved course catalogue | Use existing resource catalog; Skillshare candidate only |
+| DNP-025 | APP-03 | Native fallback | First-party practice and printable alternatives; no required vendor license |
+| DNP-026 | FIN-07 | License and access review | School/IT approval, age and rights evidence before connection |
+| DNP-027 | FED-06 | Approved cloud access | Design only; provider egress, permissions and owner approval required |
+| DNP-028 | LRN-04 | Safe import/export | Existing teacher handoff and RTF; file parser workflow separately gated |
+| DNP-029 | COX-01 | Supervised collaboration | Existing opt-in teacher resources only; no student/public cross-school sharing |
+| DNP-030 | LRN-12 | Competency portfolio | Existing credential catalog and student history; teacher verification, no new credentials by AI |
+| DNP-031 | UI-03 | Release 7 roster art | 16 assets merged #1411; native playback CI #1414; device acceptance open |
+| DNP-032 | UI-02 | Plato school teaching/admin appearance | School mascot identity; no administrative tool permissions granted by art |
+| DNP-033 | APP-03 | Leo creative tools | Existing local lesson drafts; require teacher review for extensions |
+| DNP-034 | MSW-02 | Anna performing arts | Visual/planned role; no independent runtime approval |
+| DNP-035 | MSW-40 | David athletics | Existing roster visual/planned event role; no official scoring authority |
+| DNP-036 | MSW-41 | Juan athletics assistance | Visual/planned; human-controlled assistance only |
+| DNP-037 | MSW-40 | Bia athletics | Visual/planned; no official scoring/eligibility authority |
+| DNP-038 | MSW-41 | Rue athletics assistance | Visual/planned; no expanded access |
+| DNP-039 | LRN-14 | Christie assistance | Existing limited tutor distinct from planned broad AI teaching assistant |
+| DNP-040 | MSW-64 | School mascot, accessibility and contextual guidance | UI-02 identity and UI-03 fallbacks are dependencies; static/reduced-motion evidence |
+| DNP-041 | HD-01 | Help Desk | CDX-002/#1404 and CDX-004/#1410 delivered; approved search/catalogue gaps remain |
+| DNP-042 | APP-03 | Teacher projects | Recommend first small classwork creation/review journey |
+| DNP-043 | APP-01 | Student portfolios | Existing history/grades; project artifact and consent scope separate |
+| DNP-044 | APP-02 | Guardian visibility | Only existing approved linked/custody-scoped views; no new sharing |
+| DNP-045 | APP-04 | Principal approval | Existing LRN-04 approval contract; no self approval |
+| DNP-046 | APP-06 | District governance | Reuse district curriculum/catalogue authorization; no expanded role |
+| DNP-047 | FED-03 | Master Control evidence | Separately validate existing server/database and required governance |
+| DNP-048 | INF-07 | EDEN evidence | Existing offline school node; host/model acceptance not established |
+| DNP-049 | ENG-07 | Fictional-school acceptance packet | Synthetic roles, negative and fault tests; no production release |
+| DNP-050 | LIVE-01 | Launch milestone reconciliation | 0/12 accepted as last ledger; private web rehearsal separate written approval |
+
+**Earlier PRO/PWR proposals:** issue #1389 records PRO-01–20 and PWR proposals but does not enumerate them. Searches of accessible Dot messages, saved conversations, the current roadmap/backlog and that ledger did not recover a reliable numbered mapping. Preserve those tracking references as **unverified**, not completed or new IDs. Map the confirmed themes only: native authoring → APP-03/LRN-04; software education → APP-03/LRN-10; catalogue and licensed tools → LRN-01/FIN-07; approved collaboration → TEACH-03/COX-01/FED-06; competency and career → APP-01/LRN-12; workforce/evidence → ENG-05/06/07. Recover exact original proposal before assigning specific PRO/PWR numbers. No scope expansion or new roadmap rows.
+
+### Recommended first small project: Three-frame story reflection (APP-03)
+
+One teacher creates ordinary classwork (title, instructions, due date, points, draft/publish); one enrolled synthetic learner writes a short original three-beat storyboard explanation in a first-party text field; one authorized teacher reads the hand-in and returns feedback/score through existing review. Native here means first-party EdOS, with Flutter course create and hand-in as the candidate parity gap. The existing browser animation lab is optional practice and paper equivalent; no import/upload or rendering prerequisite. Before coding inspect all current entry points and existing course management and pupil-link state. Use the existing classwork API and review, do not add storage, file formats, new permissions, or a second workspace engine. If existing contracts cannot enforce the intended learner/course and school isolation, stop and obtain a separate approved fix; do not widen authorization. Scope approval required for changes to submission behavior. Suggested lane Codex implements, nonauthor Claude/Gemini or another verified independent reviewer reviews when available. Do not dispatch until authorized and #1413/#1416/other claims checked.
+
+Acceptance matrix (proposed; not run):
+
+| Class | Required evidence |
+|---|---|
+| Positive | Teacher opens authorized course, creates draft, explicitly publishes; enrolled student sees only published instructions and submits plain-text storyboard, teacher reads that exact response and returns reviewed feedback; student sees returned result. Existing web path remains intact. |
+| Denial | Learner/guardian cannot create or grade; teacher outside course cannot manage; non-enrolled/other school/district cannot access/submit/review; revoked pupil link denied; draft stays invisible; existing runtime PostgreSQL role/policy verification. |
+| Fault | Failed or unavailable publish/submit does not show success or discard unsaved text; retry only after reconciliation of uncertain outcome; prevent duplicate tap and stale context; no offline queued consequential writes. |
+| Accessibility | Labelled fields, keyboard and screen-reader focus, large text and 44px targets, error/status clarity; no required motion or external account; verify browser axe and Flutter widget tests, actual target Android evidence where available, iOS deferred. |
+| Evidence | Exact base/head, changed files, positive/negative Node/PostgreSQL integration fixtures, Flutter widget creation/hand-in/review and existing browser/E2E tests; full required hosted CI and independent nonauthor review. Record failures and unknowns. |
+
+Do not conflate implementation evidence with teacher/school adoption, device acceptance or the private rehearsal. LIVE-01 remains HOLD, no live data, external service, purchase, automatic merge or deployment. Dell remains one lightweight approved job, HIVE-05A retry blocked, heavy tests hosted CI. No milestone acceptance advanced by this document.
