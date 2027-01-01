@@ -63,8 +63,10 @@ void main() {
     final fake = _server('principal', [_request('r4', canConfirm: true)]);
     fake.routes['POST /api/commerce/refund-requests/r4/decision'] = (_) => http.Response('{"error":"refund_confirm_not_allowed"}', 403);
     await _open(tester, fake);
-    await tester.tap(find.text('Decline'));
-    await tester.tap(find.text('Decline'));
+    // Both presses before the screen rebuilds. Two awaited taps let the fake server answer in between.
+    final press = tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Decline')).onPressed!;
+    press();
+    press();
     await tester.pumpAndSettle();
     expect(_writes(fake), hasLength(1));
     expect(find.text('You can\'t change this request.'), findsOneWidget);
