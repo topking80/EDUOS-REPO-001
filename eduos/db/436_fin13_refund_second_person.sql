@@ -62,6 +62,7 @@ DECLARE d uuid := eduos_ctx_district(); me uuid := eduos_ctx_user();
 BEGIN
   IF d IS NULL OR me IS NULL THEN RAISE EXCEPTION 'session context required' USING ERRCODE = '42501'; END IF;
   IF NOT coalesce(eduos_ctx_role() = 'superintendent' OR (eduos_ctx_role() = 'principal' AND p_school = eduos_ctx_school()), false)
+     OR eduos_ctx_is_vice_principal() -- naming is assigning authority, which db/121 keeps from vice principals
      OR (p_school IS NOT NULL AND NOT EXISTS (SELECT 1 FROM schools WHERE id = p_school AND district_id = d)) THEN
     RETURN 'not_allowed';
   END IF;
@@ -96,13 +97,14 @@ BEGIN
     WHERE x.district_id = d AND x.school_id IS NOT DISTINCT FROM p_school AND x.removed_at IS NULL AND x.expires_at > now() ORDER BY u.display_name;
 END; $$;
 
--- The role in which a person may run a refund for this school now
--- (p_school NULL: a district purchase), or NULL.
+-- The membership in which a person may run a refund for this school now
+-- (p_school NULL: a district purchase), or NULL. A vice principal acts with the
+-- principal's authority (db/121).
 CREATE FUNCTION eduos_refund_leader(p_user uuid, p_school uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT m.role FROM memberships m JOIN users u ON u.id = m.user_id AND u.status = 'active'
    WHERE m.district_id = eduos_ctx_district() AND m.user_id = p_user AND m.status = 'active'
-     AND (m.role = 'superintendent' OR (m.role = 'principal' AND m.school_id = p_school))
+     AND (m.role = 'superintendent' OR (m.role IN ('principal', 'vice_principal') AND m.school_id = p_school))
    ORDER BY (m.role = 'superintendent') DESC LIMIT 1
 $$;
 
@@ -186,14 +188,17 @@ BEGIN
   IF NOT eduos_refund_may_confirm(r.school_id, r.requested_by) THEN RAISE EXCEPTION 'not allowed' USING ERRCODE = '42501'; END IF;
   asker_role := eduos_refund_leader(r.requested_by, r.school_id);
   IF p_decision = 'approved' AND asker_role IS NULL AND NOT EXISTS (
+       -- A helper may ask only for a viewer sale.
        SELECT 1 FROM viewer_refund_delegates h JOIN memberships m ON m.user_id = h.user_id AND m.school_id = h.school_id
+         JOIN commerce_payments p ON p.id = r.payment_id
+         JOIN viewer_pass_orders v ON v.order_id = p.ticket_order_id AND v.district_id = p.district_id
           AND m.status = 'active' AND m.role IN ('vice_principal', 'teacher', 'school_secretary')
         WHERE h.district_id = d AND h.school_id = r.school_id AND h.user_id = r.requested_by AND h.removed_at IS NULL AND h.expires_at > now()) THEN
     RAISE EXCEPTION 'the person who asked may no longer ask' USING ERRCODE = '55000';
   END IF;
   UPDATE viewer_refund_requests SET status = p_decision, decided_by = me, decided_at = clock_timestamp() WHERE id = r.id;
   IF eduos_ctx_role() = 'school_secretary' THEN
-    RETURN QUERY SELECT r.payment_id, r.requested_by, asker_role, CASE WHEN asker_role = 'principal' THEN r.school_id END;
+    RETURN QUERY SELECT r.payment_id, r.requested_by, asker_role, CASE WHEN asker_role <> 'superintendent' THEN r.school_id END;
   ELSE
     RETURN QUERY SELECT r.payment_id, me, eduos_ctx_role(), eduos_ctx_school();
   END IF;

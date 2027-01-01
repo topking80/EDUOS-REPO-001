@@ -36,6 +36,7 @@ When a principal or the superintendent confirms, the refund runs as them. When a
 
 - The owner decided that office officials can be delegated. The rest of this list is **assumed**.
 - An office official is a school secretary, the office role district schools have today.
+- Vice principals act with the principal's authority (`db/121`), so they may ask and confirm at their school. Naming a delegate assigns authority, which they cannot do.
 - A principal names a delegate for their own school. The superintendent names a delegate for any school or for district refunds. Nobody names themselves.
 - A delegation lasts at most 90 days and can be removed at any time, like a refund helper's (`db/368`). Naming, renewing and removing are audited and kept.
 - A delegation gives the power to confirm or decline refunds in its scope, and to see the waiting ones. It gives nothing else.
@@ -59,7 +60,7 @@ When a principal or the superintendent confirms, the refund runs as them. When a
 
 - **Happy path:** a principal asks to refund a ticket sale; nothing changes at the processor and the tickets still work; the superintendent confirms; the refund runs once and both names are on record.
 - **Delegation:** a named delegate confirms a principal's request and the refund runs once; a removed or expired delegation, another school's delegate, a delegate confirming their own request and a delegate using the direct route are all refused; a vice principal, teacher or delegate cannot name a delegate.
-- **Authorization:** the asker cannot confirm; another school's principal, a vice principal, a helper or school secretary with no delegation, a teacher, a parent, the payer, another district and the chief-of-staff role cannot confirm; a reviewer who has been removed cannot ask, and cannot confirm unless separately delegated.
+- **Authorization:** the asker cannot confirm; another school's principal, a helper or school secretary with no delegation, a teacher, a parent, the payer, another district and the chief-of-staff role cannot confirm; a reviewer who has been removed cannot ask, and cannot confirm unless separately delegated.
 - **Database:** as the runtime role, moving a payment out of `succeeded` towards a refund without a confirmed request from another person fails, and so does refunding a gift.
 - **Negative cases:** two people confirming at once give one refund and one refusal; a repeated ask makes no second request; a ticket checked in between asking and confirming is refused and the request stays waiting; a declined or withdrawn request cannot be confirmed.
 - **Failure and recovery:** an unknown processor outcome stays `refund_pending`, as today, and is finished by the retry job without a new request; a lost reply can be retried safely.
@@ -96,7 +97,7 @@ Decided on 31 December 2026: office officials can be delegated to be the second 
 Still open:
 
 1. Must a third person check each completed refund, as FIN-13 describes, or are two enough?
-2. Which office officials may be delegated: school secretaries only (**assumed**), or also vice principals or others?
+2. Which office officials may be delegated: school secretaries only (**assumed**), or others too?
 3. Who grants a delegation: the principal for their school and the superintendent for the district (**assumed**), or only the superintendent?
 4. May a delegate confirm a request made by the person who named them (**assumed** yes)?
 5. How long does a delegation last, and is there an amount above which only a principal or the superintendent may confirm (**assumed**: 90 days at most, no amount limit)?

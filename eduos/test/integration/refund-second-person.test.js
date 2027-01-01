@@ -79,7 +79,7 @@ describe("FIN-13: a second person on ticket and marketplace refunds", { skip }, 
     assert.equal((await decide("p1", mine.id)).body.error, "refund_confirm_not_allowed");
     assert.equal(await statusOf(p.id), "succeeded");
     // Nobody else without the right sees or confirms it.
-    for (const who of ["p2", "t1", "vp1", "pa", "sec1", "sec2"]) {
+    for (const who of ["p2", "t1", "pa", "sec1", "sec2"]) {
       assert.deepEqual((await waiting(who)).filter(x => x.paymentId === p.id), [], who);
       assert.equal((await decide(who, mine.id)).status, 403, who);
     }
@@ -88,6 +88,24 @@ describe("FIN-13: a second person on ticket and marketplace refunds", { skip }, 
     assert.equal(done.status, 200, JSON.stringify(done.body)); assert.equal(done.body.data.status, "refunded");
     assert.equal((await decide("supt1", mine.id)).status, 404, "decided once");
     assert.equal(await refundLines(p.id), 1);
+  });
+
+  it("a vice principal acts with the principal's authority: asks, confirms, and a delegate confirms their ask", async () => {
+    const p = await sale();
+    assert.equal((await ask("p1", p.id)).status, 201);
+    const [seen] = (await waiting("vp1")).filter(x => x.paymentId === p.id);
+    assert.equal(seen.canConfirm, true);
+    assert.equal((await decide("vp1", seen.id)).body.data.status, "refunded");
+
+    const q = await sale();
+    assert.equal((await ask("vp1", q.id)).status, 201);
+    assert.equal((await decide("vp1", (await requestFor(q.id)).id)).status, 403, "never their own");
+    assert.equal((await name("p1", { userId: SEC.sec1, expiresAt: days(30) })).status, 200);
+    const done = await decide("sec1", (await requestFor(q.id)).id);
+    assert.equal(done.status, 200, JSON.stringify(done.body)); assert.equal(done.body.data.status, "refunded");
+    const ran = (await admin.query("SELECT actor_user_id, actor_role FROM audit_events WHERE action='refund' AND resource_id=$1", [q.id])).rows[0];
+    assert.deepEqual([ran.actor_user_id, ran.actor_role], [USERS.vp1[0], "vice_principal"]);
+    assert.equal((await as("p1")("POST", "/api/commerce/refund-delegates/remove", { userId: SEC.sec1 })).status, 200);
   });
 
   it("only a principal (own school) or the superintendent names a delegate: a school secretary, for up to 90 days", async () => {

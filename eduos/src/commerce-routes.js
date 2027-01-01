@@ -7,7 +7,7 @@
 // (/api/commerce/providers...). Live payments stay off unless the server sets
 // COMMERCE_LIVE_PAYMENTS_ENABLED=true.
 import rateLimit from "express-rate-limit";
-import { requireSession, requireCsrf } from "./auth.js";
+import { requireSession, requireCsrf, authorityRole } from "./auth.js";
 import { requirePermission, canPerform } from "./policy.js";
 import { config } from "./config.js";
 import { audit, rows, one, validId, sendError } from "./role-app-util.js";
@@ -203,9 +203,10 @@ export function registerCommerceRoutes(app) {
     if (b.decision !== "approved") return { [b.decision]: true };
     let run = req;
     if (d.run_user !== req.actor.userId) {
-      const actor = { districtId: req.actor.districtId, userId: d.run_user, role: d.run_role, schoolId: d.run_school || null };
-      await c.query("SELECT set_config('app.user_id',$1,true), set_config('app.role',$2,true), set_config('app.membership_role',$2,true), set_config('app.school_id',$3,true)",
-        [actor.userId, actor.role, actor.schoolId || ""]);
+      // d.run_role is the asker's membership; a vice principal acts with the principal's authority (db/121).
+      const actor = { districtId: req.actor.districtId, userId: d.run_user, schoolId: d.run_school || null, ...authorityRole(d.run_role) };
+      await c.query("SELECT set_config('app.user_id',$1,true), set_config('app.role',$2,true), set_config('app.membership_role',$3,true), set_config('app.school_id',$4,true)",
+        [actor.userId, actor.role, actor.membershipRole, actor.schoolId || ""]);
       run = Object.create(req, { actor: { value: actor }, confirmedBy: { value: req.actor.userId } });
     }
     return refundPayment(c, run, d.paid_id);

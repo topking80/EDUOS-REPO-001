@@ -19927,7 +19927,8 @@ VIEWS.commerce = async () => {
       h("p", { class: "small muted" }, "Staff you name can ask for a viewer's stream pass to be refunded. A leader confirms each one under Refunds waiting."),
       cmNamedStaff({ prefix: "cm-rh", url: "/api/commerce/viewer-refund-helpers", noun: "helper", roles: ["vice_principal", "teacher", "school_secretary"],
         findLabel: "Find a vice principal, teacher or school secretary", submit: "Name helper", schools })));
-    out.push(h("section", { class: "card", "aria-label": "Refund delegates" }, h("h2", {}, "Refund delegates"),
+    // Naming is assigning authority, which a vice principal can't do (db/121).
+    if (!isVP()) out.push(h("section", { class: "card", "aria-label": "Refund delegates" }, h("h2", {}, "Refund delegates"),
       h("p", { class: "small muted" }, "School secretaries you name can confirm refunds that a principal or the superintendent asks for."),
       cmNamedStaff({ prefix: "cm-rd", url: "/api/commerce/refund-delegates", noun: "delegate", roles: ["school_secretary"],
         findLabel: "Find a school secretary", submit: "Name delegate", schools: supt ? [...schools, { id: "", name: "District purchases" }] : null })));
