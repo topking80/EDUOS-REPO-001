@@ -21,6 +21,15 @@ class Loader<T> extends StatefulWidget {
 class _LoaderState<T> extends State<Loader<T>> {
   late Future<T> _future = widget.load();
   int? _visits;
+  final _drafts = <String, Draft>{};
+
+  @override
+  void dispose() {
+    for (final d in _drafts.values) {
+      d._dispose();
+    }
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -80,6 +89,41 @@ class _LoaderState<T> extends State<Loader<T>> {
         return RefreshIndicator(onRefresh: _reload, child: widget.builder(context, snap.data as T, _reload));
       },
     );
+  }
+}
+
+/// What a person has typed or picked in a form on a [Loader] screen. A reload
+/// rebuilds everything under the Loader, the form included, so the Loader holds
+/// this and hands the same one back.
+class Draft {
+  final _texts = <String, TextEditingController>{};
+  final values = <String, Object?>{};
+
+  /// A send from this form is on its way, perhaps started before a reload.
+  bool sending = false;
+  bool _gone = false;
+
+  /// One per form and record. Outside a Loader it lasts only as long as the form.
+  static Draft of(BuildContext context, String id) =>
+      context.findRootAncestorStateOfType<_LoaderState<dynamic>>()?._drafts.putIfAbsent(id, Draft.new) ?? Draft();
+
+  TextEditingController text(String field) => _texts.putIfAbsent(field, TextEditingController.new);
+
+  /// Call as soon as the server has taken it, before anything reloads: everything, or [only] those text fields.
+  /// Safe after the person has left the screen.
+  void clear([List<String>? only]) {
+    if (only == null) values.clear();
+    if (_gone) return;
+    for (final e in _texts.entries) {
+      if (only == null || only.contains(e.key)) e.value.clear();
+    }
+  }
+
+  void _dispose() {
+    _gone = true;
+    for (final c in _texts.values) {
+      c.dispose();
+    }
   }
 }
 

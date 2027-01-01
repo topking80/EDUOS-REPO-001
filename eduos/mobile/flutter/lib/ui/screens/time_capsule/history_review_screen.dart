@@ -103,14 +103,9 @@ class _FamilyMemory extends StatefulWidget {
 }
 
 class _FamilyMemoryState extends State<_FamilyMemory> {
-  final _note = TextEditingController();
+  late final _draft = Draft.of(context, 'memory-review/${widget.m['id']}');
+  TextEditingController get _note => _draft.text('note');
   bool _busy = false;
-
-  @override
-  void dispose() {
-    _note.dispose();
-    super.dispose();
-  }
 
   Future<void> _decide(String decision) async {
     final approve = decision == 'approve';
@@ -122,14 +117,20 @@ class _FamilyMemoryState extends State<_FamilyMemory> {
       return;
     }
     if (!mounted) return;
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     setState(() => _busy = true);
     try {
       await AppScope.read(context).api.patch('/api/students/${str(widget.m['student_id'])}/history-contributions/${str(widget.m['id'])}',
           {'decision': decision, 'note': _note.text.trim()});
+      draft.clear();
       if (mounted) toast(context, approve ? 'Family memory approved.' : 'Family memory rejected.');
       await widget.onDecided();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.isOffline ? 'You\'re offline. Nothing was saved.' : 'Couldn\'t save the review.');
+    } finally {
+      draft.sending = false;
     }
     if (mounted) setState(() => _busy = false);
   }

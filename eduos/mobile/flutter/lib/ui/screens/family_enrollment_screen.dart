@@ -105,23 +105,26 @@ class _ApplyForm extends StatefulWidget {
 }
 
 class _ApplyFormState extends State<_ApplyForm> {
-  final _first = TextEditingController(), _last = TextEditingController();
-  String? _school, _year, _gradeLevel, _error;
-  DateTime? _born;
+  late final _draft = Draft.of(context, 'apply');
+  TextEditingController get _first => _draft.text('first');
+  TextEditingController get _last => _draft.text('last');
+  // A choice the office no longer offers is no longer picked.
+  String? _kept(String field, Iterable<String> offered) => offered.contains(_draft.values[field]) ? _draft.values[field] as String? : null;
+  String? get _school => _kept('school', [for (final s in objs(widget.options['schools'])) str(s['id'])]);
+  String? get _year => _kept('year', [for (final y in (widget.options['schoolYears'] as List? ?? const [])) str(y)]);
+  String? get _gradeLevel => _kept('grade', [for (final g in (widget.options['grades'] as List? ?? const [])) str(g)]);
+  DateTime? get _born => _draft.values['born'] as DateTime?;
+  String? _error;
   bool _sending = false;
-
-  @override
-  void dispose() {
-    _first.dispose();
-    _last.dispose();
-    super.dispose();
-  }
 
   Future<void> _send() async {
     final first = _first.text.trim(), last = _last.text.trim();
     if (first.isEmpty || last.isEmpty || _school == null || _year == null || _gradeLevel == null) {
       return setState(() => _error = 'Add the child\'s name, the school, the year and the grade.');
     }
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     setState(() {
       _sending = true;
       _error = null;
@@ -135,6 +138,7 @@ class _ApplyFormState extends State<_ApplyForm> {
         'childLastName': last,
         'childBirthDate': _born?.toIso8601String().substring(0, 10),
       });
+      draft.clear();
       if (!mounted) return;
       toast(context, 'Application sent.');
       widget.onSent();
@@ -144,6 +148,8 @@ class _ApplyFormState extends State<_ApplyForm> {
         _sending = false;
         _error = e.isOffline ? 'You\'re offline. Nothing was sent; your entry is still here.' : 'The application couldn\'t be sent.';
       });
+    } finally {
+      draft.sending = false;
     }
   }
 
@@ -167,12 +173,12 @@ class _ApplyFormState extends State<_ApplyForm> {
         onTap: () async {
           final now = DateTime.now();
           final picked = await showDatePicker(context: context, initialDate: _born ?? DateTime(now.year - 6, now.month, 1), firstDate: DateTime(now.year - 22), lastDate: now);
-          if (picked != null && mounted) setState(() => _born = picked);
+          if (picked != null && mounted) setState(() => _draft.values['born'] = picked);
         },
       ),
-      pick('School', _school, [for (final s in objs(widget.options['schools'])) (str(s['id']), str(s['name']))], (v) => _school = v),
-      pick('School year', _year, plain(widget.options['schoolYears'], (y) => y), (v) => _year = v),
-      pick('Grade', _gradeLevel, plain(widget.options['grades'], _grade), (v) => _gradeLevel = v),
+      pick('School', _school, [for (final s in objs(widget.options['schools'])) (str(s['id']), str(s['name']))], (v) => _draft.values['school'] = v),
+      pick('School year', _year, plain(widget.options['schoolYears'], (y) => y), (v) => _draft.values['year'] = v),
+      pick('Grade', _gradeLevel, plain(widget.options['grades'], _grade), (v) => _draft.values['grade'] = v),
       if (_error != null) Notice(_error!),
       const SizedBox(height: 8),
       FilledButton(onPressed: _sending ? null : _send, child: const Text('Send application')),

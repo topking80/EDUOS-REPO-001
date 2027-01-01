@@ -136,33 +136,32 @@ class _NewTeacherItem extends StatefulWidget {
 }
 
 class _NewTeacherItemState extends State<_NewTeacherItem> {
-  String? _student;
-  String _type = teacherItemTypes.first;
-  final _title = TextEditingController(), _body = TextEditingController();
-  DateTime _when = DateTime.now();
+  late final _draft = Draft.of(context, 'teacher-item');
+  TextEditingController get _title => _draft.text('title');
+  TextEditingController get _body => _draft.text('body');
+  // A student who has left the roster since is no longer picked.
+  String? get _student => widget.students.any((s) => s.$1 == _draft.values['student']) ? _draft.values['student'] as String? : null;
+  String get _type => _draft.values['type'] as String? ?? teacherItemTypes.first;
+  DateTime get _when => _draft.values['when'] as DateTime? ?? DateTime.now();
   bool _busy = false;
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _body.dispose();
-    super.dispose();
-  }
 
   Future<void> _save() async {
     if (_student == null || _title.text.trim().isEmpty) return toast(context, 'Choose a student and give it a title.');
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     setState(() => _busy = true);
     try {
       await AppScope.read(context)
           .api
           .post('/api/students/$_student/history/teacher-items', {'title': _title.text.trim(), 'body': _body.text.trim(), 'entryType': _type, 'occurredAt': _when.toUtc().toIso8601String()});
-      _title.clear();
-      _body.clear();
+      draft.clear();
       if (mounted) toast(context, 'Sent to the school for review.');
       await widget.onSaved();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.error == 'student_not_on_your_roster' ? 'That student isn\'t on your roster.' : 'Couldn\'t send it.');
     } finally {
+      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -175,13 +174,13 @@ class _NewTeacherItemState extends State<_NewTeacherItem> {
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Student'),
           items: [for (final s in widget.students) DropdownMenuItem(value: s.$1, child: Text(s.$2))],
-          onChanged: (v) => setState(() => _student = v),
+          onChanged: (v) => setState(() => _draft.values['student'] = v),
         ),
         DropdownButtonFormField<String>(
           initialValue: _type,
           decoration: const InputDecoration(labelText: 'Type'),
           items: [for (final t in teacherItemTypes) DropdownMenuItem(value: t, child: Text(historyTypeText[t] ?? t))],
-          onChanged: (v) => setState(() => _type = v ?? _type),
+          onChanged: (v) => setState(() => _draft.values['type'] = v ?? _type),
         ),
         TextField(controller: _title, maxLength: 180, decoration: const InputDecoration(labelText: 'What did the student do?')),
         TextField(controller: _body, maxLength: 12000, minLines: 2, maxLines: 6, decoration: const InputDecoration(labelText: 'Describe it for the family (optional)')),
@@ -192,7 +191,7 @@ class _NewTeacherItemState extends State<_NewTeacherItem> {
           trailing: TextButton(
             onPressed: () async {
               final d = await showDatePicker(context: context, firstDate: DateTime(DateTime.now().year - 15), lastDate: DateTime.now(), initialDate: _when);
-              if (d != null) setState(() => _when = d);
+              if (d != null && mounted) setState(() => _draft.values['when'] = d);
             },
             child: const Text('Change'),
           ),

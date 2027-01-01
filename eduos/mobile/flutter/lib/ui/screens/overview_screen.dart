@@ -205,18 +205,16 @@ class _AnnounceForm extends StatefulWidget {
 }
 
 class _AnnounceFormState extends State<_AnnounceForm> {
-  final _title = TextEditingController(), _body = TextEditingController();
+  late final _draft = Draft.of(context, 'announce');
+  TextEditingController get _title => _draft.text('title');
+  TextEditingController get _body => _draft.text('body');
   bool _busy = false;
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _body.dispose();
-    super.dispose();
-  }
 
   Future<void> _post() async {
     if (_title.text.trim().isEmpty || _body.text.trim().isEmpty) return toast(context, 'Add a title and a message.');
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     setState(() => _busy = true);
     try {
       final r = await AppScope.read(context).api.post('/api/comms/announcements', {
@@ -225,14 +223,14 @@ class _AnnounceFormState extends State<_AnnounceForm> {
         'body': _body.text.trim(),
         'audience': ['staff', 'parent', 'pupil'],
       });
+      draft.clear();
       if (!mounted) return;
       toast(context, 'Posted to ${integer(obj(r.data)['recipients'])} people');
-      _title.clear();
-      _body.clear();
       widget.onPosted();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.status == 429 ? 'Too many posts, try again shortly.' : 'Couldn\'t post. Check the title and message.');
     } finally {
+      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }

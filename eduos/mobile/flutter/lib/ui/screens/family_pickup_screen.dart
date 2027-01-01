@@ -164,18 +164,16 @@ class _AddAdultForm extends StatefulWidget {
 
 class _AddAdultFormState extends State<_AddAdultForm> {
   final _form = GlobalKey<FormState>();
-  final _name = TextEditingController(), _relationship = TextEditingController();
+  late final _draft = Draft.of(context, 'pickup-adult/${widget.studentId}');
+  TextEditingController get _name => _draft.text('name');
+  TextEditingController get _relationship => _draft.text('relationship');
   bool _busy = false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _relationship.dispose();
-    super.dispose();
-  }
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     setState(() => _busy = true);
     try {
       await AppScope.read(context).api.post('/api/pickup/adults', {
@@ -183,12 +181,14 @@ class _AddAdultFormState extends State<_AddAdultForm> {
         'fullName': _name.text.trim(),
         'relationship': _relationship.text.trim(),
       });
+      draft.clear();
       if (!mounted) return;
       toast(context, 'Sent to the school for approval');
       await widget.reload();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.error == 'adult_already_listed' ? 'That person is already listed.' : 'Couldn\'t send.');
     } finally {
+      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -219,23 +219,22 @@ class _EarlyDismissalForm extends StatefulWidget {
 }
 
 class _EarlyDismissalFormState extends State<_EarlyDismissalForm> {
-  late String _adultId = widget.approved.first.id;
-  DateTime? _date;
-  TimeOfDay? _time;
-  final _reason = TextEditingController();
+  late final _draft = Draft.of(context, 'early-dismissal/${widget.child.id}');
+  TextEditingController get _reason => _draft.text('reason');
+  // Someone no longer approved is no longer picked.
+  String get _adultId => widget.approved.any((a) => a.id == _draft.values['adult']) ? _draft.values['adult'] as String : widget.approved.first.id;
+  DateTime? get _date => _draft.values['date'] as DateTime?;
+  TimeOfDay? get _time => _draft.values['time'] as TimeOfDay?;
   bool _busy = false;
-
-  @override
-  void dispose() {
-    _reason.dispose();
-    super.dispose();
-  }
 
   Future<void> _submit() async {
     if (_date == null || _time == null || _reason.text.trim().isEmpty) {
       toast(context, 'Choose a date and time, and give a reason.');
       return;
     }
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     setState(() => _busy = true);
     try {
       await AppScope.read(context).api.post('/api/pickup/early-dismissals', {
@@ -245,12 +244,14 @@ class _EarlyDismissalFormState extends State<_EarlyDismissalForm> {
         'time': '${_time!.hour.toString().padLeft(2, '0')}:${_time!.minute.toString().padLeft(2, '0')}',
         'reason': _reason.text.trim(),
       });
+      draft.clear();
       if (!mounted) return;
       toast(context, 'Early dismissal requested');
       await widget.reload();
     } on ApiException {
       if (mounted) toast(context, 'Couldn\'t request early dismissal.');
     } finally {
+      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -284,7 +285,7 @@ class _EarlyDismissalFormState extends State<_EarlyDismissalForm> {
         initialValue: _adultId,
         decoration: const InputDecoration(labelText: 'Who will collect'),
         items: [for (final a in widget.approved) DropdownMenuItem(value: a.id, child: Text('${a.fullName} (${a.relationship})'))],
-        onChanged: (v) => setState(() => _adultId = v ?? _adultId),
+        onChanged: (v) => setState(() => _draft.values['adult'] = v ?? _adultId),
       ),
       Row(children: [
         Expanded(
@@ -293,7 +294,7 @@ class _EarlyDismissalFormState extends State<_EarlyDismissalForm> {
             label: Text(_date == null ? 'Date' : fmtDay(_date)),
             onPressed: () async {
               final d = await showDatePicker(context: context, firstDate: DateTime(now.year, now.month, now.day), lastDate: now.add(const Duration(days: 60)));
-              if (d != null) setState(() => _date = d);
+              if (d != null && mounted) setState(() => _draft.values['date'] = d);
             },
           ),
         ),
@@ -303,7 +304,7 @@ class _EarlyDismissalFormState extends State<_EarlyDismissalForm> {
             label: Text(_time == null ? 'Time' : _time!.format(context)),
             onPressed: () async {
               final t = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 12, minute: 0));
-              if (t != null) setState(() => _time = t);
+              if (t != null && mounted) setState(() => _draft.values['time'] = t);
             },
           ),
         ),

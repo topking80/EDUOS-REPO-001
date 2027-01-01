@@ -613,20 +613,19 @@ class _RestrictionForm extends StatefulWidget {
 }
 
 class _RestrictionFormState extends State<_RestrictionForm> {
+  // The learner isn't kept: the picker comes back empty after a reload, so it is chosen again.
   String? _student;
-  String _kind = 'do_not_release';
-  final _person = TextEditingController(), _detail = TextEditingController();
-  bool _document = false;
-
-  @override
-  void dispose() {
-    _person.dispose();
-    _detail.dispose();
-    super.dispose();
-  }
+  late final _draft = Draft.of(context, 'pickup-restriction');
+  TextEditingController get _person => _draft.text('person');
+  TextEditingController get _detail => _draft.text('detail');
+  String get _kind => _draft.values['kind'] as String? ?? 'do_not_release';
+  bool get _document => _draft.values['document'] == true;
 
   Future<void> _save() async {
     if (_student == null || _detail.text.trim().isEmpty) return toast(context, 'Choose a learner and add the detail.');
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     try {
       await AppScope.read(context).api.post('/api/pickup/restrictions', {
         'studentId': _student,
@@ -635,11 +634,14 @@ class _RestrictionFormState extends State<_RestrictionForm> {
         'detail': _detail.text.trim(),
         'documentOnFile': _document,
       });
+      draft.clear();
       if (!mounted) return;
       toast(context, 'Saved');
       widget.onSaved();
     } on ApiException {
       if (mounted) toast(context, 'Couldn\'t save. A do-not-release needs a name.');
+    } finally {
+      draft.sending = false;
     }
   }
 
@@ -655,11 +657,11 @@ class _RestrictionFormState extends State<_RestrictionForm> {
           DropdownMenuItem(value: 'do_not_release', child: Text('Do not release to')),
           DropdownMenuItem(value: 'custody_order', child: Text('Custody order on file')),
         ],
-        onChanged: (v) => setState(() => _kind = v ?? _kind),
+        onChanged: (v) => setState(() => _draft.values['kind'] = v ?? _kind),
       ),
       TextField(controller: _person, maxLength: 120, decoration: const InputDecoration(labelText: 'Person\'s full name (for do-not-release)')),
       TextField(controller: _detail, maxLength: 500, decoration: const InputDecoration(labelText: 'Detail (e.g. court order number)')),
-      CheckboxListTile(contentPadding: EdgeInsets.zero, value: _document, onChanged: (v) => setState(() => _document = v ?? false), title: const Text('Document on file')),
+      CheckboxListTile(contentPadding: EdgeInsets.zero, value: _document, onChanged: (v) => setState(() => _draft.values['document'] = v ?? false), title: const Text('Document on file')),
       OutlinedButton(onPressed: _save, child: const Text('Add restriction')),
     ]);
   }

@@ -132,14 +132,10 @@ class _Slip extends StatefulWidget {
 }
 
 class _SlipState extends State<_Slip> {
-  final _name = TextEditingController();
+  // The typed name is kept through a reload; the tick is made again.
+  late final _draft = Draft.of(context, 'slip/${widget.slip['id']}/${widget.slip['studentId']}/${widget.slip['bodySha256']}');
+  TextEditingController get _name => _draft.text('name');
   bool _read = false, _busy = false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
 
   Future<void> _sign(String decision) async {
     final s = widget.slip;
@@ -147,6 +143,9 @@ class _SlipState extends State<_Slip> {
       toast(context, 'Type your full name and tick the box to sign.');
       return;
     }
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     setState(() => _busy = true);
     try {
       final app = AppScope.read(context);
@@ -159,6 +158,7 @@ class _SlipState extends State<_Slip> {
         'consent': true,
         'bodySha256': str(s['bodySha256']),
       });
+      draft.clear();
       if (!mounted) return;
       toast(context, decision == 'granted' ? 'Permission given.' : 'Declined.');
       await widget.onChanged();
@@ -169,6 +169,7 @@ class _SlipState extends State<_Slip> {
       toast(context, slipError(e));
       if (e.error == 'permission_slip_text_changed' || e.error == 'permission_slip_closed') await widget.onChanged();
     } finally {
+      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -541,14 +542,10 @@ class _SportsSlip extends StatefulWidget {
 }
 
 class _SportsSlipState extends State<_SportsSlip> {
-  final _name = TextEditingController();
+  // The typed name is kept through a reload; the tick is made again.
+  late final _draft = Draft.of(context, 'sports-slip/${widget.slip['id']}/${widget.slip['studentId']}/${widget.slip['statementSha256']}');
+  TextEditingController get _name => _draft.text('name');
   bool _read = false, _busy = false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
 
   Future<void> _answer(String decision) async {
     final s = widget.slip;
@@ -556,6 +553,9 @@ class _SportsSlipState extends State<_SportsSlip> {
       toast(context, 'Type your full name and tick the box to answer.');
       return;
     }
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     setState(() => _busy = true);
     try {
       final app = AppScope.read(context);
@@ -570,6 +570,7 @@ class _SportsSlipState extends State<_SportsSlip> {
         'consent': true,
         'statementSha256': str(s['statementSha256']),
       });
+      draft.clear();
       if (!mounted) return;
       toast(context, decision == 'granted' ? 'Signed.' : 'Declined.');
       await widget.onChanged();
@@ -586,6 +587,7 @@ class _SportsSlipState extends State<_SportsSlip> {
                   : 'Couldn\'t save your answer. Please try again.');
       if (e.error == 'sports_slip_text_changed' || e.error == 'sports_slip_closed') await widget.onChanged();
     } finally {
+      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }

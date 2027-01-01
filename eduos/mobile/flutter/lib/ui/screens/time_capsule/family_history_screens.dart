@@ -109,29 +109,27 @@ class _NewMemoryForm extends StatefulWidget {
 }
 
 class _NewMemoryFormState extends State<_NewMemoryForm> {
-  final _title = TextEditingController(), _body = TextEditingController();
-  DateTime _when = DateTime.now();
+  late final _draft = Draft.of(context, 'memory/${widget.path}');
+  TextEditingController get _title => _draft.text('title');
+  TextEditingController get _body => _draft.text('body');
+  DateTime get _when => _draft.values['when'] as DateTime? ?? DateTime.now();
   bool _busy = false;
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _body.dispose();
-    super.dispose();
-  }
 
   Future<void> _save() async {
     if (_title.text.trim().isEmpty) return toast(context, 'Give the memory a title.');
+    final draft = _draft;
+    if (draft.sending) return;
+    draft.sending = true;
     setState(() => _busy = true);
     try {
       await AppScope.read(context).api.post(widget.path, {'title': _title.text.trim(), 'body': _body.text.trim(), 'occurredAt': _when.toUtc().toIso8601String()});
-      _title.clear();
-      _body.clear();
+      draft.clear();
       if (mounted) toast(context, 'Sent to the school for review.');
       await widget.onSaved();
     } on ApiException {
       if (mounted) toast(context, 'Couldn\'t send it.');
     } finally {
+      draft.sending = false;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -147,7 +145,7 @@ class _NewMemoryFormState extends State<_NewMemoryForm> {
           trailing: TextButton(
             onPressed: () async {
               final d = await showDatePicker(context: context, firstDate: DateTime(1990), lastDate: DateTime.now(), initialDate: _when);
-              if (d != null) setState(() => _when = d);
+              if (d != null && mounted) setState(() => _draft.values['when'] = d);
             },
             child: const Text('Change'),
           ),
