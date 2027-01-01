@@ -14,6 +14,7 @@ import '../../../core/history_models.dart';
 import '../../../core/models.dart';
 import '../../widgets.dart';
 import '../health_office_screen.dart' show hoWords;
+import '../translation_card.dart' show translationNames;
 import 'history_widgets.dart';
 
 const _rightsBasis = {'age_18': 'turned 18', 'postsecondary': 'attends college', 'emancipated': 'emancipated', 'other': 'other'};
@@ -97,7 +98,7 @@ class _RecordsPrivacyScreenState extends State<RecordsPrivacyScreen> {
       appBar: AppBar(title: const Text('Records & privacy')),
       body: ReadableList(children: [
         SectionCard(children: [
-          const Text('Custody restrictions, ending a guardian\'s app access, a student taking over their own record rights, what they share, emergency access, and who looked.'),
+          const Text('Custody restrictions, ending a guardian\'s app access, translation setup, a student taking over their own record rights, what they share, emergency access, and who looked.'),
           const SizedBox(height: 8),
           TextField(
             controller: _q,
@@ -128,10 +129,10 @@ class _RecordsPrivacyScreenState extends State<RecordsPrivacyScreen> {
 }
 
 class _Privacy {
-  const _Privacy(this.d, this.links, this.log, this.holds, this.healthReads);
+  const _Privacy(this.d, this.links, this.log, this.holds, this.healthReads, this.translation);
   final Json d;
   final List<Json>? links, log, healthReads;
-  final Json? holds;
+  final Json? holds, translation;
 }
 
 /// One student's records and privacy (GET /api/students/:id/history-privacy).
@@ -148,8 +149,9 @@ class StudentPrivacyScreen extends StatelessWidget {
       _maybe(() async => obj((await api.get('/api/students/$id/legal-holds'))['data'])),
       // The web shows who read health records to a principal (and a vice principal, who signs in as one).
       role == 'principal' ? _maybe(() async => objs((await api.get('/api/health/students/$id/reads'))['data'])) : Future.value(null),
+      _maybe(() async => obj((await api.get('/api/students/$id/translation'))['data'])),
     ]);
-    return _Privacy(d, r[0] as List<Json>?, r[1] as List<Json>?, r[2] as Json?, r[3] as List<Json>?);
+    return _Privacy(d, r[0] as List<Json>?, r[1] as List<Json>?, r[2] as Json?, r[3] as List<Json>?, r[4] as Json?);
   }
 
   @override
@@ -167,6 +169,7 @@ class StudentPrivacyScreen extends StatelessWidget {
             Semantics(header: true, child: Padding(padding: const EdgeInsets.only(bottom: 12), child: Text('$name: records & privacy', style: Theme.of(context).textTheme.titleLarge))),
             _GuardiansCard(id: id, name: name, d: p.d, reload: reload),
             _FamilyAccessCard(id: id, name: name, links: p.links, reload: reload),
+            _TranslationCard(id: id, name: name, setup: p.translation, reload: reload),
             _RightsCard(id: id, name: name, d: p.d, reload: reload),
             if (objs(p.d['emergency']).isNotEmpty)
               SectionCard(title: 'Emergency access', children: [
@@ -369,6 +372,94 @@ class _FamilyAccessCard extends StatelessWidget {
               : TextButton(onPressed: () => _change(context, g, false), child: Text('Restore', semanticsLabel: 'Restore access: ${str(g['name'])}')),
         ),
     ]);
+  }
+}
+
+/// I18N-01 (db/435): who linked to this child should get translation, and in
+/// which language. Nothing is translated yet.
+class _TranslationCard extends StatelessWidget {
+  const _TranslationCard({required this.id, required this.name, required this.setup, required this.reload});
+  final String id, name;
+  final Json? setup;
+  final Future<void> Function() reload;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = setup;
+    final people = s == null ? const <Json>[] : objs(s['people']);
+    final languages = [for (final tag in (s?['languages'] as List? ?? const [])) '$tag'];
+    return SectionCard(title: 'Translation', children: [
+      Text('Translation isn\'t available yet. You can record who should get it for $name, and in which language.'),
+      if (s == null) const Notice('Couldn\'t load the translation setup.'),
+      if (s != null && people.isEmpty) const EmptyState('No one is linked to this student.'),
+      for (final p in people)
+        _TranslationRow(key: ValueKey('${str(p['userId'])}:${integer(p['version'])}'), id: id, person: p, languages: languages, reload: reload),
+    ]);
+  }
+}
+
+class _TranslationRow extends StatefulWidget {
+  const _TranslationRow({super.key, required this.id, required this.person, required this.languages, required this.reload});
+  final String id;
+  final Json person;
+  final List<String> languages;
+  final Future<void> Function() reload;
+
+  @override
+  State<_TranslationRow> createState() => _TranslationRowState();
+}
+
+class _TranslationRowState extends State<_TranslationRow> {
+  late String _picked = _stored();
+  bool _saving = false;
+
+  String _stored() => boolean(widget.person['enabled']) ? str(widget.person['language']) : '';
+
+  // A fresh read replaces the choice, so a refused save never looks saved.
+  @override
+  void didUpdateWidget(_TranslationRow old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.person, widget.person)) _picked = _stored();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    final user = Uri.encodeComponent(str(widget.person['userId']));
+    final version = integer(widget.person['version']);
+    await _send(
+        context,
+        (api) => api.put('/api/students/${widget.id}/translation/$user',
+            _picked.isEmpty ? {'enabled': false, 'version': version} : {'enabled': true, 'language': _picked, 'version': version}),
+        'Saved.',
+        widget.reload,
+        errors: const {'link_not_found': 'That link has ended.'},
+        failed: 'Couldn\'t confirm the change. Check the list before you try again.');
+    if (mounted) setState(() => _saving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final who = str(widget.person['name']);
+    final relationship = str(widget.person['relationship']);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        DropdownButtonFormField<String>(
+          key: ValueKey(_picked),
+          initialValue: _picked,
+          isExpanded: true,
+          decoration: InputDecoration(labelText: 'Translation for $who'),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('Off')),
+            for (final tag in widget.languages) DropdownMenuItem(value: tag, child: Text(translationNames[tag] ?? tag)),
+          ],
+          onChanged: (v) => setState(() => _picked = v ?? _picked),
+        ),
+        Text([relationship == 'pupil' ? 'student' : relationship, if (boolean(widget.person['turnedOffByThem'])) 'turned off by them'].join(' · '),
+            style: Theme.of(context).textTheme.bodySmall),
+        OutlinedButton(onPressed: _saving ? null : _save, child: Text('Save', semanticsLabel: 'Save translation: $who')),
+      ]),
+    );
   }
 }
 

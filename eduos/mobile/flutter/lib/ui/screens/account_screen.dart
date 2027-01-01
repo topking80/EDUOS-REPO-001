@@ -19,6 +19,7 @@ import 'privacy_screen.dart';
 import 'state_artwork_screens.dart';
 import 'student_photo.dart' show MyPhotoCard;
 import 'support_screen.dart';
+import 'translation_card.dart';
 import 'viewer_refunds_screen.dart';
 import 'visitor_screens.dart' show VisitorDeskLink;
 import 'web_fallback_screen.dart';
@@ -47,6 +48,8 @@ class AccountScreen extends StatelessWidget {
           // PHOTO-01: an adult's own photo; a pupil's is their family's to decide.
           if (me != null && me.inDistrict && !app.readOnly && me.role != 'pupil') MyPhotoCard(userId: me.userId),
           if (me != null && me.inDistrict && !app.readOnly) const LanguageCard(),
+          // I18N-01 (db/435): a guardian's or pupil's own translation setup.
+          if (me != null && me.inDistrict && !app.readOnly && const {'parent', 'pupil'}.contains(me.role)) TranslationCard(pupil: me.role == 'pupil'),
           // NTF-01: the person's own email, text, reminder and bus notice settings; district sessions only.
           if (me != null && me.inDistrict && !app.readOnly)
             SectionCard(children: [
