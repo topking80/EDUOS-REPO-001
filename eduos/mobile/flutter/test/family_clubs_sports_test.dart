@@ -1,5 +1,6 @@
 import 'package:eduos_mobile_branding/app/app_scope.dart';
 import 'package:eduos_mobile_branding/ui/screens/family_clubs_sports_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/teacher_clubs_sports_screen.dart' show TeamPagesScreen;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -144,6 +145,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Track'), findsOneWidget);
     expect(find.text('Chess club'), findsNothing);
+  });
+
+  testWidgets('APP-02 a family opens a team\'s pages and game film, with nothing to edit', (tester) async {
+    final opened = <Uri>[];
+    final opener = TeamPagesScreen.opener;
+    TeamPagesScreen.opener = (uri) async {
+      opened.add(uri);
+      return true;
+    };
+    addTearDown(() => TeamPagesScreen.opener = opener);
+    final fake = FakeServer({
+      'GET /api/home': (_) => {'data': {'children': []}},
+      'GET /api/activities': (_) => {'data': [
+            {...club, 'id': 'a1'},
+            {...club, 'id': 'a2', 'kind': 'sport', 'title': 'Track'},
+          ]},
+      'GET /api/activities/a2/links': (_) => {'data': [
+            {'service': 'maxpreps', 'name': 'MaxPreps', 'url': 'https://www.maxpreps.com/track'},
+          ]},
+      'GET /api/activities/a2/film': (_) => {'data': [
+            {'title': 'Spring meet', 'url': 'https://www.hudl.com/video/1', 'event': 'Meet at Central'},
+          ]},
+    }, role: 'parent');
+    await launch(tester, fake);
+    await openTab(tester, 'Clubs & Sports');
+    // Only the sport has the button; the club doesn't.
+    expect(find.widgetWithText(OutlinedButton, 'MaxPreps & Hudl'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'MaxPreps & Hudl'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set the team pages'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Track on MaxPreps'));
+    await tester.tap(find.text('Spring meet'));
+    await tester.pumpAndSettle();
+    expect(opened.map((u) => u.toString()), ['https://www.maxpreps.com/track', 'https://www.hudl.com/video/1']);
+    expect(fake.requests.where((r) => r.method != 'GET'), isEmpty);
+    expect(fake.requests.where((r) => r.url.path.contains('/children') || r.url.path.contains('/students')), isEmpty);
   });
 
   testWidgets('APP-02 direct mount under a non-family profile makes no listing requests', (tester) async {
