@@ -1478,13 +1478,23 @@ app.post("/api/assignments/:assignmentId/submit",requireSession,requireCsrf,requ
       if(!student.rowCount)return {status:403};
       const saved=await client.query(
         `INSERT INTO assignment_submissions(district_id,assignment_id,student_id,response_text)
-         VALUES($1,$2,$3,$4)
+         SELECT $1,$2,$3,$4 FROM assignments a
+         WHERE a.id=$2 AND a.district_id=$1 AND (
+           a.course_id IS NULL OR EXISTS (
+             SELECT 1 FROM course_enrollments e
+             WHERE e.course_id=a.course_id AND e.district_id=a.district_id
+               AND e.student_id=$3 AND e.status='active'
+           )
+         )
          ON CONFLICT(assignment_id,student_id) DO UPDATE
            SET response_text=EXCLUDED.response_text,submitted_at=now(),
                score=NULL,feedback=NULL,graded_by=NULL,graded_at=NULL,points_earned=NULL,rubric_scores=NULL,returned_at=NULL,held_at=NULL
          RETURNING id,assignment_id,student_id,response_text,submitted_at,score,feedback`,
         [req.actor.districtId,req.params.assignmentId,studentId,responseText]
       );
+      // Evaluate course enrollment at the write, including resubmissions after a drop.
+      // School-wide classwork (no course_id) keeps its existing school/link checks.
+      if(!saved.rowCount)return {status:404};
       await client.query(
         `INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,request_id)
          VALUES($1,$2,$3,'submit','assignment_submission',$4,'success',$5)`,
