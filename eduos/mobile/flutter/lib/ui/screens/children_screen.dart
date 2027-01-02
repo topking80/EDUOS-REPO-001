@@ -10,6 +10,7 @@ import 'student_photo.dart';
 import 'family_enrollment_screen.dart';
 import 'emergency_contact_check.dart';
 import 'health_office_screen.dart';
+import 'principal_apps_screen.dart';
 import 'tickets_screen.dart';
 
 class ChildCardData {
@@ -65,7 +66,7 @@ class ChildrenScreen extends StatelessWidget {
       builder: (context, cards, reload) => ListView(
         padding: const EdgeInsets.all(16),
         children: cards.isEmpty
-            ? [const EmptyState('No children are linked to your account yet.'), const EnrollmentEntry()]
+            ? [const EmptyState('No children are linked to your account yet.'), const EnrollmentEntry(), const AppsCard(webPath: '/app/#/children')]
             : [
                 const MissingAlerts(),
                 for (final c in cards) _ChildCard(c, onOpenArrival: onOpenArrival, onOpenTab: onOpenTab, onChanged: reload),
@@ -90,6 +91,8 @@ class ChildrenScreen extends StatelessWidget {
                     label: const Text('Tickets & receipts'),
                   ),
                 ]),
+                // APP-02: the school apps a parent can open, as the web's Children view.
+                const AppsCard(webPath: '/app/#/children'),
               ],
       ),
     );
