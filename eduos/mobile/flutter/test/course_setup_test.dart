@@ -191,6 +191,88 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('teacher previews an unsaved lesson, with empty states and selected source question, without requests', (tester) async {
+    final fake = FakeServer({
+      'GET /api/learning/courses/$course': (_) => courseDetail(),
+      'GET /api/learning/sources': (_) => sources(),
+    });
+    await open(tester, fake, const CourseScreen(courseId: course, title: 'Grade 4 Math'));
+    await tapText(tester, 'Write a lesson');
+    final requests = fake.requests.length;
+    await tapText(tester, 'Preview for learners');
+    expect(find.text('Learner preview'), findsOneWidget);
+    expect(find.textContaining('Unpublished preview'), findsOneWidget);
+    expect(find.text('Not filled in yet.'), findsNWidgets(3));
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('Question about the source')), findsNothing);
+    await tapText(tester, 'Close preview');
+    await type(tester, 'Lesson title', 'Comparing fractions');
+    await type(tester, 'Goal', 'Compare two fractions');
+    await type(tester, 'Lesson text', 'Use a number line.');
+    await type(tester, 'Question about the source (optional)', 'What did the writer fear?');
+    await tapText(tester, 'Preview for learners');
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('What did the writer fear?')), findsNothing);
+    await tapText(tester, 'Close preview');
+    await tapText(tester, 'None');
+    await tapText(tester, 'Letter from the front');
+    await tapText(tester, 'Preview for learners');
+    final dialog = find.byType(AlertDialog);
+    for (final text in ['Comparing fractions', 'Compare two fractions', 'Use a number line.', 'What did the writer fear?']) {
+      expect(find.descendant(of: dialog, matching: find.text(text)), findsOneWidget);
+    }
+    tester.view.physicalSize = const Size(390, 800);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tapText(tester, 'Close preview');
+    tester.view.physicalSize = const Size(800, 2600);
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    await tester.pumpAndSettle();
+    expect(find.text('Comparing fractions'), findsOneWidget);
+    expect(find.text('Compare two fractions'), findsOneWidget);
+    expect(find.text('Use a number line.'), findsOneWidget);
+    expect(find.text('What did the writer fear?'), findsOneWidget);
+    expect(find.text('Letter from the front'), findsOneWidget);
+    expect(fake.requests.length, requests);
+    expect(learningWrites(fake), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('open preview hides old draft after switching school profile', (tester) async {
+    final fake = FakeServer({
+      'GET /api/me': (r) => {'userId': 'u-t', 'role': 'teacher', 'districtId': 'd1',
+        'schoolId': r.headers['authorization'] == 'Bearer tok-2' ? 's2' : 's1'},
+      'POST /api/session/membership': (_) => {'sessionToken': 'tok-2', 'csrfToken': 'csrf-2',
+        'expiresAt': DateTime.now().add(const Duration(hours: 1)).toIso8601String()},
+      'GET /api/learning/courses/$course': (_) => courseDetail(),
+      'GET /api/learning/sources': (_) => sources(),
+    });
+    final scope = await open(tester, fake, const CourseScreen(courseId: course, title: 'Grade 4 Math'));
+    await tapText(tester, 'Write a lesson');
+    await type(tester, 'Lesson title', 'Only the first school');
+    await tapText(tester, 'Preview for learners');
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('Only the first school')), findsOneWidget);
+    await scope.notifier!.switchMembership('second');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('Only the first school')), findsNothing);
+    expect(find.text('This preview is no longer available in this profile.'), findsOneWidget);
+    await tapText(tester, 'Close preview');
+    expect(find.text('Preview for learners'), findsNothing);
+    expect(learningWrites(fake), isEmpty);
+  });
+
+  testWidgets('principal lesson form has no teacher-only preview', (tester) async {
+    final fake = FakeServer({
+      'GET /api/learning/courses/$course': (_) => courseDetail(),
+      'GET /api/learning/sources': (_) => sources(),
+    }, role: 'principal');
+    await open(tester, fake, const CourseScreen(courseId: course, title: 'Grade 4 Math'));
+    await tapText(tester, 'Write a lesson');
+    expect(find.text('Preview for learners'), findsNothing);
+    expect(find.text('Save lesson'), findsOneWidget);
+    expect(learningWrites(fake), isEmpty);
+  });
+
   testWidgets('a lesson that may not have saved, or learners whose adding may not have saved, are read again and not resent', (tester) async {
     final fake = FakeServer({
       'GET /api/learning/courses/$course': (_) => courseDetail(),
