@@ -48,9 +48,10 @@ typedef _Outcome = ({Object? data, String? notice});
 /// an answer that never arrives (or a clash) closes it with a notice, so nobody sends it twice.
 class _SetupForm extends StatefulWidget {
   const _SetupForm({required this.title, required this.fields, required this.action, required this.submit, required this.refusal,
-      required this.unsure, this.intro});
+      required this.unsure, this.intro, this.previewOwner});
   final String title, action, unsure;
   final String? intro;
+  final Me? previewOwner;
   final List<_Field> fields;
   final Future<Object?> Function(Map<String, String> values) submit;
   final String Function(ApiException e) refusal;
@@ -83,6 +84,53 @@ class _SetupFormState extends State<_SetupForm> {
     if (f.required && v.isEmpty) return f.options == null ? 'Fill this in.' : 'Choose one.';
     if (v.length > f.max) return 'Use ${f.max} characters or fewer.';
     return f.check?.call(v, _values);
+  }
+
+  bool _canPreview(BuildContext context) {
+    final app = AppScope.of(context);
+    final owner = widget.previewOwner;
+    return owner != null && identical(app.me, owner) && owner.role == 'teacher' &&
+        owner.inDistrict && owner.schoolId != null && !app.isTv && !app.readOnly;
+  }
+
+  Future<void> _preview() async {
+    if (_busy || !_canPreview(context)) return;
+    final values = _values;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final accessible = _canPreview(dialogContext);
+        return AlertDialog(
+          title: const Text('Learner preview'),
+          scrollable: true,
+          content: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (!accessible)
+              const Text('This preview is no longer available in this profile.')
+            else ...[
+              const Notice('Unpublished preview. Nothing has been saved or shown to learners.'),
+              for (final (label, value) in [
+                ('Lesson title', values['title']),
+                ('Goal', values['objective']),
+                ('Lesson text', values['content']),
+                if ((values['sourceId'] ?? '').isNotEmpty)
+                  ('Question about the source', values['prompt']),
+              ]) ...[
+                const SizedBox(height: 12),
+                Semantics(header: true, child: Text(label, style: Theme.of(dialogContext).textTheme.titleSmall)),
+                Text((value ?? '').isEmpty ? 'Not filled in yet.' : value!),
+              ],
+            ],
+          ]),
+          actions: [
+            TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close preview'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _send() async {
@@ -134,6 +182,14 @@ class _SetupFormState extends State<_SetupForm> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
               ),
+            if (widget.previewOwner != null && _canPreview(context)) ...[
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                onPressed: _busy ? null : _preview,
+                child: const Text('Preview for learners'),
+              ),
+              const SizedBox(height: 8),
+            ],
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
               onPressed: _busy ? null : _send,
@@ -243,7 +299,9 @@ class WriteLessonButton extends StatelessWidget {
   final Future<void> Function() onChanged;
 
   Future<void> _write(BuildContext context) async {
-    final api = AppScope.read(context).api;
+    final app = AppScope.read(context);
+    final owner = app.me;
+    final api = app.api;
     final List<Json> approved;
     try {
       approved = objs((await api.get('/api/learning/sources'))['data']).where((s) => s['status'] == 'approved').toList();
@@ -254,6 +312,7 @@ class WriteLessonButton extends StatelessWidget {
     if (!context.mounted) return;
     final out = await _openForm(context, _SetupForm(
       title: 'Write a lesson',
+      previewOwner: owner?.role == 'teacher' ? owner : null,
       action: 'Save lesson',
       intro: 'Unit ${unit.seq}: ${unit.title}. The lesson is saved as a draft, and a school leader approves its text before Christie uses it.',
       unsure: 'We couldn\'t confirm whether the lesson was saved. Check the unit before trying again.',
