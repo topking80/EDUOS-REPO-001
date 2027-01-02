@@ -3,6 +3,7 @@
 // school's leaders find a learner and keep their log; a librarian finds a
 // learner only through the library's school-only search; district IT gets no
 // student search. Library managers set a book's grade level.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -169,5 +170,44 @@ void main() {
     expect(find.text('Student name or number'), findsNothing);
     expect(fake.sent('GET', '/api/students'), isEmpty);
     expect(fake.sent('GET', '/api/library/reading/students'), isEmpty);
+  });
+
+  testWidgets('a sent title is cleared even when the next book\'s grade is picked while it is on its way', (tester) async {
+    final post = Completer<Object?>();
+    final fake = FakeServer({...api(), 'POST /api/library/reading/st1': (_) => post.future}, role: 'pupil');
+    await launch(tester, fake);
+    await openTab(tester, 'My library');
+    await tester.tap(find.text('Add a book').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Book title'), 'Matilda');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add a book'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add a book'));
+    await tester.pump();
+    await tester.tap(find.byType(DropdownButtonFormField<int?>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Grade 4').last);
+    await tester.pumpAndSettle();
+    post.complete({'data': {'id': 'r3'}});
+    await tester.pumpAndSettle();
+    expect(find.text('Matilda'), findsNothing, reason: 'it was added, so it can\'t be added twice');
+  });
+
+  testWidgets('a book title being typed survives a reload and is cleared once added', (tester) async {
+    final fake = FakeServer(api(), role: 'pupil');
+    await launch(tester, fake);
+    await openTab(tester, 'My library');
+    await tester.tap(find.text('Add a book').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Book title'), 'Matilda');
+
+    tester.widget<RefreshIndicator>(find.ancestor(of: find.text('Books I\'ve read'), matching: find.byType(RefreshIndicator)).first).onRefresh();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Matilda'), findsOneWidget, reason: 'the typed title is still there');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add a book'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add a book'));
+    await tester.pumpAndSettle();
+    expect(body(fake, 'POST', '/api/library/reading/st1'), {'title': 'Matilda', 'finishedOn': today()});
+    expect(find.text('Matilda'), findsNothing);
   });
 }

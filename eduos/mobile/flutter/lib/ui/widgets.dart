@@ -116,8 +116,9 @@ class Draft {
   TextEditingController text(String field) => _texts.putIfAbsent(field, TextEditingController.new);
 
   /// Runs [call] as this form's one send, then empties the form, unless something was typed or picked while it
-  /// was on its way: that is a new entry. The guard is free again before the caller reloads.
-  Future<T> send<T>(Future<T> Function() call) async {
+  /// was on its way: that is a new entry. With [only], just those text fields are emptied, and only a change to
+  /// one of them counts. The guard is free again before the caller reloads.
+  Future<T> send<T>(Future<T> Function() call, {List<String>? only}) async {
     sending = true;
     final texts = {for (final e in _texts.entries) e.key: e.value.text};
     final picks = {...values};
@@ -125,10 +126,12 @@ class Draft {
       final result = await call();
       // After the screen has gone there are no text boxes left to read.
       if (_gone ||
-          (values.length == picks.length &&
-              picks.keys.every((k) => values[k] == picks[k]) &&
-              _texts.entries.every((e) => e.value.text == (texts[e.key] ?? '')))) {
-        clear();
+          (only != null
+              ? only.every((f) => _texts[f]?.text == texts[f])
+              : values.length == picks.length &&
+                  picks.keys.every((k) => values[k] == picks[k]) &&
+                  _texts.entries.every((e) => e.value.text == (texts[e.key] ?? '')))) {
+        clear(only);
       }
       return result;
     } finally {

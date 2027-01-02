@@ -302,4 +302,22 @@ void main() {
     expect(find.text('Open course'), findsNothing);
     expect(groupCalls(fake), isEmpty);
   });
+
+  testWidgets('a group name being typed survives a reload and is cleared once made', (tester) async {
+    final fake = await pump(tester, courseScreen, {
+      'GET /api/learning/courses/$course': (_) => courseJson(),
+      'GET /api/learning/accommodations': (_) => {'data': []},
+      'GET $groupsPath': (_) => groupsJson(),
+      'POST $groupsPath': (_) => {'data': {'id': 'g3', 'name': 'Extension', 'createdAt': now, 'members': []}},
+    }, role: 'teacher');
+    await tester.enterText(find.widgetWithText(TextField, 'New group name'), 'Extension');
+
+    tester.widget<RefreshIndicator>(find.ancestor(of: find.text('Groups'), matching: find.byType(RefreshIndicator)).first).onRefresh();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Extension'), findsOneWidget, reason: 'the typed name is still there');
+    await tap(tester, find.text('Make group'));
+    expect(sentBody(fake, 'POST', groupsPath), {'name': 'Extension'});
+    expect(find.text('Extension'), findsNothing);
+  });
 }
