@@ -1,6 +1,8 @@
 // APP-02: a parent opens the school apps on the phone, as from the web's Children view.
 import 'dart:async';
 
+import 'package:eduos_mobile_branding/app/app_scope.dart';
+import 'package:eduos_mobile_branding/core/models.dart' show Me;
 import 'package:eduos_mobile_branding/ui/screens/principal_apps_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,6 +77,59 @@ void main() {
     reply.complete({'data': {'url': 'https://typing.example.test/start'}});
     await tester.pumpAndSettle();
     expect(opened, [Uri.parse('https://typing.example.test/start')]);
+  });
+
+  for (final change in ['logout', 'account', 'school', 'role', 'context', 'session']) {
+    testWidgets('a pending school app does not open after a change of $change', (tester) async {
+      final opened = stubOpener();
+      final reply = Completer<Object?>();
+      final routes = api()
+        ..['POST /api/apps/a3/launch'] = (_) => reply.future
+        ..['POST /auth/logout'] = (_) => {'ok': true}
+        ..['POST /api/session/membership'] = (_) => {
+          'sessionToken': 'replacement', 'csrfToken': 'fresh',
+          'expiresAt': DateTime.now().add(const Duration(hours: 1)).toIso8601String(),
+        };
+      final fake = FakeServer(routes, role: 'parent');
+      final app = await launch(tester, fake);
+      await tapIt(tester, find.bySemanticsLabel('Open Typing'));
+      final original = app.me!;
+      if (change == 'logout') {
+        await app.signOut();
+      } else if (change == 'session') {
+        await app.switchMembership('other');
+        app.me = original; // Same profile object cannot authorize the old client's reply.
+      } else if (change == 'context') {
+        app.currentContextKey = 'other';
+      } else {
+        app.me = Me(userId: change == 'account' ? 'u2' : original.userId,
+            displayName: original.displayName, role: change == 'role' ? 'teacher' : original.role,
+            districtId: original.districtId, schoolId: change == 'school' ? 's2' : original.schoolId);
+      }
+      reply.complete({'data': {'url': 'https://typing.example.test/start'}});
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty);
+      expect(fake.sent('POST', '/api/apps/a3/launch'), hasLength(1));
+    });
+  }
+
+  testWidgets('a replacement card in the same session cannot duplicate a pending launch', (tester) async {
+    final opened = stubOpener();
+    final reply = Completer<Object?>();
+    final routes = api()..['POST /api/apps/a3/launch'] = (_) => reply.future;
+    final fake = FakeServer(routes, role: 'parent');
+    final app = await launch(tester, fake);
+    await tapIt(tester, find.bySemanticsLabel('Open Typing'));
+    await tester.pumpWidget(AppScope(controller: app, child: const MaterialApp(
+      home: Scaffold(body: AppsCard(webPath: '/app/#/children')),
+    )));
+    await tester.pumpAndSettle();
+    await tapIt(tester, find.bySemanticsLabel('Open Typing'));
+    expect(fake.sent('POST', '/api/apps/a3/launch'), hasLength(1));
+    reply.complete({'data': {'url': 'https://typing.example.test/start'}});
+    await tester.pumpAndSettle();
+    expect(opened, [Uri.parse('https://typing.example.test/start')]);
+    expect(fake.sent('POST', '/api/apps/a3/launch'), hasLength(1));
   });
 
   testWidgets('a refused launch says why, and an address that is not a web page is not opened', (tester) async {

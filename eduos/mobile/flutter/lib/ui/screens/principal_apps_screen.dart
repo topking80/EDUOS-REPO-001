@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/app_controller.dart' show AppStage;
 import '../../app/app_scope.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
@@ -305,6 +306,8 @@ class AppsCard extends StatefulWidget {
 }
 
 class _AppsCardState extends State<AppsCard> {
+  // A reload can replace the card while the POST is pending. A new session gets a new client.
+  static final _launching = Expando<bool>();
   List<Json> _own = const [];
   bool _busy = false;
 
@@ -324,15 +327,27 @@ class _AppsCardState extends State<AppsCard> {
   }
 
   Future<void> _launch(Json a) async {
-    if (_busy) return;
+    if (!mounted || _busy) return;
+    final app = AppScope.read(context);
+    final profile = app.me;
+    if (profile == null || app.stage != AppStage.signedIn) return;
+    final api = app.api;
+    final scope = (app.currentContextKey, app.currentContextMembershipId);
+    bool current() => app.stage == AppStage.signedIn && identical(app.me, profile) &&
+        identical(app.api, api) && scope == (app.currentContextKey, app.currentContextMembershipId) && !app.locked;
+
+    if (_launching[api] == true || !current()) return;
+    _launching[api] = true;
     setState(() => _busy = true);
     try {
-      final res = await AppScope.read(context).api.post('/api/apps/${Uri.encodeComponent(str(a['id']))}/launch');
-      // Opens even if a reload has since replaced the card: the launch is already recorded.
-      if (!await _openLink(str(obj(res.data)['url'])) && mounted) toast(context, 'Couldn\'t open it.');
+      final res = await api.post('/api/apps/${Uri.encodeComponent(str(a['id']))}/launch');
+      // The original card may be gone, but the authenticated profile and school must still match.
+      if (!current()) return;
+      if (!await _openLink(str(obj(res.data)['url'])) && mounted && current()) toast(context, 'Couldn\'t open it.');
     } on ApiException catch (e) {
-      if (mounted) toast(context, e.isOffline ? 'You\'re offline. EduOS needs a connection to open an app.' : _toolErrors[e.error] ?? 'Couldn\'t open it.');
+      if (mounted && current()) toast(context, e.isOffline ? 'You\'re offline. EduOS needs a connection to open an app.' : _toolErrors[e.error] ?? 'Couldn\'t open it.');
     } finally {
+      _launching[api] = null;
       if (mounted) setState(() => _busy = false);
     }
   }
