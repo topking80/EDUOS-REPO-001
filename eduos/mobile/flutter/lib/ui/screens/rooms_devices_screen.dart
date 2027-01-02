@@ -465,7 +465,8 @@ class _ShelterRow extends StatefulWidget {
 
 class _ShelterRowState extends State<_ShelterRow> {
   late final Draft _draft;
-  TextEditingController get _area => _draft.text('area');
+  late final String _field;
+  TextEditingController get _area => _draft.text(_field);
 
   @override
   void initState() {
@@ -474,7 +475,13 @@ class _ShelterRowState extends State<_ShelterRow> {
     // An area changed on the server replaces what was typed, so old words don't overwrite it.
     // A read-only row only ever shows the server's words.
     final from = str(widget.current['area']);
-    if (!widget.canEdit || _draft.values['from'] != from) {
+    var version = _draft.values['version'] as int? ?? 0;
+    final replace = !widget.canEdit || _draft.values['from'] != from;
+    // A new box rather than new words in the old one, which the row being replaced may still be listening to.
+    if (replace) version++;
+    _field = 'area/$version';
+    if (replace) {
+      _draft.values['version'] = version;
       _draft.values['from'] = from;
       _area.text = from;
     }
