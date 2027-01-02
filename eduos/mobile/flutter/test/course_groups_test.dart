@@ -3,6 +3,7 @@
 // its own version of an assignment; a principal only reads groups; a learner
 // and a parent see only the learner's own version, never a group, and never
 // call the group or version routes.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/app/app_controller.dart';
@@ -158,6 +159,81 @@ void main() {
     expect(find.text('Handed in. Waiting for your teacher.'), findsOneWidget);
     expect(find.text('Write response'), findsNothing);
   });
+
+  testWidgets('APP-03 malformed publication keeps the course covered until rechecked', (tester) async {
+    const path = '/api/learning/assignments';
+    final refresh = Completer<Object?>();
+    var reads = 0;
+    final fake = await pump(tester, courseScreen, {
+      'GET $coursePath': (_) => ++reads == 1 ? courseJson() : refresh.future,
+      'GET $groupsPath': (_) => groupsJson(),
+      'GET /api/learning/accommodations': (_) => {'data': []},
+      'POST $path': (_) => http.Response('{', 201),
+    }, role: 'teacher');
+    await tap(tester, find.text('New classwork'));
+    final fields = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    await tester.enterText(fields.at(0), 'Three frames');
+    await tester.enterText(fields.at(1), '10');
+    await tester.enterText(fields.at(2), 'Explain your final frame.');
+    await tap(tester, find.text('Publish'));
+    expect(find.textContaining('Could not confirm'), findsOneWidget);
+    expect(find.text('Explain your final frame.'), findsOneWidget);
+    expect(find.text('Publish'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(reads, 2);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    refresh.complete(courseJson());
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    await tap(tester, find.text('New classwork'));
+    expect(find.text('Publish'), findsOneWidget);
+    expect(fake.sent('POST', path), hasLength(1));
+  });
+
+  for (final interruption in ['malformed reply', 'covered route', 'profile replacement']) {
+    testWidgets('APP-03 attempted hand-in stays locked after $interruption', (tester) async {
+      final reply = Completer<Object?>();
+      final fake = await pump(tester, const AssignmentScreen(assignmentId: work), {
+        'GET $coursePath': (_) => enrolled(),
+        'GET $detail': (_) => pupilWork(),
+        'POST $submit': (_) => reply.future,
+      }, role: 'pupil');
+      await tap(tester, find.text('Write response'));
+      await tester.enterText(find.byType(TextField), 'Draft');
+      final context = tester.element(find.byType(AlertDialog));
+      final app = AppScope.read(context);
+      final nav = Navigator.of(context);
+      await tap(tester, find.text('Hand in'));
+      expect(fake.sent('POST', submit), hasLength(1));
+      if (interruption == 'covered route') {
+        unawaited(nav.push<void>(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Overlay')))));
+        await tester.pumpAndSettle();
+      }
+      if (interruption == 'profile replacement') app.me = null;
+      reply.complete(interruption == 'malformed reply' ? http.Response('{', 200) : {'data': {'id': 'sub'}});
+      await tester.pumpAndSettle();
+      if (interruption == 'covered route') {
+        expect(find.text('Overlay'), findsOneWidget);
+        nav.pop();
+        await tester.pumpAndSettle();
+      }
+      if (interruption == 'profile replacement') {
+        expect(find.text('Classwork unavailable'), findsOneWidget);
+        expect(find.text('Draft'), findsNothing);
+      } else {
+        expect(find.textContaining('Could not confirm'), findsOneWidget);
+        expect(find.text('Draft'), findsOneWidget);
+      }
+      expect(find.text('Hand in'), findsNothing);
+      await tap(tester, find.text('Cancel'));
+      expect(fake.sent('GET', detail), hasLength(interruption == 'profile replacement' ? 2 : 3));
+      expect(fake.sent('POST', submit), hasLength(1));
+    });
+  }
 
   for (final reason in ['withdrawal', 'existing submission', 'uncertain write', 'profile change']) {
     testWidgets('APP-03 hand-in protects against $reason', (tester) async {

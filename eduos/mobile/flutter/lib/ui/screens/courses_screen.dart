@@ -392,7 +392,9 @@ Future<void> _editWork(BuildContext context, String course, String label,
   final done = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _Classwork(me, course, label, assignment),
+    builder: (_) => _Classwork(me, course, label, assignment, () async {
+      if (context.mounted && identical(AppScope.read(context).me, me)) await reload();
+    }),
   );
   if (done == true && context.mounted && identical(AppScope.read(context).me, me)) {
     toast(context, assignment == null ? 'Classwork published.' : 'Handed in.');
@@ -401,7 +403,8 @@ Future<void> _editWork(BuildContext context, String course, String label,
 }
 
 class _Classwork extends StatefulWidget {
-  const _Classwork(this.profile, this.course, this.label, this.assignment);
+  const _Classwork(this.profile, this.course, this.label, this.assignment, this.refresh);
+  final Future<void> Function() refresh;
   final Me profile;
   final String course, label;
   final AssignmentDetail? assignment;
@@ -443,6 +446,7 @@ class _ClassworkState extends State<_Classwork> {
       error = null;
     });
     bool posting = false;
+    bool confirmed = false;
     try {
       final WriteResult result;
       if (a == null) {
@@ -470,19 +474,42 @@ class _ClassworkState extends State<_Classwork> {
         result = await app.api.post('/api/assignments/${a.id}/submit', {'studentId': student, 'responseText': text});
       }
       if (!mounted || !current()) return;
-      if (str(obj(result.data)['id']).isEmpty) throw const ApiException(0);
+      final id = obj(result.data)['id'];
+      if (id is! String || id.trim().isEmpty) return;
+      confirmed = true;
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
-      if (current()) {
-        checkFirst = posting && (e.status == 0 || e.status >= 500);
-        setState(() => error = const {403, 404, 409}.contains(e.status)
-            ? 'Classwork changed or is unavailable. Check the course again.'
-            : checkFirst ? 'Could not confirm. Check the course before sending again.'
-            : 'Check your connection and try again.');
-      }
+      error = const {403, 404, 409}.contains(e.status)
+          ? 'Classwork changed or is unavailable. Check the course again.'
+          : 'Check your connection and try again.';
+    } on FormatException {
+      error = 'Could not read classwork. Try again.';
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() {
+          busy = false;
+          // A covered route can become current again after the reply.
+          if (posting && !confirmed) {
+            checkFirst = true;
+            error = 'Could not confirm. Check the course before sending again.';
+          }
+        });
+      }
     }
+  }
+
+  Future<void> cancel() async {
+    if (busy || ModalRoute.isCurrentOf(context) != true) return;
+    final app = AppScope.read(context);
+    if (checkFirst && identical(app.me, widget.profile)) {
+      // Loader retains its previous buttons while refreshing. Keep them covered.
+      setState(() => busy = true);
+      await widget.refresh();
+      if (!mounted) return;
+      setState(() => busy = false);
+      if (!identical(app.me, widget.profile) || ModalRoute.isCurrentOf(context) != true) return;
+    }
+    if (mounted) Navigator.pop(context);
   }
 
   @override
@@ -490,7 +517,7 @@ class _ClassworkState extends State<_Classwork> {
     final create = widget.assignment == null;
     final allowed = _canWriteWork(context, widget.profile, create ? 'teacher' : 'pupil');
     return PopScope(
-      canPop: !busy,
+      canPop: !busy && !checkFirst,
       child: AlertDialog(
         scrollable: true,
         title: Text(allowed ? widget.label : 'Classwork unavailable'),
@@ -506,7 +533,7 @@ class _ClassworkState extends State<_Classwork> {
           if (error != null) Semantics(liveRegion: true, child: Text(error!)),
         ]) : null,
         actions: [
-          TextButton(onPressed: busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: busy ? null : cancel, child: const Text('Cancel')),
           if (allowed && !checkFirst)
             FilledButton(onPressed: busy ? null : send, child: Text(busy ? 'Sending…' : create ? 'Publish' : 'Hand in')),
         ],
