@@ -4044,6 +4044,7 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
     const waitFor = async js => { for (let i = 0; i < 100; i++) { if (await page.eval(js)) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
     const sentCount = async n => { for (let i = 0; i < 50 && rulebookSent.length < n; i++) await new Promise(r => setTimeout(r, 100)); };
     const card = `document.querySelector('main section[aria-label="Sport rulebooks"]')`;
+    // A recorded POST precedes the panel reload. The old controls still match until replaceChildren runs.
     const confirm = confirmJs;
     ath03 = true; ath05 = true; rulebookSent = [];
     try {
@@ -4056,12 +4057,14 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
         if (!t.includes(w)) failures.push(`athletic director rulebooks: "${w}" is missing`);
       if (await page.eval(`!!${card}?.querySelector('button[aria-label^="Approve"], button[aria-label^="Retire"], #rb-ref')`)) failures.push("athletic director: sees a superintendent control on rulebooks");
       await axeScan(page, "athletic director: sport rulebooks", a11y);
+      await page.eval(`(() => { window.previousRuleAction = document.querySelector('button[aria-label="Withdraw: Rule 4-2 in Soccer Rules (2026 edition)"]'); })()`);
       await page.eval(`(() => { for (const [id, v] of [["rm-rb1-section", "Rule 7-1"], ["rm-rb1-summary", "Two water breaks per half"], ["rm-rb1-why", "Heat policy"]]) document.getElementById(id).value = v;
         document.getElementById("rm-rb1-section").form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(1);
       if (JSON.stringify(rulebookSent[0]) !== JSON.stringify({ path: "/api/athletics/rule-modifications", rulebookId: "rb1", sectionRef: "Rule 7-1", summary: "Two water breaks per half", rationale: "Heat policy" }))
         failures.push(`athletic director rule change: ${JSON.stringify(rulebookSent[0])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Withdraw: Rule 4-2 in Soccer Rules (2026 edition)"]')`);
+      assert.ok(await waitFor(`window.previousRuleAction && !window.previousRuleAction.isConnected && !!document.querySelector('button[aria-label="Withdraw: Rule 4-2 in Soccer Rules (2026 edition)"]')`),
+        "Expected a fresh Withdraw control after the rulebooks reload");
       await page.eval(`document.querySelector('button[aria-label="Withdraw: Rule 4-2 in Soccer Rules (2026 edition)"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Why withdraw this change?"]')`);
       await page.eval(confirm("Why withdraw this change?", "No longer needed"));
@@ -4077,16 +4080,20 @@ test("web app boots and every role's tabs render", { skip: !CHROME && !required 
       const d = await page.eval(`${card}?.innerText || ""`);
       for (const w of ["Sport rulebooks", "Falcons Soccer (Maple)", "Record a rulebook edition", "Waiting for approval"]) if (!d.includes(w)) failures.push(`superintendent rulebooks: "${w}" is missing`);
       await axeScan(page, "superintendent: sport rulebooks", a11y);
+      await page.eval(`(() => { window.previousRuleAction = document.querySelector('button[aria-label="Approve: Rule 4-2 in Soccer Rules (2026 edition)"]'); })()`);
       await page.eval(`(() => { for (const [id, v] of [["rb-ref", "us-tx-uil"], ["rb-season", "2027-28"], ["rb-title", "Soccer Rules"], ["rb-edition", "2027 edition"], ["rb-from", "2027-08-01"], ["rb-to", "2028-06-30"]])
         document.getElementById(id).value = v; document.getElementById("rb-ref").form.querySelector("button[type=submit]").click(); })()`);
       await sentCount(3);
       if (JSON.stringify(rulebookSent[2]) !== JSON.stringify({ path: "/api/athletics/rulebooks", activityId: "a1", associationRef: "us-tx-uil", seasonLabel: "2027-28", effectiveFrom: "2027-08-01",
         effectiveTo: "2028-06-30", title: "Soccer Rules", editionLabel: "2027 edition" })) failures.push(`superintendent rulebook: ${JSON.stringify(rulebookSent[2])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Approve: Rule 4-2 in Soccer Rules (2026 edition)"]')`);
+      assert.ok(await waitFor(`window.previousRuleAction && !window.previousRuleAction.isConnected && !!document.querySelector('button[aria-label="Approve: Rule 4-2 in Soccer Rules (2026 edition)"]')`),
+        "Expected a fresh Approve control after the rulebooks reload");
+      await page.eval(`(() => { window.previousRuleAction = document.querySelector('button[aria-label="Retire: Soccer Rules (2026 edition)"]'); })()`);
       await page.eval(`document.querySelector('button[aria-label="Approve: Rule 4-2 in Soccer Rules (2026 edition)"]').click()`);
       await sentCount(4);
       if (JSON.stringify(rulebookSent[3]) !== JSON.stringify({ path: "/api/athletics/rule-modifications/rm1/approve" })) failures.push(`superintendent rule approve: ${JSON.stringify(rulebookSent[3])}`);
-      await waitFor(`!!document.querySelector('button[aria-label="Retire: Soccer Rules (2026 edition)"]')`);
+      assert.ok(await waitFor(`window.previousRuleAction && !window.previousRuleAction.isConnected && !!document.querySelector('button[aria-label="Retire: Soccer Rules (2026 edition)"]')`),
+        "Expected a fresh Retire control after the rulebooks reload");
       await page.eval(`document.querySelector('button[aria-label="Retire: Soccer Rules (2026 edition)"]').click()`);
       await waitFor(`!!document.querySelector('input[aria-label="Why retire this rulebook?"]')`);
       await page.eval(confirm("Why retire this rulebook?", "New edition published"));
