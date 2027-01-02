@@ -80,6 +80,7 @@ class CourseScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: Loader<CourseDetail>(
+        key: ObjectKey(AppScope.of(context).me),
         load: () async => CourseDetail.fromJson(obj((await app.api.get('/api/learning/courses/$courseId'))['data'])),
         builder: (context, c, reload) {
           final setup = c.canManage && canSetUpCourses(context); // course setup: the teacher who manages it, never a learner or family
@@ -127,6 +128,8 @@ class CourseScreen extends StatelessWidget {
             ]),
           if (setup) const PrimarySourcesCard(),
           SectionCard(title: 'Assignments & quizzes', children: [
+            if (setup && c.id == courseId && _canWriteWork(context, app.me, 'teacher'))
+              OutlinedButton(onPressed: () => _editWork(context, c.id, c.title, reload), child: const Text('New classwork')),
             if (c.assignments.isEmpty) const EmptyState('Nothing assigned yet.'),
             for (final a in c.assignments) AssignmentTile(a, onReturn: reload),
           ]),
@@ -285,6 +288,7 @@ class AssignmentScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Assignment')),
       body: Loader<AssignmentDetail>(
+        key: ObjectKey(AppScope.of(context).me),
         load: () async => AssignmentDetail.fromJson(obj((await app.api.get('/api/learning/assignments/$assignmentId'))['data'])),
         builder: (context, a, reload) {
           final head = SectionCard(children: [
@@ -302,7 +306,15 @@ class AssignmentScreen extends StatelessWidget {
             ]);
           }
           // A learner or family: the server sends only the learner's own version (LRN-06), and no group.
-          if (a.kind != 'quiz') return ListView(padding: const EdgeInsets.all(16), children: [head, _WorkResult(a)]);
+          if (a.kind != 'quiz') {
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              head, _WorkResult(a),
+              if (a.kind == 'work' && a.id == assignmentId && a.courseId?.isNotEmpty == true &&
+                  a.status == 'published' && a.submission == null && _canWriteWork(context, app.me, 'pupil'))
+                FilledButton(onPressed: () => _editWork(context, a.courseId!, a.title, reload, assignment: a),
+                    child: const Text('Write response')),
+            ]);
+          }
           final open = a.open;
           final canStart = (open != null || a.left > 0) && a.status == 'published';
           return ListView(padding: const EdgeInsets.all(16), children: [
@@ -360,6 +372,171 @@ class AssignmentScreen extends StatelessWidget {
               ]),
           ]);
         },
+      ),
+    );
+  }
+}
+
+// Online only. Keep unsent text in this dialog, never in the offline queue.
+bool _canWriteWork(BuildContext context, Me? me, String role) {
+  final app = AppScope.of(context);
+  return me != null && identical(app.me, me) && me.inDistrict && me.role == role &&
+      me.membershipRole == role && me.districtId.isNotEmpty && (me.schoolId?.isNotEmpty ?? false) &&
+      !app.readOnly && !app.locked && app.liveIncidents.isEmpty;
+}
+
+Future<void> _editWork(BuildContext context, String course, String label,
+    Future<void> Function() reload, {AssignmentDetail? assignment}) async {
+  final me = AppScope.read(context).me;
+  if (me == null) return;
+  final done = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _Classwork(me, course, label, assignment, () async {
+      if (context.mounted && identical(AppScope.read(context).me, me)) await reload();
+    }),
+  );
+  if (done == true && context.mounted && identical(AppScope.read(context).me, me)) {
+    toast(context, assignment == null ? 'Classwork published.' : 'Handed in.');
+    await reload();
+  }
+}
+
+class _Classwork extends StatefulWidget {
+  const _Classwork(this.profile, this.course, this.label, this.assignment, this.refresh);
+  final Future<void> Function() refresh;
+  final Me profile;
+  final String course, label;
+  final AssignmentDetail? assignment;
+
+  @override
+  State<_Classwork> createState() => _ClassworkState();
+}
+
+class _ClassworkState extends State<_Classwork> {
+  final title = TextEditingController();
+  final points = TextEditingController();
+  final writing = TextEditingController();
+  bool busy = false;
+  bool checkFirst = false;
+  String? error;
+
+  @override
+  void dispose() {
+    title.dispose();
+    points.dispose();
+    writing.dispose();
+    super.dispose();
+  }
+
+  Future<void> send() async {
+    final app = AppScope.read(context);
+    final a = widget.assignment;
+    final text = writing.text.trim();
+    final value = int.tryParse(points.text.trim());
+    bool current() => mounted && identical(app.me, widget.profile) && !app.readOnly &&
+        !app.locked && app.liveIncidents.isEmpty && ModalRoute.isCurrentOf(context) == true;
+    if (busy || checkFirst || !current()) return;
+    if (text.isEmpty || (a == null && (title.text.trim().isEmpty || value == null || value < 1 || value > 100))) {
+      setState(() => error = a == null ? 'Enter a title, instructions and 1 to 100 whole points.' : 'Write a response first.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    bool posting = false;
+    bool confirmed = false;
+    try {
+      final WriteResult result;
+      if (a == null) {
+        posting = true;
+        result = await app.api.post('/api/learning/assignments', {
+          'courseId': widget.course, 'title': title.text.trim(), 'kind': 'work',
+          'instructions': text, 'pointsPossible': value, 'status': 'published',
+        });
+      } else {
+        final course = obj((await app.api.get('/api/learning/courses/${widget.course}'))['data']);
+        if (!current()) return;
+        final student = str(obj(course['learner'])['id']);
+        if (course['id'] != widget.course || student.isEmpty || course['canManage'] != false) {
+          throw const ApiException(403);
+        }
+        // Submit is an upsert. Refuse an already handed-in response before posting.
+        final fresh = obj((await app.api.get('/api/learning/assignments/${a.id}'))['data']);
+        if (!current()) return;
+        if (fresh['id'] != a.id || fresh['courseId'] != widget.course || fresh['kind'] != 'work' ||
+            fresh['status'] != 'published' || fresh['canManage'] != false || fresh['submission'] != null ||
+            fresh['instructions'] != a.instructions || fresh['title'] != a.title) {
+          throw const ApiException(409);
+        }
+        posting = true;
+        result = await app.api.post('/api/assignments/${a.id}/submit', {'studentId': student, 'responseText': text});
+      }
+      if (!mounted || !current()) return;
+      final id = obj(result.data)['id'];
+      if (id is! String || id.trim().isEmpty) return;
+      confirmed = true;
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      error = const {403, 404, 409}.contains(e.status)
+          ? 'Classwork changed or is unavailable. Check the course again.'
+          : 'Check your connection and try again.';
+    } on FormatException {
+      error = 'Could not read classwork. Try again.';
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          // A covered route can become current again after the reply.
+          if (posting && !confirmed) {
+            checkFirst = true;
+            error = 'Could not confirm. Check the course before sending again.';
+          }
+        });
+      }
+    }
+  }
+
+  Future<void> cancel() async {
+    if (busy || ModalRoute.isCurrentOf(context) != true) return;
+    final app = AppScope.read(context);
+    if (checkFirst && identical(app.me, widget.profile)) {
+      // Loader retains its previous buttons while refreshing. Keep them covered.
+      setState(() => busy = true);
+      await widget.refresh();
+      if (!mounted) return;
+      setState(() => busy = false);
+      if (!identical(app.me, widget.profile) || ModalRoute.isCurrentOf(context) != true) return;
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final create = widget.assignment == null;
+    final allowed = _canWriteWork(context, widget.profile, create ? 'teacher' : 'pupil');
+    return PopScope(
+      canPop: !busy && !checkFirst,
+      child: AlertDialog(
+        scrollable: true,
+        title: Text(allowed ? widget.label : 'Classwork unavailable'),
+        content: allowed ? Column(mainAxisSize: MainAxisSize.min, children: [
+          if (create) ...[
+            const Text('Publishing makes this work available to the course now.'),
+            TextField(controller: title, enabled: !busy, maxLength: 180, decoration: const InputDecoration(labelText: 'Classwork title')),
+            TextField(controller: points, enabled: !busy, keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Points (1–100)')),
+          ] else Text(widget.assignment!.instructions ?? ''),
+          TextField(controller: writing, enabled: !busy, minLines: 3, maxLines: 7, maxLength: create ? 10000 : 20000,
+              decoration: InputDecoration(labelText: create ? 'Instructions' : 'Your response')),
+          if (error != null) Semantics(liveRegion: true, child: Text(error!)),
+        ]) : null,
+        actions: [
+          TextButton(onPressed: busy ? null : cancel, child: const Text('Cancel')),
+          if (allowed && !checkFirst)
+            FilledButton(onPressed: busy ? null : send, child: Text(busy ? 'Sending…' : create ? 'Publish' : 'Hand in')),
+        ],
       ),
     );
   }
