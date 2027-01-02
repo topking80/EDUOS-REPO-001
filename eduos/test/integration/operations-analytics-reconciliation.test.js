@@ -114,4 +114,18 @@ describe("OPS-16 reconciliation against a synthetic fixture", { skip }, () => {
       assert.ok(!/fixture task|summary|created_by|assigned/i.test(text), `${name}: no item text or person`);
     }
   });
+
+  it("marking a finished item completed again does not move it back into the last 30 days; a real completion still counts", async () => {
+    const at = async id => +(await admin.query("SELECT updated_at FROM school_service_work WHERE id = $1", [id])).rows[0].updated_at;
+    const facilities = () => read("p1").then(r => byKey(r.body.data)[`${ID.s1}|facilities`].completedLast30Days);
+    const old = ids[FIXTURE.findIndex(f => f.status === "completed" && f.done === 31)];
+    const stamp = await at(old);
+    assert.equal((await as("maint1")("POST", `/api/school-operations/facilities/${old}/status`, { status: "completed" })).status, 200, "saying it again still succeeds");
+    assert.equal(await at(old), stamp, "its completion date did not move");
+    assert.equal(await facilities(), 2, "still only the 29-day and 1-day completions");
+    const open = ids[FIXTURE.findIndex(f => f.school === ID.s1 && f.domain === "facilities" && f.status === "open" && f.priority === "high")];
+    assert.equal((await as("maint1")("POST", `/api/school-operations/facilities/${open}/status`, { status: "completed" })).status, 200);
+    assert.ok(await at(open) > stamp, "a real change sets the date");
+    assert.equal(await facilities(), 3, "a real completion counts");
+  });
 });
