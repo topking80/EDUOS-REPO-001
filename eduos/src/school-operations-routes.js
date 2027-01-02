@@ -76,7 +76,7 @@ export function registerSchoolOperationsRoutes(app){
   const lead=["principal","vice_principal","superintendent","it_admin"].includes(a.role);
   if(!DOMAIN_ROLES[d]||!(lead||DOMAIN_ROLES[d].includes(a.role))||!["open","in_progress","completed","cancelled"].includes(status))return res.status(403).json({error:"operations_update_denied"});
   try{const data=await withTenantTransaction(a,async c=>{
-   const q=await c.query(`UPDATE school_service_work SET status=$4,updated_at=now() WHERE id=$1 AND district_id=$2 AND domain=$3 AND ($5::uuid IS NULL OR school_id=$5) RETURNING id,domain,status,updated_at`,[id,a.districtId,d,status,a.schoolId||null]);
+   const q=await c.query(`UPDATE school_service_work SET status=$4,updated_at=CASE WHEN status=$4 THEN updated_at ELSE now() END WHERE id=$1 AND district_id=$2 AND domain=$3 AND ($5::uuid IS NULL OR school_id=$5) RETURNING id,domain,status,updated_at`,[id,a.districtId,d,status,a.schoolId||null]);
    if(!q.rowCount)throw new HttpError(404,"work_item_not_found");
    await c.query(`INSERT INTO audit_events(district_id,actor_user_id,actor_role,action,resource_type,resource_id,outcome,detail,request_id) VALUES($1,$2,$3,'update','school_service_work',$4,'success',$5,$6)`,[a.districtId,a.userId,a.role,id,`status=${status}`,req.requestId]);return q.rows[0];
   });res.json({data});}catch(e){next(e)}
