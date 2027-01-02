@@ -13,6 +13,7 @@ import 'package:eduos_mobile_branding/core/session.dart';
 import 'package:eduos_mobile_branding/ui/screens/course_groups_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/courses_screen.dart';
 import 'package:eduos_mobile_branding/ui/screens/student_progress_screen.dart';
+import 'package:eduos_mobile_branding/ui/screens/teacher_screens.dart' show GradingScreen;
 import 'package:eduos_mobile_branding/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,6 +89,135 @@ Object? sentBody(FakeServer f, String method, String path) => jsonDecode(f.sent(
 
 void main() {
   const courseScreen = CourseScreen(courseId: course, title: 'Grade 4 Reading');
+
+  const detail = '/api/learning/assignments/$work';
+  const submit = '/api/assignments/$work/submit';
+  const coursePath = '/api/learning/courses/$course';
+  Map<String, Object?> pupilWork([Object? submission]) => {'data': {
+    'id': work, 'courseId': course, 'kind': 'work', 'title': 'Three frames', 'points': 10,
+    'status': 'published', 'canManage': false, 'instructions': 'Explain your final frame.', 'submission': submission,
+  }};
+  Map<String, Object?> enrolled() {
+    final result = courseJson(manage: false);
+    (result['data'] as Map<String, Object?>)['learner'] = {'id': 'learner1'};
+    return result;
+  }
+
+  testWidgets('APP-03 course teacher publishes only after entering the project', (tester) async {
+    const path = '/api/learning/assignments';
+    final fake = await pump(tester, courseScreen, {
+      'GET $coursePath': (_) => courseJson(),
+      'GET $groupsPath': (_) => groupsJson(),
+      'GET /api/learning/accommodations': (_) => {'data': []},
+      'POST $path': (_) => {'data': {'id': 'project', 'status': 'published'}},
+    }, role: 'teacher');
+    await tap(tester, find.text('New classwork'));
+    await tap(tester, find.text('Publish'));
+    expect(fake.sent('POST', path), isEmpty);
+    final fields = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    expect(find.text('Classwork title'), findsOneWidget);
+    expect(find.text('Instructions'), findsOneWidget);
+    await tester.enterText(fields.at(0), 'Three frames');
+    await tester.enterText(fields.at(1), '10');
+    await tester.enterText(fields.at(2), 'Explain your final frame.');
+    await tap(tester, find.text('Publish'));
+    expect(fake.sent('POST', path), hasLength(1));
+    expect(sentBody(fake, 'POST', path), {
+      'courseId': course, 'kind': 'work', 'title': 'Three frames', 'pointsPossible': 10,
+      'instructions': 'Explain your final frame.', 'status': 'published',
+    });
+    expect(fake.sent('GET', coursePath), hasLength(2));
+  });
+
+  testWidgets('APP-03 pupil retries a failed read and hands in once', (tester) async {
+    var reads = 0;
+    var sent = false;
+    final fake = await pump(tester, courseScreen, {
+      'GET $coursePath': (_) => ++reads == 2 ? refuse(503, 'unavailable') : enrolled(),
+      'GET $detail': (_) => pupilWork(sent ? {'id': 'sub', 'graded': false} : null),
+      'POST $submit': (_) {
+        sent = true;
+        return {'data': {'id': 'sub'}};
+      },
+    }, role: 'pupil');
+    expect(find.text('New classwork'), findsNothing);
+    await tap(tester, find.text('Chapter 3 reading'));
+    await tap(tester, find.text('Write response'));
+    expect(find.text('Your response'), findsOneWidget);
+    await tap(tester, find.text('Hand in'));
+    expect(find.text('Write a response first.'), findsOneWidget);
+    expect(tester.widget<Semantics>(find.ancestor(of: find.text('Write a response first.'),
+        matching: find.byType(Semantics)).first).properties.liveRegion, isTrue);
+    await tester.enterText(find.byType(TextField), 'I held the last frame.');
+    await tap(tester, find.text('Hand in'));
+    expect(fake.sent('POST', submit), isEmpty);
+    expect(find.textContaining('Check your connection'), findsOneWidget);
+    await tap(tester, find.text('Hand in'));
+    expect(fake.sent('POST', submit), hasLength(1));
+    expect(sentBody(fake, 'POST', submit), {'studentId': 'learner1', 'responseText': 'I held the last frame.'});
+    expect(find.text('Handed in. Waiting for your teacher.'), findsOneWidget);
+    expect(find.text('Write response'), findsNothing);
+  });
+
+  for (final reason in ['withdrawal', 'existing submission', 'uncertain write', 'profile change']) {
+    testWidgets('APP-03 hand-in protects against $reason', (tester) async {
+      var reads = 0;
+      final fake = await pump(tester, const AssignmentScreen(assignmentId: work), {
+        'GET $coursePath': (_) => reason == 'withdrawal' ? refuse(403, 'not_enrolled') : enrolled(),
+        'GET $detail': (_) => pupilWork(++reads > 1 && reason == 'existing submission' ? {'id': 'sub'} : null),
+        'POST $submit': (_) => refuse(503, 'unavailable'),
+      }, role: 'pupil');
+      await tap(tester, find.text('Write response'));
+      await tester.enterText(find.byType(TextField), 'Draft');
+      if (reason == 'profile change') {
+        AppScope.read(tester.element(find.byType(AlertDialog))).me = null;
+      }
+      await tap(tester, find.text('Hand in'));
+      if (reason == 'uncertain write') {
+        expect(find.textContaining('Could not confirm'), findsOneWidget);
+        expect(find.text('Hand in'), findsNothing);
+        expect(fake.sent('POST', submit), hasLength(1));
+      } else {
+        expect(fake.sent('POST', submit), isEmpty);
+        if (reason != 'profile change') expect(find.textContaining('Classwork changed'), findsOneWidget);
+      }
+    });
+  }
+
+  testWidgets('APP-03 the existing Grading queue reads text and returns teacher feedback', (tester) async {
+    const grade = '/api/assignments/$work/submissions/sub/grade';
+    final fake = await pump(tester, const Scaffold(body: GradingScreen()), {
+      'GET /api/assignments': (_) => {'data': [
+        {'id': work, 'title': 'Three frames', 'status': 'published', 'submission_count': 1, 'can_grade': true},
+      ]},
+      'GET /api/assignments/$work/submissions': (_) => {'data': [
+        {'id': 'sub', 'display_name': 'Example Learner', 'submitted_at': now, 'response_text': 'I held the last frame.'},
+      ]},
+      'POST $grade': (_) => {'data': {'id': 'sub'}},
+    }, role: 'teacher');
+    expect(find.text('I held the last frame.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '80');
+    await tester.enterText(find.byType(TextField).last, 'Clear sequence.');
+    await tap(tester, labelled('Save grade for Example Learner'));
+    expect(sentBody(fake, 'POST', grade), {'score': 80, 'feedback': 'Clear sequence.'});
+  });
+
+  testWidgets('APP-03 returned feedback is readable without another hand-in', (tester) async {
+    await pump(tester, const AssignmentScreen(assignmentId: work), {
+      'GET $detail': (_) => pupilWork({'id': 'sub', 'feedback': 'Clear sequence.', 'points_earned': 8}),
+    }, role: 'pupil');
+    expect(find.textContaining('Clear sequence.', findRichText: true), findsOneWidget);
+    expect(find.text('Write response'), findsNothing);
+  });
+
+  testWidgets('APP-03 a parent cannot post even with published work', (tester) async {
+    final fake = await pump(tester, const AssignmentScreen(assignmentId: work), {
+      'GET $detail': (_) => pupilWork(),
+    }, role: 'parent');
+    expect(find.text('Three frames'), findsOneWidget);
+    expect(find.text('Write response'), findsNothing);
+    expect(fake.sent('POST', submit), isEmpty);
+  });
 
   testWidgets('the course\'s teacher makes, renames, fills, archives and deletes groups', (tester) async {
     final fake = await pump(tester, courseScreen, {
@@ -170,6 +300,7 @@ void main() {
       'GET /api/learning/courses/$course': (_) => courseJson(),
       'GET $groupsPath': (_) => groupsJson(canPlace: false),
     }, role: 'principal');
+    expect(find.text('New classwork'), findsNothing);
     expect(find.text('Extra practice'), findsOneWidget);
     expect(find.text('Ben Ortiz'), findsOneWidget);
     expect(find.textContaining('You choose every learner yourself.'), findsNothing);
