@@ -108,7 +108,10 @@ void main() {
             districtId: original.districtId, schoolId: change == 'school' ? 's2' : original.schoolId);
       }
       reply.complete({'data': {'url': 'https://typing.example.test/start'}});
-      await tester.pumpAndSettle();
+      // The sign-in screen after a sign-out animates without end, so it never settles.
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       expect(opened, isEmpty);
       expect(fake.sent('POST', '/api/apps/a3/launch'), hasLength(1));
     });
