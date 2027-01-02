@@ -4,6 +4,90 @@
 
 ## Assignment reconciliation
 
+## Current Dot/Codex production handoff — 2 January 2027
+
+**Purpose and authority.** This is the current work-packet plan for Dot coordinating Codex. It does not create a second capability roadmap, add permanent capability IDs, change permissions, accept a feature, or authorize a merge, deployment, purchase, provider connection or production release. The canonical sources remain the [master roadmap](MASTER-ROADMAP.md), [PR backlog](MASTER-ROADMAP-PR-BACKLOG.md), [acceptance check](MASTER-ROADMAP-ACCEPTANCE.md), and [LIVE-01 release register](LIVE-01-RELEASE-CANDIDATE.md). The older dated snapshots below are retained as history; this section is the current coordination snapshot where facts have been refreshed.
+
+**Audit baseline:** `main` at [`8013c5c5c3a4ba8fe3848da6f66b1f2860220a6a`](https://github.com/topking80/EDUOS-REPO-001/commit/8013c5c5c3a4ba8fe3848da6f66b1f2860220a6a), which merges #1419. The main push workflow run [53219914550](https://github.com/topking80/EDUOS-REPO-001/actions/runs/53219914550) completed with 18 successful jobs and the iOS simulator job skipped. Before this ENG-05 update PR was opened, the repository open-PR query returned one open implementation PR, #1420. Refresh main, PRs, checks and ownership again before each dispatch; this snapshot is not a live lock.
+
+### Current audit findings
+
+**Follow-up snapshot, 2 January 2027, 07:40 ET:** current `main` remains at the audit baseline above. The open inventory includes #1420, this documentation PR #1421, and #1422 (the separately scoped native classwork project). The #1420 entries below describe the original audit, not a later correction.
+
+| Area | Verified repository state | Consequence for Dot and Codex |
+| --- | --- | --- |
+| Current open work | [#1420](https://github.com/topking80/EDUOS-REPO-001/pull/1420), `APP-03` P2 offline 3D learning object, was the only open implementation PR found before this ENG-05 documentation PR was opened. It is a draft against `main`, head `5b0a3fba13d875791c216a90c7b1f9e247f948dd`, with three changed files and 187 additions. | Reconcile and review this existing candidate. Do not open a duplicate 3D-object or volume PR. |
+| #1420 checks and review | Workflow run [53251789820](https://github.com/topking80/EDUOS-REPO-001/actions/runs/53251789820) completed: 18 jobs succeeded and `ios-simulator` was skipped. No submitted PR review was present at this audit. | Green CI is not independent visual, geometry, rights, teacher, device or release acceptance. Keep the PR draft until the applicable independent review and owner decision are recorded. |
+| #1420 changed files | `eduos/scripts/lesson-media/README.md`, `eduos/scripts/lesson-media/volume.py`, and `eduos/scripts/lesson-media/check-volume.py`. The PR describes a Blender 4.3.2 draft render and geometry receipt; the generated GLB/PNG are not among the three changed repository files. | Treat render and geometry details in the PR body/README as author-supplied receipts until independently reproduced or reviewed. Require full GLB validation, independent decode/render, still/print comparison, rights and teacher/subject review, measured mobile budget, keyboard/reduced-motion and fallback evidence before acceptance. |
+| Native classwork project (DNP-013 / DNP-042; APP-03) | [#1422](https://github.com/topking80/EDUOS-REPO-001/pull/1422), Codex implementation, corrected head `cbb51a01ac70515363b63cfb393a6db2fbd4df52`, base `8013c5c5c3a4ba8fe3848da6f66b1f2860220a6a`; two files, `eduos/mobile/flutter/lib/ui/screens/courses_screen.dart` and `eduos/mobile/flutter/test/course_groups_test.dart`. Owner-approved scope: teacher publication, pupil first text hand-in and existing teacher grading/review, using existing APIs and permissions. Open, marked ready for review with owner approval; not merged. [Exact-head CI 53267126925](https://github.com/topking80/EDUOS-REPO-001/actions/runs/53267126925) completed with 18 successful jobs and conditional iOS skip. [Flutter job 164959200095](https://github.com/topking80/EDUOS-REPO-001/actions/runs/53267126925/job/164959200095) logs report clean analysis, 1,094 suite tests passed and Android debug APK built. | Do not dispatch a duplicate project. Dot's initial independent source review found uncertain-write recovery hazards; Codex corrected them on this head. Corrected-head independent review remains required before integration. No API, storage, migration or permission change. Simultaneous submission/withdrawal and actual device, keyboard/screen-reader and full native journey evidence remain unverified; existing server upsert semantics are unchanged. No production or feature acceptance. |
+| Existing creative work | [#1382](https://github.com/topking80/EDUOS-REPO-001/pull/1382) merged the APP-03 Animation Studio scene planner/JSON export. [#1411](https://github.com/topking80/EDUOS-REPO-001/pull/1411) merged 16 UI-03 Release 7 roster assets; [#1414](https://github.com/topking80/EDUOS-REPO-001/pull/1414) merged the native Rive playback CI gate. | Reuse these systems and assets. Do not rebuild the scene planner, duplicate roster art, or treat CI playback as physical-device acceptance. |
+| Existing Codex/Help Desk receipts | [#1404](https://github.com/topking80/EDUOS-REPO-001/pull/1404) (CDX-002) and [#1410](https://github.com/topking80/EDUOS-REPO-001/pull/1410) (CDX-004) merged. [#1416](https://github.com/topking80/EDUOS-REPO-001/pull/1416) merged compact developer handoffs. #1413, #1415 and #1419 also merged APP-02 work. | Update DNP-003/004 receipts from actual PR heads and checks. Do not infer unassigned CDX work from branch names or invent missing assignment numbers. |
+| Capability and release state | APP-03 remains **Partial** in the master roadmap. The P2 3D learning-object backlog row remains gated pending its full acceptance. LIVE-01 remains **HOLD**; DNP-050's last recorded snapshot was 0/12 owner milestones accepted, and this audit adds no milestone evidence. | Do not mark APP-03 Verified, count artwork as a production gate, or advance any of the owner's 12 release milestones. |
+
+The `codex/` prefix on #1420 is not proof of which agent or session authored it; use the actual PR disclosure and evidence. The PR description reports additional cloud-render and local Node test results, but this audit independently confirmed GitHub workflow status only. No local Windows Blender workstation was accessed, and no local render or hardware test was run.
+
+### Dot's responsibility — coordinator and Codex dispatcher
+
+Dot / Eddy remains the coordinator, read-only by default, under GAI-001–003. For each work cycle Dot must:
+
+1. Fetch the exact current `main` commit, all open PRs, recently merged PRs, exact-head workflow results, review threads, and the applicable canonical roadmap/backlog rows.
+2. Reconcile existing DNP/CDX/GAI references and owners before assigning anything. GitHub PR/issue state and exact-head evidence outrank old chat lists and local notes.
+3. Select one existing permanent roadmap ID and one bounded outcome. Record owner, reviewer, verifier, exact base, allowed paths, exclusions, dependencies, stop condition and acceptance evidence in the authoritative issue/PR or reviewed register.
+4. Use Codex as the implementation lane when the connected/authorized Codex workspace is available. Send one scoped packet; do not ask Codex to implement unrelated work or to approve its own output.
+5. Require a different reviewer/verifier. Claude, Gemini or another authorized independent reviewer may be asked when available; if no independent reviewer is available, leave review pending.
+6. Check the actual branch, changed files, CI, review and post-merge evidence. A merged PR is not acceptance. Never report an action as delegated or completed without a returned branch/PR and evidence.
+7. Stop for owner decisions, uncertain remote state, shared-file conflicts, unavailable tools, missing rights/teacher review, hardware-dependent checks, or any request to merge, deploy, spend, enable a provider or change permissions.
+
+Dot may prepare bounded assignments and scoped documentation changes when explicitly authorized. This handoff does not grant self-approval, merge or deployment authority.
+
+### Codex's responsibility — one repository-grounded implementation slice
+
+Before changing files, Codex must read and follow:
+
+- [Root engineering rules](../../AGENTS.md) and, for visual/UI work, [DESIGN.md](../../DESIGN.md).
+- [Skills catalog and authority rules](../../skills/README.md) and [prompt playbook](../../skills/PROMPT-PLAYBOOK.md).
+- [ENG-05 roadmap execution](ENG-05-ROADMAP-EXECUTION.md), [master roadmap](MASTER-ROADMAP.md), [PR backlog](MASTER-ROADMAP-PR-BACKLOG.md), and [acceptance check](MASTER-ROADMAP-ACCEPTANCE.md).
+- [3D authoring](../../skills/eduos-3d-authoring/SKILL.md) and [3D verification](../../skills/eduos-3d-verification/SKILL.md) for static 3D assets.
+- [Animation production](../../skills/eduos-animation-production/SKILL.md) and [animation verification](../../skills/eduos-animation-verification/SKILL.md) for animation work.
+- [Lesson media pipeline](../scripts/lesson-media/README.md), [creative practice labs](CREATIVE-PRACTICE-LABS.md), and [Rive authoring checklist](RIVE-AUTHORING-CHECKLIST.md) when those systems are touched.
+- [Agent inventory](ENG-06-AGENT-INVENTORY.md), [agent review handoff](ENG-06-AGENT-REVIEW-HANDOFF.md), and [ENG-07 release evidence standard](ENG-07-RELEASE-EVIDENCE-REVIEW.md) when agent authority or release evidence is involved.
+- Any more specific nested `AGENTS.md` and skill references discovered in the files being changed.
+
+Skills are opt-in and must be read; they supplement and never override root `AGENTS.md`. Use the existing roadmap IDs and existing implementation contracts. One roadmap item per PR, branch from current `main`, preserve original assets, report only checks actually run, and never weaken a validator to make an asset pass.
+
+### Ordered production work for Dot to dispatch to Codex
+
+| Order | Existing tracking / roadmap reference | Dot's next action | Codex deliverable and boundary |
+| --- | --- | --- | --- |
+| 1 | P2 APP-03 3D learning object; current [#1420](https://github.com/topking80/EDUOS-REPO-001/pull/1420) | Obtain independent review of the existing draft and reconcile every review/check against its exact head. | No duplicate implementation. If concrete findings arrive, fix only those findings in the existing scoped branch/PR when authorized. Keep GLB validation, independent rendering, print, rights, teacher/subject, mobile-budget and accessibility gates visible. |
+| 2 | DNP-003 / DNP-004; GAI-002 | Reconcile #1382, #1404, #1410–1416 and #1419 against current main, PR heads, workflow runs and review receipts; update the Codex assignment ledger only from evidence. | Produce a compact receipt table with permanent ID, PR, merged/current head, exact checks, independent review and remaining acceptance. No new CDX numbering without the owner's original assignment map. |
+| 3 | DNP-007 / APP-03 | After #1420 ownership and file overlap are reconciled, run a source-only audit of Lesson Studio authoring parity between web and Flutter. Inspect current routes, screens, API contracts, tests and codebase map. | Deliver a gap matrix with exact paths and existing behavior. Audit only; no second lesson store, duplicate editor, or speculative feature. Any implementation must map to an existing APP-03 slice and pass the normal scope check. |
+| 4 | DNP-013 / DNP-042 / APP-03 | Owner-approved native classwork slice is implemented in #1422; reconcile exact-head independent review, CI and current PR state before assigning any follow-up. | Scope and evidence above. Do not duplicate the existing branch. Remaining provider, storage, submission concurrency, retention and permissions changes require separate owner approval; no new project store or identity system. |
+| 5 | DNP-031 / DNP-032 / DNP-033; UI-03 / UI-02 / APP-03 | Reconcile the existing Rive roster, UI-03 playback gate, ART roadmap and agent inventory. Select one genuine missing visual deliverable only after checking existing assets and rights. | One original, teacher/school-reviewed visual asset or bounded authoring improvement. Character artwork does not grant agent permissions; preserve static/reduced-motion alternatives and existing school branding. |
+| 6 | DNP-049 / ENG-07; DNP-050 / LIVE-01 | Prepare evidence inventory and identify owner-controlled blockers for the fictional-school acceptance packet and 12 milestones. | Evidence matrix only. No live records, real-school rehearsal, staging, pilot, deployment or milestone acceptance without the owner's separate approval and actual environment evidence. |
+
+**Dispatch checkpoint:** orders 2 and 3 were read-only audits; order 4's owner-approved native classwork implementation is already in #1422 and awaits corrected-head independent review. Check current evidence and ownership before any further packet; do not repeat completed audits or overlap #1420 or #1422. No scope expansion or implied production approval.
+
+### Disconnected Blender workstation mode
+
+The owner's local Blender workstation is currently unavailable. Until an authorized host is actually reachable:
+
+- Codex may inspect repository assets, improve scripts, write deterministic scene/geometry contracts, prepare storyboards, manifests, captions, tests and execution instructions, and run available static/repository checks.
+- Do not claim a local Blender render, visual inspection, device performance result or hardware measurement that did not occur.
+- No remote/cloud render path is authorized by this handoff. Use only the repository's existing approved local pipeline. A different host requires explicit owner approval; the #1420 cloud-render claim remains author-supplied until independently verified. Do not install a new service, send private assets to an external provider, purchase credits or silently use paid APIs.
+- When the local workstation reconnects, run the existing approved pipeline from a fresh private staging directory and record Blender/tool versions, exact commands, output hashes and independent verification.
+
+The chat-proposed labels BLD-011–020 are not registered permanent roadmap IDs. Treat them as descriptive ideas only; map each eligible item to the existing APP-03, UI-02, UI-03, DNP or ART scope after checking current main. Do not put unregistered BLD IDs in PR titles, backlog counts or acceptance reports.
+
+### Dispatch packet template
+
+Dot's Codex handoff must contain: exact base SHA; one existing roadmap ID; outcome and non-goals; allowed paths; required repository instruction/skill paths; existing PR/issue owner and overlap check; dependencies; acceptance tests and evidence; stop conditions; and required handoff fields (branch, PR, head SHA, changed files, commands actually run, CI links, known gaps). Codex returns a draft/PR and evidence; Dot reconciles it; an independent reviewer reviews it; the owner retains protected-scope, merge and release decisions.
+
+### Audit boundary and release posture
+
+This was a targeted GitHub audit of current main instructions/roadmaps, the open-PR inventory, relevant merged PR metadata, #1420 changed files, review state and hosted workflow results. It was not a full source/security audit, local test run, Blender workstation inspection, independent GLB decode, physical-device test, private staging rehearsal or production acceptance. LIVE-01 remains **HOLD**. No capability status, release milestone, permission, runtime behavior or deployment state changes in this coordination update.
+
+
 **1 January 2027, 01:22 UTC.** [Main `a77d074c494f220c00ea9ec1fed0804bb2ba1cb1`](https://github.com/topking80/EDUOS-REPO-001/commit/a77d074c494f220c00ea9ec1fed0804bb2ba1cb1) passed [CI](https://github.com/topking80/EDUOS-REPO-001/actions/runs/53060899738) with 18 successful jobs and iOS skipped. This snapshot supersedes the earlier queue dispositions below. Recheck heads before assigning work. [Production remains on HOLD](LIVE-01-RELEASE-CANDIDATE.md). iOS is deferred.
 
 The [two-file recount](MASTER-ROADMAP-PR-BACKLOG.md#how-many-prs-are-left) gives **238 planning units**. Separately, [the roadmap](https://github.com/topking80/EDUOS-REPO-001/blob/a77d074c494f220c00ea9ec1fed0804bb2ba1cb1/eduos/docs/MASTER-ROADMAP.md) has **59 distinct ID rows** whose third cell starts with Verified after removing bold markup (58 bold and TRN-03 plain). That counts labels, without revalidating tests. The five tracking ranges total 225 references (20 + 60 + 100 + 30 + 15), with overlapping scopes. None changes the [12 owner milestones or nine engineering checkpoints](LIVE-01-RELEASE-CANDIDATE.md). No new acceptance is recorded.
