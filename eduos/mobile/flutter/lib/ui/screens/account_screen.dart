@@ -293,7 +293,8 @@ class _GuideState extends State<_Guide> {
     );
 
     final query = search.text.trim().toLowerCase();
-    final matches = [title, ...steps].any((line) => line.toLowerCase().contains(query));
+    final indexText = [title, ...steps].join(' ').toLowerCase();
+    final matches = query.split(RegExp(r'\s+')).every((term) => indexText.contains(term));
     final preview = stage == _Stage.preview;
     final index = stage == _Stage.display ? 1 : 0;
     return CallbackShortcuts(
