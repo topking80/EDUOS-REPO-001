@@ -318,3 +318,60 @@ required. The editable line drawing interprets fictional B at beat 3 of
 [the preview scene](../mascot-preview-fixture.json). The spoken ending
 follows beat 4, when B recovers and A remains neutral. This standalone
 activity awaits teacher, independent and rights review before distribution.
+
+### APP-03 · Composite volume (offline draft, HOLD)
+
+Base revision `8013c5c5c3a4ba8fe3848da6f66b1f2860220a6a`.
+Recipe and check revision `2a7b1d59c0e109d991b0898ef46b38a03af101fb`.
+The existing fractions and quarters clips teach equivalence. ART-046 covers
+pixel effects and the SCAD props support mascot scenes. No tracked Blender
+scene, bpy recipe or GLB was identified for additive volume. This uses the
+3D authoring skill's example dimensions and the existing #926 intake after
+#857. No new Batch E number, runtime viewer or external assets.
+
+**Print alternative and reading script (ages 10–12).** How much space do
+both blocks fill? A rectangular base measures 100 by 60 by 20 millimetres.
+A second block measures 40 by 30 by 20 millimetres and sits in the middle
+of the base. They touch without overlapping. Multiply length by width by
+height for each block. Why can you add the results?
+
+**Reviewer key.** Base 120,000 plus top 24,000 gives 144,000 cubic
+millimetres. In Blender use metres, Z up, both centred on X and Y, base
+from 0 to 20 mm, top from 20 to 40 mm. Expect eight corners per solid,
+outward faces, ±0.1 mm per coordinate and ±1 mm³ per signed volume.
+Check the shared plane separately. The still uses one fixed isometric
+view, positional labels and no sound or motion. No captions needed.
+
+**Single job.** In an isolated offline workspace use approved Blender
+4.3.2 with bundled glTF, Cycles CPU and built-in font, plus Node 24.
+From the root, substitute a fresh absolute private path under an existing
+directory. Run in order and stop on error. Set the same paths manually
+on non-POSIX hosts. Only reimport this job's own trusted export.
+
+```sh
+set -e
+out=/tmp/eduos-volume-01
+src=eduos/scripts/lesson-media
+blender -b -t 2 --factory-startup --disable-autoexec --python-exit-code 1 -P "$src/volume.py" -- "$out"
+node eduos/scripts/verify-lesson-asset-manifest.js --visual "$out" "$out/asset-manifest.json"
+blender -b -t 2 --factory-startup --disable-autoexec --python-exit-code 1 -P "$src/check-volume.py" -- "$out/volume.glb"
+node --test eduos/test/lesson-asset-manifest.test.js eduos/test/visual-asset-preflight.test.js eduos/test/lesson-motion-export.test.js
+```
+
+**Cloud draft receipt.** Original procedural shapes and labels. Preserve
+each output directory and its asset-manifest.json separately. New bytes
+need fresh review. The generated review reference records pending status.
+
+| Output | Bytes | SHA-256 |
+|---|---:|---|
+| volume.glb | 3776 | `4c171a96a91ba0cd2ab317a87dc0c1acd470efd583597bf2f749eb402223819d` |
+| volume-still.png | 813431 | `ec33cb9201fb28d1e8f390732d67fe8e4cab58a0eccc7c6ddfdab64cc1e219ef` |
+
+Preflight counted 24 triangles. Fresh Blender import measured 120000.009
+and 24000.002 mm³ with shared Z 19.99999955 mm. Edge checks join normal
+seams on a measurement copy only. The 960 px square source render showed
+both blocks and readable labels. It does not verify an independent GLB
+renderer. Before integration require full glTF validation, independent
+view and print comparison, rights and teacher/subject approval, low-end
+mobile budget, keyboard, reduced motion and fallback tests. No assignment,
+publication or deployment.
