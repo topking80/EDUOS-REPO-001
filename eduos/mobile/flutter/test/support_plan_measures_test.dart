@@ -164,4 +164,36 @@ void main() {
     expect(typed(tester, value), '');
     expect(typed(tester, note), '');
   });
+
+  testWidgets('a refused record clears what was typed', (tester) async {
+    final fake = FakeServer({
+      ...routes(plans: [plan('p8', 'active')]),
+      'POST $base/m1/points': (_) => null, // 404: the plan is no longer this person's
+    }, role: 'counselor');
+    await open(tester, fake);
+    await tester.enterText(value, '58');
+    await tester.enterText(note, 'Second try');
+    await tester.ensureVisible(find.byKey(const ValueKey('measure-record-m1')));
+    await tester.tap(find.byKey(const ValueKey('measure-record-m1')));
+    await tester.pumpAndSettle();
+    expect(typed(tester, value), '');
+    expect(typed(tester, note), '');
+  });
+
+  testWidgets('a value typed on a plan that leaves the list is thrown away', (tester) async {
+    final plans = [plan('p8', 'active')];
+    final fake = FakeServer(routes(plans: plans), role: 'counselor');
+    await open(tester, fake);
+    await tester.enterText(value, '58');
+    plans.clear();
+    final list = find.ancestor(of: find.textContaining('Tier 2'), matching: find.byType(RefreshIndicator));
+    tester.widget<RefreshIndicator>(list.first).onRefresh();
+    await tester.pumpAndSettle();
+    expect(value, findsNothing);
+    plans.add(plan('p8', 'active'));
+    final empty = find.byType(RefreshIndicator);
+    tester.widget<RefreshIndicator>(empty.first).onRefresh();
+    await tester.pumpAndSettle();
+    expect(typed(tester, value), '');
+  });
 }

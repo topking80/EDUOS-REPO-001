@@ -366,6 +366,7 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
         label: label,
         current: cur,
         placeholder: roomId == null ? 'e.g. Interior hallway, ground floor' : 'Use the school default',
+        canEdit: canEdit,
         draftId: 'shelter/${me?.userId}/${me?.schoolId}/$_hazard/${roomId ?? 'default'}',
         onSave: !canEdit || _busy
             ? null
@@ -451,10 +452,11 @@ class _DoorPosterPage extends StatelessWidget {
 
 /// One shelter-area line. What is typed is kept in a draft, so it outlives a reload.
 class _ShelterRow extends StatefulWidget {
-  const _ShelterRow({super.key, required this.label, required this.current, required this.placeholder, required this.draftId, required this.onSave});
+  const _ShelterRow({super.key, required this.label, required this.current, required this.placeholder, required this.canEdit, required this.draftId, required this.onSave});
 
   final String label, placeholder, draftId;
   final Json current;
+  final bool canEdit;
   final Future<void> Function(Draft draft, String area)? onSave;
 
   @override
@@ -470,8 +472,9 @@ class _ShelterRowState extends State<_ShelterRow> {
     super.initState();
     _draft = Draft.of(context, widget.draftId);
     // An area changed on the server replaces what was typed, so old words don't overwrite it.
+    // A read-only row only ever shows the server's words.
     final from = str(widget.current['area']);
-    if (_draft.values['from'] != from) {
+    if (!widget.canEdit || _draft.values['from'] != from) {
       _draft.values['from'] = from;
       _area.text = from;
     }
@@ -500,6 +503,16 @@ class _ShelterRowState extends State<_ShelterRow> {
             ),
           ],
         ]),
+        // Staff act on the saved area during a shelter, so typed words must not pass for it.
+        ListenableBuilder(
+          listenable: _area,
+          builder: (context, _) {
+            final saved = str(widget.current['area']);
+            if (_area.text.trim() == saved) return const SizedBox.shrink();
+            return Text(saved.isEmpty ? 'Not saved yet.' : 'Not saved yet. Staff see: $saved',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error));
+          },
+        ),
         if (widget.current['setBy'] != null)
           Text('Set by ${widget.current['setBy']} · ${fmtDay(date(widget.current['setAt']))}', style: Theme.of(context).textTheme.bodySmall),
       ]),

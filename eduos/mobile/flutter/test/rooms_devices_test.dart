@@ -313,6 +313,7 @@ void main() {
     await show(tester, 'Rooms');
     await show(tester, 'Shelter areas');
     expect(typed(room), 'Library annex');
+    expect(find.text('Not saved yet.'), findsOneWidget, reason: 'the typed words must not pass for the saved area');
     await tapIt(tester, find.text('Tornado'));
     await tapIt(tester, find.text('Hazardous materials').last);
     expect(typed(room), '', reason: 'each hazard has its own words');
@@ -327,5 +328,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(typed(school), 'Cafeteria');
     expect(typed(room), 'Library annex');
+    await tester.enterText(school, 'Old idea');
+    await tester.pump();
+    expect(find.text('Not saved yet. Staff see: Cafeteria'), findsOneWidget);
   });
 }

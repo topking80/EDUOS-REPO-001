@@ -84,6 +84,8 @@ class _SupportPlanMeasuresState extends State<SupportPlanMeasures> {
         _future = _load();
       });
     } on ApiException catch (e) {
+      // Access ended: nothing typed about the child stays, on screen or for a later reload.
+      if (e.status == 404 || (e.status == 403 && e.error != 'csrf_validation_failed')) draft.clear();
       if (!mounted) return;
       toast(
           context,
@@ -162,11 +164,14 @@ class _SupportPlanMeasuresState extends State<SupportPlanMeasures> {
           subtitle: Text(_iso(widget.draft.values['day/$id'] as DateTime? ?? DateTime.now())),
           onTap: () async {
             final today = DateUtils.dateOnly(DateTime.now());
-            final first = DateTime.tryParse(widget.planStart) ?? today;
+            final start = DateTime.tryParse(widget.planStart) ?? today;
+            final first = start.isAfter(today) ? today : start;
+            // A date kept through a reload may now be before the plan's start.
+            final kept = widget.draft.values['day/$id'] as DateTime? ?? today;
             final value = await showDatePicker(
                 context: context,
-                initialDate: widget.draft.values['day/$id'] as DateTime? ?? today,
-                firstDate: first.isAfter(today) ? today : first,
+                initialDate: kept.isBefore(first) ? first : kept,
+                firstDate: first,
                 lastDate: today);
             if (value != null && mounted) setState(() => widget.draft.values['day/$id'] = value);
           },
