@@ -159,7 +159,7 @@ class _SetupFormState extends State<_SetupForm> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: f.options != null
                     ? DropdownButtonFormField<String>(
-                        initialValue: f.initial,
+                        initialValue: _choice[f.key],
                         isExpanded: true,
                         decoration: InputDecoration(labelText: f.label, helperText: f.hint),
                         items: [for (final (v, t) in f.options!) DropdownMenuItem(value: v, child: Text(t, overflow: TextOverflow.ellipsis))],
