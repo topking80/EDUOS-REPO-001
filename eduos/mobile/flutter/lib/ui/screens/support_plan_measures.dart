@@ -14,11 +14,14 @@ import '../widgets.dart';
 /// retiring measures is on the web. Observed values only: no predictions,
 /// trend lines or labels about the child.
 class SupportPlanMeasures extends StatefulWidget {
-  const SupportPlanMeasures({super.key, required this.planId, required this.planActive, required this.planStart});
+  const SupportPlanMeasures({super.key, required this.planId, required this.planActive, required this.planStart, required this.draft});
 
   final String planId;
   final bool planActive;
   final String planStart;
+
+  /// Held by the screen, so what is typed outlives a reload of it.
+  final Draft draft;
 
   @override
   State<SupportPlanMeasures> createState() => _SupportPlanMeasuresState();
@@ -40,44 +43,42 @@ String _iso(DateTime d) => DateUtils.dateOnly(d).toIso8601String().substring(0, 
 class _SupportPlanMeasuresState extends State<SupportPlanMeasures> {
   late Future<List<Json>?> _future = _load();
   bool _busy = false;
-  final _values = <String, TextEditingController>{};
-  final _notes = <String, TextEditingController>{};
-  final _days = <String, DateTime>{};
 
   String get _base => '/api/interventions/plans/${widget.planId}/measures';
 
   Future<List<Json>?> _load() async {
+    final draft = widget.draft;
     try {
       return objs((await AppScope.read(context).api.get(_base))['data']);
     } on ApiException catch (e) {
-      if (e.status == 403 || e.status == 404) return null;
+      if (e.status == 403 || e.status == 404) {
+        draft.clear(); // refused: nothing typed about the child stays
+        return null;
+      }
       rethrow;
     }
   }
 
-  @override
-  void dispose() {
-    for (final c in [..._values.values, ..._notes.values]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
   Future<void> _record(Json m) async {
     final id = str(m['id']);
-    final value = double.tryParse(_values[id]!.text.trim());
+    final draft = widget.draft;
+    if (draft.sending) return;
+    final value = double.tryParse(draft.text('value/$id').text.trim());
     if (value == null || !value.isFinite || value.abs() > 1e9) return toast(context, 'Enter the value you observed.');
-    final note = _notes[id]!.text.trim();
+    final note = draft.text('note/$id').text.trim();
+    final day = draft.values['day/$id'] as DateTime? ?? DateTime.now();
+    final api = AppScope.read(context).api, path = '$_base/$id/points';
     setState(() => _busy = true);
     try {
-      await AppScope.read(context).api.post('$_base/$id/points', {
-        'observed_on': _iso(_days[id] ?? DateTime.now()),
-        'value': value == value.roundToDouble() ? value.toInt() : value,
-        if (note.isNotEmpty) 'note': note,
-      });
+      // The date stays for the next value; the value and note are cleared once the server has them.
+      await draft.send(
+          () => api.post(path, {
+                'observed_on': _iso(day),
+                'value': value == value.roundToDouble() ? value.toInt() : value,
+                if (note.isNotEmpty) 'note': note,
+              }),
+          only: ['value/$id', 'note/$id']);
       if (!mounted) return;
-      _values[id]!.clear();
-      _notes[id]!.clear();
       toast(context, 'Recorded.');
       setState(() {
         _future = _load();
@@ -158,27 +159,27 @@ class _SupportPlanMeasuresState extends State<SupportPlanMeasures> {
           key: ValueKey('measure-day-$id'),
           contentPadding: EdgeInsets.zero,
           title: Text('Date observed for $name'),
-          subtitle: Text(_iso(_days[id] ?? DateTime.now())),
+          subtitle: Text(_iso(widget.draft.values['day/$id'] as DateTime? ?? DateTime.now())),
           onTap: () async {
             final today = DateUtils.dateOnly(DateTime.now());
             final first = DateTime.tryParse(widget.planStart) ?? today;
             final value = await showDatePicker(
                 context: context,
-                initialDate: _days[id] ?? today,
+                initialDate: widget.draft.values['day/$id'] as DateTime? ?? today,
                 firstDate: first.isAfter(today) ? today : first,
                 lastDate: today);
-            if (value != null && mounted) setState(() => _days[id] = value);
+            if (value != null && mounted) setState(() => widget.draft.values['day/$id'] = value);
           },
         ),
         TextField(
           key: ValueKey('measure-value-$id'),
-          controller: _values.putIfAbsent(id, TextEditingController.new),
+          controller: widget.draft.text('value/$id'),
           keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
           decoration: InputDecoration(labelText: 'Value in ${str(m['unit'])}'),
         ),
         TextField(
           key: ValueKey('measure-note-$id'),
-          controller: _notes.putIfAbsent(id, TextEditingController.new),
+          controller: widget.draft.text('note/$id'),
           maxLength: 500,
           decoration: const InputDecoration(labelText: 'Note (optional, leave out diagnoses)'),
         ),

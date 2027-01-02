@@ -33,6 +33,14 @@ class _SessionDraft {
   final start = TextEditingController();
   final end = TextEditingController();
   final summary = TextEditingController();
+  // Values typed against this plan's progress measures.
+  final measures = Draft();
+
+  /// Access to the plan ended, or the plan is gone: nothing typed for it stays.
+  void forget() {
+    reset();
+    measures.clear();
+  }
 
   void reset() {
     final now = DateTime.now().toUtc();
@@ -45,6 +53,7 @@ class _SessionDraft {
     start.dispose();
     end.dispose();
     summary.dispose();
+    measures.dispose();
   }
 }
 
@@ -124,7 +133,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
       if (mounted && reload == _reload && e.status == 403) {
         _endCaseNoteAccess();
         for (final draft in _sessionDrafts.values) {
-          draft.reset();
+          draft.forget();
         }
         for (final controller in _outcomes.values) {
           controller.clear();
@@ -179,7 +188,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
   bool _sessionFailed(_SessionDraft draft, ApiException e) {
     if (!_denied(e)) return false;
     setState(() {
-      draft.reset();
+      draft.forget();
       _reload++;
     });
     toast(context, 'Your access to this plan has ended. The draft was cleared.');
@@ -258,7 +267,7 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
           if (mounted && reload == _reload) {
             for (final entry in _sessionDrafts.entries) {
               if (!plans.any((plan) => str(plan['id']) == entry.key)) {
-                entry.value.reset();
+                entry.value.forget();
               }
             }
           }
@@ -821,7 +830,8 @@ class _StudentSupportScreenState extends State<StudentSupportScreen> {
                     key: ValueKey('measures-${plan['id']}-$_reload'),
                     planId: str(plan['id']),
                     planActive: plan['status'] == 'active',
-                    planStart: str(plan['startDate'])),
+                    planStart: str(plan['startDate']),
+                    draft: _sessionDraft(plan['id']).measures),
               ],
             ]),
             if (counselor)

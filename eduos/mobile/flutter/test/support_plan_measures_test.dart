@@ -2,6 +2,7 @@
 // a plan's measures (baseline, target and dated values) and records a value;
 // a retired measure and a plan that isn't active take no new values; a teacher
 // the server refuses sees no measures at all.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:eduos_mobile_branding/app/app_controller.dart';
@@ -112,5 +113,55 @@ void main() {
     expect(find.text('Record value'), findsNothing);
     expect(find.textContaining('Words read correctly'), findsNothing);
     expect(fake.sent('POST', '$base/m1/points'), isEmpty);
+  });
+
+  final value = find.byKey(const ValueKey('measure-value-m1'));
+  final note = find.byKey(const ValueKey('measure-note-m1'));
+  String typed(WidgetTester tester, Finder f) => tester.widget<TextField>(f).controller!.text;
+  Future<void> pull(WidgetTester tester) async {
+    final list = find.ancestor(of: find.textContaining('Tier 2'), matching: find.byType(RefreshIndicator));
+    tester.widget<RefreshIndicator>(list.first).onRefresh();
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a value being typed survives a reload, and is cleared once recorded', (tester) async {
+    final post = Completer<Object?>();
+    final fake = FakeServer({
+      ...routes(plans: [plan('p8', 'active')]),
+      'POST $base/m1/points': (_) => post.future,
+    }, role: 'counselor');
+    await open(tester, fake);
+    await tester.enterText(value, '58');
+    await tester.enterText(note, 'Second try');
+    await pull(tester);
+    expect(typed(tester, value), '58');
+    expect(typed(tester, note), 'Second try');
+
+    await tester.ensureVisible(find.byKey(const ValueKey('measure-record-m1')));
+    await tester.tap(find.byKey(const ValueKey('measure-record-m1')));
+    await tester.pump();
+    await pull(tester); // a reload while the value is on its way
+    post.complete({'data': {'id': 'pt3'}});
+    await tester.pumpAndSettle();
+    expect(fake.sent('POST', '$base/m1/points'), hasLength(1));
+    expect(typed(tester, value), '');
+    expect(typed(tester, note), '');
+  });
+
+  testWidgets('a value typed on a plan the server then refuses is thrown away', (tester) async {
+    var refused = false;
+    final fake = FakeServer(
+        routes(plans: [plan('p8', 'active')], measuresBody: () => refused ? null : measures),
+        role: 'counselor');
+    await open(tester, fake);
+    await tester.enterText(value, '58');
+    await tester.enterText(note, 'Second try');
+    refused = true;
+    await pull(tester);
+    expect(value, findsNothing);
+    refused = false;
+    await pull(tester);
+    expect(typed(tester, value), '');
+    expect(typed(tester, note), '');
   });
 }
