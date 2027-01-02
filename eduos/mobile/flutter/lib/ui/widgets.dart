@@ -26,7 +26,7 @@ class _LoaderState<T> extends State<Loader<T>> {
   @override
   void dispose() {
     for (final d in _drafts.values) {
-      d._dispose();
+      d.dispose();
     }
     super.dispose();
   }
@@ -152,7 +152,8 @@ class Draft {
     if (form != null && form.mounted) form.markNeedsBuild();
   }
 
-  void _dispose() {
+  /// For a screen that holds its own drafts; [Loader] and [KeepDrafts] call it for theirs.
+  void dispose() {
     _gone = true;
     for (final c in _texts.values) {
       c.dispose();
@@ -175,7 +176,7 @@ class _KeepDraftsState extends State<KeepDrafts> {
   @override
   void dispose() {
     for (final d in _drafts.values) {
-      d._dispose();
+      d.dispose();
     }
     super.dispose();
   }

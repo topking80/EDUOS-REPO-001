@@ -358,6 +358,7 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
     final hazards = objs(d['hazards']);
     if (hazards.isNotEmpty && !hazards.any((x) => str(x['key']) == _hazard)) _hazard = str(hazards.first['key']);
     final canEdit = d['canEdit'] == true;
+    final me = AppScope.read(context).me;
     Widget row(String label, String? roomId, Json areas) {
       final cur = obj(areas[_hazard]);
       return _ShelterRow(
@@ -365,10 +366,16 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
         label: label,
         current: cur,
         placeholder: roomId == null ? 'e.g. Interior hallway, ground floor' : 'Use the school default',
+        canEdit: canEdit,
+        draftId: 'shelter/${me?.userId}/${me?.schoolId}/$_hazard/${roomId ?? 'default'}',
         onSave: !canEdit || _busy
             ? null
-            : (area) => _write(
-                  () async => obj((await AppScope.read(context).api.put('/api/safety/shelter-areas', {'roomId': roomId, 'hazard': _hazard, 'area': area}))['data']),
+            : (draft, area) => _write(
+                  () async {
+                    final saved = obj((await AppScope.read(context).api.put('/api/safety/shelter-areas', {'roomId': roomId, 'hazard': _hazard, 'area': area}))['data']);
+                    draft.values['from'] = area; // so words typed after this save outlive the reload
+                    return saved;
+                  },
                   (_) => area.isEmpty ? 'Cleared.' : 'Saved.',
                   'Couldn\'t save it (2 to 120 characters).',
                 ),
@@ -394,7 +401,9 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Loader<Json>(
+  // The drafts sit above the Loader, which is new after every save and view change.
+  Widget build(BuildContext context) => KeepDrafts(
+          child: Loader<Json>(
         key: ValueKey('$_view/$_reloads'),
         load: _load,
         builder: (context, data, reload) => ListView(padding: const EdgeInsets.all(16), children: [
@@ -417,7 +426,7 @@ class _RoomsDevicesScreenState extends State<RoomsDevicesScreen> {
             _ => _devicesView(data),
           },
         ]),
-      );
+      ));
 }
 
 /// A door QR poster, shown once. The web prints it; a phone can't, so it says to screenshot it now.
@@ -441,25 +450,41 @@ class _DoorPosterPage extends StatelessWidget {
       );
 }
 
-/// One shelter-area line: its own text field, so typing survives a rebuild.
+/// One shelter-area line. What is typed is kept in a draft, so it outlives a reload.
 class _ShelterRow extends StatefulWidget {
-  const _ShelterRow({super.key, required this.label, required this.current, required this.placeholder, required this.onSave});
+  const _ShelterRow({super.key, required this.label, required this.current, required this.placeholder, required this.canEdit, required this.draftId, required this.onSave});
 
-  final String label, placeholder;
+  final String label, placeholder, draftId;
   final Json current;
-  final Future<void> Function(String area)? onSave;
+  final bool canEdit;
+  final Future<void> Function(Draft draft, String area)? onSave;
 
   @override
   State<_ShelterRow> createState() => _ShelterRowState();
 }
 
 class _ShelterRowState extends State<_ShelterRow> {
-  late final _area = TextEditingController(text: str(widget.current['area']));
+  late final Draft _draft;
+  late final String _field;
+  TextEditingController get _area => _draft.text(_field);
 
   @override
-  void dispose() {
-    _area.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _draft = Draft.of(context, widget.draftId);
+    // An area changed on the server replaces what was typed, so old words don't overwrite it.
+    // A read-only row only ever shows the server's words.
+    final from = str(widget.current['area']);
+    var version = _draft.values['version'] as int? ?? 0;
+    final replace = !widget.canEdit || _draft.values['from'] != from;
+    // A new box rather than new words in the old one, which the row being replaced may still be listening to.
+    if (replace) version++;
+    _field = 'area/$version';
+    if (replace) {
+      _draft.values['version'] = version;
+      _draft.values['from'] = from;
+      _area.text = from;
+    }
   }
 
   @override
@@ -481,10 +506,20 @@ class _ShelterRowState extends State<_ShelterRow> {
             const SizedBox(width: 8),
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: OutlinedButton(onPressed: () => save(_area.text.trim()), child: Text('Save', semanticsLabel: 'Save: ${widget.label}')),
+              child: OutlinedButton(onPressed: () => save(_draft, _area.text.trim()), child: Text('Save', semanticsLabel: 'Save: ${widget.label}')),
             ),
           ],
         ]),
+        // Staff act on the saved area during a shelter, so typed words must not pass for it.
+        ListenableBuilder(
+          listenable: _area,
+          builder: (context, _) {
+            final saved = str(widget.current['area']);
+            if (_area.text.trim() == saved) return const SizedBox.shrink();
+            return Text(saved.isEmpty ? 'Not saved yet.' : 'Not saved yet. Staff see: $saved',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error));
+          },
+        ),
         if (widget.current['setBy'] != null)
           Text('Set by ${widget.current['setBy']} · ${fmtDay(date(widget.current['setAt']))}', style: Theme.of(context).textTheme.bodySmall),
       ]),

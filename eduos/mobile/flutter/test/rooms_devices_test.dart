@@ -283,4 +283,53 @@ void main() {
     expect(find.text('Gym hallway'), findsOneWidget);
     expect(find.text('Save'), findsNothing);
   });
+
+  testWidgets('shelter areas: words being typed outlive a save, a view change and a hazard change', (tester) async {
+    var general = 'Gym hallway';
+    final routes = api();
+    routes['GET /api/safety/shelter-areas'] = (_) => {'data': {
+          'schoolId': 's1', 'canEdit': true,
+          'hazards': [{'key': 'tornado', 'label': 'Tornado'}, {'key': 'hazmat', 'label': 'Hazardous materials'}],
+          'defaults': {'tornado': {'area': general, 'setBy': 'Staff Member', 'setAt': now}},
+          'rooms': [{'id': 'rm1', 'name': 'Room 12', 'building': 'North', 'areas': {}}],
+        }};
+    routes['PUT /api/safety/shelter-areas'] = (r) {
+      general = body(r)['area'] as String;
+      return {'data': body(r)};
+    };
+    final fake = FakeServer(routes, role: 'principal');
+    await launch(tester, fake);
+    await openTab(tester, 'Rooms & devices');
+    await show(tester, 'Shelter areas');
+    final room = find.widgetWithText(TextField, 'Room 12 (North)'), school = find.widgetWithText(TextField, 'School default');
+    String typed(Finder f) => tester.widget<TextField>(f).controller!.text;
+
+    await tester.enterText(room, 'Library annex');
+    await tester.enterText(school, 'East wing');
+    await tapIt(tester, find.bySemanticsLabel('Save: School default'));
+    expect(typed(room), 'Library annex', reason: 'saving one row keeps the others');
+    expect(typed(school), 'East wing');
+
+    await show(tester, 'Rooms');
+    await show(tester, 'Shelter areas');
+    expect(typed(room), 'Library annex');
+    expect(find.text('Not saved yet.'), findsOneWidget, reason: 'the typed words must not pass for the saved area');
+    await tapIt(tester, find.text('Tornado'));
+    await tapIt(tester, find.text('Hazardous materials').last);
+    expect(typed(room), '', reason: 'each hazard has its own words');
+    await tapIt(tester, find.text('Hazardous materials'));
+    await tapIt(tester, find.text('Tornado').last);
+    expect(typed(room), 'Library annex');
+
+    // Someone else changes an area: the server's words replace the typed ones.
+    await tester.enterText(school, 'Old idea');
+    general = 'Cafeteria';
+    tester.widget<RefreshIndicator>(find.ancestor(of: school, matching: find.byType(RefreshIndicator)).first).onRefresh();
+    await tester.pumpAndSettle();
+    expect(typed(school), 'Cafeteria');
+    expect(typed(room), 'Library annex');
+    await tester.enterText(school, 'Old idea');
+    await tester.pump();
+    expect(find.text('Not saved yet. Staff see: Cafeteria'), findsOneWidget);
+  });
 }
