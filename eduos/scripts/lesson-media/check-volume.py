@@ -22,13 +22,23 @@ def check(obj, bounds, volume):
     print(obj.name, measured, "mm³")
     if abs(measured - volume) > 1:
         raise ValueError(f"{obj.name}: wrong signed volume")
+    z = sorted(v.co.z * 1000 for v in mesh.verts)
     mesh.free()
+    return z
 
 
-bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=sys.argv[sys.argv.index("--") + 1])
-objects = bpy.context.scene.objects
-if set(objects.keys()) != {"Base", "Top"}:
-    raise ValueError("Expected only Base and Top")
-check(objects["Base"], [(-50, 50), (-30, 30), (0, 20)], 120000)
-check(objects["Top"], [(-20, 20), (-15, 15), (20, 40)], 24000)
+def check_pair(objects):
+    if set(objects.keys()) != {"Base", "Top"}:
+        raise ValueError("Expected only Base and Top")
+    base = check(objects["Base"], [(-50, 50), (-30, 30), (0, 20)], 120000)
+    top = check(objects["Top"], [(-20, 20), (-15, 15), (20, 40)], 24000)
+    # All eight facing corners must share z=20 mm within float export noise.
+    contact = base[-4:] + top[:4]
+    if not all(abs(z - 20) <= 0.00001 for z in contact) or max(contact) - min(contact) > 0.00001:
+        raise ValueError("Expected shared contact plane at z=20 mm")
+
+
+if __name__ == "__main__":
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=sys.argv[sys.argv.index("--") + 1])
+    check_pair(bpy.context.scene.objects)
