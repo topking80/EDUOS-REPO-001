@@ -1,4 +1,6 @@
 // APP-02: a parent opens the school apps on the phone, as from the web's Children view.
+import 'dart:async';
+
 import 'package:eduos_mobile_branding/ui/screens/principal_apps_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +11,7 @@ import 'operations_screens_test.dart' show FakeServer, Handler, launch;
 void main() {
   Map<String, Handler> api() => {
         'GET /api/home': (_) => {'data': {'children': [
-              {'id': 'k1', 'name': 'Ava Lopez'},
+              {'id': 'k1', 'display_name': 'Ava Lopez'},
             ]}},
         'GET /api/my/apps': (_) => {'data': [
               {'id': 'a2', 'name': 'Reader', 'category': 'Reading', 'integrationType': 'lti13'},
@@ -61,6 +63,18 @@ void main() {
       expect(find.text('Your apps'), findsNothing);
       expect(find.textContaining('Ava'), findsWidgets);
     }
+  });
+
+  testWidgets('an app whose launch answers after the card is gone still opens', (tester) async {
+    final opened = stubOpener();
+    final reply = Completer<Object?>();
+    final routes = api()..['POST /api/apps/a3/launch'] = (_) => reply.future;
+    await launch(tester, FakeServer(routes, role: 'parent'));
+    await tapIt(tester, find.bySemanticsLabel('Open Typing'));
+    await tester.pumpWidget(const SizedBox()); // a reload or a tab change removes the card
+    reply.complete({'data': {'url': 'https://typing.example.test/start'}});
+    await tester.pumpAndSettle();
+    expect(opened, [Uri.parse('https://typing.example.test/start')]);
   });
 
   testWidgets('a refused launch says why, and an address that is not a web page is not opened', (tester) async {

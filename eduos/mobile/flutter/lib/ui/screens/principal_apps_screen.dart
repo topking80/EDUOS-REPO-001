@@ -33,11 +33,9 @@ const _gradeErrors = {
   'approval_not_found': 'That approval was already turned off.',
 };
 
-Future<void> _openLink(BuildContext context, String url) async {
+Future<bool> _openLink(String url) async {
   final uri = Uri.tryParse(url);
-  if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http') || !await PrincipalAppsScreen.opener(uri)) {
-    if (context.mounted) toast(context, 'Couldn\'t open it.');
-  }
+  return uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && await PrincipalAppsScreen.opener(uri);
 }
 
 class PrincipalAppsScreen extends StatefulWidget {
@@ -110,6 +108,10 @@ class _PrincipalAppsScreenState extends State<PrincipalAppsScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _open(String url) async {
+    if (!await _openLink(url) && mounted) toast(context, 'Couldn\'t open it.');
   }
 
   // The full site, as the web's links are.
@@ -237,7 +239,7 @@ class _PrincipalAppsScreenState extends State<PrincipalAppsScreen> {
       for (final x in approved) ...[
         Padding(padding: const EdgeInsets.only(top: 12), child: _siteLine(x)),
         Wrap(spacing: 8, children: [
-          OutlinedButton(onPressed: () => _openLink(context, str(x['url'])), child: Text('Open', semanticsLabel: 'Open ${str(x['title'])} in your browser')),
+          OutlinedButton(onPressed: () => _open(str(x['url'])), child: Text('Open', semanticsLabel: 'Open ${str(x['title'])} in your browser')),
           TextButton(onPressed: _busy ? null : () => _withdraw(x), child: Text('Take off', semanticsLabel: 'Take off ${str(x['title'])}')),
         ]),
       ],
@@ -326,7 +328,8 @@ class _AppsCardState extends State<AppsCard> {
     setState(() => _busy = true);
     try {
       final res = await AppScope.read(context).api.post('/api/apps/${Uri.encodeComponent(str(a['id']))}/launch');
-      if (mounted) await _openLink(context, str(obj(res.data)['url']));
+      // Opens even if a reload has since replaced the card: the launch is already recorded.
+      if (!await _openLink(str(obj(res.data)['url'])) && mounted) toast(context, 'Couldn\'t open it.');
     } on ApiException catch (e) {
       if (mounted) toast(context, e.isOffline ? 'You\'re offline. EduOS needs a connection to open an app.' : _toolErrors[e.error] ?? 'Couldn\'t open it.');
     } finally {
