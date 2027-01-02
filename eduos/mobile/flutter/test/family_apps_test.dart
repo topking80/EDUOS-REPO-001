@@ -84,8 +84,9 @@ void main() {
       final opened = stubOpener();
       final reply = Completer<Object?>();
       final routes = api()
-        ..['POST /api/apps/a3/launch'] = (_) => reply.future
-        ..['POST /auth/logout'] = (_) => {'ok': true}
+        // Bracketed: a bare arrow body would take the next cascade for itself.
+        ..['POST /api/apps/a3/launch'] = ((_) => reply.future)
+        ..['POST /auth/logout'] = ((_) => {'ok': true})
         ..['POST /api/session/membership'] = (_) => {
           'sessionToken': 'replacement', 'csrfToken': 'fresh',
           'expiresAt': DateTime.now().add(const Duration(hours: 1)).toIso8601String(),
