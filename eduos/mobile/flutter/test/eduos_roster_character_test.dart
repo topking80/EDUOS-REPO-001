@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +16,16 @@ class TestAssetBundle extends CachingAssetBundle {
     if (_assets.containsKey(key)) return _assets[key]!;
     if (omitRive && key.endsWith('.riv')) throw FlutterError('Fixture omits $key');
     return rootBundle.load(key);
+  }
+}
+
+class DeferredRiveBundle extends TestAssetBundle {
+  final Completer<ByteData> rive = Completer<ByteData>();
+
+  @override
+  Future<ByteData> load(String key) {
+    if (key.endsWith('.riv')) return rive.future;
+    return super.load(key);
   }
 }
 
@@ -80,6 +91,86 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
     expect(find.byType(Rive), findsNothing);
     expect(unavailable, isTrue);
+  });
+
+  for (final failure in ['missing', 'corrupt', 'wrong artboard']) {
+    testWidgets('Replacement Rive bundle: $failure shows still immediately',
+        skip: riveSkip != null, (WidgetTester tester) async {
+      const character = EduOsRosterCharacter.anna;
+      final bytes = (await tester.runAsync(() => rootBundle.load(character.rivAssetPath)))!;
+      final wrongBytes = await tester.runAsync(() => rootBundle.load(EduOsRosterCharacter.aurora.rivAssetPath));
+      final valid = TestAssetBundle()..addAsset(character.rivAssetPath, bytes);
+      final replacement = DeferredRiveBundle();
+      var unavailable = 0;
+
+      Widget view(AssetBundle bundle) => DefaultAssetBundle(
+        bundle: bundle,
+        child: MaterialApp(home: EduOsRosterCharacterView(
+          character: character,
+          action: EduOsRosterAction.greet,
+          onAssetUnavailable: () => unavailable++,
+        )),
+      );
+
+      await tester.pumpWidget(view(valid));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(Rive), findsOneWidget);
+
+      await tester.pumpWidget(view(replacement));
+      expect(find.byType(Rive), findsOneWidget);
+      if (failure == 'missing') {
+        replacement.rive.completeError(FlutterError('Fixture omits Rive'));
+      } else {
+        replacement.rive.complete(failure == 'corrupt' ? ByteData(16) : wrongBytes!);
+      }
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(Rive), findsNothing);
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.bySemanticsLabel('Anna, greeting'), findsOneWidget);
+      expect(unavailable, 1);
+
+      await tester.pumpWidget(view(valid));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(Rive), findsOneWidget);
+      expect(unavailable, 1);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('Late failed bundle does not replace a newer valid Rive',
+      skip: riveSkip != null, (WidgetTester tester) async {
+    const character = EduOsRosterCharacter.anna;
+    final bytes = (await tester.runAsync(() => rootBundle.load(character.rivAssetPath)))!;
+    final old = TestAssetBundle()..addAsset(character.rivAssetPath, bytes);
+    final delayed = DeferredRiveBundle();
+    final latest = TestAssetBundle()..addAsset(character.rivAssetPath, bytes);
+    var unavailable = 0;
+
+    Widget view(AssetBundle bundle) => DefaultAssetBundle(
+      bundle: bundle,
+      child: MaterialApp(home: EduOsRosterCharacterView(
+        character: character,
+        onAssetUnavailable: () => unavailable++,
+      )),
+    );
+
+    await tester.pumpWidget(view(old));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(Rive), findsOneWidget);
+    await tester.pumpWidget(view(delayed));
+    await tester.pumpWidget(view(latest));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(Rive), findsOneWidget);
+    final artboard = tester.widget<Rive>(find.byType(Rive)).artboard;
+    delayed.rive.completeError(FlutterError('Superseded fixture'));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(identical(tester.widget<Rive>(find.byType(Rive)).artboard, artboard), isTrue);
+    expect(unavailable, 0);
+    await tester.pumpWidget(const SizedBox());
   });
 
   test('All runtime assets are bundled with a RIVE header', () async {

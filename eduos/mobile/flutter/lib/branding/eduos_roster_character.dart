@@ -170,8 +170,11 @@ class _EduOsRosterCharacterViewState extends State<EduOsRosterCharacterView> wit
   }
 
   void _disposeController() {
-    _controller?.dispose();
-    _controller = null;
+    if (_controller != null) {
+      _artboard?.removeController(_controller!);
+      _controller!.dispose();
+      _controller = null;
+    }
     _artboard = null;
     _artboardSource = null;
   }
@@ -224,7 +227,7 @@ class _EduOsRosterCharacterViewState extends State<EduOsRosterCharacterView> wit
       final artboardSource = file.artboardByName(widget.character.artboardName);
       if (artboardSource == null) {
         if (mounted && loadId == _loadId) {
-          _disposeController();
+          setState(_disposeController);
           widget.onAssetUnavailable?.call();
         }
         return;
@@ -233,7 +236,7 @@ class _EduOsRosterCharacterViewState extends State<EduOsRosterCharacterView> wit
       final linearAnimations = artboardSource.animations.whereType<LinearAnimation>().toList();
       if (linearAnimations.length < 18) {
         if (mounted && loadId == _loadId) {
-          _disposeController();
+          setState(_disposeController);
           widget.onAssetUnavailable?.call();
         }
         return;
@@ -243,6 +246,7 @@ class _EduOsRosterCharacterViewState extends State<EduOsRosterCharacterView> wit
       
       if (mounted && loadId == _loadId) {
         setState(() {
+          _disposeController();
           _artboardSource = artboardSource;
           _artboard = artboard;
           _updateController();
@@ -251,7 +255,7 @@ class _EduOsRosterCharacterViewState extends State<EduOsRosterCharacterView> wit
       }
     } catch (_) {
       if (mounted && loadId == _loadId) {
-        _disposeController();
+        setState(_disposeController);
         widget.onAssetUnavailable?.call();
       }
     }
