@@ -39,7 +39,7 @@ describe("dates follow the school's own day", { skip: !PG_URL && "set EDUOS_TEST
   it("a sports slip stays open through its last day and closes the day after", async () => {
     const statement = "Your child's action card may be sent to the host school when they travel for a game, for this season only.";
     for (const [endsOn, open] of [[day[1], 1], [day[0], 0]]) {
-      const slip = await as("supt1")("POST", "/api/district/sports-slips", { seasonName: "Winter", startsOn: "2026-01-01", endsOn, statement });
+      const slip = await as("supt1")("POST", "/api/district/sports-slips", { seasonName: "Winter", startsOn: day[0], endsOn, statement });
       assert.equal(slip.status, 201, JSON.stringify(slip.body));
       assert.equal((await inDistrict("parent", USERS.pa[0], ID.s1, "SELECT * FROM eduos_sports_slip_family() WHERE season_ends_on=$1", [endsOn])).length, open, endsOn);
     }
