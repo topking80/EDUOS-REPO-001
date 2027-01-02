@@ -14,6 +14,7 @@ import 'district_pages_screen.dart';
 import 'district_place_screen.dart';
 import 'language_card.dart';
 import 'my_work_screen.dart';
+import 'new_school_card.dart';
 import 'notification_settings_screen.dart';
 import 'privacy_screen.dart';
 import 'refunds_waiting_screen.dart';
@@ -37,7 +38,9 @@ class AccountScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Account')),
       body: Loader<List<Membership>>(
-        load: app.memberships,
+        // Memberships are a district route: a homeschool or private-school
+        // session is refused it, which left this screen with an error and no sign out.
+        load: () async => (app.me?.inDistrict ?? true) ? await app.memberships() : const <Membership>[],
         builder: (context, memberships, _) => ListView(padding: const EdgeInsets.all(16), children: [
           SectionCard(children: [
             Text(me?.displayName ?? '', style: Theme.of(context).textTheme.titleLarge),
@@ -187,6 +190,8 @@ class AccountScreen extends StatelessWidget {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StatePickerScreen())),
             ),
           ]),
+          // HSP-01 / HSP-03: never for a child's account.
+          if (me != null && !app.readOnly && canStartSchool(me)) const NewSchoolCard(),
           if (memberships.length > 1)
             SectionCard(title: 'Switch profile', children: [
               ProfileList(profiles: memberships, onSwitched: () { if (context.mounted) Navigator.of(context).pop(); }),
