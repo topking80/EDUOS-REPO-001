@@ -37,13 +37,22 @@ void main() {
     await _account(tester);
     fake.requests.clear();
     await tester.ensureVisible(search);
-    for (final query in [' ACCESSIBILITY ', 'Contrast', 'open help']) {
+    for (final query in [' ACCESSIBILITY ', 'Contrast', 'open help', '  ACCESSIBILITY   motion ', 'motion accessibility', 'display   HELP']) {
       await tester.enterText(search, query);
       await tester.pumpAndSettle();
       expect(find.text('1 guide'), findsOneWidget);
       expect(find.text('Preview steps'), findsOneWidget);
       expect(find.text('Start'), findsNothing);
     }
+    await tester.enterText(search, 'motion unknown');
+    await tester.pumpAndSettle();
+    expect(find.text('No matching guides'), findsOneWidget);
+    expect(find.text('Preview steps'), findsNothing);
+    await tester.enterText(search, '   ');
+    await tester.pumpAndSettle();
+    expect(find.text('1 guide'), findsOneWidget);
+    expect(find.text('Preview steps'), findsOneWidget);
+    expect(find.text('Start'), findsNothing);
     await tester.enterText(search, 'missing topic');
     await tester.pumpAndSettle();
     expect(find.text('No matching guides'), findsOneWidget);
