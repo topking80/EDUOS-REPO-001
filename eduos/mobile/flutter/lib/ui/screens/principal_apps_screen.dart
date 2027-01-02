@@ -33,6 +33,13 @@ const _gradeErrors = {
   'approval_not_found': 'That approval was already turned off.',
 };
 
+Future<void> _openLink(BuildContext context, String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http') || !await PrincipalAppsScreen.opener(uri)) {
+    if (context.mounted) toast(context, 'Couldn\'t open it.');
+  }
+}
+
 class PrincipalAppsScreen extends StatefulWidget {
   const PrincipalAppsScreen({super.key});
 
@@ -100,26 +107,6 @@ class _PrincipalAppsScreenState extends State<PrincipalAppsScreen> {
         if (e.status == 409 || e.status == 404) setState(() => _key = UniqueKey());
       }
       return false;
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _open(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http') || !await PrincipalAppsScreen.opener(uri)) {
-      if (mounted) toast(context, 'Couldn\'t open it.');
-    }
-  }
-
-  Future<void> _launch(Json a) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      final res = await AppScope.read(context).api.post('/api/apps/${Uri.encodeComponent(str(a['id']))}/launch');
-      await _open(str(obj(res.data)['url']));
-    } on ApiException catch (e) {
-      if (mounted) toast(context, e.isOffline ? 'You\'re offline. EduOS needs a connection to open an app.' : _toolErrors[e.error] ?? 'Couldn\'t open it.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -193,21 +180,6 @@ class _PrincipalAppsScreenState extends State<PrincipalAppsScreen> {
     ]);
   }
 
-  Widget _apps(List<Json> apps) => SectionCard(title: 'Apps you can open', children: [
-        for (final a in apps)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(str(a['name']), style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: str(a['category']).isEmpty ? null : Text(str(a['category'])),
-            // An LTI launch is tied to the browser that asked for it, so it starts on the web.
-            trailing: a['integrationType'] == 'lti13'
-                ? TextButton(
-                    onPressed: () => openWebApp(context, path: '/app/#/apps'),
-                    child: Text('Open on the web', semanticsLabel: 'Open ${str(a['name'])} on the web'))
-                : FilledButton(onPressed: _busy ? null : () => _launch(a), child: Text('Open', semanticsLabel: 'Open ${str(a['name'])}')),
-          ),
-      ]);
-
   Future<void> _decide(Json x, String decision) async {
     final title = str(x['title']);
     String? note;
@@ -265,7 +237,7 @@ class _PrincipalAppsScreenState extends State<PrincipalAppsScreen> {
       for (final x in approved) ...[
         Padding(padding: const EdgeInsets.only(top: 12), child: _siteLine(x)),
         Wrap(spacing: 8, children: [
-          OutlinedButton(onPressed: () => _open(str(x['url'])), child: Text('Open', semanticsLabel: 'Open ${str(x['title'])} in your browser')),
+          OutlinedButton(onPressed: () => _openLink(context, str(x['url'])), child: Text('Open', semanticsLabel: 'Open ${str(x['title'])} in your browser')),
           TextButton(onPressed: _busy ? null : () => _withdraw(x), child: Text('Take off', semanticsLabel: 'Take off ${str(x['title'])}')),
         ]),
       ],
@@ -303,7 +275,7 @@ class _PrincipalAppsScreenState extends State<PrincipalAppsScreen> {
           child: ListView(padding: const EdgeInsets.all(16), children: [
             _waiting(d.requests),
             if (d.grades case final g? when g['policy'] is Map) _grades(g),
-            if (d.apps.isNotEmpty) _apps(d.apps),
+            AppsCard(title: 'Apps you can open', webPath: '/app/#/apps', apps: d.apps),
             SectionCard(title: 'Catalog, licenses and access', children: [
               const Text('Adding apps, licenses, who can use them and LTI tool details are on the web.'),
               const SizedBox(height: 8),
@@ -313,4 +285,72 @@ class _PrincipalAppsScreenState extends State<PrincipalAppsScreen> {
           ]),
         ),
       );
+}
+
+/// The apps this person can open, as the web's "Your apps" (APP-02, APP-04).
+class AppsCard extends StatefulWidget {
+  const AppsCard({super.key, required this.webPath, this.title = 'Your apps', this.apps});
+
+  /// Where the web shows this person's apps.
+  final String webPath;
+  final String title;
+
+  /// Null: the card reads its own list, and a read that fails leaves the card out.
+  final List<Json>? apps;
+
+  @override
+  State<AppsCard> createState() => _AppsCardState();
+}
+
+class _AppsCardState extends State<AppsCard> {
+  List<Json> _own = const [];
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.apps == null) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await AppScope.read(context).api.get('/api/my/apps');
+      if (mounted) setState(() => _own = objs(res['data']));
+    } on ApiException {
+      // As the web's safe(): the rest of the page stays.
+    }
+  }
+
+  Future<void> _launch(Json a) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final res = await AppScope.read(context).api.post('/api/apps/${Uri.encodeComponent(str(a['id']))}/launch');
+      if (mounted) await _openLink(context, str(obj(res.data)['url']));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.isOffline ? 'You\'re offline. EduOS needs a connection to open an app.' : _toolErrors[e.error] ?? 'Couldn\'t open it.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final apps = widget.apps ?? _own;
+    if (apps.isEmpty) return const SizedBox.shrink();
+    return SectionCard(title: widget.title, children: [
+      for (final a in apps)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(str(a['name']), style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: str(a['category']).isEmpty ? null : Text(str(a['category'])),
+          // An LTI launch is tied to the browser that asked for it, so it starts on the web.
+          trailing: a['integrationType'] == 'lti13'
+              ? TextButton(
+                  onPressed: () => openWebApp(context, path: widget.webPath),
+                  child: Text('Open on the web', semanticsLabel: 'Open ${str(a['name'])} on the web'))
+              : FilledButton(onPressed: _busy ? null : () => _launch(a), child: Text('Open', semanticsLabel: 'Open ${str(a['name'])}')),
+        ),
+    ]);
+  }
 }
