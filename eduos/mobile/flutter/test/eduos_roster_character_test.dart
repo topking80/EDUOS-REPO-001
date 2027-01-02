@@ -96,7 +96,7 @@ void main() {
   for (final failure in ['missing', 'corrupt', 'wrong artboard']) {
     testWidgets('Replacement Rive bundle: $failure shows still immediately',
         skip: riveSkip != null, (WidgetTester tester) async {
-      final character = EduOsRosterCharacter.anna;
+      const character = EduOsRosterCharacter.anna;
       final bytes = (await tester.runAsync(() => rootBundle.load(character.rivAssetPath)))!;
       final wrongBytes = await tester.runAsync(() => rootBundle.load(EduOsRosterCharacter.aurora.rivAssetPath));
       final valid = TestAssetBundle()..addAsset(character.rivAssetPath, bytes);
@@ -141,7 +141,7 @@ void main() {
 
   testWidgets('Late failed bundle does not replace a newer valid Rive',
       skip: riveSkip != null, (WidgetTester tester) async {
-    final character = EduOsRosterCharacter.anna;
+    const character = EduOsRosterCharacter.anna;
     final bytes = (await tester.runAsync(() => rootBundle.load(character.rivAssetPath)))!;
     final old = TestAssetBundle()..addAsset(character.rivAssetPath, bytes);
     final delayed = DeferredRiveBundle();
